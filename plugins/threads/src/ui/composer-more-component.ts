@@ -30,6 +30,9 @@ const Entry = Schema.Struct({
 })
 type Entry = typeof Entry.Type
 
+/** A button the row had no room for, a way to send or one a plugin drew there (`data-folds-as`): a pick presses it. */
+const FoldedButton = Schema.Struct({ id: Schema.String, label: Schema.String, icon: Schema.String, disabled: Schema.Boolean })
+
 /** `folderId`: the composer's folder picker, which a tight pane folds into this menu. */
 const MoreProps = Schema.Struct({ id: Schema.String, threadId: Schema.String, folderId: Schema.String })
 
@@ -46,6 +49,7 @@ const MoreMessage = UiSchema.TaggedEnum({
     quota: Schema.NullOr(Schema.Boolean),
     context: Schema.NullOr(Schema.String),
     status: Schema.Boolean,
+    buttons: Schema.Array(FoldedButton),
   },
   ToggledUsage: { meter: Schema.Boolean },
   ToggledQuota: { quota: Schema.Boolean },
@@ -63,6 +67,8 @@ const usageEntry = 'page:usage'
 const quotaEntry = 'page:quota'
 /** The context gauge beside Send, folded into this menu when the composer is narrow. */
 const contextEntry = 'page:context'
+/** A folded button: the rest of the value is its id. */
+const buttonEntry = 'page:button:'
 /** The Status button, folded into this menu on a phone while a tool runs: its clock takes the room. */
 const statusEntry = 'page:status'
 
@@ -95,7 +101,16 @@ const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Sc
     const quota = hidden(quotaButton) ? quotaButton?.getAttribute('aria-pressed') === 'true' : null
     const context = hidden(contextButton) ? (contextButton?.getAttribute('data-percent') ?? '') : null
     const status = hidden(panel?.querySelector<HTMLElement>('[data-status-button]'))
-    return MoreMessage.Folded({ folder, meter, quota, context, status })
+    // A pane that never draws a button (`display: none`: a keyboard has its keys) offers no entry for it either.
+    const buttons = [...(panel?.querySelectorAll<HTMLButtonElement>('button[data-folds-as]') ?? [])]
+      .filter(button => hidden(button) && getComputedStyle(button).display !== 'none')
+      .map(button => ({
+        id: button.id,
+        label: button.getAttribute('data-folds-as') ?? '',
+        icon: button.getAttribute('data-folds-icon') ?? 'send',
+        disabled: button.disabled,
+      }))
+    return MoreMessage.Folded({ folder, meter, quota, context, status, buttons })
   }),
 )
 
@@ -129,6 +144,14 @@ const OpenContext = Command.make('composer-more/OpenContext', { args: { menuId: 
 const OpenStatus = Command.make('composer-more/OpenStatus', { args: { menuId: Schema.String } }, ({ menuId }) =>
   Effect.sync(() => {
     panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-status-button]')?.click()
+    return MoreMessage.Ran({ error: '' })
+  }),
+)
+
+/** The press the hidden button takes, so what it does (a steer's guard included) is the row's own. */
+const PressButton = Command.make('composer-more/PressButton', { args: { buttonId: Schema.String } }, ({ buttonId }) =>
+  Effect.sync(() => {
+    document.getElementById(buttonId)?.click()
     return MoreMessage.Ran({ error: '' })
   }),
 )
@@ -244,6 +267,8 @@ const MoreDef = Html.component({
     context: Schema.NullOr(Schema.String),
     /** Whether the row folded its Status button here. */
     status: Schema.Boolean,
+    /** The buttons the row folded here, in its order. */
+    buttons: Schema.Array(FoldedButton),
   }),
   message: MoreMessage,
 })
@@ -254,7 +279,9 @@ const sectionOrder = ['thread', 'commands', 'mcp']
 const ComposerMoreNoDeps = MoreDef.make({
   // The entries are read at once too, so a new thread's composer knows whether its ⋯ has anything to offer.
   init: $ =>
-    $.set({ open: false, entries: [], loaded: false, error: '', folder: null, meter: null, quota: null, context: null, status: false }).run(LoadEntries.make()),
+    $.set({ open: false, entries: [], loaded: false, error: '', folder: null, meter: null, quota: null, context: null, status: false, buttons: [] }).run(
+      LoadEntries.make(),
+    ),
   update: {
     Toggled: ($, { open }) =>
       open
@@ -263,7 +290,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
-    Folded: ($, { folder, meter, quota, context, status }) => $.evolve({ folder, meter, quota, context, status }),
+    Folded: ($, { folder, meter, quota, context, status, buttons }) => $.evolve({ folder, meter, quota, context, status, buttons }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     ToggledQuota: ($, { quota }) => $.evolve({ quota }),
     Picked: ($, { value }) => {
@@ -273,6 +300,7 @@ const ComposerMoreNoDeps = MoreDef.make({
       if (value === quotaEntry) return closed.run(ToggleQuota.make({ menuId: $.props.id }))
       if (value === contextEntry) return closed.run(OpenContext.make({ menuId: $.props.id }))
       if (value === statusEntry) return closed.run(OpenStatus.make({ menuId: $.props.id }))
+      if (value.startsWith(buttonEntry)) return closed.run(PressButton.make({ buttonId: value.slice(buttonEntry.length) }))
       if (value === reuse) return closed.run(RunEntry.make({ run: { _tag: 'Page', command: 'page.composer.reuse', input: {} }, threadId: $.props.threadId }))
       const entry = $.model.entries.find(each => each.id === value)
       return entry === undefined ? closed : closed.run(RunEntry.make({ run: entry.run, threadId: $.props.threadId }))
@@ -312,6 +340,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             },
           ]
     const pageEntries = [
+      ...model.buttons.map(button => ({ value: `${buttonEntry}${button.id}`, label: button.label, icon: button.icon, disabled: button.disabled })),
       ...(model.status ? [{ value: statusEntry, label: 'Status', icon: 'activity', disabled: false }] : []),
       ...folder,
       ...quota,

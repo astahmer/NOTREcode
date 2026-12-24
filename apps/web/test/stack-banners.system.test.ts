@@ -342,10 +342,12 @@ describe("web: DSH's process and subagent rows above the composer", () => {
           }
           yield* Effect.promise(() => desktop.setViewportSize({ width: 1280, height: 800 }))
 
-          // A parent turn held in the same tool: the row runs Stop and the running-tool chip while both pages watch.
+          // A parent turn held in the same tool: the row runs Stop while both pages watch, and the desktop's shows the
+          // running tool's clock. A phone's row has no room for the clock.
           yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: 'Composer row' }] })
           yield* call('agent.run', { threadId: thread })
-          for (const page of [phone, desktop]) yield* seeVisible(page, `${panel} [data-running-tool]`, 30_000)
+          yield* seeVisible(desktop, `${panel} [data-running-tool]`, 30_000)
+          yield* seeAttached(phone, `${panel} [data-running-tool]`)
           assertComposerRow('phone running', yield* rowGeometry(phone, panel), true)
           for (const width of composerWidths) {
             yield* Effect.promise(() => desktop.setViewportSize({ width: width.width, height: 800 }))

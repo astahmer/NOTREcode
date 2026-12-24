@@ -58,7 +58,14 @@ export const openStatus = Effect.fn('page thread status open')(function* (page: 
   yield* Effect.promise(async () => {
     if ((await button.getAttribute('aria-expanded')) === 'true') return
     // A phone's row has no room for it while a turn runs: it is an entry of the composer's ⋯ then.
-    if (await button.isVisible()) return button.click()
+    // A page just loaded draws it before it hears of the turn, so a press that finds it gone goes on to the menu.
+    if (await button.isVisible()) {
+      const pressed = await button.click({ timeout: 2_000 }).then(
+        () => true,
+        () => false,
+      )
+      if (pressed) return
+    }
     await page.locator(`${within} [data-ui-item="core:more"] button`.trim()).first().click()
     // The turn may end meanwhile: Status is then back in the row, and not in the menu.
     const entry = page.getByRole('menuitem', { name: 'Status', exact: true })

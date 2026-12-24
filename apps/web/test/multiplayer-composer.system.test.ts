@@ -335,7 +335,9 @@ describe('web: the shared composer’s etiquette', () => {
           yield* shoot(lee, 'phone-01-queue-for.png')
 
           // Lee's steer right after Sam's send asks inline; Lee queues instead.
-          yield* Effect.promise(() => lee.locator('#steer').click())
+          // A phone's row folds the steer into ⋯.
+          yield* Effect.promise(() => lee.locator('#composer-more').click())
+          yield* Effect.promise(() => lee.locator('[data-composer-more] [data-more-entry="page:button:steer-now"]').click())
           const leeGuard = lee.locator('#steer-guard')
           yield* Effect.promise(() => leeGuard.waitFor({ state: 'visible', timeout: 30_000 }))
           assert.include(yield* Effect.promise(() => leeGuard.innerText()), 'Sam sent just now')

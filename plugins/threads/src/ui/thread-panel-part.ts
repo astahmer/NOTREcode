@@ -956,10 +956,11 @@ const columnBase = {
   '@container (inline-size < 768px)': { paddingInline: 2 },
 } as const
 
-/** The folder chip's seat once folded into ⋯: laid out at the card's start, unseen, the picker's anchor. */
-const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden' } as const
 /** The context gauge's seat once folded into ⋯: at the card's end, unseen, the context sheet's anchor. */
 const foldedEndSeat = { display: 'block', position: 'absolute', right: 0, bottom: 0 } as const
+
+/** A control folded into ⋯: laid out at the card's start, unseen, so ⋯ can still press it. Per module: the style extractor folds no imported object. */
+const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden' } as const
 
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
@@ -1414,7 +1415,11 @@ const styles = {
     gap: 0.5,
     minWidth: 0,
     containerType: 'inline-size',
-    phoneLayout: { gap: 0.25 },
+    // Plan mode puts its mark in a phone's row: Status folds into ⋯ for it.
+    phoneLayout: {
+      gap: 0.25,
+      '&:has([data-mode="plan"]) [data-ui-item="core:status"]': foldedSeat,
+    },
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
@@ -1591,8 +1596,9 @@ const styles = {
     marginLeft: 'auto',
     // The row's controls are lazy islands: the row keeps their height while they load, so the card never grows under them.
     minHeight: '32px',
-    // A phone's busy row holds Stop, Send now, Steer and the seat at 44 px each: the model chip gives way, never the seat.
-    // The gaps fold a step tighter there so the running-tool chip fits beside them.
+    // A phone's busy row holds Stop and the seat at 44 px each: the model chip gives way, never those two. The other ways
+    // to send fold into ⋯ (`ComposerBar`), and a chip that only reports (the running tool's
+    // clock, wider by the hour) is not drawn: the running call and the Working row above the composer say it already.
     phone: { gap: 0.25, minHeight: '44px' },
     paneTight: { gap: 0.5 },
     // A narrow composer folds the context gauge into ⋯, which opens its sheet from the row's end. Only the button
@@ -1601,7 +1607,10 @@ const styles = {
       '& [data-ui-item="core:context"]': foldedEndSeat,
       '& [data-ui-item="core:context"] [data-context-meter]': { visibility: 'hidden' },
     },
+    phoneLayout: { '& [data-ui-item]:has([role="status"])': { display: 'none' } },
   }),
+  // Beside Stop, the seat and a message, a phone has no room for the plan mark either: ⋯ still leaves the mode.
+  barStartTyped: css.class({ phoneLayout: { '& [data-mode="plan"]': foldedSeat } }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
@@ -2088,75 +2097,93 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                         .class(styles.bar)
                                         .attr('data-part', 'composer-bar')
                                         .children(
-                                          h.div.class(classes(styles.barStart, phoneTargets)).children(
-                                            inputs.region(
-                                              ThreadRegions.composerStart,
-                                              {
-                                                'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
-                                                'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
-                                                'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', wrap: inputs.wrap }),
-                                                // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
-                                                'core:folder': () =>
-                                                  model.threadView.threadId === ''
-                                                    ? null
-                                                    : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
-                                                // The bands folded into the thread's one line, reachable when nothing makes a line too.
-                                                'core:status': () =>
-                                                  model.threadView.threadId === ''
-                                                    ? null
-                                                    : h.span.class(model.threadView.busy ? styles.statusSeatBusy : styles.statusSeat).children(
-                                                        h.button
-                                                          .attr('type', 'button')
-                                                          .attr('id', scopedId('status-button'))
-                                                          .attr('data-status-button', '')
-                                                          .class(classes(buttonClasses.iconSm, phoneTargets))
-                                                          .attr('aria-label', 'Status')
-                                                          .attr('data-tip', 'What runs, waits or is queued in this thread')
-                                                          .attr('aria-expanded', model.status.open ? 'true' : 'false')
-                                                          .attr('aria-controls', scopedId('thread-status'))
-                                                          .on('click', inputs.wrap(ThreadPanelMessage.ToggledStatus({ opener: scopedId('status-button') })))
-                                                          .on('keydown', ({ key }) =>
-                                                            key === 'Escape' && model.status.open ? inputs.wrap(ThreadPanelMessage.ClosedStatus()) : undefined,
-                                                          )
-                                                          .children(h.span.class(iconMasks.activity).attr('aria-hidden', 'true')),
-                                                      ),
-                                              },
-                                              itemEvent,
+                                          h.div
+                                            .class(
+                                              classes(
+                                                styles.barStart,
+                                                model.threadView.busy && model.threadView.draft.trim() !== '' && styles.barStartTyped,
+                                                phoneTargets,
+                                              ),
+                                            )
+                                            .children(
+                                              inputs.region(
+                                                ThreadRegions.composerStart,
+                                                {
+                                                  'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
+                                                  'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                                                  'core:quota': () => contextView(h, { panel: inputs.panel, part: 'quota', wrap: inputs.wrap }),
+                                                  // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
+                                                  'core:folder': () =>
+                                                    model.threadView.threadId === ''
+                                                      ? null
+                                                      : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                                                  // The bands folded into the thread's one line, reachable when nothing makes a line too.
+                                                  'core:status': () =>
+                                                    model.threadView.threadId === ''
+                                                      ? null
+                                                      : h.span.class(model.threadView.busy ? styles.statusSeatBusy : styles.statusSeat).children(
+                                                          h.button
+                                                            .attr('type', 'button')
+                                                            .attr('id', scopedId('status-button'))
+                                                            .attr('data-status-button', '')
+                                                            .class(classes(buttonClasses.iconSm, phoneTargets))
+                                                            .attr('aria-label', 'Status')
+                                                            .attr('data-tip', 'What runs, waits or is queued in this thread')
+                                                            .attr('aria-expanded', model.status.open ? 'true' : 'false')
+                                                            .attr('aria-controls', scopedId('thread-status'))
+                                                            .on('click', inputs.wrap(ThreadPanelMessage.ToggledStatus({ opener: scopedId('status-button') })))
+                                                            .on('keydown', ({ key }) =>
+                                                              key === 'Escape' && model.status.open
+                                                                ? inputs.wrap(ThreadPanelMessage.ClosedStatus())
+                                                                : undefined,
+                                                            )
+                                                            .children(h.span.class(iconMasks.activity).attr('aria-hidden', 'true')),
+                                                        ),
+                                                },
+                                                itemEvent,
+                                              ),
                                             ),
-                                          ),
-                                          h.div.class(classes(styles.barEnd, phoneTargets)).children(
-                                            // A phone folds the meter line under this small ⓘ beside the model chip (the start group scrolls sideways and hid it).
-                                            model.threadView.threadId !== '' &&
-                                              h.label
-                                                .class(styles.meterToggle)
-                                                .attr('data-meter-toggle', '')
-                                                .attr('aria-label', 'Usage of this thread')
-                                                .children(
-                                                  h.input
-                                                    .class(styles.meterToggleInput)
-                                                    .attr('type', 'checkbox')
-                                                    .attr('aria-label', 'Show usage of this thread'),
-                                                  h.span.class(styles.meterToggleGlyph).attr('aria-hidden', 'true').children('i'),
-                                                ),
-                                            inputs.region(
-                                              ThreadRegions.composerEnd,
-                                              {
-                                                // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
-                                                'core:more': () =>
-                                                  ComposerMore(h, {
-                                                    key: `more:${inputs.panel}`,
-                                                    props: {
-                                                      id: scopedId('composer-more'),
-                                                      threadId: model.threadView.threadId,
-                                                      folderId: scopedId('thread-folder'),
-                                                    },
-                                                  }),
-                                                'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
-                                                'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
-                                              },
-                                              itemEvent,
+                                          h.div
+                                            .class(
+                                              classes(
+                                                styles.barEnd,
+
+                                                phoneTargets,
+                                              ),
+                                            )
+                                            .children(
+                                              // A phone folds the meter line under this small ⓘ beside the model chip (the start group scrolls sideways and hid it).
+                                              model.threadView.threadId !== '' &&
+                                                h.label
+                                                  .class(styles.meterToggle)
+                                                  .attr('data-meter-toggle', '')
+                                                  .attr('aria-label', 'Usage of this thread')
+                                                  .children(
+                                                    h.input
+                                                      .class(styles.meterToggleInput)
+                                                      .attr('type', 'checkbox')
+                                                      .attr('aria-label', 'Show usage of this thread'),
+                                                    h.span.class(styles.meterToggleGlyph).attr('aria-hidden', 'true').children('i'),
+                                                  ),
+                                              inputs.region(
+                                                ThreadRegions.composerEnd,
+                                                {
+                                                  // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
+                                                  'core:more': () =>
+                                                    ComposerMore(h, {
+                                                      key: `more:${inputs.panel}`,
+                                                      props: {
+                                                        id: scopedId('composer-more'),
+                                                        threadId: model.threadView.threadId,
+                                                        folderId: scopedId('thread-folder'),
+                                                      },
+                                                    }),
+                                                  'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
+                                                  'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
+                                                },
+                                                itemEvent,
+                                              ),
                                             ),
-                                          ),
                                         ),
                                     ),
                           }),

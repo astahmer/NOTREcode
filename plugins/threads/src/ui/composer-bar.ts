@@ -38,6 +38,9 @@ const roundBase = {
   touch: { width: '44px', height: '44px' },
 } as const
 
+/** A control folded into ⋯: laid out at the card's start, unseen, so ⋯ can still press it. Per module: the style extractor folds no imported object. */
+const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden' } as const
+
 const styles = {
   seat: css.class({ display: 'inline-flex', flex: 'none' }),
   ghost: css.class(roundBase, { borderColor: 'border-strong', color: 'fg', _hover: { backgroundColor: 'bg-hover' }, '&:disabled': { opacity: 0.5 } }),
@@ -53,6 +56,17 @@ const styles = {
     '&:disabled': { opacity: 0.5 },
     touch: { display: 'inline-flex' },
     phone: { display: 'inline-flex' },
+  }),
+  // The ways to send that are neither Stop nor the seat: a row as narrow as a phone has no room for them, so they fold into
+  // ⋯ (`foldsAs`, read by `composer-more-component.ts`), which presses the hidden button. Stop and the seat never fold.
+  foldable: css.class(roundBase, {
+    display: 'none',
+    borderColor: 'border-strong',
+    color: 'fg',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:disabled': { opacity: 0.5 },
+    touch: { display: 'inline-flex', paneCompact: foldedSeat },
+    phoneLayout: foldedSeat,
   }),
   send: css.class(roundBase, {
     backgroundColor: 'fg',
@@ -88,6 +102,8 @@ interface ButtonSpec {
   readonly message: ThreadViewMessage | null
   /** The composer is still reading the files the draft carries: the seat says so and holds the press (`held`). */
   readonly busy?: boolean
+  /** How ⋯ draws this button while the row is too narrow for it. */
+  readonly foldsAs?: { readonly label: string; readonly icon: 'queue' | 'now' } | undefined
 }
 
 /** The form's Send seat: its submit is the click. */
@@ -102,6 +118,8 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
     .attr('aria-busy', spec.busy === true ? 'true' : 'false')
     .attr('data-tip', spec.tip ?? spec.label)
     .attr('aria-description', spec.tip)
+    .attr('data-folds-as', spec.foldsAs?.label)
+    .attr('data-folds-icon', spec.foldsAs?.icon)
     .class(classes(spec.tone, spec.words !== undefined && styles.sendWords, phoneTargets))
     .disabled(spec.disabled)
     .on('click', spec.message === null ? noClick : wrap(spec.message))
@@ -185,9 +203,10 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   const queue: ButtonSpec = {
     id: queues ? 'send' : 'queue',
     label: spoken(queueLabel(model)),
+    foldsAs: queues ? undefined : { label: 'Queue this message', icon: 'queue' },
     busy: preparing,
     icon: iconMasks.queue,
-    tone: queues ? styles.send : styles.alternative,
+    tone: queues ? styles.send : styles.foldable,
     disabled: model.threadId === '',
     message: ThreadViewMessage.SubmittedQueue(),
   }
@@ -215,7 +234,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
     label: spoken(`Steer now (${queues ? (model.modifierHeld ? '⌘/Ctrl+Enter' : 'Alt+Enter') : 'Enter'})`),
     busy: preparing,
     icon: iconMasks.steer,
-    tone: queues ? styles.alternative : styles.send,
+    tone: queues ? styles.foldable : styles.send,
     disabled: noRun,
     message: ThreadViewMessage.SubmittedNow(),
   }
@@ -227,8 +246,11 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
         id: 'steer-now',
         label: spoken('Interrupt and send now (⌘/Ctrl+Enter)'),
         busy: preparing,
+        // Steer sends the same message today, so a folded row's ⋯ offers the pair once, under the name of what it does. A
+        // seat that steers is that press already.
+        foldsAs: queues ? { label: 'Interrupt and send now', icon: 'now' } : undefined,
         icon: iconMasks.now,
-        tone: styles.alternative,
+        tone: styles.foldable,
         disabled: noRun,
         message: ThreadViewMessage.SubmittedNow(),
       },

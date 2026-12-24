@@ -41,7 +41,7 @@ describe('web: the Working card names the tool call it holds', () => {
           ])
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'working-row'), { recursive: true })
           const { open, paths, pageErrors, home } = yield* openSession(script, {
-            devArgs: ['--project', project],
+            devArgs: ['--project', gates],
             artifacts: path.join(project, 'artifacts'),
           })
           for (const args of [

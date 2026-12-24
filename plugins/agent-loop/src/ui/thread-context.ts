@@ -292,6 +292,9 @@ const swatches = {
   messages: css.class(swatchBase, { backgroundColor: 'accent' }),
 }
 
+/** A control folded into ⋯: laid out at the card's start, unseen, so ⋯ can still press it. Per module: the style extractor folds no imported object. */
+const foldedSeat = { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden' } as const
+
 const styles = {
   part: css.class({ display: 'contents' }),
   anchor: css.class({ position: 'relative', display: 'inline-flex' }),
@@ -320,6 +323,7 @@ const styles = {
     gap: 0.5,
     height: '28px',
     paddingLeft: 1,
+    phoneLayout: { paddingInline: 0.75 },
     borderRadius: 'md',
     backgroundColor: 'accent-subtle',
     color: 'accent-ink',
@@ -338,8 +342,10 @@ const styles = {
     color: 'inherit',
     cursor: 'pointer',
     _hover: { backgroundColor: 'accent-subtle' },
+    // A phone's row keeps the mark alone: leaving and approving are in ⋯ (`data-folds-as`), so Send stays in the card.
+    phoneLayout: foldedSeat,
   }),
-  approve: css.class({ gap: 0.5 }),
+  approve: css.class({ gap: 0.5, phoneLayout: foldedSeat }),
   // The kit's portal and positioner: the popover sits in the top layer, so no pane clips it.
   floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
   popover: css.class({
@@ -667,12 +673,16 @@ const ThreadContextNoDeps = ThreadContextDef.make({
             .attr('aria-pressed', 'true')
             .attr('aria-label', 'Leave plan mode')
             .attr('data-tip', 'Leave plan mode')
+            .attr('data-folds-as', 'Leave plan mode')
+            .attr('data-folds-icon', 'close')
             .class(classes(styles.chipClose, phoneTargets))
             .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
         ),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ApprovedPlan() })
           .attr('id', id('plan-approve'))
           .attr('data-tip', 'Approve the plan and build it')
+          .attr('data-folds-as', 'Approve the plan and build it')
+          .attr('data-folds-icon', 'check')
           .class(classes(buttonClasses.ghostSm, styles.approve, phoneTargets))
           .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'Approve'),
         !(model.error === '' || model.open) && h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error),
