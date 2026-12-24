@@ -161,6 +161,7 @@ Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-s
 19. `afk-thread-supervision` — the user is away and one supervisor thread watches the other threads: inventory, answer or relay questions, validate finished work, land through the remote queue.
 20. `megacook` — an open product, UX, design or default-value decision nobody made, or the owner says "megacook" / "cook it": `ask-rephrased`, then `replicate-best`, then a council, in one chain.
 21. `upstream-issue` — a bug, patch or workaround that traces back to a dependency or tool we do not own: duplicate search, minimal standalone repro, the Claude Opus disclosure line, then file and record the URL.
+22. `speed-hunt` — something should get much faster or lighter, or "find optimizations" is delegated: three briefs with a stop rule (one cause everywhere, a trial on real records, the cause of a symptom).
 
 ## Delegation and recovery
 

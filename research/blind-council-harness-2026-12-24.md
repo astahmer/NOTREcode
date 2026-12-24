@@ -1,8 +1,7 @@
 # Blind council: what would make NOTREcode much faster, lighter and better? (2026-12-24)
 
-**No package and no rewrite gives 10x. The reads produced ten ideas worth keeping: three small fixes are written, one
-setting was tried and saves about 60 MB per Claude session, two were measured before any design, and four are work
-items. The measurement changed one of them: the server freezes mostly on reads that miss the disk cache and on its own
+**No package and no rewrite gives 10x. The reads produced ten ideas worth keeping: four are on main, one of
+them saves 53 MB per Claude session, two were measured before any design, and four are work items. The measurement changed one of them: the server freezes mostly on reads that miss the disk cache and on its own
 archive sweeps, not on every SQLite read.**
 
 Snapshot: main `28440b9846f4`, renamed "Harness X", minus plans and agent files. Five seats, all Opus 5.6 through the
@@ -21,18 +20,18 @@ address. E did not review bundle size or test time.
 
 ## Verdicts
 
-| #   | Idea                                                                                 | Verdict                                                                            |
-| --- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| 1   | Claude sessions use the running server for their tools (`mcpGatewayTransport: http`) | Tried, works, and the default since 2026-12-24 (`stdio` turns it off), see below   |
-| 2   | Slow SQLite reads off the server's main thread                                       | Measured. Start with the archive sweeps, not a general read pool                   |
-| 3   | Sidebar counts update only what changed                                              | Measured. Worth doing after 2; the run reads come first, not the unread query      |
-| 4   | Hash the prompt history once per step                                                | Written                                                                            |
-| 5   | Idle terminals are read less often                                                   | Written: 416 log reads in a quiet minute instead of 3,750 (calculated by its test) |
-| 6   | A bad search pattern cannot freeze the server                                        | Written: such a pattern runs in a child process killed after 20 s                  |
-| 7   | One memory budget for agents, language servers and builds                            | Work item `^4yactw59`                                                              |
-| 8   | Safer defaults for many agents                                                       | Work item `^7vwzz5rv`                                                              |
-| 9   | Detect a project's setup and checks                                                  | Work item `^2fqpzjqg`                                                              |
-| 10  | Warn when two active threads edit the same file                                      | Work item `^59qx6ggv`                                                              |
+| #   | Idea                                                                                 | Verdict                                                                          |
+| --- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| 1   | Claude sessions use the running server for their tools (`mcpGatewayTransport: http`) | Tried, works, and the default since 2026-12-24 (`stdio` turns it off), see below |
+| 2   | Slow SQLite reads off the server's main thread                                       | Measured. Start with the archive sweeps, not a general read pool                 |
+| 3   | Sidebar counts update only what changed                                              | Measured, then written twice by two threads; neither was on main at 10:46        |
+| 4   | Hash the prompt history once per step                                                | On main (`bff386625e1`), gain not timed                                          |
+| 5   | Idle terminals are read less often                                                   | On main (`6a89970412a`): 416 log reads in a quiet minute, not 3,750 (calculated) |
+| 6   | A bad search pattern cannot freeze the server                                        | On main (`233dde3d2da`): the pattern runs in a child process killed after 20 s   |
+| 7   | One memory budget for agents, language servers and builds                            | Work item `^4yactw59`                                                            |
+| 8   | Safer defaults for many agents                                                       | Work item `^7vwzz5rv`                                                            |
+| 9   | Detect a project's setup and checks                                                  | Work item `^2fqpzjqg`                                                            |
+| 10  | Warn when two active threads edit the same file                                      | Work item `^59qx6ggv`                                                            |
 
 The work items are in [the open work list](../plans/work/open-work-2026-12-07.md).
 
@@ -78,8 +77,33 @@ Server gone for 69 s, longer than the 45 s a call waits: the call said that it w
 same Claude Code process worked.
 
 A call already running when its server is killed, and a session started with no server up, are covered by
-`plugins/agent-runtimes/test/keeper-mcp.system.test.ts` with a stand-in for Claude Code. Not tested: Codex and OpenCode
-(they keep the helper), other Claude Code versions, macOS.
+`plugins/agent-runtimes/test/keeper-mcp.system.test.ts` with a stand-in for Claude Code. Not tested: other Claude Code versions, macOS.
+
+### The other CLIs
+
+macOS on m1 (16 GB, load 16-40 from other work), codex 0.179.0, OpenCode 2.5.1, Pi 1.10.0, Vibe 3.2.3, bundled CLI of main
+`8c829db36423`, an offline stand-in for the model. Each CLI got its own configuration by hand, with the helper or with the
+address a keeper opens; no product code was changed. Memory is macOS `footprint`, not comparable with the table above.
+
+|          | How it reaches our tools today   | Helper                                             | Over the running server | Can take the address per launch                                                         |
+| -------- | -------------------------------- | -------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------- |
+| Codex    | helper, while a turn runs        | 107 MB a turn                                      | works                   | yes: `-c mcp_servers.notrecode.url`, `bearer_token_env_var`, `http_headers`             |
+| OpenCode | helper, while a turn runs        | 107 MB a turn                                      | works                   | yes: `type: remote` in `OPENCODE_CONFIG_CONTENT`; the keeper must also replace it there |
+| Pi       | only `notre` commands in a shell | none today; 109 MB if we gave it one               | works                   | through `mcp.json` in its own folder; no launch option found                            |
+| Vibe     | only `notre` commands in a shell | none today; it would start one per call, then drop | works                   | through `config.toml` in its own folder; no launch option found                         |
+
+- **This helper is `notre mcp serve`, which carries the tools.** The process that keeps a CLI alive while the server restarts
+  is another one; its rewrite in Blood saves its own 50 MB or so, on top.
+- **The saving lasts while a turn runs.** These CLIs end with their turn, so nothing is saved between turns, unlike a warm
+  Claude Code session.
+- **Server killed, call made in the gap, server back on its port:** over the running server the call waited and worked for
+  all four (one run each). In the same run, with a helper, Codex and OpenCode started without any of our tools: the helper
+  was not ready when the first request left. Pi and Vibe worked.
+- **An address nobody uses.** Real turns through the server with the default setting: Codex and OpenCode still start the
+  helper, and their keeper opens the address anyway (51 MB against 45 MB, one pair each).
+  `plugins/agent-runtimes/src/process.ts` passes it whatever the CLI.
+- Not tested: a write waiting while the server is down, an outage longer than 45 s, a session started with no server up,
+  Pi in a read-only thread, Linux.
 
 ## 2 and 3. A large database
 
@@ -108,3 +132,27 @@ smaller pieces with a pause; then keep the run part of the counts and update it 
 before considering a general read pool.
 
 Limits: the sweeps had a full backlog to work through, more than an installation that has swept every day; one run per row, a busy host, made-up data whose rows are more regular than real ones, and the inbox nearly empty.
+
+## A second round?
+
+Yes, on what no seat covered: the size of the web page and the CLI bundle, the time of tests and landings, and the first day
+of a new user. With different models, and only after 2, 3 and 7 to 10 have an owner, or it finds them again. How:
+[blind-council](../packs/notrecode-skills/skills/blind-council/SKILL.md), "A second round".
+
+## Which task shapes paid, 17 to 24 December 2026
+
+2,827 commits on main, 614 threads with usage, about $16,100 at list price (an estimate, not what subscriptions cost).
+283 commits are titled `perf`; 68 of them state a before and an after (counted by a text search, so roughly).
+
+| Shape                                     | Threads and list price             | Measured result                                                                         |
+| ----------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------- |
+| One cause, fixed everywhere               | 7 threads, $840                    | single test files 2 to 28 times faster (12.0 to 2.0 s, 29.2 to 9.3 s, 2.8 to 0.1 s)     |
+| Trial on real records, then build or drop | 5 threads, $1,090                  | first red of a landing 77 to 2 s (calculated); several designs dropped before any code  |
+| Cause of a symptom                        | 3 threads, $380                    | a streamed word 57-66 to 13-18 ms; trace writes 51 to about 3 GB an hour                |
+| Blind read, then check each claim         | 1 thread, $39 with its later tasks | 53 MB per Claude session, calls survive a killed server; two causes of slow reads found |
+| Browser tests moved to plain ones         | 3 threads, $580                    | over 20 commits landed; no total before and after, so the gain is unknown               |
+| Study with no limit: split the web server | 1 thread, $370                     | one row: keep it as it is                                                               |
+| Finish a plan to 100 %                    | 4 threads, $450                    | plans closed; no speed number to compare                                                |
+
+The seats of the blind read are not in its price. The first three are now the briefs of
+[speed-hunt](../packs/notrecode-skills/skills/speed-hunt/SKILL.md); the blind read has a new section; the rest got no skill.

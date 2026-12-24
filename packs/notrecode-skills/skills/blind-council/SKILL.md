@@ -110,6 +110,21 @@ done
 4. Write `research/blind-council-<date>.md` (indexed): question × seat scores with confidence, failed seats,
    what verification confirmed and discarded, where each question was folded.
 
+## 4. A second round
+
+The read of 23 December 2026 (five seats, "what would make this much faster, lighter, better") gave ten ideas that held
+up. By the next day four were on main and one of them saves 53 MB per Claude session; the rest were measured or became
+work items. Its larger claims (a rewrite in Go or Rust, batched inserts) did not hold up. So a round is worth it when:
+
+1. The confirmed ideas of the last round have landed or have a work item. Otherwise it finds them again.
+2. It asks what no seat covered. Give each seat its own area and send the same prompt to two seats only to see how much
+   they agree.
+3. The seats are different models. Five seats of one model agree with each other, which proves little.
+4. Each prompt ends with: "For each idea: the file, what it costs today, how you know, and the smallest experiment that
+   would prove you wrong." Ideas with an experiment were checked fastest.
+5. The person who checks the claims searches the unlanded branches before anyone writes a fix, and names one owner per
+   idea.
+
 ## Red flags
 
 1. A prompt that mentions notrecode, a plan or the answer you hope for.
