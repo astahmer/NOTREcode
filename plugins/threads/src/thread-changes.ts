@@ -2,10 +2,14 @@ import { Effect, Stream, SubscriptionRef } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import type { Thread } from './contracts.ts'
 
+/** What a change took the thread out of: the threads without a folder (it was given one), or the store (a purge). */
+export type ThreadLeft = 'no-folder' | 'store'
+
 /** One change to the thread collection, at the revision it moved the history to. */
 export interface ThreadChange {
   readonly revision: number
   readonly thread: Thread
+  readonly left?: ThreadLeft | undefined
 }
 
 /** Where a `since` cursor lands: after a kept revision, or out of the kept history (another generation, or too old). */
@@ -21,7 +25,7 @@ export interface ThreadChanges {
   readonly head: Effect.Effect<number>
   /** Every revision as it is reached. */
   readonly heads: Stream.Stream<number>
-  readonly record: (thread: Thread) => Effect.Effect<void>
+  readonly record: (change: Omit<ThreadChange, 'revision'>) => Effect.Effect<void>
   /** The history lost changes (the bus dropped some): every cursor handed out so far answers `Gone`. */
   readonly reset: Effect.Effect<void>
   /** The kept changes after `revision`, oldest first; `undefined` when some of them were dropped. */
@@ -47,9 +51,9 @@ const make = Effect.fn('thread changes make')(function* (options: { readonly ret
       if (revision < floorOf(current) || revision > current) return undefined
       return kept.slice(kept.length - (current - revision))
     })
-  const record = (thread: Thread) =>
+  const record = (change: Omit<ThreadChange, 'revision'>) =>
     SubscriptionRef.update(head, current => {
-      kept.push({ revision: current + 1, thread })
+      kept.push({ ...change, revision: current + 1 })
       if (kept.length > options.retained) kept.shift()
       return current + 1
     })

@@ -447,9 +447,12 @@ const resumeCursor = Schema.optionalKey(Schema.String)
 export const ThreadsEvent = Schema.Union([
   Schema.TaggedStruct('Snapshot', { threads: Schema.Array(Thread), cursor: revisionCursor, resumeCursor }),
   Schema.TaggedStruct('Upserted', { thread: Thread, cursor: revisionCursor, resumeCursor }),
-  /** The thread left the watched set (archived while `includeArchived` is false). */
+  /** The thread left the watched set: archived while `includeArchived` is false, given a folder while `project` is `''`, or purged. */
   Schema.TaggedStruct('Removed', { thread: Schema.String, cursor: revisionCursor, resumeCursor }),
-  /** `since` is older than the history the server keeps: what the client holds is stale, and a fresh `Snapshot` follows. */
+  /**
+   * What the client holds is stale, and a fresh `Snapshot` follows: `since` is older than the history the server keeps, or
+   * the caller may now read threads the changes never told them about.
+   */
   Schema.TaggedStruct('Gone', {}),
   /** Changes outside the watched set moved the history on: the cursor to resume from, so a quiet scope never falls out of it. */
   Schema.TaggedStruct('Bookmark', { cursor: Schema.String, resumeCursor }),

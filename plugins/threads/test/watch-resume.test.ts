@@ -3,7 +3,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Stream } from 'effect'
-import { type ThreadsEvent, threadsArchive, threadsList, threadsWatch } from '../src/contracts.ts'
+import { type ThreadsEvent, threadsArchive, threadsList, threadsPurge, threadsSetProject, threadsWatch } from '../src/contracts.ts'
 import { makeThreadsPlugin } from '../src/index.ts'
 import { alice, createThread, database } from './harness.ts'
 
@@ -146,6 +146,39 @@ describe('threads.watch resume', () => {
       // The page cursor is read before its rows: a change the bus had not delivered yet may come again, never a snapshot.
       assert.strictEqual(seen.at(-1), 'after')
       assert.isTrue(seen.every(title => ['t1', 't2', 'after'].includes(title)))
+    }).pipe(Effect.scoped, withInvocation(alice), Effect.provide(database)),
+  )
+
+  // Planted fault: compare the folder '' with the thread's own, and the watch of threads without a folder hears nothing.
+  it.live('a watch of the threads without a folder gets a new one, and loses it once it has a folder', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ watchHistory: 16 })])
+      const pull = yield* watch(kernel, { project: '' })
+      yield* take(pull, 1)
+      const made = yield* createThread(kernel, { title: 'loose' })
+      yield* kernel.invoke(threadsSetProject, { thread: made.id, project: '/work/app' }).pipe(withInvocation(alice))
+      const events = yield* take(pull, 2)
+      assert.deepStrictEqual(
+        events.map(event => (event._tag === 'Upserted' ? event.thread.title : event._tag === 'Removed' ? `-${event.thread}` : event._tag)),
+        ['loose', `-${made.id}`],
+      )
+    }).pipe(Effect.scoped, withInvocation(alice), Effect.provide(database)),
+  )
+
+  // Planted fault: publish a purge as any other change. The archived thread is then still a row of this watch.
+  it.live('a purged thread leaves a watch that includes the archived ones', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ watchHistory: 16 })])
+      const made = yield* createThread(kernel, { title: 'old' })
+      yield* kernel.invoke(threadsArchive, { thread: made.id }).pipe(withInvocation(alice))
+      const page = yield* kernel.invoke(threadsList, { includeArchived: true }).pipe(withInvocation(alice))
+      const pull = yield* watch(kernel, { includeArchived: true, since: page.since ?? '' })
+      yield* kernel.invoke(threadsPurge, { threads: [made.id], confirm: true }).pipe(withInvocation(alice))
+      const seen: Array<ThreadsEvent> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- reads the stream in order
+      while (!seen.some(event => event._tag === 'Removed')) seen.push(...(yield* pull))
+      const last = seen.at(-1)
+      assert.strictEqual(last?._tag === 'Removed' ? last.thread : last?._tag, made.id)
     }).pipe(Effect.scoped, withInvocation(alice), Effect.provide(database)),
   )
 })
