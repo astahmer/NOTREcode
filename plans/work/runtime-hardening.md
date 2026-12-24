@@ -295,3 +295,6 @@ every line is applied again as before, each message still posted once.
   - Before, 11 of 13 turns taken over at the 20:53 restart needed over 9 minutes. On a copy of such a session (24 MB, 969 old calls), the first new message came after 2.9 s instead of 67.7 s.
   - Handled again even so: approvals and questions, whose answer reaches the CLI only after it is stored.
 - [x] A question answered after a restart closes its row in the thread ^q7hn4vdt
+- [x] A server that stalls and wakes up after another one took its turn leaves nothing in that turn: no doubled line, no wrong end, no question shown as withdrawn while it is open ^s8kf3wqn
+  - The store refuses run writes made under an older claim and keeps one message and one usage row per line of the session; the CLI's keeper listens to the newest server only. Two holes were left (mail d725caea): the question's row in the thread, and the question itself, which the server that lost the turn withdrew while the next one waited on it.
+- [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt

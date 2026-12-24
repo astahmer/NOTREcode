@@ -767,6 +767,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               const answered = yield* Deferred.poll(answer)
               if (Option.isSome(answered)) return yield* answered.value
               yield* Fiber.interrupt(asking)
+              // The CLI is not gone but read by the server that took this turn, and that one waits for the same question.
+              if (yield* scope.takenOver) return blank
               const open = yield* kernel.invoke(questionsList, { threadId: input.threadId }).pipe(
                 withInvocation(as),
                 Effect.orElseSucceed(() => []),

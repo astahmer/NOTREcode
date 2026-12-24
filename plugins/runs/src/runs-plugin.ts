@@ -1010,11 +1010,16 @@ const makeEngine = (options: {
               yield* Effect.forkScoped(
                 settledElsewhere.pipe(
                   Effect.flatMap(answered =>
-                    journal.recordSignal({
-                      runId,
-                      signalId: `answer:${key}:${view().approvalRequests}`,
-                      kind: answered.rejected === undefined ? 'approve' : 'reject',
-                      payload: { key, by: answered.by, reason: answered.rejected ?? 'answered' },
+                    Effect.gen(function* () {
+                      // What asked is gone for this drive only: the one that goes on with the run holds the same wait, and an
+                      // answer to it can still arrive (2026-12-24: a server that woke up late withdrew the open question).
+                      if (answered.rejected !== undefined && (options.drivers.handingOver || (yield* takenOver))) return
+                      yield* journal.recordSignal({
+                        runId,
+                        signalId: `answer:${key}:${view().approvalRequests}`,
+                        kind: answered.rejected === undefined ? 'approve' : 'reject',
+                        payload: { key, by: answered.by, reason: answered.rejected ?? 'answered' },
+                      })
                     }),
                   ),
                   Effect.catchCause(cause => Effect.logWarning(`run ${runId} could not record the answer given elsewhere for ${key}`, cause)),

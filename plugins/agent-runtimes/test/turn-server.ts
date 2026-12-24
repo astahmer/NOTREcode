@@ -10,6 +10,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsStart } from '@notrecode/runs'
+import { runsDrive } from '@notrecode/runs/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Console, Deferred, Effect, Schema, Stdio, Stream } from 'effect'
 import { session } from './harness.ts'
@@ -38,8 +39,8 @@ export const TurnServerOptions = Schema.Struct({
 
 /**
  * `ask` starts a turn for the thread: `holdAt: start` stops before the first `runs.start` until `go`, `holdAt: drive` once
- * the turn is in the journal and before it is driven, for good. `holdPost` stops it for good `before` or `after` it stores
- * the message whose parts contain `text`.
+ * the turn is in the journal and before it is driven, for good. `holdPost` stops it `before` or `after` it stores the
+ * message whose parts contain `text`, until `go`: it then goes on as a server that was stalled.
  */
 export const TurnServerCommand = Schema.Union([
   Schema.TaggedStruct('ask', {
@@ -51,10 +52,10 @@ export const TurnServerCommand = Schema.Union([
   Schema.TaggedStruct('go', {}),
 ])
 
-/** What it prints: `ready` once it serves, `held` when a hold is reached, `answer` when the turn it asked for answered. */
+/** What it prints: `ready` once it serves, `held` when a hold is reached, `left` when it drives a turn no more, `answer` when the turn it asked for answered. */
 export const TurnServerEvent = Schema.Struct({
   turnServer: Schema.Literal(true),
-  type: Schema.Literals(['ready', 'held', 'answer']),
+  type: Schema.Literals(['ready', 'held', 'left', 'answer']),
   runId: Schema.optionalKey(Schema.String),
   started: Schema.optionalKey(Schema.Boolean),
 })
@@ -96,11 +97,17 @@ const serve = Effect.gen(function* () {
           Effect.gen(function* () {
             const held = holdPost !== undefined && JSON.stringify(input.parts).includes(holdPost.text) ? holdPost.at : undefined
             if (held === undefined) return yield* next(input)
-            if (held === 'after') yield* next(input)
+            holdPost = undefined
+            const stored = held === 'after' ? yield* next(input) : undefined
             yield* emit({ type: 'held' })
+            yield* Deferred.await(go)
 
-            return yield* Effect.never
+            return stored ?? (yield* next(input))
           }),
+      }),
+      contribute(runsDrive).around({
+        name: 'left',
+        wrap: next => input => next(input).pipe(Effect.ensuring(emit({ type: 'left', runId: input.runId }))),
       }),
     ]),
   })

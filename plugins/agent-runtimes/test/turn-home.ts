@@ -95,6 +95,9 @@ export const turnHome = Effect.gen(function* () {
   }
 })
 
+/** They carry no message: a refused send means the process is gone. */
+const signal = (pid: number, name: 'SIGSTOP' | 'SIGCONT') => Effect.ignore(Effect.try(() => process.kill(pid, name)))
+
 const serverEvent = Schema.decodeUnknownOption(Schema.fromJsonString(TurnServerEvent))
 
 /** Another server of the home, in a process of its own (`turn-server.ts`), ready to take commands. */
@@ -125,6 +128,9 @@ export const serverProcess = (options: typeof TurnServerOptions.Type) =>
     return {
       next,
       tell: (command: typeof TurnServerCommand.Type) => Queue.offer(commands, `${JSON.stringify(command)}\n`),
+      /** SIGSTOP and SIGCONT: a server that stalls, and wakes up later as if no time had passed. */
+      freeze: signal(handle.pid, 'SIGSTOP'),
+      thaw: signal(handle.pid, 'SIGCONT'),
       /** SIGKILL: no finalizer runs, so what it held stays held. */
       kill: Effect.andThen(handle.kill({ killSignal: 'SIGKILL' }), Effect.ignore(handle.exitCode)),
     }

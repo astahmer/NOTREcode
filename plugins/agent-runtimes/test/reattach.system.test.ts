@@ -8,7 +8,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsWatch } from '@notrecode/runs'
-import { RunStates } from '@notrecode/runs/contracts'
+import { RunStates, runsLease } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { firstBootInSetup, messagesOf, partsOf, session } from './harness.ts'
@@ -128,6 +128,43 @@ const interrupted = (options: { readonly hold: HoldPost | null; readonly answere
     )
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
+/** Waits until this server drives the turn the other one began: its claim lapsed. */
+const takenFrom = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const [run] = yield* turnsOf(threadId)
+    yield* eventually('this server took the turn', kernel.invoke(runsLease, { runId: run?.runId ?? '' }), lease => lease.epoch > 1 && lease.owner !== null)
+  })
+
+/** The first server loses its claim on the turn while it still runs, and goes on later: what it then does is `wakes`. */
+const outlived = (options: {
+  readonly runs: { readonly lease: number; readonly heartbeat: number; readonly timerPollInterval: number }
+  readonly hold: HoldPost | null
+  /** `wakes` already waited for it to leave the turn. */
+  readonly leavesEarly?: boolean
+  readonly wakes: (at: { readonly threadId: string; readonly first: Effect.Success<ReturnType<typeof serverProcess>> }) => Effect.Effect<void, unknown, Kernel>
+}) =>
+  Effect.gen(function* () {
+    const whole = yield* uninterrupted
+    const home = yield* turnHome
+    yield* session(
+      { ...home.options, runs: shortLease },
+      Effect.gen(function* () {
+        const threadId = yield* threadSaying('take STEPS')
+        const first = yield* serverProcess({ ...home.dirs, runs: options.runs })
+        yield* first.tell({ _tag: 'ask', threadId, wait: false, ...(options.hold === null ? {} : { holdPost: options.hold }) })
+        if (options.hold === null) yield* openQuestion(threadId)
+        else yield* first.next('held')
+        yield* options.wakes({ threadId, first })
+        yield* home.answerLate
+        yield* finished(threadId)
+        if (options.leavesEarly !== true) yield* first.next('left')
+        assert.deepStrictEqual(yield* leftBy(threadId), whole)
+        assert.lengthOf(yield* home.read, 1, 'the CLI read the message once')
+      }).pipe(Effect.scoped),
+    )
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
 /** How many times the server that takes over asks the store for one message or sends one, before its first new message. */
 const callsBeforeNew = (old: number) =>
   Effect.gen(function* () {
@@ -183,6 +220,55 @@ describe('a turn whose server is killed leaves what one server would have left',
   it.live('while a subagent runs', () => interrupted({ hold: { text: 'words beside the helper', at: 'after' }, answered: false }), 90_000)
   it.live('with its question open', () => interrupted({ hold: null, answered: false }), 90_000)
   it.live('after its question was answered', () => interrupted({ hold: { text: 'words after the answer', at: 'after' }, answered: true }), 90_000)
+})
+
+// 2026-12-24 21:54: a server that stalled at the switch still drove five turns 6.6 s after the next one had taken them.
+describe('a server that wakes up after another one took its turn leaves nothing in it', () => {
+  it.live(
+    'about to store a message, and long unaware that its claim is gone',
+    () =>
+      outlived({
+        runs: { ...shortLease, heartbeat: 60_000 },
+        hold: { text: 'first words', at: 'before' },
+        wakes: ({ threadId, first }) =>
+          Effect.gen(function* () {
+            yield* takenFrom(threadId)
+            yield* openQuestion(threadId)
+            yield* first.tell({ _tag: 'go' })
+            yield* answer(threadId)
+          }),
+      }),
+    90_000,
+  )
+  it.live(
+    'waiting on its question, and long unaware that its claim is gone',
+    () =>
+      outlived({
+        runs: { ...shortLease, heartbeat: 60_000 },
+        hold: null,
+        // It hears the answer too, and leaves when the session is over.
+        wakes: ({ threadId }) => Effect.andThen(takenFrom(threadId), answer(threadId)),
+      }),
+    90_000,
+  )
+  it.live(
+    'frozen while its question was open',
+    () =>
+      outlived({
+        runs: shortLease,
+        hold: null,
+        leavesEarly: true,
+        wakes: ({ threadId, first }) =>
+          Effect.gen(function* () {
+            yield* first.freeze
+            yield* takenFrom(threadId)
+            yield* first.thaw
+            yield* first.next('left')
+            yield* answer(threadId)
+          }),
+      }),
+    90_000,
+  )
 })
 
 describe('a turn taken over by another server', () => {

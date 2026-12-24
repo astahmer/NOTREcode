@@ -5,8 +5,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Clock, Deferred, Effect, Fiber, Layer, Option, Schema } from 'effect'
-import { activity, runKind, RunScope } from '../src/authoring.ts'
-import { runsCancel, runsGet, runsPlugin, runsRecover, runsStart } from '../src/index.ts'
+import { activity, awaitApproval, runKind, RunScope } from '../src/authoring.ts'
+import { runsApprove, runsCancel, runsGet, runsPlugin, runsRecover, runsStart } from '../src/index.ts'
 import { clockAhead, platform, scratch } from './fixtures.ts'
 
 const Empty = Schema.Struct({})
@@ -41,6 +41,39 @@ const processOn = (db: string, options: { readonly hangs: boolean }) =>
     const kernel = yield* makeKernel([runsPlugin({ heartbeat: 50 }), plugin]).pipe(Effect.provideContext(services))
 
     return { kernel, reached: Deferred.await(reached), cut: Deferred.await(cut) }
+  })
+
+/** One process whose body asks a live approval, as a CLI turn does for a question, until what asked is `gone` for it. */
+const askingOn = (db: string, heartbeat: number) =>
+  Effect.gen(function* () {
+    const waits = yield* Deferred.make<void>()
+    const gone = yield* Deferred.make<void>()
+    const plugin = definePlugin({
+      id: 'fixture-asks',
+      version: '1.0.0',
+      setup: Effect.succeed(
+        runKind({
+          kind: 'fixture.asks',
+          description: 'Asks one live approval and answers with the decision.',
+          input: Empty,
+          output: Schema.Struct({ decision: Schema.String }),
+          run: () =>
+            awaitApproval('which one?', {
+              key: 'question',
+              request: { tool: 'Question', input: {}, cwd: '/work/app', agent: 'claude-code' },
+              live: true,
+              settledElsewhere: Deferred.succeed(waits, undefined).pipe(
+                Effect.andThen(Deferred.await(gone)),
+                Effect.as({ by: 'agent-runtimes', rejected: 'the CLI that asked ended' }),
+              ),
+            }).pipe(Effect.map(decision => ({ decision: decision._tag }))),
+        }),
+      ),
+    })
+    const services = yield* Layer.build(SqlitePlatform.node({ filename: db }))
+    const kernel = yield* makeKernel([runsPlugin({ heartbeat }), plugin]).pipe(Effect.provideContext(services))
+
+    return { kernel, waits: Deferred.await(waits), leave: Deferred.succeed(gone, undefined) }
   })
 
 /**
@@ -83,6 +116,27 @@ describe('a drive whose run another process took', () => {
       const ended = yield* Fiber.join(driving).pipe(Effect.timeoutOption('5 seconds'))
       assert.isTrue(Option.isSome(ended), 'the superseded drive went on after another process stopped its run')
       assert.isFalse(yield* first.cut, 'a stopped run is not taken over: its body stops what it started')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('leaves the question it asked to the drive that goes on with it', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      // Its heartbeat comes too late to tell it that its claim is gone, as for a server that was stalled.
+      const first = yield* askingOn(db, 60_000)
+      yield* Effect.forkChild(first.kernel.invoke(runsStart, { kind: 'fixture.asks', input: {}, runId: 'asked' }))
+      yield* first.waits
+
+      const second = yield* askingOn(db, 50)
+      const ahead = yield* clockAhead(60_000)
+      const recovering = yield* Effect.forkChild(second.kernel.invoke(runsRecover, {}).pipe(Effect.provideService(Clock.Clock, ahead)))
+      yield* second.waits
+      yield* first.leave
+      const read = second.kernel.invoke(runsGet, { runId: 'asked' })
+      yield* Effect.forEach(Array.from({ length: 50 }), () => read, { discard: true })
+      yield* second.kernel.invoke(runsApprove, { runId: 'asked' }).pipe(withInvocation(human('alice')))
+      yield* Fiber.join(recovering)
+      assert.deepStrictEqual((yield* read).output, { decision: 'Approved' }, 'the first drive answered for the second')
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
