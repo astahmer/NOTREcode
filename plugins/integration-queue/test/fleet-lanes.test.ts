@@ -28,7 +28,7 @@ const fixture = (answers: {
   files?: Record<string, string>
   landers?: ReadonlyArray<string>
   landed?: string
-  /** A real clone; the merges on top of a batch then run there. */
+  /** A real clone; the merges on top of a batch and the ancestry of its lines then run there. */
   clone?: string
 }) =>
   Effect.gen(function* () {
@@ -41,13 +41,15 @@ const fixture = (answers: {
     yield* fs.writeFileString(path.join(directory, 'probe', 'host-a.env'), `LANDER_CLONE=${answers.clone ?? '/clone'}\n`)
     yield* fs.writeFileString(path.join(directory, 'probe', 'local'), '1|ok\n')
     const asked: Array<string> = []
+    const commands: Array<string> = []
     const lanes = yield* makeLandingLanes({
       directory,
       landers: answers.landers ?? ['host-a'],
       settings,
       transport: {
         run: (host, command) => {
-          if (answers.clone !== undefined && command.includes('merge-tree'))
+          commands.push(command)
+          if (answers.clone !== undefined && /merge-tree|for-each-ref/u.test(command))
             return captureProcess({ command: 'sh', args: ['-c', command], timeout: '30 seconds', maxBytes: 4096 }).pipe(
               Effect.map(ran => Option.some(ran.stdout)),
               Effect.orDie,
@@ -56,8 +58,13 @@ const fixture = (answers: {
 
           return Effect.sync(() => {
             asked.push(host)
-            if (command.includes('merge-base'))
-              return Option.some((answers.related ?? []).some(pair => pair.split(' ').every(b => command.includes(`origin/'${b}'`))) ? 'related' : '')
+            if (command.includes('for-each-ref'))
+              return Option.some(
+                (answers.related ?? [])
+                  .filter(pair => pair.split(' ').every(b => command.includes(`origin/${b}'`)))
+                  .join('\n')
+                  .replaceAll(' ', '\n'),
+              )
             if (command.includes('for b in')) return Option.some(answers.full ?? '')
             if (command.includes('merge-tree')) return Option.some(answers.landed ?? '')
             const branch = /origin\/main\.\.\.origin\/'([^']+)'/u.exec(command)?.[1] ?? ''
@@ -68,7 +75,7 @@ const fixture = (answers: {
     })
     const write = (file: string, text: string) => fs.writeFileString(path.join(directory, file), text)
 
-    return { lanes, write, asked, directory, path }
+    return { lanes, write, asked, commands, directory, path }
   })
 
 const run = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
@@ -183,8 +190,8 @@ describe('fleet lanes', () => {
         maxBytes: 4096,
       }).pipe(Effect.flatMap(ran => (ran.exitCode === 0 ? Effect.void : Effect.die(new Error(ran.stderr)))))
     const list = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
-    const commit = Effect.fnUntraced(function* (branch: string, file: string, text: string) {
-      if (branch !== 'main') yield* git('checkout', '-q', '-B', branch, 'refs/remotes/origin/main')
+    const commit = Effect.fnUntraced(function* (branch: string, file: string, text: string, parent = 'main') {
+      if (branch !== 'main') yield* git('checkout', '-q', '-B', branch, `refs/remotes/origin/${parent}`)
       yield* fs.writeFileString(path.join(clone, file), text)
       yield* git('add', '.')
       yield* git('commit', '-qm', branch)
@@ -198,11 +205,12 @@ describe('fleet lanes', () => {
     yield* commit('fits', 'list.md', edited('nine', 'fits'))
     yield* commit('fits-too', 'list.md', edited('five', 'fits'))
     yield* commit('free', 'free.md', 'free\n')
-    const { lanes, asked } = yield* fixture({ clone, files: { clash: 'list.md', fits: 'list.md', 'fits-too': 'list.md', free: 'free.md' } })
+    yield* commit('stacked', 'stacked.md', 'stacked\n', 'under')
+    const { lanes, write, commands } = yield* fixture({ clone, files: { clash: 'list.md', fits: 'list.md', 'fits-too': 'list.md', free: 'free.md' } })
     const next = (queued: ReadonlyArray<string>, onTopOf?: ReadonlyArray<string>) =>
       lanes.next({ queued, lander: none, exclude: none, excludeFiles: Option.some(['list.md']), onTopOf, filesHost: Option.some('host-a') })
 
-    return { next, asked }
+    return { next, lanes, write, commands }
   })
 
   it.live('a lane that gates on top of the running batch takes one line that shares files with it and merges with it', () =>
@@ -215,6 +223,27 @@ describe('fleet lanes', () => {
         assert.strictEqual(yield* next(['1:clash'], ['fits', 'under']), 'selected\nclash clash under\n', 'it must merge with every line of the batch')
         assert.strictEqual(yield* next(['1:fits']), '', 'on main it waits as before')
         assert.strictEqual(yield* next(['1:fits'], ['gone']), '', 'a branch the clone does not have')
+      }),
+    ),
+  )
+
+  it.live('asks once per round which queued lines are an ancestor or a descendant of a running one, however many wait', () =>
+    run(
+      Effect.gen(function* () {
+        const { lanes, write, commands } = yield* shared
+        const round = (queued: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            commands.length = 0
+            const text = yield* lanes.next({ queued, lander: none, exclude: none, filesHost: none })
+
+            return { text, asked: commands.filter(command => /merge-base|for-each-ref/u.test(command)).length }
+          })
+        const waiting = ['1:stacked', '2:free', '3:gone', '4:fits', '5:under']
+        assert.deepStrictEqual(yield* round(waiting), { text: 'selected\n1:stacked\n2:free\n3:gone\n4:fits\n5:under\n', asked: 0 }, 'nothing runs')
+        yield* write('lane1', 'host-a\t100\t5:under 6:clash\n')
+        assert.deepStrictEqual(yield* round(waiting), { text: 'selected\n2:free\n3:gone\n4:fits\n', asked: 1 }, 'a line on top of a running one')
+        yield* write('lane1', 'host-a\t100\t1:stacked 7:missing\n')
+        assert.deepStrictEqual(yield* round(waiting), { text: 'selected\n2:free\n3:gone\n4:fits\n', asked: 1 }, 'a line a running one is on top of')
       }),
     ),
   )

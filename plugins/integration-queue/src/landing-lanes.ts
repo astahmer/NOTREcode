@@ -209,16 +209,22 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     return Option.some(answer.value)
   })
 
-  /** `related_branch`: one branch is an ancestor of the other in that lander's clone. */
-  const related = Effect.fnUntraced(function* (host: string, a: string, b: string) {
+  /**
+   * `related_branch`: those of `branches` that are an ancestor or a descendant of a running line in that lander's clone,
+   * asked in one command: the lanes compose every few seconds, and one ssh per pair of lines keeps the queue's host
+   * busy starting processes. A branch the clone lacks is related to nothing.
+   */
+  const related = Effect.fn('landing lanes related')(function* (host: string, branches: ReadonlyArray<string>, busy: ReadonlyArray<string>) {
+    if (Array.isReadonlyArrayEmpty(branches) || Array.isReadonlyArrayEmpty(busy)) return new Set<string>()
     const dir = yield* clone(host)
-    if (Option.isNone(dir)) return false
+    if (Option.isNone(dir)) return new Set<string>()
+    const refs = (names: ReadonlyArray<string>) => names.map(name => quoted(`refs/remotes/origin/${name}`)).join(' ')
     const answer = yield* input.transport.run(
       host,
-      `cd ${quoted(dir.value)} && { git merge-base --is-ancestor origin/${quoted(a)} origin/${quoted(b)} 2>/dev/null || git merge-base --is-ancestor origin/${quoted(b)} origin/${quoted(a)} 2>/dev/null; } && echo related`,
+      `cd ${quoted(dir.value)} && for a in ${refs(busy)}; do for how in --merged --contains; do git for-each-ref --format='%(refname:strip=3)' "$how=$a" ${refs(branches)} 2>/dev/null; done; done; true`,
     )
 
-    return Option.exists(answer, text => text.trim() === 'related')
+    return new Set(Option.match(answer, { onNone: () => Array.empty<string>(), onSome: text => text.split('\n') }).filter(name => branches.includes(name)))
   })
 
   /**
@@ -322,21 +328,24 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     const named = Option.orElse(options.excludeFiles ?? Option.none(), () => listed)
     const excluded = Option.isSome(named) ? new Set(Array.filter(named.value, line => line !== '')) : undefined
     const busy = Option.isSome(readHost) ? yield* running() : []
+    const scanned = options.queued.slice(0, settings.scan).map(line => line.slice(line.indexOf(':') + 1))
+    const besideRunning = Option.isSome(readHost)
+      ? yield* related(
+          readHost.value,
+          scanned.filter(branch => !busy.includes(branch)),
+          busy,
+        )
+      : new Set<string>()
     let picked: Array<string> = []
     const sharing: Array<string> = []
     let clashes = ''
     let seen = 0
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- FIFO: the scan stops at the batch size, so later lines are never asked about
-    scan: for (const line of options.queued) {
+    for (const line of options.queued) {
       const branch = line.slice(line.indexOf(':') + 1)
       seen++
       if (seen > settings.scan) break
-      if (Option.isSome(readHost)) {
-        for (const other of busy) {
-          if (other === branch) continue scan
-          if (yield* related(readHost.value, branch, other)) continue scan
-        }
-      }
+      if (busy.includes(branch) || besideRunning.has(branch)) continue
       if (excluded !== undefined) {
         if (Option.isNone(options.filesHost)) break
         const files = yield* lineFiles(options.filesHost.value, branch)
