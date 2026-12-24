@@ -7,10 +7,18 @@ import type { TurnChild } from '../contracts.ts'
  */
 const shortModel = (model: string): string => model.slice(model.lastIndexOf('/') + 1)
 
-/** How long a subagent has run, or ran: to `now` while it runs, to its end once settled. */
-const elapsed = (row: Pick<TurnChild, 'startedAt' | 'finishedAt'>, now: number): string => {
-  const to = row.finishedAt ?? now
-  return to - row.startedAt < 1_000 ? '<1s' : TextKit.elapsed({ since: 0, now: to - row.startedAt })
+type Times = Pick<TurnChild, 'startedAt' | 'finishedAt' | 'stateSince'>
+
+/** Since when a live subagent works, or waits. */
+const since = (row: Times): number => row.stateSince ?? row.startedAt
+
+/**
+ * The time at a row's right edge (owner 2026-12-24: "36h 57m" beside a turn minutes old read as stuck): how long a live
+ * subagent has worked, or waited, and how long a settled one took in all.
+ */
+const elapsed = (row: Times, now: number): string => {
+  const took = row.finishedAt === null ? now - since(row) : row.finishedAt - row.startedAt
+  return took < 1_000 ? '<1s' : TextKit.elapsed({ since: 0, now: took })
 }
 
 /**
@@ -21,6 +29,7 @@ const panelOf = (row: Pick<TurnChild, 'threadId'>) => (row.threadId === null ? n
 
 export class SubagentLabels {
   static readonly shortModel = shortModel
+  static readonly since = since
   static readonly elapsed = elapsed
   static readonly panelOf = panelOf
 }

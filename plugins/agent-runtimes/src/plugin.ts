@@ -71,7 +71,7 @@ import { threadRoute } from './thread-route.ts'
 import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
 import { UnreadNotice } from './unread-notice.ts'
 import { UnreadRetry, unreadRetryDefaultMs } from './unread-retry.ts'
-import { type BackgroundReport, backgroundEventOf, backgroundRunIdOf, runKindsDomain } from './contributions/run-kinds.ts'
+import { type BackgroundReport, BackgroundRuns, runKindsDomain } from './contributions/run-kinds.ts'
 import { resumeAfterLoss, runsControlDomain } from './contributions/runs-control.ts'
 import type { ContributionDomain, RuntimeSources } from './contributions/sources.ts'
 import { steeringDomain } from './contributions/steering.ts'
@@ -107,6 +107,8 @@ const PendingWake = Schema.Struct({
   keeperId: Schema.String,
   after: Schema.Int,
   taskIds: Schema.Array(Schema.String),
+  /** What those tasks are; absent on a wake left by a build that kept no names. */
+  names: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
    * The process watching it: while that one lives, no other re-arms it. A `notre mcp serve` boot that re-armed the
    * server's wake drove it with none of the server's live turns in view, beside one, and died with it (thread 77c9093f).
@@ -480,7 +482,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
           // Started before the turn settles, so a delegation report of that turn sees the work still running.
-          const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length }
+          const work = { threadId: wake.turn.threadId, keeperId: wake.keeperId, after: wake.after, tasks: wake.taskIds.length, names: wake.names ?? [] }
           // A refused start means this process starts no run now (a handed-off `notre serve` while its successor is on
           // probation): the wake stays on disk for the server that does, re-armed by its recovery pass or by this one's
           // after a rollback, instead of being followed here into a wake run that is refused too.
@@ -491,7 +493,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               by: denied.by,
             }).pipe(Effect.as(false))
           const startedHere = yield* kernel
-            .invoke(runsStart, { kind: backgroundKind, runId: backgroundRunIdOf(work), input: work, threadId: work.threadId })
+            .invoke(runsStart, { kind: backgroundKind, runId: BackgroundRuns.runIdOf(work), input: work, threadId: work.threadId })
             .pipe(
               Effect.as(true),
               Effect.catchTag('OperationDenied', leftPending),
@@ -500,7 +502,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (!startedHere) return yield* release
           const report = (data: BackgroundReport) =>
             kernel
-              .invoke(runsSignal, { event: backgroundEventOf(work), runId: backgroundRunIdOf(work), data })
+              .invoke(runsSignal, { event: BackgroundRuns.eventOf(work), runId: BackgroundRuns.runIdOf(work), data })
               .pipe(Effect.catchCause(backgroundStepFailed({ step: 'signal', kind: backgroundKind, work })))
           const settled = report({ waitsFor: null })
           const wakeInput = {
@@ -903,7 +905,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
         launchPriority: LaunchPriority.chosen(definition.launchPriority),
         queueAdd: agentQueueAdd,
-        onBackground: wake => watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds] }, wake.runId),
+        onBackground: wake =>
+          watchBackground({ turn: wake.turn, keeperId: wake.keeperId, after: wake.after, taskIds: [...wake.taskIds], names: [...wake.names] }, wake.runId),
         warmSessions:
           definition.claudeSessions === true && protocol.id === claudeCodeProtocolId
             ? {

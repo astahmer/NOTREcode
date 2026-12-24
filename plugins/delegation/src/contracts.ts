@@ -254,6 +254,8 @@ export const TurnChild = Schema.Struct({
   current: Schema.NullOr(Schema.String),
   /** What a running child is parked on: its background work, a person's answer or an armed wake (`Wakes in 30m`); absent while its turn works. */
   waitingOn: Schema.optionalKey(Schema.String),
+  /** A wake that is set, and whose time is known, ends that wait; absent for every other one (a background job, a place in line, a message). */
+  resumesItself: Schema.optionalKey(Schema.Boolean),
   /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for NOTREcode, whose thread is its transcript. */
   steps: Schema.Array(SubagentStep),
   /**
@@ -266,7 +268,10 @@ export const TurnChild = Schema.Struct({
    * login. Absent for a notrecode delegation and when the turn named none.
    */
   account: Schema.optionalKey(Schema.String),
+  /** When it was first started: its whole age, however many turns it has run since. */
   startedAt: Schema.Number,
+  /** Since when a live child works, or waits (its present turn's start, or the end of the turn before the wait); absent when that is its start. */
+  stateSince: Schema.optionalKey(Schema.Number),
   finishedAt: Schema.NullOr(Schema.Number),
   /** The child's own thread (notrecode); null for a CLI subagent. */
   threadId: Schema.NullOr(Schema.String),

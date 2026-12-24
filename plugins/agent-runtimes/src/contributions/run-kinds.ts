@@ -2,6 +2,7 @@ import { claudeBackgroundPinDefaultMs } from '@notrecode/agent-runtime-contracts
 import { ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import type { Contribution } from '@notrecode/kernel/contribution'
 import type { WaitOutcome } from '@notrecode/runs/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Duration, Effect, Option, Schema } from 'effect'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
@@ -11,7 +12,16 @@ const BackgroundWork = Schema.Struct({
   keeperId: Schema.String,
   after: Schema.Int,
   tasks: Schema.Int,
+  /** What the tasks are, for the ones the CLI named; absent on a run an earlier build started. */
+  names: Schema.optionalKey(Schema.Array(Schema.String)),
 })
+
+/** What a background run waits for, naming one of its jobs: `Run the unit tests and 2 more background jobs`. */
+const backgroundLabel = (work: { readonly tasks: number; readonly names?: ReadonlyArray<string> }): string => {
+  const name = work.names?.map(each => TextKit.clip({ text: each.replaceAll(/\s+/gu, ' ').trim(), max: 60 })).find(each => each !== '')
+  if (name === undefined) return TextKit.plural({ count: work.tasks, one: 'background job' })
+  return work.tasks > 1 ? `${name} and ${TextKit.plural({ count: work.tasks - 1, one: 'more background job' })}` : name
+}
 
 /** What its session's watcher tells the background run: the wake run that reads the session first, or that nothing is left to wait for. */
 export interface BackgroundReport {
@@ -20,9 +30,16 @@ export interface BackgroundReport {
 }
 const decodeReport = Schema.decodeUnknownOption(Schema.Struct({ waitsFor: Schema.NullOr(Schema.String) }))
 
-export const backgroundEventOf = (work: { readonly keeperId: string; readonly after: number }) => `agent.background:${work.keeperId}:${String(work.after)}`
+const backgroundEventOf = (work: { readonly keeperId: string; readonly after: number }) => `agent.background:${work.keeperId}:${String(work.after)}`
 
-export const backgroundRunIdOf = (work: { readonly keeperId: string; readonly after: number }) => `background-${work.keeperId}-${String(work.after)}`
+const backgroundRunIdOf = (work: { readonly keeperId: string; readonly after: number }) => `background-${work.keeperId}-${String(work.after)}`
+
+/** How a background run is named: its id, the event that ends its wait, and what its row says meanwhile. */
+export class BackgroundRuns {
+  static readonly eventOf = backgroundEventOf
+  static readonly runIdOf = backgroundRunIdOf
+  static readonly label = backgroundLabel
+}
 
 const waitsFor = (outcome: WaitOutcome) =>
   outcome._tag === 'Received' ? Option.getOrNull(Option.map(decodeReport(outcome.data), report => report.waitsFor)) : null
@@ -59,12 +76,11 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     repinOnDrift: true,
     run: work =>
       Effect.gen(function* () {
-        const tasks = work.tasks === 1 ? 'A background task is still running' : `${String(work.tasks)} background tasks are still running`
         const timeout = Duration.millis(sources.definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs)
         const outcome = yield* sources.awaitEvent(backgroundEventOf(work), {
           key: 'background',
           timeout,
-          reason: { ...plainReason, label: tasks, detail: `${sources.definition.id} reports their end on this thread` },
+          reason: { ...plainReason, label: backgroundLabel(work), detail: `${sources.definition.id} reports their end on this thread` },
         })
         let first = waitsFor(outcome)
         // The work reported while another wake reads the session: this one's turn comes when that run has ended.

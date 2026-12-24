@@ -565,7 +565,7 @@ describe('threads.facts', () => {
               awaitEvent('agent.background:fixture:1', {
                 key: 'background',
                 reason: {
-                  label: '2 background tasks are still running',
+                  label: 'Run the unit tests and 1 more background job',
                   detail: 'fixture reports their end on this thread',
                   hint: null,
                   attempt: null,
@@ -596,9 +596,15 @@ describe('threads.facts', () => {
             runId: 'fixture-bg-wait',
           })
           const { facts } = yield* kernel.invoke(threadsFacts, { threads: [thread.id] })
-          assert.deepInclude(facts[0], { state: 'waiting', backgroundJobs: 2, waitingOn: '', activity: 'Waiting' })
+          assert.deepInclude(facts[0], {
+            state: 'waiting',
+            backgroundJobs: 2,
+            waitReason: 'Run the unit tests and 1 more background job',
+            waitingOn: '',
+            activity: 'Waiting',
+          })
           const placed = (yield* kernel.invoke(threadsPlacementFacts, {})).facts.find(each => each.thread === thread.id)
-          assert.strictEqual(placed?.state, 'waiting')
+          assert.deepInclude(placed, { state: 'waiting', waitReason: 'Run the unit tests and 1 more background job' })
           const counts = yield* kernel.invoke(threadsCounts, {})
           assert.deepInclude(counts.sections, { active: 1 })
           assert.strictEqual(counts.working, 0, 'its row says it waits, so the Working filter leaves it out')
@@ -606,7 +612,7 @@ describe('threads.facts', () => {
           yield* kernel.invoke(runsSignal, { event: 'agent.background:fixture:1', runId: 'fixture-bg-wait' })
           yield* settled('fixture-bg-wait')
           const after = (yield* kernel.invoke(threadsFacts, { threads: [thread.id] })).facts[0]
-          assert.deepInclude(after, { state: 'idle', backgroundJobs: 0 })
+          assert.deepInclude(after, { state: 'idle', backgroundJobs: 0, waitReason: '' })
         }),
       )
     }),

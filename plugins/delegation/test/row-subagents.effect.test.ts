@@ -100,6 +100,7 @@ describe('the running subagents under a thread row', () => {
         model: 'haiku',
         account: 'Claude Alex',
         startedAt: 1_000,
+        since: 1_000,
       }
       s.expect(row('cli-map')).toHaveAttribute('data-tip', false)
       s.expect(row('cli-map')).toHaveAttribute('id', 'select-child-cli-map')
@@ -152,12 +153,18 @@ describe('the running subagents under a thread row', () => {
     Effect.gen(function* () {
       const s = yield* loaded({
         working: true,
-        rows: [child('long', { model: 'claude-code/claude-opus-5-5', startedAt: 0 }), child('fresh', { startedAt: 100_000 })],
+        rows: [
+          child('long', { model: 'claude-code/claude-opus-5-5', startedAt: 0 }),
+          child('fresh', { startedAt: 100_000 }),
+          // Owner 2026-12-24: its tenth turn is seconds old, and the row gave the age of its first.
+          child('again', { startedAt: 0, stateSince: 100_000 }),
+        ],
         now: 125_000,
       })
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'model'))).toHaveText('claude-opus-5-5')
       s.expect(Locator.inside(row('long'), Locator.attr('data-part', 'age'))).toHaveText('2m')
       s.expect(Locator.inside(row('fresh'), Locator.attr('data-part', 'age'))).toHaveText('now')
+      s.expect(Locator.inside(row('again'), Locator.attr('data-part', 'age'))).toHaveText('now')
     }),
   )
 

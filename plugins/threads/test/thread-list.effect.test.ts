@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Thread } from '../src/contracts.ts'
+import type { ThreadFacts } from '../src/facts-contracts.ts'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { HtmlCommand } from '@effect/ui/html'
 import { Locator, Story } from '@effect/ui/testing'
@@ -68,6 +69,7 @@ const fact = (id: string, unread: boolean, empty = false) => ({
   notified: 0,
   jobs: 0,
   backgroundJobs: 0,
+  waitReason: '',
   subagents: 0,
   pinned: false,
   done: false,
@@ -1598,6 +1600,7 @@ describe('one hover card for every thread row (owner 2026-12-23)', () => {
     model: 'opencode-go/deepseek-v4.1-flash',
     account: 'opencode-go-mathias',
     startedAt: 4_000,
+    since: 4_000,
   }
 
   it.effect("a subagent's nested row opens the card by pointer, as its parent's does", () =>
@@ -2310,6 +2313,19 @@ describe('the thread list rows', () => {
       s.fire(Locator.attr('id', 'select-a'), 'click', { ...pointer, shift: true }).emitted(
         IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'a' }, beside: true }),
       )
+    }),
+  )
+
+  it.effect('a thread waiting on a background job its CLI named says that name', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('bg', 1)])
+      const waitReason = 'Run the unit tests and 1 more background job'
+      s.subscription(
+        Subscription.keyOf('facts', ['bg', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [{ ...fact('bg', false), state: 'waiting', activity: 'Waiting', backgroundJobs: 2, waitReason }] }),
+      )
+      const badge = Locator.inside(Locator.attr('data-thread', 'bg'), Locator.attr('data-part', 'row-background-jobs'))
+      s.expect(badge).toHaveAttribute('aria-label', `Waiting · ${waitReason}`)
     }),
   )
 
@@ -3035,7 +3051,7 @@ describe("a thread's sub-threads in the list", () => {
       s.expect(Locator.attr('data-thread', 'late')).toHaveAttribute('data-child-of', 'lead')
       // The one parked on a wake goes on by itself: it is counted on its line, and drawn once that line is opened.
       s.expect(Locator.attr('data-thread', 'parked')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting · resume by themselves')
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting')
       s.click(Locator.attr('data-row-children-waiting', 'lead'))
       s.expect(Locator.attr('data-thread', 'parked')).toHaveAttribute('data-child-of', 'lead')
       s.expect(Locator.inside(Locator.attr('data-thread', 'parked'), Locator.text('Waiting · 2 runs to finish'))).toExist()
@@ -3056,12 +3072,12 @@ describe("a thread's sub-threads in the list", () => {
         ThreadListMessage.LoadedFacts({
           facts: [
             { ...fact('lead', false), state: 'working', activity: 'Thinking' },
-            { ...child('works'), state: 'working', activity: 'Using Bash' },
+            { ...child('works'), state: 'working', activity: 'Using Bash', startedAt: 10_000 - 300_000 },
             { ...child('asks'), state: 'waiting', waitingOn: 'Bash', wake: { on: '2 runs to finish', at: null } },
             { ...child('unsaid'), state: 'waiting' },
             { ...child('failed'), state: 'failed' },
             { ...child('on-wake'), state: 'waiting', wake: { on: 'a timer', at: 4_000_000_000_000 } },
-            { ...child('on-jobs'), state: 'waiting', backgroundJobs: 2 },
+            { ...child('on-jobs'), state: 'waiting', backgroundJobs: 2, startedAt: 10_000 - 300_000, endedAt: 10_000 - 120_000 },
             { ...child('on-quota'), state: 'waiting', waitingOn: 'quota' },
             child('done'),
           ],
@@ -3070,25 +3086,57 @@ describe("a thread's sub-threads in the list", () => {
       const nested = () => s.all(Locator.attr('data-child-of', 'lead')).map(node => node.attrs?.['data-thread'])
       const line = Locator.attr('data-row-children-waiting', 'lead')
       assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed'])
-      s.expect(line).toHaveText('3 waiting · resume by themselves')
+      // A job and a quota name no time they go on: the line promises nothing for the three.
+      s.expect(line).toHaveText('3 waiting')
       s.expect(line).toHaveAttribute('aria-expanded', 'false')
       s.expect(Locator.attr('data-row-children-finished', 'lead')).toHaveText('1 finished')
       s.click(line)
       assert.deepStrictEqual(nested(), ['unsaid', 'asks', 'works', 'failed', 'on-quota', 'on-jobs', 'on-wake'])
-      s.expect(line).toHaveText('3 waiting · resume by themselves')
+      s.expect(line).toHaveText('3 waiting')
       s.expect(line).toHaveAttribute('aria-expanded', 'true')
       // A timer's row says when it goes on, where the others say how long ago they moved.
       s.expect(Locator.inside(Locator.attr('data-thread', 'on-wake'), Locator.attr('data-part', 'row-age'))).toHaveText(/2096$/)
+      // Owner 2026-12-24: a row gives the time in its present state, not since the thread last changed.
+      const ageOf = (id: string) => Locator.inside(Locator.attr('data-thread', id), Locator.attr('data-part', 'row-age'))
+      s.expect(ageOf('works')).toHaveText('5m')
+      s.expect(ageOf('on-jobs')).toHaveText('2m')
       // Folding the row folds the line with it, as its finished ones; its own second line then counts them.
       const split = Locator.inside(Locator.attr('data-thread', 'lead'), Locator.attr('data-part', 'row-detail'))
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
       s.expect(split).toHaveText(/1 running · 3 waiting$/)
       s.click(Locator.attr('data-row-children', 'lead')).resolve(RememberListFolds, Component.noop)
-      s.expect(line).toHaveText('3 waiting · resume by themselves')
+      s.expect(line).toHaveText('3 waiting')
       // What it waited for came: it works again, and leaves the line at once.
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'on-wake', state: 'running' } }))
       s.expect(Locator.attr('data-thread', 'on-wake')).toHaveAttribute('data-child-of', 'lead')
+      s.expect(line).toHaveText('2 waiting')
+    }),
+  )
+
+  it.effect('scene: the waiting line says they resume by themselves only when each one has a wake set for a known time', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('lead', 9), thread('first', 8), thread('second', 7)], { facts: 'pending' })
+      const timer = { on: 'a timer', at: 4_000_000_000_000 }
+      const read = (second: Partial<ThreadFacts>) =>
+        s.subscription(
+          s.subscriptions.find(each => each.startsWith('facts:')) ?? '',
+          ThreadListMessage.LoadedFacts({
+            facts: [
+              { ...fact('lead', false), state: 'working', activity: 'Thinking' },
+              { ...fact('first', false), state: 'waiting', wake: timer, parent: 'lead' },
+              { ...fact('second', false), parent: 'lead', ...second },
+            ],
+          }),
+        )
+      const line = Locator.attr('data-row-children-waiting', 'lead')
+      read({ state: 'waiting', wake: timer })
       s.expect(line).toHaveText('2 waiting · resume by themselves')
+      read({ state: 'waiting', wake: { on: '1 run to finish', at: null } })
+      s.expect(line).toHaveText('2 waiting')
+      read({ state: 'waiting', backgroundJobs: 1 })
+      s.expect(line).toHaveText('2 waiting')
+      read({ state: 'idle' })
+      s.expect(line).toHaveText('1 waiting · resumes by itself')
     }),
   )
 
@@ -3115,7 +3163,7 @@ describe("a thread's sub-threads in the list", () => {
       }
       read('idle')
       s.expect(Locator.attr('data-thread', 'middle')).toBeAbsent()
-      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting · resume by themselves')
+      s.expect(Locator.attr('data-row-children-waiting', 'lead')).toHaveText('1 waiting')
     }),
   )
 

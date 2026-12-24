@@ -76,4 +76,4 @@ Round 2, 2026-12-24 (Opus 7, GPT 8, median 7.5), sides swapped, the same referen
 
 After round 2, without a third one: 1 is fixed (a parent with a working subagent stands under Running, folded or opened,
 with "2 running · 9 waiting" and the status bar's number), and 2 in one line of text ("9 waiting · resume by
-themselves"). 3 is left as a work item. It landed at a median of 7.5 on the orchestrator's decision; the owner may veto.
+themselves"; since 2026-12-24 only when each of them has a wake set for a known time, else "9 waiting"). 3 is left as a work item. It landed at a median of 7.5 on the orchestrator's decision; the owner may veto.

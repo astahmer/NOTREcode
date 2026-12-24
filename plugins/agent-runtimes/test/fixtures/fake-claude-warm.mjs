@@ -32,6 +32,7 @@
 //                         containing BACKGROUND2 starts two, and the second reports once `<file>-2` exists, in a second
 //                         turn of the CLI's own (incident 2026-12-12-warm-unposted); one containing POLLS too starts the
 //                         task from a shell loop that only waits
+// FAKE_WARM_TASK_NAME=<text> what that task's `task_started` describes it as; `background task` when unset
 // FAKE_WARM_REPORT_GATE=<file> holds the report's own output lines (assistant text and result) after its
 //                         `task_notification` until this file exists, so a wake turn can be caught waiting for them
 // FAKE_WARM_WORK_GATE=<file> holds the CLI's own turn (the report's) after its `init` until this file exists: a tool that
@@ -164,7 +165,13 @@ const next = async () => {
       const input = { command: 'until test -e done; do sleep 30; done', run_in_background: true }
       write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: `toolu-${task}`, name: 'Bash', input }] } })
     }
-    write({ type: 'system', subtype: 'task_started', task_id: task, tool_use_id: `toolu-${task}`, description: 'background task' })
+    write({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: task,
+      tool_use_id: `toolu-${task}`,
+      description: process.env.FAKE_WARM_TASK_NAME ?? 'background task',
+    })
     backgroundTasks.add(task)
   }
   if (tasks.length > 0) write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })

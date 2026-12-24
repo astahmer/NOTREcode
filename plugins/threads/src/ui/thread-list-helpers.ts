@@ -290,8 +290,9 @@ const toneOf = (label: string): 0 | 1 | 2 => {
 const quotaWords = (resumesAt: number | null, now: number): string =>
   resumesAt === null ? 'Quota spent' : `Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })}`
 
-/** A row whose latest run waits on background jobs: the wait, in words. */
-const backgroundWords = (count: number): string => `Waiting · ${TextKit.plural({ count, one: 'background job' })}`
+/** A row whose latest run waits on background jobs: the jobs by name where the run knows one, else how many. */
+const backgroundWords = (wait: { readonly backgroundJobs: number; readonly waitReason: string }): string =>
+  `Waiting · ${wait.waitReason || TextKit.plural({ count: wait.backgroundJobs, one: 'background job' })}`
 
 /** A row whose thread sleeps until an armed wake: when a timer rings, else what it waits for. */
 const wakeWords = (wake: { readonly on: string; readonly at: number | null }, now: number): string =>

@@ -1702,13 +1702,13 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
   const place = shownState === 'queued' ? placeInLine(runControl) : ''
   const slot = shownState === 'queued' ? runControl.place : null
   const stateWords = place === '' ? runStateWords.get(shownState) : place
-  const words = answerWait ? undefined : backgroundWait ? ThreadRow.backgroundWords(backgroundJobs) : stateWords
+  const words = answerWait ? undefined : backgroundWait ? ThreadRow.backgroundWords(model.threadView) : stateWords
   const runStateView = () => {
     if (backgroundWait)
       return [
         h.span.class(statusDot.warning).attr('aria-hidden', 'true'),
         h.span.class(classes(iconMasks.terminal, styles.runIcon)).attr('aria-hidden', 'true'),
-        h.span.class(styles.runWords).children(ThreadRow.backgroundWords(backgroundJobs)),
+        h.span.class(styles.runWords).children(ThreadRow.backgroundWords(model.threadView)),
       ]
     if (words === undefined) return [h.span.class(srOnly).children(answerWait ? 'Needs your answer' : shownState)]
     if (slot === null) return [h.span.class(runDot(shownState, place)), h.span.class(styles.runWords).children(words)]
@@ -2418,7 +2418,7 @@ const bottomStatus = (model: ThreadPanelModel): string => {
   const backgroundJobs = backgroundWaitOf(model)
   // A request is on the message box already, in sight at every place in the messages.
   if (model.runControl.state === 'waitingApproval') return requestOnComposer(model) ? '' : 'Needs your approval'
-  if (backgroundJobs > 0) return ThreadRow.backgroundWords(backgroundJobs)
+  if (backgroundJobs > 0) return ThreadRow.backgroundWords(model.threadView)
   if (model.threadView.inLine !== '') return model.threadView.inLine
   return working(model.threadView) ? 'Working' : ''
 }

@@ -2063,7 +2063,7 @@ describe.concurrent('a child whose turn ends while its work still runs', () => {
             assert.deepInclude(child, { runId: 'fixture-background', reported: false }, 'the child follows the work that still runs')
             // Owner 2026-12-21: a child parked on its background work read "Still running after the turn", as if stuck.
             const [row] = yield* kernel.invoke(delegationTurnChildren, { threadId: thread.id, runId: turn.runId })
-            assert.deepInclude(row, { state: 'running', waitingOn: 'Its background work still runs' }, 'its turn row says what it waits on')
+            assert.deepInclude(row, { state: 'running', waitingOn: 'Its run gives no reason' }, 'its turn row says what it waits on')
 
             yield* kernel.invoke(runsSignal, { runId: 'fixture-background', event: 'done' })
             const done = yield* reportWith('### bg — completed')

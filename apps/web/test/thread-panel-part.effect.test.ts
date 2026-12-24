@@ -100,7 +100,7 @@ const FailedHost = hostWith('ThreadPanelFailedHost', failed)
 const BackgroundHost = hostWith('ThreadPanelBackgroundHost', model => ({
   ...model,
   runControl: { ...model.runControl, runId: 'run-1', state: 'completed' },
-  threadView: { ...model.threadView, runId: 'run-1', backgroundJobs: 2 },
+  threadView: { ...model.threadView, runId: 'run-1', backgroundJobs: 2, waitReason: 'Run the unit tests and 1 more background job' },
 }))
 const slot = { at: 3, of: 7, working: 1, limit: 1, first: false }
 /** A turn that waits before it starts: for a run slot with its place in the line, or held back for a reason with no place. */
@@ -234,12 +234,12 @@ describe('the thread panel part drawn by an Effect UI host', () => {
   )
 
   // Owner 2026-12-21: a thread waiting on its background jobs read idle in the header.
-  it.effect('draws a thread waiting on its background jobs as a distinct waiting state with the count', () =>
+  it.effect('draws a thread waiting on its background jobs as a distinct waiting state that names a job', () =>
     Effect.gen(function* () {
       const element = yield* mountWith(BackgroundHost, 'thread-panel-part')
       const state = yield* appeared(element, '#run-state[data-state="background"]')
       assert.strictEqual(state.getAttribute('data-waiting-on'), 'background')
-      assert.strictEqual(state.textContent, 'Waiting · 2 background jobs')
+      assert.strictEqual(state.textContent, 'Waiting · Run the unit tests and 1 more background job')
       element.remove()
     }).pipe(Effect.scoped),
   )

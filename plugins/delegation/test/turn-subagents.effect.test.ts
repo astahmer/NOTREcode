@@ -9,6 +9,7 @@ import { StripFold } from '@notrecode/web-plugin/strip-fold'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
 import { threadSubagentsItem, turnSubagentsItem } from '../src/ui-metadata.ts'
+import { SubagentLabels } from '../src/ui/subagent-labels.ts'
 import turnSubagentsIsland, {
   AskStopTurnSubagent,
   CopyFailure,
@@ -171,12 +172,16 @@ describe('the subagents under a turn', () => {
 
   it.effect('one duration format for every row, live while it runs', () =>
     Effect.sync(() => {
-      assert.strictEqual(TurnSubagentRows.duration(delegated, 66_000), '8s', 'a settled row keeps its measured run, in whole seconds')
-      assert.strictEqual(TurnSubagentRows.duration({ ...delegated, finishedAt: 9_400 }, 0), '8s', 'never 8.4s')
-      assert.strictEqual(TurnSubagentRows.duration({ ...crashed, finishedAt: 1_111 }, 0), '<1s', 'never 111ms')
-      assert.strictEqual(TurnSubagentRows.duration({ ...delegated, finishedAt: 70_000 }, 0), '1m 09s')
-      assert.strictEqual(TurnSubagentRows.duration(cli, 66_500), '1m 05s', 'a running row counts whole seconds')
-      assert.strictEqual(TurnSubagentRows.duration(cli, 1_500), '<1s', 'a row that just started')
+      assert.strictEqual(SubagentLabels.elapsed(delegated, 66_000), '8s', 'a settled row keeps its measured run, in whole seconds')
+      assert.strictEqual(SubagentLabels.elapsed({ ...delegated, finishedAt: 9_400 }, 0), '8s', 'never 8.4s')
+      assert.strictEqual(SubagentLabels.elapsed({ ...crashed, finishedAt: 1_111 }, 0), '<1s', 'never 111ms')
+      assert.strictEqual(SubagentLabels.elapsed({ ...delegated, finishedAt: 70_000 }, 0), '1m 09s')
+      assert.strictEqual(SubagentLabels.elapsed(cli, 66_500), '1m 05s', 'a running row counts whole seconds')
+      assert.strictEqual(SubagentLabels.elapsed(cli, 1_500), '<1s', 'a row that just started')
+      // Owner 2026-12-24: "36h 57m" beside a turn minutes old read as stuck.
+      const again: TurnChild = { ...cli, startedAt: 0, stateSince: 133_020_000 }
+      assert.strictEqual(SubagentLabels.elapsed(again, 133_260_000), '4m 00s', 'the present state, not the age since its first turn')
+      assert.strictEqual(SubagentLabels.elapsed({ ...again, finishedAt: 60_000 }, 133_260_000), '1m 00s', 'a settled one: all it took')
       assert.strictEqual(TurnSubagentRows.total([delegated, crashed], 66_000), '8s', 'the list: first start to last end')
       assert.strictEqual(TurnSubagentRows.total([delegated, cli], 66_500), '1m 05s', 'up to now while one runs')
     }),
@@ -205,8 +210,8 @@ describe('the subagents under a turn', () => {
       s.expect(part('run-b', 'outcome')).toHaveText('Failed · the model rejected the request')
       s.expect(part('run-b', 'outcome')).toHaveAttribute('data-state', 'failed')
       // A CLI subagent's step is its CLI's own: the row says only that it runs.
-      s.expect(part('toolu_1', 'outcome')).toHaveText('Working')
-      s.expect(row('toolu_1')).toHaveAttribute('aria-label', 'Map delegation: Map the delegation plugin, Working, 1m 05s')
+      s.expect(part('toolu_1', 'outcome')).toHaveText('Running')
+      s.expect(row('toolu_1')).toHaveAttribute('aria-label', 'Map delegation: Map the delegation plugin, Running, 1m 05s')
       s.expect(part('toolu_1', 'duration')).toHaveText('1m 05s')
       // Every row shows whether it is open: a chevron that points down (opens here), turned up by its aria-expanded, never
       // a right arrow (that one would promise a page).
@@ -231,14 +236,14 @@ describe('the subagents under a turn', () => {
     Effect.gen(function* () {
       const suite: TurnChild = { ...delegated, id: 'run-s', state: 'running', result: null, detail: null, finishedAt: null, current: 'Run sleep 30' }
       const s = yield* loaded([suite])
-      s.expect(part('run-s', 'outcome')).toHaveText('Working · Run sleep 30')
+      s.expect(part('run-s', 'outcome')).toHaveText('Running · Run sleep 30')
     }),
   )
 
   it.effect('a child still at work after its turn ended says it works, muted', () =>
     Effect.gen(function* () {
       const s = yield* loaded([cli, delegated])
-      s.expect(part('toolu_1', 'outcome')).toHaveText('Working')
+      s.expect(part('toolu_1', 'outcome')).toHaveText('Running')
       s.expect(part('run-a', 'outcome')).toHaveText('apples: 3')
     }),
   )
@@ -253,12 +258,25 @@ describe('the subagents under a turn', () => {
         detail: null,
         finishedAt: null,
         current: 'Run the fleet check',
-        waitingOn: 'A background task is still running',
+        waitingOn: 'Run the unit tests',
       }
       const s = yield* loaded([parked])
-      s.expect(part('run-w', 'outcome')).toHaveText('Waiting · A background task is still running')
+      s.expect(part('run-w', 'outcome')).toHaveText('Waiting · Run the unit tests')
       s.expect(part('run-w', 'glyph')).toHaveAttribute('class', new RegExp(iconMasks.clock, 'u'))
       s.expect(row('run-w')).toHaveAttribute('data-state', 'waiting')
+    }),
+  )
+
+  it.effect('a waiting group resumes by itself only when every wait in it has a set wake; one unknown wait says only that it waits', () =>
+    Effect.gen(function* () {
+      const live = { ...delegated, state: 'running', result: null, detail: null, finishedAt: null } as const
+      const timed: TurnChild = { ...live, id: 'run-t', waitingOn: 'Wakes in 30m', resumesItself: true }
+      const job: TurnChild = { ...live, id: 'run-j', threadId: 'child-j', name: 'plums', waitingOn: 'Run the unit tests' }
+      const list = Locator.attr('id', 'turn-subagents-run-b')
+      const known = yield* loaded([crashed, timed])
+      known.expect(list).toHaveText(/Waiting · resumes by itself/u)
+      const mixed = yield* loaded([crashed, timed, job])
+      mixed.expect(list).toHaveText(/^Failed.*Waiting(?!.*by (?:itself|themselves)).*plums/su)
     }),
   )
 
@@ -344,7 +362,7 @@ describe('the subagents under a turn', () => {
         ],
       }
       const s = yield* loaded([working])
-      s.expect(part('toolu_1', 'outcome')).toHaveText('Working · Bash sleep 20; echo counted')
+      s.expect(part('toolu_1', 'outcome')).toHaveText('Running · Bash sleep 20; echo counted')
       s.click(row('toolu_1'))
       const steps = Locator.inside(Locator.attr('id', 'turn-subagent-body-toolu_1'), Locator.attr('data-part', 'steps'))
       // Drawn newest first in a reversed column, so the newest step reads last and stays in view.

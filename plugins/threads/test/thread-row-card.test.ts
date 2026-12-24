@@ -27,6 +27,7 @@ const fact = (overrides: Partial<ThreadFacts> = {}): ThreadFacts => ({
   notified: 0,
   jobs: 0,
   backgroundJobs: 0,
+  waitReason: '',
   subagents: 0,
   pinned: false,
   done: false,
@@ -98,19 +99,22 @@ describe('the thread row hover card lines', () => {
     assert.strictEqual(lines.find(line => line.part === 'where')?.tip, '/home/me/notrecode')
   })
 
-  it('reads a thread whose latest run waits on its background jobs as Waiting with the count', () => {
-    const lines = rowCardLines({
-      thread: thread(),
-      facts: fact({ state: 'waiting', backgroundJobs: 2, startedAt: now - 4_000 }),
-      machine: '',
-      offline: false,
-      usage: undefined,
-      workingBelow: 0,
-      remote: false,
-      now,
-    })
-    assert.strictEqual(parts(lines).state, 'Waiting · 2 background jobs · 4s')
-    assert.strictEqual(lines[0]?.tone, 'waiting')
+  it('reads a thread whose latest run waits on its background jobs as Waiting, with the jobs and the time since its turn ended', () => {
+    const read = (facts: Partial<ThreadFacts>) =>
+      rowCardLines({
+        thread: thread(),
+        facts: fact({ state: 'waiting', backgroundJobs: 2, startedAt: now - 3_600_000, endedAt: now - 4_000, ...facts }),
+        machine: '',
+        offline: false,
+        usage: undefined,
+        workingBelow: 0,
+        remote: false,
+        now,
+      })
+    assert.strictEqual(parts(read({})).state, 'Waiting · 2 background jobs · 4s')
+    assert.strictEqual(read({})[0]?.tone, 'waiting')
+    const waitReason = 'Run the unit tests and 1 more background job'
+    assert.strictEqual(parts(read({ waitReason })).state, `Waiting · ${waitReason} · 4s`)
   })
 
   it('puts a paired row’s machine beside its project and says its usage is read on that machine', () => {
@@ -206,6 +210,7 @@ describe('the thread row hover card lines', () => {
       model: 'anthropic/haiku',
       account: 'claude-a',
       startedAt: now - 5_000,
+      since: now - 5_000,
     }
     const base = { thread: undefined, facts: undefined, machine: '', offline: false, usage: undefined, workingBelow: 0, remote: false, now }
     // Work with no thread of its own has no project and no usage: neither line is drawn, not even as a read under way.
@@ -218,6 +223,9 @@ describe('the thread row hover card lines', () => {
     // One that waits says so once, in its tone, never "Running · Waiting".
     const waiting = rowCardLines({ ...base, live: { ...live, task: '', waitsFor: '2 runs to finish' } })[0]
     assert.deepStrictEqual([waiting?.value, waiting?.tone], ['Waiting · 2 runs to finish · 5s', 'waiting'])
+    // One on a later turn: the time in its present state, then how long ago it was first started.
+    const later = rowCardLines({ ...base, live: { ...live, task: '', startedAt: now - 7_200_000 } })[0]
+    assert.strictEqual(later?.value, 'Running · Read routes.ts · 5s · started 2h ago')
     // With a thread, the line's newer step wins over the facts, and the thread still says where it lives.
     const own = parts(rowCardLines({ ...base, thread: thread(), facts: fact({ state: 'working', activity: 'Older step' }), usage: usage(), live }))
     assert.strictEqual(own['state'], 'Running · Read routes.ts · 5s')

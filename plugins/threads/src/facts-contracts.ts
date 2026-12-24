@@ -36,6 +36,11 @@ export const ThreadFacts = Schema.Struct({
   jobs: Schema.Number,
   /** Background CLI jobs the thread's latest run still waits on (`*.background` run in its named background wait); `0` when none. */
   backgroundJobs: Schema.Number,
+  /**
+   * What the run the thread waits on says it waits for (`Run the unit tests and 2 more background jobs`); `''` when no run
+   * waits or it gave no reason.
+   */
+  waitReason: Schema.String,
   /** Subagents the thread delegated to. */
   subagents: Schema.Number,
   /** The caller pinned it (`threads.mark`). */
@@ -231,6 +236,7 @@ export const PlacementFacts = ThreadFacts.mapFields(fields => ({
   inLine: fields.inLine,
   wake: fields.wake,
   backgroundJobs: fields.backgroundJobs,
+  waitReason: fields.waitReason,
   startedAt: fields.startedAt,
   endedAt: fields.endedAt,
   /** The number of the thread's newest stored message, `0` when it has none: messages are only added, so the same number means the same messages. */
@@ -261,6 +267,7 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   notified: 0,
   jobs: 0,
   backgroundJobs: 0,
+  waitReason: '',
   subagents: 0,
   pinned: false,
   done: false,

@@ -1466,9 +1466,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             detail: detail === null || detail.trim() === '' ? null : TextKit.clip({ text: detail.trim(), max: 4_000 }),
             // When it was delegated, whatever turn its thread runs now: rows keep their order, and its own delegations their window.
             startedAt: Option.match(run, { onNone: () => input.row.created_at, onSome: found => found.createdAt }),
+            ...(reading.since === undefined ? {} : { stateSince: reading.since }),
             finishedAt: reading.finishedAt,
             current,
             ...(reading.waitingOn === undefined ? {} : { waitingOn: reading.waitingOn }),
+            ...(reading.resumesItself === true ? { resumesItself: true } : {}),
             steps: [],
             model,
             threadId: input.row.child_thread,
@@ -1896,7 +1898,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               openThreadId: child.threadId ?? threadId,
               mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
               modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
-              since: child.state === 'running' ? child.startedAt : null,
+              since: child.state === 'running' ? (child.stateSince ?? child.startedAt) : null,
             })
             const rows = [...active, ...settled].map(listed)
             // A child parked on a wake, a person or its background jobs is live but does not work.

@@ -1,5 +1,5 @@
 import { Cause, Effect } from 'effect'
-import { backgroundRunIdOf } from './contributions/run-kinds.ts'
+import { BackgroundRuns } from './contributions/run-kinds.ts'
 
 /** The tag of the error a cause failed with, never its fields: a failure may carry a run's input or a token. */
 const errorTagOf = (cause: Cause.Cause<unknown>) => {
@@ -18,7 +18,7 @@ export const backgroundStepFailed =
     readonly work: { readonly threadId: string; readonly keeperId: string; readonly after: number }
   }) =>
   (cause: Cause.Cause<unknown>) => {
-    const runId = backgroundRunIdOf(options.work)
+    const runId = BackgroundRuns.runIdOf(options.work)
     return Effect.logWarning(
       `the background-work run ${runId} was not ${options.step === 'start' ? 'started' : 'woken'}; inspect it with \`notre runs show ${runId}\``,
     ).pipe(

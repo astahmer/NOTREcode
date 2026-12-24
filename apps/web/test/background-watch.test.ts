@@ -71,7 +71,7 @@ describe('a thread view following its background jobs', () => {
         assert.isDefined(background)
         const messages = yield* background.stream.pipe(Stream.take(1), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
         assert.strictEqual(yield* Ref.get(reads), 2)
-        assert.deepStrictEqual(messages[0], { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 2 })
+        assert.deepStrictEqual(messages[0], { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 2, reason: '' })
       }),
     )
 
@@ -108,7 +108,7 @@ describe('a thread view following its background jobs', () => {
           Effect.provideService(KernelClient, KernelClient.of(client)),
           Effect.forkScoped,
         )
-        assert.deepStrictEqual(yield* Queue.take(shown), { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 1 })
+        assert.deepStrictEqual(yield* Queue.take(shown), { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 1, reason: '' })
 
         yield* Scope.close(firstScope, Exit.void)
         yield* client.status.pipe(
@@ -120,7 +120,7 @@ describe('a thread view following its background jobs', () => {
         yield* serveOn(Number(new URL(first.url).port))
         // Bounded so a page that never reads again fails here, by name, instead of at the test's own timeout.
         const after = yield* Queue.take(shown).pipe(Effect.timeout('5 seconds'))
-        assert.deepStrictEqual(after, { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 0 })
+        assert.deepStrictEqual(after, { _tag: 'ReceivedBackgroundJobs', thread: 't1', jobs: 0, reason: '' })
       }),
     )
   })

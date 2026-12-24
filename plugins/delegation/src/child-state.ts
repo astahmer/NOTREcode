@@ -6,31 +6,56 @@ import { Option } from 'effect'
 import type { ChildStatus, TurnChild } from './contracts.ts'
 
 type ChildRun = Pick<RunSummary, 'kind' | 'state' | 'createdAt' | 'updatedAt' | 'pendingWait'>
-type Placed = Pick<PlacementFacts, 'state' | 'waitingOn' | 'inLine' | 'wake' | 'backgroundJobs' | 'startedAt' | 'endedAt'>
+type Placed = Pick<PlacementFacts, 'state' | 'waitingOn' | 'inLine' | 'wake' | 'backgroundJobs' | 'waitReason' | 'startedAt' | 'endedAt'>
 
 interface Reading {
   readonly state: TurnChild['state']
   /** What it waits for while it is live but nothing of it works; absent while it works or once it ended. */
   readonly waitingOn?: string
+  /** Its wait ends without anyone doing something: a timer, its place in line, its quota or a background job. */
+  readonly resumesItself?: boolean
+  /** Since when it works, or waits; absent once it ended and when no turn of it says. */
+  readonly since?: number
   readonly finishedAt: number | null
   /** The delegated turn went well and a later one failed: `runs.retry` on the delegated run would do nothing. */
   readonly laterFailed: boolean
 }
 
-const backgroundWords = 'Its background work still runs'
+/** A run that waits and names no reason: said as unknown, never guessed. */
+const unknownWait = 'Its run gives no reason'
 
-/** What a parked child waits for: its run's own label first, then the person, a free slot, its armed wake, its background jobs. */
+/** What a parked child waits for: its run's own label first, then the person, a free slot, its armed wake, what its thread's run says (its background jobs by name). */
 const waitWords = (input: { readonly run: ChildRun | undefined; readonly placed: Placed | undefined; readonly now: number }): string => {
   const label = input.run?.state === 'waiting' ? input.run.pendingWait?.reason?.label : undefined
   if (label !== undefined) return label
   const placed = input.placed
-  if (placed === undefined) return backgroundWords
+  if (placed === undefined) return unknownWait
   if (placed.waitingOn === 'quota') return 'Its quota to reset'
   if (placed.waitingOn !== '') return `Your answer: ${placed.waitingOn}`
   if (placed.inLine) return 'Its turn in line'
   if (placed.wake?.dead !== undefined) return `${placed.wake.on} (${placed.wake.dead})`
   if (placed.wake !== null) return placed.wake.at === null ? placed.wake.on : `Wakes ${TextKit.until({ now: input.now, at: placed.wake.at })}`
-  return placed.backgroundJobs > 1 ? `${placed.backgroundJobs} background jobs` : backgroundWords
+  if (placed.waitReason !== '') return placed.waitReason
+  return placed.backgroundJobs > 0 ? TextKit.plural({ count: placed.backgroundJobs, one: 'background job' }) : unknownWait
+}
+
+/**
+ * Whether a wake that is set is known to end this wait at a time (orchestrator, 2026-12-24). A background job, a place in line,
+ * or a wake with no time (a message, a landing) may never come through: such a row only says that it waits.
+ */
+const resumesItself = (input: { readonly run: ChildRun | undefined; readonly placed: Placed | undefined }): boolean => {
+  const placed = input.placed
+  if (placed === undefined || (input.run?.state === 'waiting' && input.run.pendingWait?.reason?.label !== undefined)) return false
+  if (placed.inLine || (placed.waitingOn !== '' && placed.waitingOn !== 'quota')) return false
+  return placed.wake !== null && placed.wake.at !== null
+}
+
+/** The start of the present state: a working child's turn began then, a waiting one's last turn ended then. */
+const sinceOf = (input: { readonly waits: boolean; readonly run: ChildRun | undefined; readonly placed: Placed | undefined }): number | undefined => {
+  const { run, placed } = input
+  if (!input.waits) return placed?.startedAt ?? run?.createdAt
+  // A turn that waits itself has not ended: its run was last written when it began to wait.
+  return placed?.endedAt ?? (run?.state === 'waiting' ? run.updatedAt : undefined) ?? placed?.startedAt ?? undefined
 }
 
 /**
@@ -47,10 +72,12 @@ const childState = (input: { readonly run: Option.Option<ChildRun>; readonly pla
   const threadLive = placed !== undefined && (placed.state === 'working' || placed.state === 'waiting')
   if (runLive || threadLive) {
     const waits = threadLive ? placed.state === 'waiting' : run?.state === 'waiting'
+    const since = sinceOf({ waits, run, placed })
 
     return {
       state: 'running',
-      ...(waits ? { waitingOn: waitWords({ run, placed, now: input.now }) } : {}),
+      ...(waits ? { waitingOn: waitWords({ run, placed, now: input.now }), resumesItself: resumesItself({ run, placed }) } : {}),
+      ...(since === undefined ? {} : { since }),
       finishedAt: null,
       laterFailed: false,
     }

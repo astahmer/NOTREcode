@@ -129,7 +129,12 @@ interface WarmSession {
   readonly wake?: { readonly keeperId: string; readonly after: number; readonly armedBy?: string | undefined } | undefined
   /** The turn settled with background tasks of its CLI still running: their late output is read from line `after`. */
   readonly onBackground?:
-    | ((at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) => Effect.Effect<void>)
+    | ((at: {
+        readonly keeperId: string
+        readonly after: number
+        readonly taskIds: ReadonlyArray<string>
+        readonly names: ReadonlyArray<string>
+      }) => Effect.Effect<void>)
     | undefined
   /** The background tasks a wake turn saw end (`task_notification`), by task id. */
   readonly onTasks?: ((taskIds: ReadonlyArray<string>) => Effect.Effect<void>) | undefined
@@ -206,6 +211,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
    * unposted (incident 2026-12-12-warm-unposted).
    */
   const running = new Set<string>()
+  /** What each task is, as its start line says. */
+  const names = new Map<string, string>()
   const ended: Array<string> = []
   /** Messages the CLI completed without starting a turn: its resumed session already held them, so no result answers them. */
   const held: Array<string> = []
@@ -225,9 +232,12 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   const countTasks = (line: {
     readonly subtype: string
     readonly task_id?: string
-    readonly tasks?: ReadonlyArray<{ readonly task_id: string }>
+    readonly description?: string
+    readonly tasks?: ReadonlyArray<{ readonly task_id: string; readonly description?: string }>
     readonly owned_by_subagent?: boolean
   }) => {
+    const started = line.subtype === 'task_started' && line.task_id !== undefined ? [{ task_id: line.task_id, description: line.description }] : []
+    for (const task of [...(line.tasks ?? []), ...started]) if (task.description !== undefined) names.set(task.task_id, task.description)
     if (line.subtype === 'background_tasks_changed' && line.tasks !== undefined) {
       running.clear()
       for (const task of line.tasks) if (!subagentOwned.has(task.task_id)) running.add(task.task_id)
@@ -435,6 +445,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
     },
     seed,
     running: () => [...running],
+    /** The names of the running tasks that have one, oldest first. */
+    runningNames: () => [...running].flatMap(id => names.get(id) ?? []),
     ended: () => [...ended],
     held: () => [...held],
     working: () => working,
@@ -1446,7 +1458,7 @@ export const runExternalProcess = <E>(
           }
           // Background tasks outlive the turn on a warm CLI: their late output is read by a wake turn (S10).
           if (session !== undefined && tracker !== undefined && tracker.running().length > 0 && session.onBackground !== undefined && result.exitCode === 0)
-            yield* session.onBackground({ keeperId, after: lastSeq, taskIds: tracker.running() })
+            yield* session.onBackground({ keeperId, after: lastSeq, taskIds: tracker.running(), names: tracker.runningNames() })
 
           return answeredOr({ exitCode: result.exitCode, signal: result.signal })
         })

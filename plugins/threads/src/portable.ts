@@ -847,6 +847,7 @@ export const makePortableThreadsPlugin = (
                   inLine: false,
                   wake: null,
                   backgroundJobs: 0,
+                  waitReason: '',
                   startedAt: null,
                   endedAt: null,
                 })),

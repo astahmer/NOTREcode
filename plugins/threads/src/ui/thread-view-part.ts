@@ -280,14 +280,14 @@ const defined = <A>(value: A): value is NonNullable<A> => value !== undefined &&
  * drop, so the header's waiting state leaves the moment the last job ends, or as soon as the page can hear that it did.
  */
 class ThreadBackground {
-  static readonly of = (facts: ThreadFacts | undefined): number => facts?.backgroundJobs ?? 0
+  static readonly of = (facts: ThreadFacts | undefined) => ({ jobs: facts?.backgroundJobs ?? 0, reason: facts?.waitReason ?? '' })
 
   static readonly follow = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
     Stream.unwrap(
       KernelClient.use(client =>
         Effect.sync(() => {
           const read = client.invoke(threadsFacts, { threads: [threadId] }).pipe(
-            Effect.map(answer => ThreadViewMessage.ReceivedBackgroundJobs({ thread: threadId, jobs: ThreadBackground.of(answer.facts[0]) })),
+            Effect.map(answer => ThreadViewMessage.ReceivedBackgroundJobs({ thread: threadId, ...ThreadBackground.of(answer.facts[0]) })),
             // A failed read skips only this update: the next lifecycle change reads again.
             Effect.match({ onFailure: () => undefined, onSuccess: message => message }),
           )
@@ -646,6 +646,8 @@ export const ThreadViewModel = Schema.Struct({
   mirrored: Schema.NullOr(MirroredWork),
   /** Background CLI jobs the thread's latest run still waits on (`threads.facts.backgroundJobs`); `0` when none. */
   backgroundJobs: Schema.Number,
+  /** What that run says it waits for (`threads.facts.waitReason`); `''` when none. */
+  waitReason: Schema.String,
   /**
    * The run waits on a question it asked (`ApprovalView.question`): nothing runs, so the composer offers no Stop and says
    * the question is answered above.
@@ -1011,7 +1013,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** `threads.facts` answered for the open thread: the work of the CLI subagent it mirrors, if any. */
   ReceivedMirroredWork: { thread: Schema.String, work: Schema.NullOr(MirroredWork) },
   /** `threads.facts` answered for the open thread: how many background CLI jobs its latest run still waits on. */
-  ReceivedBackgroundJobs: { thread: Schema.String, jobs: Schema.Number },
+  ReceivedBackgroundJobs: { thread: Schema.String, jobs: Schema.Number, reason: Schema.String },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   /** The failed run was retried (`runs.retry`): it works again under the same id. */
@@ -4369,7 +4371,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           })
         : only(model),
     ReceivedMirroredWork: (message): ThreadViewStep => (message.thread === model.threadId ? only({ ...model, mirrored: message.work }) : only(model)),
-    ReceivedBackgroundJobs: (message): ThreadViewStep => (message.thread === model.threadId ? only({ ...model, backgroundJobs: message.jobs }) : only(model)),
+    ReceivedBackgroundJobs: (message): ThreadViewStep =>
+      message.thread === model.threadId ? only({ ...model, backgroundJobs: message.jobs, waitReason: message.reason }) : only(model),
     ToggledTool: (message): ThreadViewStep => {
       const next = {
         ...model,
@@ -5012,6 +5015,7 @@ const emptyModel: ThreadViewModel = {
   place: null,
   mirrored: null,
   backgroundJobs: 0,
+  waitReason: '',
   answerWait: false,
   answering: '',
   earlier: null,

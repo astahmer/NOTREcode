@@ -479,6 +479,8 @@ export interface TurnDeps {
     readonly keeperId: string
     readonly after: number
     readonly taskIds: ReadonlyArray<string>
+    /** What those tasks are, for the ones the CLI named. */
+    readonly names: ReadonlyArray<string>
   }) => Effect.Effect<void, never, Kernel>
 }
 
@@ -1896,8 +1898,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               wake,
               cut: options.cut === null ? undefined : { ...options.cut.keeper, wake: input.wake },
               asksAgain: input.asksAgain === true || options.again,
-              onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
-                deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+              onBackground: (at: {
+                readonly keeperId: string
+                readonly after: number
+                readonly taskIds: ReadonlyArray<string>
+                readonly names: ReadonlyArray<string>
+              }) => deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: recordWarm,
@@ -2135,8 +2141,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                       wake,
                       onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: wake.keeperId, taskIds: [...taskIds] }),
                     }),
-                onBackground: (at: { readonly keeperId: string; readonly after: number; readonly taskIds: ReadonlyArray<string> }) =>
-                  deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+                onBackground: (at: {
+                  readonly keeperId: string
+                  readonly after: number
+                  readonly taskIds: ReadonlyArray<string>
+                  readonly names: ReadonlyArray<string>
+                }) => deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
               },
             },
           }).pipe(withPlatform),

@@ -14,6 +14,9 @@ export const HoveredRow = Schema.Struct({
   waitsFor: Schema.String,
   model: Schema.String,
   account: Schema.String,
+  /** When it was first started, whatever it has done since. */
   startedAt: Schema.Number,
+  /** Since when it works, or waits. */
+  since: Schema.Number,
 })
 export type HoveredRow = typeof HoveredRow.Type

@@ -101,6 +101,7 @@ const Facts = Schema.Struct({
   notified: Schema.Number,
   jobs: Schema.Number,
   backgroundJobs: Schema.Number,
+  waitReason: Schema.String,
   subagents: Schema.Number,
   pinned: Schema.Boolean,
   done: Schema.Boolean,
@@ -1684,10 +1685,13 @@ const childRows = (model: ChildRowsInput) => {
   const rests = (id: string): boolean =>
     waitsByItself(model, id) && !aboveBusy.has(id) && childrenOf(id).every(child => !stillDrawn(child.id) || rests(child.id))
   /** The resting subagents an opened row's "N waiting" line stands for. */
-  const waitingOf = (parent: string) => {
+  const restingOf = (parent: string) => {
     const item = drawnByItem(parent)
-    return childrenOf(parent).filter(child => !item.has(child.id) && rests(child.id)).length
+    return childrenOf(parent).filter(child => !item.has(child.id) && rests(child.id))
   }
+  const waitingOf = (parent: string) => restingOf(parent).length
+  /** Whether each of them has a wake set for a known time: a job, a run or a quota without one promises nothing. */
+  const resumeByThemselves = (parent: string) => restingOf(parent).every(child => typeof model.facts[child.id]?.wake?.at === 'number')
   /**
    * Whether an opened row keeps its finished subagents behind "N finished": a row the person opened always (owner
    * 2026-12-19: an orchestrator opened to rows finished hours ago), a row open because it runs while Only running ones is on.
@@ -1720,7 +1724,7 @@ const childRows = (model: ChildRowsInput) => {
     return Math.max(0, countOf(parent) - childrenOf(parent).filter(child => item.has(child.id) || stillDrawn(child.id)).length)
   }
 
-  return { childrenOf, stillDrawn, rests, narrows, visibleOf, shownOf, countOf, finishedOf, waitingOf, drawnByItem }
+  return { childrenOf, stillDrawn, rests, narrows, visibleOf, shownOf, countOf, finishedOf, waitingOf, resumeByThemselves, drawnByItem }
 }
 
 /**
@@ -4460,15 +4464,22 @@ const makeThreadList = (compact: boolean) =>
       /** What a waiting row is parked on that asks nothing of the person: its background jobs or an armed wake; `''` else. */
       const parkedWords = (threadId: string): string => {
         const jobs = backgroundJobsOf(threadId)
-        if (jobs > 0) return ThreadRow.backgroundWords(jobs)
+        if (jobs > 0) return ThreadRow.backgroundWords({ backgroundJobs: jobs, waitReason: model.facts[threadId]?.waitReason ?? '' })
         const wake = runState(threadId) === undefined && stateOf(threadId) === 'waiting' ? (model.facts[threadId]?.wake ?? null) : null
         return wake === null ? '' : ThreadRow.wakeWords(wake, model.now)
       }
 
-      /** When a row sleeping until a timer goes on, which is what a reader of it asks; every other row's last activity. */
+      /**
+       * When a row sleeping until a timer goes on, which is what a reader of it asks; how long a turn has run, or a wait has
+       * gone on since the turn before it; every other row's last activity.
+       */
       const ageWords = (thread: Thread): string => {
         const at = parkedWords(thread.id) === '' || backgroundJobsOf(thread.id) > 0 ? null : (model.facts[thread.id]?.wake?.at ?? null)
-        return at === null || at <= model.now ? TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' }) : TextKit.until({ now: model.now, at })
+        if (at !== null && at > model.now) return TextKit.until({ now: model.now, at })
+        const facts = model.facts[thread.id]
+        const state = stateOf(thread.id)
+        const since = state === facts?.state ? (state === 'working' ? facts.startedAt : state === 'waiting' ? facts.endedAt : null) : null
+        return TextKit.age({ now: model.now, at: since ?? thread.updatedAt, style: 'row' })
       }
 
       /**
@@ -4526,6 +4537,7 @@ const makeThreadList = (compact: boolean) =>
         countOf: childCount,
         finishedOf: finishedCount,
         waitingOf: waitingCount,
+        resumeByThemselves,
       } = childRows(model)
 
       /** The opened rows that read a subagent page (`openedParents`): until it answers, a count past the loaded rows is a guess. */
@@ -4558,7 +4570,7 @@ const makeThreadList = (compact: boolean) =>
       const backgroundJobBadge = (thread: Thread) => {
         const count = backgroundJobsOf(thread.id)
         if (count === 0) return []
-        const words = ThreadRow.backgroundWords(count)
+        const words = parkedWords(thread.id)
         return [
           h.span
             .class(Ui.badgeTones.warning)
@@ -6208,6 +6220,7 @@ const makeThreadList = (compact: boolean) =>
       const heldChildren = (thread: Thread, depth: number, held: 'waiting' | 'finished') => {
         const open = (held === 'waiting' ? model.waitingShown : model.finishedShown).includes(thread.id)
         const count = held === 'waiting' ? waitingCount(thread.id) : finishedCount(thread.id)
+        const words = held === 'waiting' && resumeByThemselves(thread.id) ? `waiting · ${count === 1 ? 'resumes by itself' : 'resume by themselves'}` : held
         const toggled = held === 'waiting' ? ThreadListMessage.ToggledWaitingChildren : ThreadListMessage.ToggledFinishedChildren
         return h.li
           .key(`${held}-${thread.id}`)
@@ -6221,8 +6234,7 @@ const makeThreadList = (compact: boolean) =>
               .on('click', toggled({ threadId: thread.id }))
               .children(
                 h.span.class(classes(iconMasks.chevron, open ? styles.chevronDown : false)).attr('aria-hidden', 'true'),
-                // The one difference from a finished one: nobody has to do anything for these to go on.
-                h.span.children(held === 'waiting' ? `${count} waiting · resume by themselves` : `${count} finished`),
+                h.span.children(`${count} ${words}`),
               ),
           )
       }

@@ -23,7 +23,9 @@ const decodeLine = Schema.decodeUnknownOption(
         type: Schema.Literal('system'),
         subtype: Schema.String,
         task_id: Schema.optionalKey(Schema.String),
-        tasks: Schema.optionalKey(Schema.Array(Schema.Struct({ task_id: Schema.String }))),
+        /** What a started task is, in the few words its caller gave it (`Run the unit tests`). */
+        description: Schema.optionalKey(Schema.String),
+        tasks: Schema.optionalKey(Schema.Array(Schema.Struct({ task_id: Schema.String, description: Schema.optionalKey(Schema.String) }))),
         /** A command a subagent started (`local_bash`): its end is the subagent's to read, never the session's turn. */
         owned_by_subagent: Schema.optionalKey(Schema.Boolean),
         /** What a `task_updated` changes: a command that moved to the background says so here. */

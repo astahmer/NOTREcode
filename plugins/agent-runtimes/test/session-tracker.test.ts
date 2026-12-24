@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { BackgroundRuns } from '../src/contributions/run-kinds.ts'
 import { makeTracker } from '../src/process.ts'
 import { SessionLines } from '../src/session-lines.ts'
 
@@ -52,6 +53,35 @@ const replay = (uuids: ReadonlyArray<string>, lines: ReadonlyArray<string>) =>
   })
 
 describe('the warm session tracker', () => {
+  // Owner 2026-12-24: "Its background work still runs" said nothing, though the CLI had named the job.
+  it.effect('names the background jobs that still run, by the words the CLI gave them', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker(['m1'], false)
+      const task = (subtype: string, task_id: string, description?: string) => JSON.stringify({ type: 'system', subtype, task_id, description })
+      yield* Effect.forEach(
+        [task('task_started', 'a', 'Run the unit tests'), task('task_started', 'b', 'Build the site'), task('task_started', 'c')],
+        tracker.observe,
+      )
+      assert.deepStrictEqual(
+        [tracker.running(), tracker.runningNames()],
+        [
+          ['a', 'b', 'c'],
+          ['Run the unit tests', 'Build the site'],
+        ],
+      )
+      yield* tracker.observe(task('task_notification', 'a'))
+      // The list the CLI prints after a change holds the ids alone: the names stay.
+      yield* tracker.observe(JSON.stringify({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b' }] }))
+      assert.deepStrictEqual(tracker.runningNames(), ['Build the site'])
+    }),
+  )
+
+  it('a wait on background jobs names the first and counts the others', () => {
+    assert.strictEqual(BackgroundRuns.label({ tasks: 3, names: ['  ', 'Run the\n unit tests', 'Build'] }), 'Run the unit tests and 2 more background jobs')
+    assert.strictEqual(BackgroundRuns.label({ tasks: 1, names: ['Build'] }), 'Build')
+    assert.strictEqual(BackgroundRuns.label({ tasks: 2 }), '2 background jobs')
+  })
+
   it.effect('started then completed is not an answer: the turn waits for the result that names its message', () =>
     Effect.gen(function* () {
       const replayed = yield* replay(['m1'], [lifecycle('m1', 'started'), lifecycle('m1', 'completed')])

@@ -405,9 +405,6 @@ export class TurnSubagentRows {
   static readonly summary = (rows: ReadonlyArray<TurnChild>): string =>
     [TextKit.plural({ count: turnOwn(rows).length, one: 'subagent' }), ...countsOf(rows).map(count => count.text)].join(' · ')
 
-  /** How long it ran, running or settled, in one format: `<1s`, `42s`, `1m 09s`. */
-  static readonly duration = (row: TurnChild, now: number): string => TurnSubagentRows.span(row.startedAt, row.finishedAt ?? now)
-
   /** The whole list's time, first start to last end (now while one runs): the header's right edge. */
   static readonly total = (rows: ReadonlyArray<TurnChild>, now: number): string =>
     TurnSubagentRows.span(Math.min(...rows.map(row => row.startedAt)), Math.max(...rows.map(row => row.finishedAt ?? now)))
@@ -488,7 +485,8 @@ const styles = {
     whiteSpace: 'nowrap',
     phone: { display: 'none' },
   }),
-  list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', minWidth: 0 }),
+  // Its rows lay out by the width it has, not the page's: a thread in a side panel is as narrow as a phone.
+  list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', minWidth: 0, containerType: 'inline-size' }),
   // A group's quiet heading (Claude Code's agents list): the state in words, over the rows in it.
   groupHeading: css.class({
     margin: 0,
@@ -562,15 +560,18 @@ const styles = {
     // A subagent somewhere under it failed: its own glyph keeps its state, the way in says where to look.
     '& > [data-part="chevron"][data-tone="danger"]': { color: 'danger-ink' },
     touch: { minHeight: '44px' },
-    // A phone gives the name the first line (with how many subagents it started) and puts the model, the clock and the
-    // outcome on the second (dshfiles' narrow pane); the chevron sits between both, level with the row's ↗.
-    phone: {
-      gridTemplateColumns: '14px auto auto minmax(0, 1fr) auto 14px',
-      gridTemplateAreas: '"glyph title title title nested chevron" ". model time outcome outcome chevron"',
+    // A narrow list (a phone, a side panel) gives the name the first line, with how many subagents it started and the clock
+    // at its right edge as in a wide one, and puts the model and the outcome on the second (dshfiles' narrow pane); the
+    // chevron sits between both, level with the row's ↗.
+    '@container (inline-size < 32rem)': {
+      gridTemplateColumns: '14px auto minmax(0, 1fr) auto auto 14px',
+      gridTemplateAreas: '"glyph title title nested time chevron" ". model outcome outcome outcome chevron"',
       rowGap: 0.25,
       paddingBlock: 1,
       minHeight: '54px',
       '& > [data-part="chevron"]': { alignSelf: 'center' },
+      // What it waits for needs the whole second line; its model is in its thread.
+      '&[data-state="waiting"] > [data-part="model"]': { display: 'none' },
     },
   }),
   glyph: css.class({ gridArea: 'glyph', width: '14px', height: '14px' }),
@@ -587,13 +588,27 @@ const styles = {
     borderRadius: 'full',
     backgroundColor: 'accent',
   }),
-  heading: css.class({ gridArea: 'title', display: 'flex', alignItems: 'baseline', gap: 1.5, minWidth: 0, phone: { display: 'contents' } }),
+  heading: css.class({
+    gridArea: 'title',
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 1.5,
+    minWidth: 0,
+    '@container (inline-size < 32rem)': { display: 'contents' },
+  }),
   // The name gives way before the outcome is cut below a word.
-  name: css.class({ flex: '0 1 auto', minWidth: 0, maxWidth: '60%', color: 'fg', fontWeight: 'medium', phone: { gridArea: 'title', maxWidth: '100%' } }),
+  name: css.class({
+    flex: '0 1 auto',
+    minWidth: 0,
+    maxWidth: '60%',
+    color: 'fg',
+    fontWeight: 'medium',
+    '@container (inline-size < 32rem)': { gridArea: 'title', maxWidth: '100%' },
+  }),
   model: css.class({
     gridArea: 'model',
     justifySelf: 'end',
-    phone: { justifySelf: 'start' },
+    '@container (inline-size < 32rem)': { justifySelf: 'start' },
     display: 'flex',
     alignItems: 'center',
     gap: 0.75,
@@ -657,7 +672,19 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg-muted',
     '&:empty': { display: 'none' },
-    phone: { gridArea: 'outcome', fontSize: 'xs', minWidth: 0 },
+    '@container (inline-size < 32rem)': {
+      gridArea: 'outcome',
+      fontSize: 'xs',
+      minWidth: 0,
+      // The end of a job's name often tells two jobs apart: it takes a second line before it is cut.
+      '&[data-state="waiting"]': {
+        gridColumn: 'model / outcome',
+        display: '-webkit-box',
+        whiteSpace: 'normal',
+        overflowWrap: 'anywhere',
+        $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' },
+      },
+    },
     '&[data-state="failed"]': { color: 'danger-ink' },
   }),
   // How many subagents it started itself, beside its name (GitHub's sub-issue count): never cut by the outcome.
@@ -667,7 +694,7 @@ const styles = {
     fontSize: 'xs',
     whiteSpace: 'nowrap',
     fontVariantNumeric: 'tabular-nums',
-    phone: { gridArea: 'nested' },
+    '@container (inline-size < 32rem)': { gridArea: 'nested' },
   }),
   body: css.class({
     display: 'flex',
@@ -738,7 +765,6 @@ const styles = {
   time: css.class({
     gridArea: 'time',
     justifySelf: 'end',
-    phone: { justifySelf: 'start' },
     color: 'fg-subtle',
     fontSize: 'xs',
     fontVariantNumeric: 'tabular-nums',
@@ -841,18 +867,20 @@ const glyphOf = Def.fragment((h, row: TurnChild) => {
 
 /**
  * A running row says what is true of its run (owner 2026-12-21: "Still running after the turn" read as finished but
- * stuck): a live turn works on its latest call (`Working · Run sleep 30`), a parked one names what it waits on.
+ * stuck): a live turn works on its latest call (`Running · Run sleep 30`), a parked one names what it waits on.
  */
 const outcomeOf = (row: TurnChild): string => {
   if (row.waitingOn !== undefined) return `Waiting · ${row.waitingOn}`
-  if (row.state === 'running') return ['Working', row.current].filter(part => part !== null).join(' · ')
+  if (row.state === 'running') return ['Running', row.current].filter(part => part !== null).join(' · ')
   if (shownOf(row) === 'redone') return 'Redone'
   return row.result ?? (row.state === 'failed' ? 'Failed' : 'done')
 }
 
 /** What an opened row reads: its whole closing message (a failure's error), else its one-line outcome. */
 const closingOf = (row: TurnChild): string =>
-  row.detail ?? row.result ?? (row.state === 'running' ? 'Its answer shows here once it reports.' : 'It ended without a closing message.')
+  row.detail ??
+  row.result ??
+  (row.waitingOn !== undefined ? outcomeOf(row) : row.state === 'running' ? 'Its answer shows here once it reports.' : 'It ended without a closing message.')
 
 /**
  * A failed row's next step, only one that works (owner 2026-12-12: a disabled Retry with a note was a dead end): Retry
@@ -1021,12 +1049,18 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
     )
 })
 
+/** A group's heading. A wait that ends by itself says so (the thread list's words): it is not a stuck subagent. */
+const headingOf = (group: { readonly state: Shown; readonly rows: ReadonlyArray<TurnChild> }): string =>
+  group.state === 'waiting' && group.rows.every(row => row.resumesItself === true)
+    ? `${groupWord.waiting} · ${group.rows.length === 1 ? 'resumes by itself' : 'resume by themselves'}`
+    : groupWord[group.state]
+
 /** A row's element type, named because a row draws its own subagents with itself. */
 type RowItem = Html.Element<typeof TurnSubagentsMessage.Type, never, Html.EventsOf<'li'>, HTMLLIElement, 'li'>
 
 const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
   const outcome = outcomeOf(row)
-  const duration = TurnSubagentRows.duration(row, model.now)
+  const duration = SubagentLabels.elapsed(row, model.now)
   const key = childKey(row)
   const open = model.open.includes(key)
   const bodyId = `turn-subagent-body-${row.id}`
@@ -1058,7 +1092,13 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
               .children(
                 h.span.class(classes(styles.name, truncate)).attr('data-part', 'name').children(row.name),
                 nested !== null && h.span.class(styles.nested).attr('data-part', 'nested').children(nested),
-                h.span.class(styles.outcome).attr('data-part', 'outcome').attr('data-state', shownOf(row)).children(outcome),
+                h.span
+                  .class(styles.outcome)
+                  .attr('data-part', 'outcome')
+                  .attr('data-state', shownOf(row))
+                  .attr('data-tip', outcome)
+                  .attr('data-tip-when', 'cut')
+                  .children(outcome),
               ),
             modelView(h, row),
             h.span.class(styles.time).attr('data-part', 'duration').children(duration),
@@ -1165,7 +1205,7 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
           .attr('data-part', 'group')
           .attr('data-state', group.state)
           .children(
-            h.p.class(styles.groupHeading).attr('id', `${listId}-${group.state}`).attr('data-state', group.state).children(groupWord[group.state]),
+            h.p.class(styles.groupHeading).attr('id', `${listId}-${group.state}`).attr('data-state', group.state).children(headingOf(group)),
             h.ul
               .class(classes(styles.list, styles.groupRows))
               .attr('aria-labelledby', `${listId}-${group.state}`)
