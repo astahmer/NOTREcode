@@ -108,6 +108,18 @@ describe('lockfile impact', () => {
     assert.include(impact._tag === 'Toolchain' ? impact.why : '', 'vitest')
   })
 
+  it('a changed patch reaches the importers of the patched package, and the toolchain only through its own packages', () => {
+    const patch = (name: string, hash: string) =>
+      lockfile({}).replace('importers:\n\n  .:\n    devDependencies:', `patchedDependencies:\n  ${name}: ${hash}\n\nimporters:\n\n  .:\n    devDependencies:`)
+    assert.deepStrictEqual(LockfileImpact.of({ before: patch('ms@2.0.0', 'one'), after: patch('ms@2.0.0', 'two') }), {
+      _tag: 'Importers',
+      importers: ['plugins/b'],
+      packages: ['ms'],
+      gained: new Map(),
+    })
+    assert.strictEqual(LockfileImpact.of({ before: patch('esbuild', 'one'), after: patch('esbuild', 'two') })._tag, 'Toolchain')
+  })
+
   it("the lockfile's settings and pnpm's own document are the toolchain", () => {
     assert.strictEqual(LockfileImpact.of({ before: lockfile({}), after: lockfile({ settings: 'false' }) })._tag, 'Toolchain')
     assert.strictEqual(

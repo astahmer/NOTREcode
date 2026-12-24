@@ -4,7 +4,8 @@
  * entries changed or who resolve to one of those packages. `test-select` runs those importers' test files and the unit
  * files that loaded their modules. An importer that only gained dependencies is `gained` instead: no entry it had moved, so
  * only a module that spells a gained name can resolve anything new. Only a change that reaches the toolchain (Vitest,
- * Vite, TypeScript, pnpm itself, the lockfile's settings, overrides or patches) still runs the whole project.
+ * Vite, TypeScript, pnpm itself, the lockfile's settings or overrides) still runs the whole project.
+ * A changed patch moves the package it patches.
  *
  * pnpm writes its lockfile deterministically (lockfile v9: two-space indents, one key per line, `importers`, `packages`
  * and `snapshots` sections), so this reads it by line instead of pulling a YAML parser into the selector: every entry is
@@ -138,12 +139,14 @@ const impactOf = (input: { readonly before: string; readonly after: string }): L
   for (const key of new Set([...before.other.keys(), ...after.other.keys()]))
     if (before.other.get(key) !== after.other.get(key)) return { _tag: 'Toolchain', why: `the lockfile's ${key}` }
   for (const name of new Set([...before.sections.keys(), ...after.sections.keys()])) {
-    if (['importers', 'packages', 'snapshots', 'catalogs'].includes(name)) continue
+    if (['importers', 'packages', 'snapshots', 'catalogs', 'patchedDependencies'].includes(name)) continue
     if (changedKeys(before.sections.get(name), after.sections.get(name)).length > 0) return { _tag: 'Toolchain', why: `the lockfile's ${name}` }
   }
+  const patched = new Set(changedKeys(before.sections.get('patchedDependencies'), after.sections.get('patchedDependencies')).map(packageName))
   const changed = new Set([
     ...changedKeys(before.sections.get('packages'), after.sections.get('packages')),
     ...changedKeys(before.sections.get('snapshots'), after.sections.get('snapshots')),
+    ...[before, after].flatMap(side => [...(side.sections.get('snapshots')?.keys() ?? [])].filter(key => patched.has(packageName(key)))),
   ])
   // A package reaches everything that depends on it: walk the snapshot graph backwards, on both sides of the edit.
   const dependents = new Map<string, Set<string>>()
