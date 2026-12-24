@@ -228,7 +228,7 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    still stops the CLI through the keeper.
 5. Golden rule 13: a keeper is titled `notre keeper <run> for <home>`, exits once its CLI ended and a server said it is
    done (after the turn's receipt), and stops its CLI and exits when no server attached for `keeperAttachTimeoutMs`; it removes its record and the
-   directories the turn handed it (pictures, an instructions scope). The CLI ledger never records a keeper's CLI, so
+   directories the turn handed it (pictures, a long message, an instructions scope). The CLI ledger never records a keeper's CLI, so
    the next boot re-attaches to it rather than stopping it.
 
 **A native keeper, off by default.** `native/` holds the same keeper written in Blood, a language that compiles to a small
@@ -237,6 +237,11 @@ does not listen within 5 seconds the turn uses the built-in one and the log says
 turn loses nothing. OpenCode and Antigravity turns stay under the built-in one: the first has a server of its own started beside
 it, the second is watched for a command left running, and the native keeper does neither. It is not in our releases: [native/README.md](native/README.md) says how it is built, compared
 and what is not proven.
+
+- **A message of any length.** Claude Code, OpenCode and Codex's app-server read the message on a pipe. The other CLIs take it as
+  a launch argument, which Linux refuses at 128 KiB: past 100,000 bytes the message is written whole to
+  `.tmp/notrecode-prompt/<run>/message.md` in the thread's folder, the CLI is told to read that file, and the file goes with the
+  turn (`src/long-prompt.ts`). A worker cannot read it, so such a turn is refused there before it starts, with what to do.
 
 ### Claude Code's tools and token diet
 

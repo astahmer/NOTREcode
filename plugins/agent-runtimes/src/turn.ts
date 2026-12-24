@@ -101,6 +101,7 @@ import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
 import { cliQuestionTool } from './tool-views.ts'
 import { lostSessionIn } from './lost-session.ts'
+import { LongPrompt } from './long-prompt.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
@@ -1760,6 +1761,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             dir => (keeperOwned.has(dir) ? Effect.void : Effect.ignore(deps.fileSystem.remove(dir, { recursive: true }))),
           )
 
+    /** Where a message too long for its CLI's command line waits for it (`LongPrompt`), removed with the attempt. */
+    const promptDirectory = deps.path.join(root.root, '.tmp', 'notrecode-prompt', runId)
     /**
      * The pending pictures, read from the artifact store and written into the thread workspace's `.tmp` for one local
      * attempt, removed however it ends. A worker cannot read this machine's files, and a picture that cannot be read
@@ -1884,6 +1887,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly pictures: ReturnType<typeof ExternalThreadHistory.imagesOf>
       readonly images: ReadonlyArray<ExternalImage>
       readonly instructionsDirectory: string | null
+      /** The message is in `promptDirectory`, too long for the command line. */
+      readonly promptInFile: boolean
       /** Prefixes what the session reads before the message (contributed instructions, the continuation brief of a fresh one); the warm session's first line carries it. */
       readonly withContinuation: (text: string) => string
       /** The session whose CLI ended by itself under this turn, and the lines that ask it to go on. */
@@ -1895,6 +1900,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const cleanup = [
         ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'notrecode-images', runId)]),
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
+        ...(options.promptInFile ? [promptDirectory] : []),
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
       // A warm session answers each pending message on its own line; with none (a synthetic prompt) the turn runs alone.
@@ -2410,6 +2416,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             const leasedEnvironment =
               deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
             const added = local ? yield* deps.localLaunch : plainLaunch
+            const whole = withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true }))
+            const promptInFile = !runsOnAppServer({ local }) && LongPrompt.tooLongFor(deps.protocol, whole)
+            if (promptInFile && !local)
+              return yield* new ExternalAgentFailure({
+                message: `this message is ${whole.length} characters, more than ${input.agent} takes on a worker, so the turn was not started (account ${leased.account ?? 'none'} lives on ${host})`,
+                hint: 'Send it to Claude Code or OpenCode, which take a message of any length there, or use an account signed in on the machine that serves notrecode.',
+              })
             const request = {
               binary: deps.binary,
               extraArgs: [...deps.args, ...added.args],
@@ -2426,7 +2439,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                     ...(deps.keeperHome === null ? {} : { NOTRE_HOME: deps.keeperHome }),
                   }
                 : undefined,
-              prompt: withContinuation(images.length === 0 ? prompt : ExternalThreadHistory.promptOf(history, { ...range, images: true })),
+              prompt: promptInFile
+                ? yield* LongPrompt.put({ fs: deps.fileSystem, path: deps.path, directory: promptDirectory, prompt: whole }).pipe(
+                    Effect.mapError(
+                      error =>
+                        new ExternalAgentFailure({
+                          message: `this message is too long for the command line of ${input.agent}, and its file could not be written: ${error.message}`,
+                          hint: `Make ${root.root} writable, then send the message again.`,
+                        }),
+                    ),
+                  )
+                : whole,
               images,
               sessionId: resumable,
               forkAt,
@@ -2466,6 +2489,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 pictures: handed,
                 images,
                 instructionsDirectory,
+                promptInFile,
                 withContinuation,
                 cut: resumes,
                 again: failed.length > 0,
@@ -2634,6 +2658,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             withImages(local, handed, images => attempt(exportDir, instructions, instructionsDirectory, images)),
           ),
         ).pipe(
+          Effect.ensuring(
+            Effect.suspend(() =>
+              keeperOwned.has(promptDirectory) ? Effect.void : Effect.ignore(deps.fileSystem.remove(promptDirectory, { recursive: true })),
+            ),
+          ),
           Effect.map((result): AttemptOutcome => ({ _tag: 'Ran', result })),
           // Only the one positively classified refusal may re-lease: nothing ran, so nothing repeats.
           Effect.catchTag('RemoteTurnNotDispatched', refusal => Effect.succeed<AttemptOutcome>({ _tag: 'Absent', refusal })),
