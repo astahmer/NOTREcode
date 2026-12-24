@@ -3,6 +3,7 @@ import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { commandEntryIds } from '../capabilities.ts'
 import { projectPath } from '../project.ts'
+import { spells } from './spells.ts'
 
 /**
  * What this installation says about its plugins, read from the config files, the lock and this build's declarations: no
@@ -257,14 +258,6 @@ interface Placement {
 const wordsOfPrefix = (prefix: string) => (prefix.endsWith('.*') ? [kebab(prefix.slice(0, -2))] : prefix.split('.').map(kebab))
 
 /**
- * Whether a typed command line belongs to a placement: the line starts with the placement's own words, so `notre traces`
- * and `notre traces list` are the tracing plugin's group and `notre runs inspect` is tracing's command. The reverse (`notre runs`
- * for a placement spelled `runs inspect`) is no evidence: that word belongs to the plugin whose group it is.
- */
-const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>): boolean =>
-  placement.length > 0 && placement.length <= words.length && placement.every((word, index) => words[index] === word)
-
-/**
  * Every command placement this build declares, read as data: the generated built-in placements (`traces.*` is the tracing
  * plugin's, `hooks.*` the external-hooks one), the operations a default installation exposes (`accounts.list` is
  * `ai-accounts`'s). Nothing here is a list of words: a group word is a plugin's because that
@@ -311,17 +304,6 @@ export const offOwnerOf = (
     if (off.length !== 1 || off.length !== states.length) return undefined
     return off[0]
   }).pipe(Effect.orElseSucceed(() => undefined))
-
-/**
- * Whether a default installation serves this line from `plugin` (`notre threads list` is the threads plugin's). A plugin
- * that is off lists no generated verb, so a hand-written group of the same name (`notre threads show`) would call the verb
- * unknown. Only that refusal reads the whole operations table.
- */
-export const servesWhenOn = Effect.fn('serves when on')(function* (plugin: string, words: ReadonlyArray<string>) {
-  const [{ builtinOperations }, { exposedPlan }] = yield* Effect.promise(() => Promise.all([import('./builtin-operations.gen.ts'), import('./plan.ts')]))
-
-  return exposedPlan.paths(builtinOperations.filter(each => each.origin?.plugin === plugin)).some(path => path.length > 1 && spells(path, words))
-})
 
 /**
  * Whether a typed line belongs to a people built-in alone (`notre invites list`, `notre orgs list`): every most specific

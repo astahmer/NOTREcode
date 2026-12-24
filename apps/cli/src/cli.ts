@@ -1187,8 +1187,9 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
 /** Whether the plugin would serve this line if it were on, below a hand-written group of the same name. */
 const servesWhenOn = (plugin: string, words: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const { servesWhenOn } = yield* Effect.promise(() => import('./exposed/plugin-state.ts'))
-    return yield* servesWhenOn(plugin, words)
+    const { servesWhenOn } = yield* Effect.promise(() => import('./exposed/serves-when-on.ts'))
+
+    return servesWhenOn(plugin, words)
   }).pipe(Effect.orElseSucceed(() => false))
 
 /**
