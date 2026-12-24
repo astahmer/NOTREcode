@@ -4,7 +4,7 @@ import { separator } from './frames.ts'
 /** Frames are joined up to this size: more gains nothing, and a relay closes the connection of a peer whose message is too large. */
 const fullMessage = 64 * 1024
 
-export interface Outbox {
+interface Outbox {
   /** Sends the frame now, behind every frame that was waiting. */
   readonly send: (frame: string) => Effect.Effect<void>
   /** Sends the frame now when the connection was quiet, otherwise with the others of its window. */
