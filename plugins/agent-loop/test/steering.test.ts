@@ -161,7 +161,7 @@ describe('steering', () => {
           workspace: dirs.workspace,
           agentLoop: { agents: [{ id: 'default', model, tools: ['shell.run'] }] },
           turns: [
-            { toolCalls: [{ name: 'shell_run', params: { command: 'echo started > started.flag; sleep 30' } }] },
+            { toolCalls: [{ name: 'shell_run', params: { command: 'echo half way; echo started > started.flag; sleep 30' } }] },
             request => {
               seen.push(request)
               return { text: ['stopped the command'] }
@@ -181,6 +181,7 @@ describe('steering', () => {
           assert.deepStrictEqual(seen[0]?.messages.at(-1), { role: 'user', content: 'stop that command' })
           const [result] = toolOutputs(seen[0])
           assert.include(result ?? '', 'interrupted')
+          assert.include(result ?? '', 'half way', 'what the command printed until then is kept')
           assert.notInclude(result ?? '', 'failed')
         }),
       )

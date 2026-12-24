@@ -86,6 +86,21 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
     assert.deepStrictEqual([undefined, 0, 601, 2.5, '5'].map(after), [10_000, 10_000, 10_000, 10_000, 10_000])
   })
 
+  it.effect('Force stop says that background commands stay on our own loop, and claims nothing for another agent', () =>
+    Effect.gen(function* () {
+      const overdue: ThreadViewModel = { ...running, profiles: ['default'], stopping: { runId: 'run-1', force: true } }
+      const stays = 'Force stop. Background commands keep running: shell.kill stops each one'
+      const own = yield* HtmlScene.make(SeatHost({ ...overdue, agent: { id: 'default', model: 'm' } }), {})
+      own.expect(Locator.attr('data-tip', stays)).toHaveText('Force stop')
+      own.expect(Locator.attr('aria-description', stays)).toExist()
+      for (const id of ['claude', '']) {
+        const other = yield* HtmlScene.make(SeatHost({ ...overdue, agent: { id, model: 'm' } }), {})
+        other.expect(Locator.attr('data-tip', 'Force stop')).toExist()
+        other.expect(Locator.attr('data-tip', stays)).toBeAbsent()
+      }
+    }),
+  )
+
   it.effect('the seat reads Force stop in words, on its own and beside a draft', () =>
     Effect.gen(function* () {
       const forced = { ...running, stopping: { runId: 'run-1', force: true } }
