@@ -208,6 +208,25 @@ describe('fork-sync against real git', () => {
 
 describe('fork-sync against real jj', () => {
   it.effect(
+    'reads the status without writing an operation, also after an edit jj has not recorded',
+    () =>
+      Effect.gen(function* () {
+        const { root, upstream, fork } = yield* fixture
+        const path = yield* Path.Path
+        const checkout = path.join(root, 'jj')
+        yield* exec('jj', root, ['git', 'clone', '--quiet', fork, checkout])
+        const operation = exec('jj', checkout, ['op', 'log', '--ignore-working-copy', '--no-graph', '-n', '1', '-T', 'id'])
+        const before = yield* operation
+        yield* write(checkout, 'mine.ts', 'an edit jj has not recorded')
+        const sync = yield* ForkSync.make(options(checkout, upstream))
+        const status = yield* sync.status()
+        assert.strictEqual(status.checkout?.vcs, 'jj')
+        assert.strictEqual(yield* operation, before)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
+  it.effect(
     'rebases the working copy of a jj fork onto upstream',
     () =>
       Effect.gen(function* () {

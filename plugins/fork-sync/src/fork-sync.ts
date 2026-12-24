@@ -143,15 +143,26 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   const text = (command: string, cwd: string, args: ReadonlyArray<string>, timeout: Duration.Input = '30 seconds') =>
     Effect.flatMap(exec(command, cwd, args, timeout), output => ok(output, `${command} ${args.join(' ')}`))
 
-  /** Where the checkout is, which VCS drives it, its git store and the revision it holds (jj: the working copy, or its parent while empty). */
-  const repositoryOf = (directory: string) =>
+  /**
+   * Where the checkout is, which VCS drives it, its git store and the revision it holds (jj: the working copy, or its parent while empty).
+   * `lastSnapshot` reads what jj last recorded: a query runs at every page load, and a snapshot there writes an operation into the checkout.
+   */
+  const repositoryOf = (directory: string, options?: { readonly lastSnapshot: boolean }) =>
     Effect.gen(function* () {
       const jj = yield* fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false))
       const gitDir = jj
         ? yield* text('jj', directory, ['--ignore-working-copy', 'git', 'root'])
         : yield* text('git', directory, ['rev-parse', '--absolute-git-dir'])
       const head = jj
-        ? yield* text('jj', directory, ['log', '--no-graph', '-r', 'coalesce(@ ~ empty(), @-)', '-T', 'commit_id'])
+        ? yield* text('jj', directory, [
+            ...(options?.lastSnapshot === true ? ['--ignore-working-copy'] : []),
+            'log',
+            '--no-graph',
+            '-r',
+            'coalesce(@ ~ empty(), @-)',
+            '-T',
+            'commit_id',
+          ])
         : yield* text('git', directory, ['rev-parse', 'HEAD'])
 
       const store = (args: ReadonlyArray<string>) => exec('git', directory, [`--git-dir=${gitDir}`, ...args])
@@ -281,7 +292,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   const status = Effect.fn('fork status read')(function* () {
     const directory = yield* located
     if (Option.isNone(directory)) return offStatus(config.checkout === null ? notCheckout : `${config.checkout} does not exist. ${notCheckout}`)
-    return yield* statusOf(yield* repositoryOf(directory.value))
+    return yield* statusOf(yield* repositoryOf(directory.value, { lastSnapshot: true }))
   })
 
   const fetch = Effect.fn('fork fetch')(function* () {
