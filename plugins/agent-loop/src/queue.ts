@@ -9,6 +9,7 @@ import { runsDriving, runsGet, runsKinds, runsList, runsWatch } from '@notrecode
 import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
@@ -448,17 +449,15 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         const wake = Option.isSome(decodeWakeTurn(input))
         if (posted !== undefined && posted.seq === awaiting.seq && completed.value.createdAt >= posted.at && !wake) return yield* answered
       }
-      let cursor = awaiting.seq
-      // Bounded: a few pages after the post are enough to find its answer.
-      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-      for (let page = 0; page < 4; page++) {
-        const read = yield* kernel.invoke(messagesList, { thread: threadId, cursor, limit: 200 })
-        if (read.messages.some(message => answers(message, awaiting.seq))) return yield* answered
-        if (read.next === null) return false
-        cursor = read.next
-      }
+      // Bounded: the first messages after the post are enough to find its answer.
+      const { found } = yield* MessagePages.upTo(input => kernel.invoke(messagesList, input), {
+        query: { thread: threadId, limit: 200 },
+        after: awaiting.seq,
+        atMost: 800,
+        until: message => answers(message, awaiting.seq),
+      })
 
-      return false
+      return Option.isSome(found) ? yield* answered : false
     })
 
   /**

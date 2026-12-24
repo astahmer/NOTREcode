@@ -5,6 +5,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { ModelError, modelsInvoke, providerOf } from '@notrecode/models'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Stream } from 'effect'
 import { type AutoConsultMode, autoConsult } from './auto-consult.ts'
 import { AdvisorNotConfigured, advisorAsk, operations } from './contracts.ts'
@@ -49,6 +50,9 @@ const renderMessage = (message: Message, tools: ReadonlyMap<string, string>): st
   return body === '' ? '' : `${message.author.id}: ${body}`
 }
 
+/** How far back an excerpt looks: a thread whose newest messages carry no text is not read to its start. */
+const excerptReach = 5_000
+
 /** What a message costs the excerpt: its text, and a short placeholder for every tool part whatever its output. */
 const estimateOf = (message: Message): number => message.parts.reduce((total, part) => total + (part._tag === 'Text' ? part.text.length : 40), 0)
 
@@ -58,17 +62,11 @@ const estimateOf = (message: Message): number => message.parts.reduce((total, pa
  * are named from the `ToolCall` parts of the same window; one whose call fell outside it stays a plain `[tool result]`.
  */
 const excerptOf = Effect.fn('excerpt of')(function* (kernel: KernelShape, thread: string, maxChars: number) {
-  const gathered: Array<Message> = []
-  let estimate = 0
-  let cursor: number | undefined = undefined
-  while (estimate < maxChars) {
-    const query = cursor === undefined ? { thread, order: 'desc' as const } : { thread, order: 'desc' as const, cursor }
-    const page: { readonly messages: ReadonlyArray<Message>; readonly next: number | null } = yield* kernel.invoke(messagesList, query)
-    gathered.push(...page.messages)
-    estimate += page.messages.reduce((total, message) => total + estimateOf(message), 0)
-    if (page.next === null) break
-    cursor = page.next
-  }
+  const { messages: gathered } = yield* MessagePages.upTo(input => kernel.invoke(messagesList, input), {
+    query: { thread, order: 'desc', limit: 50 },
+    atMost: excerptReach,
+    enough: read => read.reduce((total, message) => total + estimateOf(message), 0) >= maxChars,
+  })
 
   const tools = new Map<string, string>()
   for (const message of gathered) for (const part of message.parts) if (part._tag === 'ToolCall') tools.set(part.callId, part.tool)

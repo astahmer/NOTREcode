@@ -7,6 +7,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { type RunTimeline, runsGet, runsList, runsTimeline } from '@notrecode/runs/contracts'
 import {
+  type messagesList,
   PromptRead,
   redactedResult,
   redactToolContent,
@@ -23,6 +24,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
 
 /** The fields of a `participants.resolve` answer the approval reason reads: a person's display name. */
@@ -230,8 +232,6 @@ const decodeArtifactMissing = Schema.decodeUnknownOption(ArtifactMissingOnTheWir
 /** One page of `messages.list` as the guest artifact guard pages through it: the messages, kept encoded, and the next cursor. */
 const MessagesPage = Schema.Struct({ messages: Schema.Array(Schema.Unknown), next: Schema.NullOr(Schema.Number) })
 const decodeMessagesPage = Schema.decodeUnknownOption(MessagesPage)
-/** The `messages.list` input that asks for one such page, after `cursor` when it is not the first. */
-type MessagesPageAsk = { readonly thread: string; readonly limit: number; readonly cursor?: number }
 
 /** The people a message names: its author and everyone it acted for (`onBehalfOf`, `chain`). Read loosely, by id alone. */
 const PersonRef = Schema.Struct({ id: Schema.String })
@@ -383,24 +383,23 @@ export const makeAccess = (options: AccessOptions) => {
     return Effect.gen(function* () {
       const kernel = yield* Kernel
       const quoted = JSON.stringify(uri)
-      let cursor: number | null = null
-      for (let page = 0; page < carriedPages; page++) {
-        const input: MessagesPageAsk = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
-        const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
+      const read = (input: typeof messagesList.input.Type) =>
+        kernel.invokeEncoded('messages.list', input).pipe(
           asLookup,
+          Effect.map(output => decodeMessagesPage(redactToolContent(output))),
+          Effect.flatMap(Effect.fromOption),
           Effect.mapError(() => unavailable(`read the messages of thread ${thread}`)),
         )
-        const decoded = Option.getOrUndefined(decodeMessagesPage(redactToolContent(output)))
-        if (decoded === undefined) return yield* Effect.fail(unavailable(`read the messages of thread ${thread}`))
-        if (decoded.messages.some(message => JSON.stringify(message).includes(quoted))) {
-          remember(carried, key, true)
-          return true
-        }
-        if (decoded.next === null) return false
-        cursor = decoded.next
-      }
+      const found = yield* MessagePages.each(read, { query: { thread }, why: 'whether any message of the thread carries a file' }).pipe(
+        Stream.take(carriedPages),
+        Stream.map(page => page.messages.some(message => JSON.stringify(message).includes(quoted))),
+        Stream.takeUntil(carries => carries),
+        Stream.runLast,
+      )
+      if (!Option.contains(found, true)) return false
+      remember(carried, key, true)
 
-      return false
+      return true
     })
   }
 
@@ -761,24 +760,28 @@ export const makeAccess = (options: AccessOptions) => {
         }
       }
       for (const thread of readable) {
-        let cursor: number | null = null
-        for (let page = 0; page < carriedPages && unfound().length > 0; page++) {
-          const input: MessagesPageAsk = cursor === null ? { thread, limit: 500 } : { thread, limit: 500, cursor }
-          const output = yield* kernel.invokeEncoded('messages.list', input).pipe(
+        if (unfound().length === 0) break
+        const read = (input: typeof messagesList.input.Type) =>
+          kernel.invokeEncoded('messages.list', input).pipe(
             asLookup,
+            Effect.map(decodeAuthorsPage),
+            Effect.flatMap(Effect.fromOption),
             Effect.mapError(() => unavailable(`read the messages of thread ${thread}`)),
           )
-          const decoded = Option.getOrUndefined(decodeAuthorsPage(output))
-          if (decoded === undefined) return yield* Effect.fail(unavailable(`read the messages of thread ${thread}`))
-          for (const message of decoded.messages)
-            for (const person of [message.author, message.onBehalfOf, ...(message.chain ?? [])]) {
-              if (person === null) continue
-              remember(authored, `${thread} ${person.id}`, true)
-              if (wanted.has(person.id)) seen.add(person.id)
-            }
-          if (decoded.next === null) break
-          cursor = decoded.next
-        }
+        yield* MessagePages.each(read, { query: { thread }, why: 'who has written in a thread the guest reads' }).pipe(
+          Stream.take(carriedPages),
+          Stream.takeUntil(page => {
+            for (const message of page.messages)
+              for (const person of [message.author, message.onBehalfOf, ...(message.chain ?? [])]) {
+                if (person === null) continue
+                remember(authored, `${thread} ${person.id}`, true)
+                if (wanted.has(person.id)) seen.add(person.id)
+              }
+
+            return unfound().length === 0
+          }),
+          Stream.runDrain,
+        )
       }
 
       for (const id of unfound()) remember(absent, absentKey(id), now + absentMillis)

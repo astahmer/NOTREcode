@@ -2,6 +2,7 @@ import { ContentHash } from '@notrecode/kernel/hash'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, redactedArguments } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   type AnchorState,
@@ -240,21 +241,13 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
   /** The newest message of the thread `matches` holds, read as the caller; a missing one or an unreadable thread is undefined. */
   const findMessage = Effect.fn('comments find message')(function* (thread: string, matches: (message: Message) => boolean) {
     const kernel = yield* Kernel
-    let cursor: number | undefined
-    // Pages follow each other: the next one starts at the cursor the previous one answered.
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-    for (let page = 0; page < anchorPages; page++) {
-      const request: typeof messagesList.input.Type =
-        cursor === undefined ? { thread, order: 'desc', limit: anchorPageSize } : { thread, order: 'desc', limit: anchorPageSize, cursor }
-      const answer = yield* kernel.invoke(messagesList, request).pipe(Effect.option)
-      if (Option.isNone(answer)) return undefined
-      const found = answer.value.messages.find(matches)
-      if (found !== undefined) return found
-      if (answer.value.next === null) return undefined
-      cursor = answer.value.next
-    }
+    const read = yield* MessagePages.upTo(input => kernel.invoke(messagesList, input), {
+      query: { thread, order: 'desc', limit: anchorPageSize },
+      atMost: anchorPages * anchorPageSize,
+      until: matches,
+    }).pipe(Effect.option)
 
-    return undefined
+    return Option.getOrUndefined(Option.flatMap(read, answer => answer.found))
   })
 
   /**

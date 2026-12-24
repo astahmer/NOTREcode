@@ -27,6 +27,7 @@ import {
   threadsWatch,
   ThreadTitles,
 } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Cause, Clock, Duration, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
@@ -1264,20 +1265,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const kernel = yield* Kernel
           let toolCalls = 0
           let lastMessage: string | null = null
-          let cursor: number | null = null
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page starts at the previous page's cursor
-          for (let page = 0; page < activityPages; page++) {
-            const answer: typeof messagesList.output.Type = yield* kernel.invoke(
-              messagesList,
-              cursor === null ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor },
-            )
-            for (const message of answer.messages) {
-              toolCalls += message.parts.filter(part => part._tag === 'ToolCall').length
-              const text = message.author.kind === 'agent' ? textOf(message) : ''
-              if (text !== '') lastMessage = text.slice(0, 2_000)
-            }
-            if (answer.next === null) break
-            cursor = answer.next
+          const { messages } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+            query: { thread: threadId },
+            atMost: activityPages * 500,
+          })
+          for (const message of messages) {
+            toolCalls += message.parts.filter(part => part._tag === 'ToolCall').length
+            const text = message.author.kind === 'agent' ? textOf(message) : ''
+            if (text !== '') lastMessage = text.slice(0, 2_000)
           }
 
           return { toolCalls, lastMessage }
@@ -1329,22 +1324,11 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       const turnMessages = (threadId: string, startedAt: number, pages = activityPages) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const messages: Array<Message> = []
-          const reach = pages * 500
-          let cursor: number | null = null
-          let limit = startedAt > 0 ? 25 : 500
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page starts at the previous page's cursor
-          while (messages.length < reach) {
-            const answer: typeof messagesList.output.Type = yield* kernel.invoke(
-              messagesList,
-              cursor === null ? { thread: threadId, order: 'desc', limit } : { thread: threadId, order: 'desc', limit, cursor },
-            )
-            messages.push(...answer.messages)
-            const oldest = answer.messages.at(-1)
-            if (answer.next === null || oldest === undefined || oldest.at < startedAt) break
-            cursor = answer.next
-            limit = Math.min(500, limit * 4, reach - messages.length)
-          }
+          const { messages } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+            query: { thread: threadId, order: 'desc', limit: startedAt > 0 ? 25 : 500 },
+            atMost: pages * 500,
+            enough: read => (read.at(-1)?.at ?? 0) < startedAt,
+          })
 
           return messages
         }).pipe(Effect.orElseSucceed((): ReadonlyArray<Message> => []))

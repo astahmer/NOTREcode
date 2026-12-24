@@ -7,6 +7,7 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option, Schema } from 'effect'
 import {
   AgentLoopFailure,
@@ -155,21 +156,13 @@ export class Turns {
  */
 const lastOwnSeq = Effect.fn('agent-loop last own seq')(function* (threadId: string, agent: ResolvedAgent) {
   const kernel = yield* Kernel
-  let cursor: number | undefined
-  let limit = 4
-  while (true) {
-    const page = yield* kernel.invoke(
-      messagesList,
-      cursor === undefined ? { thread: threadId, order: 'desc', limit } : { thread: threadId, order: 'desc', limit, cursor },
-    )
-    const own = page.messages.find(
-      message => message.author.kind === 'agent' && message.author.id === agent.participantId && Conversation.markerOf(message) === undefined,
-    )
-    if (own !== undefined) return own.seq
-    if (page.next === null) return 0
-    cursor = page.next
-    limit = Math.min(500, limit * 4)
-  }
+  const { found } = yield* MessagePages.upTo(input => kernel.invoke(messagesList, input), {
+    query: { thread: threadId, order: 'desc', limit: 4 },
+    atMost: Number.POSITIVE_INFINITY,
+    until: message => message.author.kind === 'agent' && message.author.id === agent.participantId && Conversation.markerOf(message) === undefined,
+  })
+
+  return Option.match(found, { onNone: () => 0, onSome: message => message.seq })
 })
 
 /**

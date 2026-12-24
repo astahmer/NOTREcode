@@ -24,6 +24,7 @@ import {
   threadsPurge,
   threadsRename,
 } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Config, Effect, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -194,15 +195,9 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
       }).pipe(Effect.mapError(error => ({ message: `threads could not be listed: ${error._tag}` })))
 
       const threadMessages = (kernel: KernelShape, threadId: string) =>
-        Effect.gen(function* () {
-          const all: Array<Message> = []
-          let cursor: number | undefined
-          while (true) {
-            const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor })
-            all.push(...page.messages)
-            if (page.next === null) return all
-            cursor = page.next
-          }
+        MessagePages.whole(input => kernel.invoke(messagesList, input), {
+          query: { thread: threadId },
+          why: 'the session index holds every message of a changed thread',
         }).pipe(Effect.mapError(error => ({ message: `thread ${threadId} could not be read: ${error._tag}` })))
 
       const toIndexed = (source: SessionSource, candidate: Candidate, parsed: ParsedSession): IndexedSession => {

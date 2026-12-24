@@ -11,7 +11,8 @@ import {
 } from '@notrecode/threads/contracts'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
-import { Effect, Option, Schema } from 'effect'
+import { MessagePages } from '@notrecode/threads/message-pages'
+import { Effect, Option, Schema, Stream } from 'effect'
 import { sessionMarkerKind, sessionSpentKind, unreadNoticeKind } from '@notrecode/agent-runtime-contracts/ids'
 import { ExternalSpent } from '@notrecode/agent-runtime-contracts/turn'
 import { SessionInstructions } from './contributed-instructions.ts'
@@ -219,16 +220,11 @@ export class ExternalThreadHistory {
   static readonly each = (input: { readonly threadId: string; readonly after?: number; readonly visit: (message: Message) => void }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      let cursor = input.after
-      while (true) {
-        const page = yield* kernel.invoke(
-          messagesList,
-          cursor === undefined ? { thread: input.threadId, limit: Page } : { thread: input.threadId, limit: Page, cursor },
-        )
-        for (const message of page.messages) input.visit(message)
-        if (page.next === null) return
-        cursor = page.next
-      }
+      yield* MessagePages.each(page => kernel.invoke(messagesList, page), {
+        query: { thread: input.threadId, limit: Page },
+        after: input.after,
+        why: 'a new CLI session is told what the thread said since its last one',
+      }).pipe(Stream.runForEach(page => Effect.sync(() => page.messages.forEach(message => input.visit(message)))))
     })
 
   /** The thread's messages past `after`, or all of them without it. */
@@ -260,21 +256,14 @@ export class ExternalThreadHistory {
   static readonly newest = (input: { readonly threadId: string; readonly enough: (messages: ReadonlyArray<Message>) => boolean }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const pages: Array<ReadonlyArray<Message>> = []
-      let cursor: number | undefined
       // The frontier usually sits a few messages from the end: a small first page, growing, reads a long thread's few.
-      let limit = FirstNewestPage
-      while (true) {
-        const page = yield* kernel.invoke(
-          messagesList,
-          cursor === undefined ? { thread: input.threadId, order: 'desc', limit } : { thread: input.threadId, order: 'desc', limit, cursor },
-        )
-        pages.unshift(page.messages.toReversed())
-        const read = pages.flat()
-        if (page.next === null || input.enough(read)) return read
-        cursor = page.next
-        limit = Math.min(Page, limit * 4)
-      }
+      const { messages } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+        query: { thread: input.threadId, order: 'desc', limit: FirstNewestPage },
+        atMost: Number.POSITIVE_INFINITY,
+        enough: read => input.enough(read.toReversed()),
+      })
+
+      return messages.toReversed()
     })
 
   /**
@@ -289,25 +278,24 @@ export class ExternalThreadHistory {
   }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      let cursor: number | undefined
+      let after: number | undefined
       for (const within of [...MarkerReaches, undefined]) {
-        let limit = within === undefined ? 1 : FirstNewestPage
-        while (true) {
-          const page = yield* kernel.invoke(messagesList, {
+        const { messages } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+          query: {
             thread: input.threadId,
             order: 'desc',
-            limit,
+            limit: within === undefined ? 1 : FirstNewestPage,
             extension: input.kind,
             ...(within === undefined ? {} : { within }),
-            ...(cursor === undefined ? {} : { cursor }),
-          })
-          const found = input.pick(page.messages.toReversed())
-          if (found !== null) return found
-          // The next reach starts below what this one read.
-          cursor = page.messages.at(-1)?.seq ?? cursor
-          if (page.next === null) break
-          limit = Math.min(Page, limit * 4)
-        }
+          },
+          after,
+          atMost: Number.POSITIVE_INFINITY,
+          enough: read => input.pick(read.toReversed()) !== null,
+        })
+        const found = input.pick(messages.toReversed())
+        if (found !== null) return found
+        // The next reach starts below what this one read.
+        after = messages.at(-1)?.seq ?? after
       }
 
       return null

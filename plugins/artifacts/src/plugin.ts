@@ -12,6 +12,7 @@ import { type Message, messagesList, type Thread, threadsGet, threadsList } from
 import { migrate } from '@notrecode/storage'
 import { allowListOf, checkUrl } from '@notrecode/web-tools/address-guard'
 import { guardedLookup, type NodeLookup } from '@notrecode/web-tools/pinned-lookup'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
@@ -630,16 +631,11 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
       /** A thread's messages after `cursor`, oldest first, through `messages.list`: the caller's guards and redaction apply. */
       const messagesAfter = (thread: string, cursor: number | undefined) =>
         Effect.gen(function* () {
-          const messages: Array<Message> = []
-          let next: number | null | undefined = cursor
-          for (let page = 0; page < mediaPagesPerThread && next !== null; page++) {
-            const read: { readonly messages: ReadonlyArray<Message>; readonly next: number | null } = yield* invoke(
-              messagesList,
-              next === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor: next },
-            )
-            messages.push(...read.messages)
-            next = read.next
-          }
+          const { messages } = yield* MessagePages.upTo(input => invoke(messagesList, input), {
+            query: { thread },
+            after: cursor,
+            atMost: mediaPagesPerThread * 500,
+          })
 
           return messages
         })

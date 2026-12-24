@@ -3,6 +3,7 @@ import { type InvokeError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option, Schema } from 'effect'
 import { type BlobDeps, captureTree, restoreTree } from './blobs.ts'
 import {
@@ -128,15 +129,12 @@ const changedFiles = (
  */
 const messageSeq = Effect.fn('message seq')(function* (threadId: string, messageId: string): Effect.fn.Return<number, CheckpointDiffError, Kernel> {
   const kernel = yield* Kernel
-  let cursor: number | undefined
-  for (let page = 0; page < messagePages; page += 1) {
-    const next = { thread: threadId, order: 'desc' as const, limit: pageLimit }
-    const result = yield* kernel.invoke(messagesList, cursor === undefined ? next : { ...next, cursor })
-    const found = result.messages.find(message => message.id === messageId)
-    if (found !== undefined) return found.seq
-    if (result.next === null) break
-    cursor = result.next
-  }
+  const { found } = yield* MessagePages.upTo(input => kernel.invoke(messagesList, input), {
+    query: { thread: threadId, order: 'desc' },
+    atMost: messagePages * pageLimit,
+    until: message => message.id === messageId,
+  })
+  if (Option.isSome(found)) return found.value.seq
   return yield* new CheckpointSinceUnavailable({
     since: 'message',
     reference: messageId,

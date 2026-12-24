@@ -179,7 +179,8 @@ const messageInvalidations: SharedEventSource = {
     if (parsed instanceof SharedEventRefused) return Stream.fail(parsed)
     // The resource id, never the host's local thread id: a peer request authorizes the read against the resource the
     // grant covers, and the watch's own route maps it to the local thread.
-    return kernel.stream(messagesWatch, { thread: resource }).pipe(
+    // One message is the least a watch opens on: only its cursor leaves here.
+    return kernel.stream(messagesWatch, { thread: resource, tail: 1 }).pipe(
       Stream.map((event): SharedChange =>
         event._tag === 'Snapshot' ? { _tag: 'Snapshot', cursor: String(event.cursor) } : { _tag: 'Changed', cursor: String(event.cursor) },
       ),

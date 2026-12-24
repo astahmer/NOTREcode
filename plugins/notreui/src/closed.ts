@@ -1,7 +1,8 @@
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type Block, parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import { type Message, messagesList, messagesWatch } from '@notrecode/threads/contracts'
-import { Effect, Stream } from 'effect'
+import { MessagePages } from '@notrecode/threads/message-pages'
+import { Effect, Option, Stream } from 'effect'
 import { CardKey } from './card-key.ts'
 import { NotreUiNotFound, type ClosedCards, replyPartKind } from './contracts.ts'
 import { parseProgram } from './lang/parse.ts'
@@ -69,21 +70,13 @@ class Fold {
 
 /** The seq of the last message the person wrote (card replies left out), 0 when there is none. */
 const lastWritten = Effect.fn('notreui last written')(function* (kernel: KernelShape, threadId: string) {
-  let cursor: number | null = null
-  do {
-    const page: typeof messagesList.output.Type = yield* kernel.invoke(messagesList, {
-      thread: threadId,
-      author: 'human',
-      order: 'desc',
-      limit: writtenPageSize,
-      ...(cursor === null ? {} : { cursor }),
-    })
-    const written = page.messages.find(message => !isReply(message))
-    if (written !== undefined) return written.seq
-    cursor = page.next
-  } while (cursor !== null)
+  const { found } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+    query: { thread: threadId, author: 'human', order: 'desc', limit: writtenPageSize },
+    atMost: Number.POSITIVE_INFINITY,
+    until: message => !isReply(message),
+  })
 
-  return 0
+  return Option.match(found, { onNone: () => 0, onSome: message => message.seq })
 })
 
 /**
@@ -95,19 +88,15 @@ const foldHistory = Effect.fn('notreui history fold')(
     const fold = new Fold()
     const newest = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: 1 })
     let carriers = 0
-    let cursor: number | null = null
-    do {
-      const page: typeof messagesList.output.Type = yield* kernel.invoke(messagesList, {
-        thread: threadId,
-        comment: 'notreui',
-        view: 'text',
-        limit: pageSize,
-        ...(cursor === null ? {} : { cursor }),
-      })
-      yield* Effect.forEach(page.messages, fold.cardsOf, { discard: true })
-      carriers += page.messages.length
-      cursor = page.next
-    } while (cursor !== null)
+    yield* MessagePages.each(page => kernel.invoke(messagesList, page), {
+      query: { thread: threadId, comment: 'notreui', view: 'text', limit: pageSize },
+      why: 'every message that holds a card says whether the card is open',
+    }).pipe(
+      Stream.runForEach(page => {
+        carriers += page.messages.length
+        return Effect.forEach(page.messages, fold.cardsOf, { discard: true })
+      }),
+    )
     if (carriers > 0) fold.wrote(yield* lastWritten(kernel, threadId))
 
     return { fold, last: newest.messages[0]?.seq ?? 0 }

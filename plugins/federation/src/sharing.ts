@@ -14,6 +14,7 @@ import {
   messagesSend,
   threadsCreate,
 } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Context, Effect, Exit, FileSystem, Match, Option, Path, Schema, Stream } from 'effect'
 import {
   FederatedRequest,
@@ -308,23 +309,18 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
   const lastAgentText = (thread: string, agent: string, as: Participant) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      let cursor: number | undefined
-      for (let page = 0; page < replyPages; page++) {
-        const request = { thread, order: 'desc' as const, limit: replyPage, maxBytes: replyPageBytes, view: 'text' as const }
-        const read = yield* threadStep(thread, kernel.invoke(messagesList, cursor === undefined ? request : { ...request, cursor })).pipe(
-          withInvocation({ participant: as, scope: {}, correlationId: `reply-${agent}` }),
-        )
-        const own = read.messages.filter(message => message.author.id === `agent:${agent}` || message.author.kind === 'agent')
-        const last = own[0]
-        if (last !== undefined) {
-          const text = last.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
-          return text.length === 0 ? null : redactor.text(text).text
-        }
-        if (read.next === null) return null
-        cursor = read.next
-      }
+      const { found } = yield* MessagePages.upTo(
+        page => threadStep(thread, kernel.invoke(messagesList, page)).pipe(withInvocation({ participant: as, scope: {}, correlationId: `reply-${agent}` })),
+        {
+          query: { thread, order: 'desc', limit: replyPage, maxBytes: replyPageBytes, view: 'text' },
+          atMost: replyPages * replyPage,
+          until: message => message.author.id === `agent:${agent}` || message.author.kind === 'agent',
+        },
+      )
+      if (Option.isNone(found)) return null
+      const text = found.value.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
-      return null
+      return text.length === 0 ? null : redactor.text(text).text
     })
 
   const hostRunAgent = (input: typeof agentsRemoteRun.input.Type, agent: string) =>

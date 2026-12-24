@@ -11,6 +11,7 @@ import { modelsInvoke } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Brief } from './brief.ts'
@@ -187,17 +188,9 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
         )
 
       const messagesOf = (thread: string) =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const all: Array<Message> = []
-          let cursor: number | undefined
-          while (true) {
-            const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor })
-            all.push(...page.messages)
-            if (page.next === null) return all
-            cursor = page.next
-          }
-        }).pipe(Effect.mapError(failure('messages.list', 'Check the thread id with threads.get.')))
+        Effect.flatMap(Kernel, kernel =>
+          MessagePages.whole(input => kernel.invoke(messagesList, input), { query: { thread }, why: 'a handoff brief sums up the whole thread' }),
+        ).pipe(Effect.mapError(failure('messages.list', 'Check the thread id with threads.get.')))
 
       const threadOf = (thread: string) =>
         Effect.flatMap(Kernel, kernel => kernel.invoke(threadsGet, { thread })).pipe(

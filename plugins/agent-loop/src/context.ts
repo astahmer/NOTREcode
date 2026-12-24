@@ -4,6 +4,7 @@ import { processState } from '@notrecode/kernel/process-state'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
 import { type Message, messagesList, PromptRead } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Option } from 'effect'
@@ -57,14 +58,12 @@ const historyKey = Effect.fnUntraced(function* (threadId: string) {
 /** The thread's messages after `cursor`, oldest first. */
 const messagesAfter = Effect.fn('messages after')(function* (threadId: string, cursor: number | undefined) {
   const kernel = yield* Kernel
-  const all: Array<Message> = []
-  let next = cursor
-  while (true) {
-    const page = yield* kernel.invoke(messagesList, next === undefined ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor: next })
-    all.push(...page.messages)
-    if (page.next === null) return all
-    next = page.next
-  }
+
+  return yield* MessagePages.whole(input => kernel.invoke(messagesList, input), {
+    query: { thread: threadId },
+    after: cursor,
+    why: 'a prompt is built from the thread, kept in memory and read on from its newest message',
+  })
 })
 
 /**

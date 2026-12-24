@@ -5,8 +5,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { type Message, messagesList } from '@notrecode/threads/contracts'
+import { messagesList } from '@notrecode/threads/contracts'
 import { threadsSeen } from '@notrecode/threads/seen'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Schema } from 'effect'
 import { CatchUpUnavailable, catchUpInstallation, catchUpRecap, operations } from './contracts.ts'
 import { makeInstallationCheck } from './check.ts'
@@ -78,18 +79,11 @@ export const catchUpPlugin = () =>
             const kernel = yield* Kernel
             const invocation = yield* CurrentInvocation
             const after = input.after ?? (yield* kernel.invoke(threadsSeen, { thread: input.threadId })).seq
-            const messages: Array<Message> = []
-            let cursor: number | null = after
-            for (let page = 0; cursor !== null && page < pageBudget; page += 1) {
-              const forward: { readonly messages: ReadonlyArray<Message>; readonly next: number | null } = yield* kernel.invoke(messagesList, {
-                thread: input.threadId,
-                cursor,
-                order: 'asc',
-                limit: pageSize,
-              })
-              messages.push(...forward.messages)
-              cursor = forward.next
-            }
+            const { messages, next: cursor } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+              query: { thread: input.threadId, order: 'asc' },
+              after,
+              atMost: pageBudget * pageSize,
+            })
             // A thread left for weeks: the newest page still names how it ended and the last answer.
             const newest =
               cursor === null ? [] : (yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: pageSize })).messages.toReversed()

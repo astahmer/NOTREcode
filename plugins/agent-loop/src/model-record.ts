@@ -1,10 +1,11 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Finish } from '@notrecode/models/contracts'
 import { type ModelChange, ModelChanges, type ModelRef, messagesList, modelChangePartKind } from '@notrecode/threads/contracts'
-import { Effect } from 'effect'
+import { MessagePages } from '@notrecode/threads/message-pages'
+import { Effect, Option } from 'effect'
 
-/** How far back a turn looks for the thread's last model change: 200 changes back, and a page holds only changes. */
-const scanPages = 10
+/** How far back a turn looks for the thread's last model change: 200 changes, and a page holds only changes. */
+const scanned = 200
 const pageSize = 20
 
 /**
@@ -14,19 +15,13 @@ const pageSize = 20
  */
 const latest = Effect.fn('agent-loop latest')(function* (threadId: string) {
   const kernel = yield* Kernel
-  let cursor: number | undefined
-  for (let page = 0; page < scanPages; page++) {
-    const page = { thread: threadId, order: 'desc' as const, limit: pageSize, extension: modelChangePartKind }
-    const read = yield* kernel.invoke(messagesList, cursor === undefined ? page : { ...page, cursor })
-    for (const message of read.messages) {
-      const change = ModelChanges.changeOf(message)
-      if (change !== undefined) return change
-    }
-    if (read.next === null) return null
-    cursor = read.next
-  }
+  const { found } = yield* MessagePages.upTo(input => kernel.invoke(messagesList, input), {
+    query: { thread: threadId, order: 'desc', limit: pageSize, extension: modelChangePartKind },
+    atMost: scanned,
+    until: message => ModelChanges.changeOf(message) !== undefined,
+  })
 
-  return null
+  return Option.getOrNull(Option.flatMapNullishOr(found, ModelChanges.changeOf))
 })
 
 const same = (a: ModelRef, b: ModelRef) => a.model === b.model && a.effort === b.effort

@@ -1,7 +1,8 @@
 import { agentInterrupt } from '@notrecode/agent-loop/contracts'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesList, type MessagePart, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
-import { Console, Effect, Match, type Path, Schema } from 'effect'
+import { MessagePages } from '@notrecode/threads/message-pages'
+import { Console, Effect, Match, type Path, Schema, Stream } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpNotificationHandler, type AcpPeer, type AcpRequestHandler } from './json-rpc.ts'
 import { acpProgress, runAcpPrompt } from './prompt-turn.ts'
 import {
@@ -104,7 +105,6 @@ const updatesOf = (message: Message): ReadonlyArray<SessionUpdate> =>
     )
   })
 
-/** Replays one page of a thread, then the next one the cursor names, so history arrives oldest first. */
 /**
  * How much of a thread one replay page carries: 100 messages under 80 kB. A replay draws text, tool names and statuses,
  * so it reads the clipped view; tool inputs and results whole answered 856 kB per page on a 40 × 20 kB thread.
@@ -112,21 +112,12 @@ const updatesOf = (message: Message): ReadonlyArray<SessionUpdate> =>
 const replayLimit = 100
 const replayBytes = 80_000
 
-const replayPage = Effect.fn('page replay')(function* (
-  kernel: KernelShape,
-  sessionId: string,
-  cursor: number | undefined,
-  emit: (update: SessionUpdate) => Effect.Effect<void>,
-): Effect.fn.Return<void, AcpRpcError> {
-  const first: typeof messagesList.input.Type = { thread: sessionId, order: 'asc', limit: replayLimit, maxBytes: replayBytes, view: 'text' }
-  const page = yield* kernel.invoke(messagesList, cursor === undefined ? first : { ...first, cursor }).pipe(Effect.mapError(rpcErrorOf))
-  yield* Effect.forEach(page.messages, message => Effect.forEach(updatesOf(message), emit), { discard: true })
-  if (page.next === null) return
-  return yield* replayPage(kernel, sessionId, page.next, emit)
-})
-
-/** Replays every message of a thread, oldest first. */
-const replay = (kernel: KernelShape, sessionId: string, emit: (update: SessionUpdate) => Effect.Effect<void>) => replayPage(kernel, sessionId, undefined, emit)
+/** Replays every message of a thread, oldest first, page by page. */
+const replay = (kernel: KernelShape, sessionId: string, emit: (update: SessionUpdate) => Effect.Effect<void>) =>
+  MessagePages.each(input => kernel.invoke(messagesList, input).pipe(Effect.mapError(rpcErrorOf)), {
+    query: { thread: sessionId, order: 'asc', limit: replayLimit, maxBytes: replayBytes, view: 'text' },
+    why: 'ACP session/load replays the whole session',
+  }).pipe(Stream.runForEach(page => Effect.forEach(page.messages, message => Effect.forEach(updatesOf(message), emit, { discard: true }), { discard: true })))
 
 /** One prompt content block as a message part. A resource link becomes `@<uri>`, the thread's own way of referencing it. */
 const partOf = (block: ContentBlock): MessagePart => {

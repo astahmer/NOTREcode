@@ -1,10 +1,10 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { messagesSend, type ThreadArchived, threadsGet, type ThreadNotFound, type ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, type ThreadArchived, threadsGet, type ThreadNotFound, type ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option } from 'effect'
 import { AgentLoopFailure, agentRun } from '../contracts.ts'
 import { Conversation } from '../history.ts'
-import { threadMessages } from '../context.ts'
 import { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from '../mode-contracts.ts'
 import { ThreadSettings } from '../thread-settings.ts'
 import { runErrorTags, runsFailure } from './run-common.ts'
@@ -70,7 +70,12 @@ export const settingsDomain: ContributionDomain = {
                 runId: running.value.runId,
                 hint: 'The planning turn is still running: wait for its plan (agent.events), or stop it with agent.interrupt, then approve.',
               })
-            const plan = Conversation.latestText(yield* threadMessages(input.threadId), agent.participantId)
+            const newest = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+              query: { thread: input.threadId, order: 'desc', limit: 4 },
+              atMost: Number.POSITIVE_INFINITY,
+              until: message => Conversation.latestText([message], agent.participantId) !== undefined,
+            })
+            const plan = Conversation.latestText(newest.messages.toReversed(), agent.participantId)
             if (plan === undefined)
               return yield* new PlanNotFound({
                 thread: input.threadId,
