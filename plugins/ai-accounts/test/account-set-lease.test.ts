@@ -115,6 +115,40 @@ for (const [path, frozen] of [
       }),
     )
 
+    it.effect('are leased with why it was that one, and why the others were not', () =>
+      Effect.gen(function* () {
+        const { kernel, now } = yield* threeAccounts
+        const pick = (asked: { readonly warmAccount?: string; readonly requiredAccount?: string; readonly accounts?: AccountSet }) =>
+          kernel
+            .invoke(agentExternalAccount, { ...turn, ...frozen, ...asked })
+            .pipe(
+              Effect.map(({ account, pick: why }) => ({ account, by: why?.by, strategy: why?.strategy, skipped: why?.skipped.map(entry => entry.account) })),
+            )
+        assert.deepStrictEqual(yield* pick({}), { account: 'cc-other', by: 'ranked', strategy: 'priority', skipped: [] })
+        assert.deepStrictEqual(yield* pick({ warmAccount: 'cc-two' }), { account: 'cc-two', by: 'warm', strategy: null, skipped: [] })
+        assert.deepStrictEqual(yield* pick({ requiredAccount: 'cc-two' }), { account: 'cc-two', by: 'named', strategy: null, skipped: [] })
+        assert.deepStrictEqual(yield* pick({ accounts: { ids: ['cc-one', 'cc-two'] } }), { account: 'cc-one', by: 'ranked', strategy: 'listed', skipped: [] })
+        assert.deepStrictEqual(yield* pick({ accounts: { ids: ['cc-one', 'cc-two'], order: 'best' } }), {
+          account: 'cc-two',
+          by: 'ranked',
+          strategy: 'most-remaining',
+          skipped: [],
+        })
+        yield* kernel.invoke(accountsUseForThread, { thread: 't1', account: 'cc-one' })
+        assert.deepStrictEqual(yield* pick({ warmAccount: 'cc-two' }), { account: 'cc-one', by: 'pinned', strategy: null, skipped: [] })
+        yield* reported(kernel, 'cc-one', 100, now + 30 * minute)
+        assert.deepStrictEqual(yield* pick({ warmAccount: 'cc-two' }), { account: 'cc-two', by: 'warm', strategy: null, skipped: ['cc-one'] })
+        assert.deepStrictEqual(yield* pick({ accounts: { ids: ['cc-one', 'cc-two'] } }), {
+          account: 'cc-two',
+          by: 'ranked',
+          strategy: 'listed',
+          skipped: ['cc-one'],
+        })
+        const spent = yield* kernel.invoke(agentExternalAccount, { ...turn, ...frozen })
+        assert.match(spent.pick?.skipped[0]?.reason ?? '', /exhausted|spent/u, 'a spent plan is named as one')
+      }),
+    )
+
     it.effect('refuse the turn, never the CLI’s own login, when none of them exists', () =>
       Effect.gen(function* () {
         const { kernel } = yield* accountsKernel()
