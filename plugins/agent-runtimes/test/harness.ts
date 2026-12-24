@@ -10,6 +10,7 @@ import { builtin, local, type Runtime, type RuntimeServices } from '@notrecode/r
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { withoutToolingBuiltins } from '@notrecode/runtime/testing'
 import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -193,6 +194,8 @@ export interface SessionOptions {
   }>
   /** Extra plugins next to the runtimes (an account router, …). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
+  /** Resolves a turn's folder with the shipped file tools, not with the fixture that always answers `workspace`. */
+  readonly fileTools?: boolean
   /** The root of the plain chats' own directories, as the built-in registry sets it from the home; unset by default. */
   readonly plainChatRoot?: string
   /**
@@ -315,7 +318,13 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       ...withoutToolingBuiltins(distribution).map(entry => (entry.id === 'runs' && runs !== undefined ? runsWith(runs) : entry)),
       agentLoop,
     ],
-    plugins: [fixtureWorkspace({ root: options.workspace, withoutThread: options.home }), ...runtimes.map(chatting), ...(options.plugins ?? [])],
+    plugins: [
+      options.fileTools === true
+        ? withSpawner(toolsCorePlugin(), Layer.mergeAll(nodeServices, Workspace.layer(options.workspace), ShellJobs.layer))
+        : fixtureWorkspace({ root: options.workspace, withoutThread: options.home }),
+      ...runtimes.map(chatting),
+      ...(options.plugins ?? []),
+    ],
   })
   const environment = Layer.mergeAll(
     nodeServices,
@@ -357,6 +366,7 @@ export const withSession = (
     readonly runtimeOptions?: SessionOptions['runtimeOptions']
     /** Runs local turns with the files and keepers of an installation home, as the built-in entry does. */
     readonly keepers?: boolean
+    readonly fileTools?: boolean
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -368,6 +378,7 @@ export const withSession = (
         vibeAuth: options.auth ?? 'cli',
         runtimeOptions: options.runtimeOptions,
         keepers: options.keepers === true,
+        fileTools: options.fileTools === true,
         plugins: [...(options.plugins ?? []), ...(options.account?.(dirs) ?? [])],
       },
       use(dirs),

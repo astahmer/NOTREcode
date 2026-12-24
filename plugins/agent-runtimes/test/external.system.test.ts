@@ -2,6 +2,7 @@ import { assert, describe } from '@effect/vitest'
 import { agentEvents, agentInterrupt, agentRun, agentsGet, agentSteer, agentsList, isAgentProgress } from '@notrecode/agent-loop'
 import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { inboxList } from '@notrecode/inbox/contracts'
@@ -10,7 +11,16 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { JournalError, runsApprove, runsDriving, runsGet, runsList, runsRecover, runsStart, runsWatch } from '@notrecode/runs'
 import { runsBody } from '@notrecode/runs/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
-import { interruptPartKind, messagesList, messagesSend, messagesWatch, type Message, threadsArchive, threadsModel } from '@notrecode/threads/contracts'
+import {
+  interruptPartKind,
+  messagesList,
+  messagesSend,
+  messagesWatch,
+  type Message,
+  threadsArchive,
+  threadsCreate,
+  threadsModel,
+} from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
 import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory } from '../src/history.ts'
@@ -343,6 +353,31 @@ describe.concurrent('external agent runtimes', () => {
           assert.deepStrictEqual(row?.notification?.subject, { kind: 'agent', id: 'claude-code', thread: threadId })
           assert.notInclude(textOf(yield* messagesOf(threadId)), '\u001b')
         }),
+      ),
+    spawns(1),
+  )
+
+  live(
+    'runs a CLI in the folder of its own thread when a thread of another folder starts the turn',
+    () =>
+      withSession(
+        'claude',
+        dirs =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const fs = yield* FileSystem.FileSystem
+            const root = yield* fs.realPath(dirs.workspace)
+            const folders = { sender: `${root}/sender`, recipient: `${root}/recipient` }
+            yield* Effect.forEach(Object.values(folders), folder => fs.makeDirectory(folder))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'recipient', project: folders.recipient })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'where are you' }] })
+            const turn = yield* kernel
+              .invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
+              .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: { project: folders.sender }, correlationId: 'mail' }))
+            assert.strictEqual(turn.state, 'completed')
+            assert.include(textOf(yield* messagesOf(thread.id)), `cwd:${folders.recipient}`)
+          }),
+        { fileTools: true },
       ),
     spawns(1),
   )

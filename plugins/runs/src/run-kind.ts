@@ -13,6 +13,7 @@ interface KindInfoFields {
   startOperation?: string | null
   ownerOnly?: boolean
   repinOnDrift?: boolean
+  worksInThread?: boolean
 }
 
 /** The `runs.kinds` entry of a kind: only the fields it set, so an absent timeout stays absent. */
@@ -24,6 +25,7 @@ const kindInfo = (definition: {
   readonly startOperation?: string | null
   readonly ownerOnly?: boolean
   readonly repinOnDrift?: boolean
+  readonly worksInThread?: boolean
 }): typeof RunKindInfo.Type => {
   const info: KindInfoFields = { kind: definition.kind, description: definition.description }
   if (definition.compensateOn !== undefined) info.compensateOn = [...definition.compensateOn]
@@ -31,6 +33,7 @@ const kindInfo = (definition: {
   if (definition.startOperation !== undefined) info.startOperation = definition.startOperation
   if (definition.ownerOnly === true) info.ownerOnly = true
   if (definition.repinOnDrift === true) info.repinOnDrift = true
+  if (definition.worksInThread === true) info.worksInThread = true
   return info
 }
 
@@ -73,6 +76,13 @@ export const runKind = <I, O, E>(definition: {
    * one that re-attaches to work running outside the server, such as an external agent's CLI turn.
    */
   readonly repinOnDrift?: boolean
+  /**
+   * The body works as its thread's agent: the thread's folder, settings and approvals, whoever started it (an agent
+   * turn). Its run belongs to the project of the thread, so only that project's settings hold it and that project's
+   * runtime recovers it. Declare it only for a body that uses nothing of its caller's folder; without it a run belongs
+   * to the project its caller works in.
+   */
+  readonly worksInThread?: boolean
   /** Default run timeout; `runs.start { timeoutMillis }` overrides it. A run past it is cancelled. */
   readonly timeout?: Duration.Input
   readonly run: (input: I) => Effect.Effect<O, E, RunScope | Kernel>
