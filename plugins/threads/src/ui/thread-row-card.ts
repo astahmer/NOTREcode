@@ -76,7 +76,8 @@ const turnLine = (input: {
   if (state === 'working') return line('running', ['Running', ...doing(input.facts?.activity ?? ''), ...since])
   if (state === 'waiting' && (input.facts?.backgroundJobs ?? 0) > 0)
     return line('waiting', [ThreadRow.backgroundWords(input.facts?.backgroundJobs ?? 0), ...since])
-  if (state === 'waiting' && input.facts !== undefined && input.facts.wake !== null) return line('waiting', [ThreadRow.wakeWords(input.facts.wake, input.now)])
+  if (state === 'waiting' && input.facts !== undefined && input.facts.wake !== null)
+    return line('waiting', [ThreadRow.wakeWords(input.facts.wake, input.now), ...doing(input.facts.wake.dead ?? '')])
   if (state === 'waiting' && input.facts?.waitingOn === 'quota') return line('waiting', [ThreadRow.quotaWords(input.facts.resumesAt, input.now), ...since])
   if (state === 'waiting') return line('waiting', ['Waiting for you', ...doing(input.facts?.waitingOn ?? ''), ...since])
   const took = startedAt === null || endedAt === null ? [] : [TextKit.duration({ millis: endedAt - startedAt })]

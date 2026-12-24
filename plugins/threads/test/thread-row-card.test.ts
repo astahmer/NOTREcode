@@ -173,6 +173,12 @@ describe('the thread row hover card lines', () => {
     const resumesAt = now + 3_600_000
     const quota = state(fact({ state: 'waiting', waitingOn: 'quota', resumesAt, startedAt: now - 2_000 }))
     assert.deepStrictEqual([quota?.value, quota?.tone], [`Quota spent · resumes ${TextKit.clock({ at: resumesAt, now })} · 2s`, 'waiting'])
+    // One nothing will wake is no error: a message starts it, and the card says which wait came to nothing.
+    const lost = { on: 'a message', at: null, dead: 'its timer was due and did not wake it' }
+    assert.strictEqual(
+      state(fact({ state: 'waiting', wake: lost, startedAt: now - 2_000, endedAt: now - 1_000 }))?.value,
+      'Waiting · a message · its timer was due and did not wake it',
+    )
     // A subagent parked on its wake says what starts it again, never that it is done.
     const parked = state(fact({ state: 'waiting', wake: { on: '2 runs to finish', at: null }, startedAt: now - 2_000, endedAt: now - 1_000 }))
     assert.deepStrictEqual([parked?.value.startsWith('Waiting · 2 runs to finish'), parked?.tone], [true, 'waiting'])
