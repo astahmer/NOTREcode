@@ -21,6 +21,23 @@ describe('LanderRedLine', () => {
     assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'system', rc: '137' }), 'vitest exited 137 without naming a failing test (gate-logs/system.log)')
   })
 
+  it('names what a run left behind when every test passed and the leak check ended it', () => {
+    const folder = [
+      ' Test Files  2 passed (2)',
+      'error during close Error: 1 test temporary home(s) survived this test run (this run created them, and only they are named):',
+      '  /tmp/notrecode-gate-reads-B2YipX',
+      '    holds nothing',
+      '    made by plugins/backup/test/gate-backup.test.ts',
+    ].join('\n')
+    assert.strictEqual(
+      LanderRedLine.of({ ...empty, gate: 'system', log: folder }),
+      'no test failed, but 1 test temporary home(s) survived this test run: /tmp/notrecode-gate-reads-B2YipX, made by plugins/backup/test/gate-backup.test.ts',
+    )
+    const pid = 'Error: 2 process(es) survived this test run, still naming a test temporary home this run deleted:\n  4242  node serve --token made-up\n'
+    assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'tests', log: pid }), 'no test failed, but 2 process(es) survived this test run: 4242')
+    assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'tests', log: `⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n FAIL  a.test.ts > b\n${folder}` }), 'a.test.ts > b')
+  })
+
   it('names a type error by its file and message, also inside the one JSON line the cached typecheck prints', () => {
     const error = "apps/web/src/web/view-tables.ts(17,18): error TS2322: Type 'A' is not assignable to type 'B'."
     const cached = JSON.stringify({ task: 'typecheck', key: '-', ok: false, millis: 7169, detail: `typecheck: affected: \n\n${error}\n  more` })

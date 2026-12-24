@@ -58,6 +58,22 @@ const lintLine = (lines: ReadonlyArray<string>) => {
  */
 const typeError = (log: string) => /[^\s"]+\(\d+,\d+\): error TS\d+: .*/u.exec(log.replaceAll('\\n', '\n'))?.[0]
 
+/**
+ * What the test-leak check found after every test passed: the first folder left behind and the test file that made it, or
+ * the first pid (never its command line, which may hold arguments). Vitest names no failing test for it (2026-12-24, 3632).
+ */
+const leftover = (log: string) => {
+  const lines = stripColors(log).split('\n')
+  const at = lines.findIndex(text => /\d+ (?:test temporary home|process)\S* survived this test run/u.test(text))
+  if (at === -1) return undefined
+  const what = /\d+ (?:test temporary home|process)\S* survived this test run/u.exec(lines[at] ?? '')?.[0] ?? ''
+  const first = /^ {2}(\S+)/u.exec(lines[at + 1] ?? '')?.[1]
+  const details = lines.slice(at + 2, at + 5)
+  const maker = details.map(text => /^ {4}made by (.+)$/u.exec(text)?.[1]).find(found => found !== undefined)
+
+  return `no test failed, but ${what}${first === undefined ? '' : `: ${first}`}${maker === undefined ? '' : `, made by ${maker}`}`.slice(0, lineColumns)
+}
+
 const testLine = (input: {
   readonly gate: string
   readonly log: string
@@ -76,7 +92,7 @@ const testLine = (input: {
       : (LanderTestLog.failingIds(input.log)[0] ?? '').slice(0, lineColumns)
   const line = input.shadow === '' ? counted : `${counted}; flake-shadow ${input.shadow}`
 
-  return line === '' ? `vitest exited ${input.rc} without naming a failing test (gate-logs/${input.gate}.log)` : line
+  return line === '' ? (leftover(input.log) ?? `vitest exited ${input.rc} without naming a failing test (gate-logs/${input.gate}.log)`) : line
 }
 
 const stepLine = (input: { readonly log: string; readonly m3: string }) => {
