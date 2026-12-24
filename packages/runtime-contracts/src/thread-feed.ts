@@ -144,6 +144,22 @@ const pageRows = <Row extends FeedRow>(
   }
 }
 
+/** The shown rows a page read at `since` came too early for: sent after it was read, and not in it. */
+const missedByPage = <Row extends FeedRow>(
+  feed: ThreadFeedState,
+  page: { readonly threads: ReadonlyArray<Row>; readonly since?: string | undefined },
+  shown: ReadonlyArray<Row>,
+): ReadonlyArray<Row> => {
+  const at = parse(page.since)
+  if (at === undefined || at.generation !== feed.generation) return []
+  const listed = new Set(page.threads.map(thread => thread.id))
+
+  return shown.filter(thread => {
+    const newest = feed.seen[thread.id]
+    return newest !== undefined && !newest.removed && newest.revision > at.revision && !listed.has(thread.id)
+  })
+}
+
 /** A relist read at `since` holds every change up to it: older ones arriving after it are dropped. */
 const relisted = (feed: ThreadFeedState, since: string | undefined): ThreadFeedState => {
   const at = parse(since)
@@ -168,6 +184,7 @@ export class ThreadFeed {
   static readonly archivedHere = archivedHere
   static readonly purgedHere = purgedHere
   static readonly page = pageRows
+  static readonly missedByPage = missedByPage
   static readonly withoutRemoved = withoutRemoved
   static readonly relisted = relisted
   static readonly holds = holds

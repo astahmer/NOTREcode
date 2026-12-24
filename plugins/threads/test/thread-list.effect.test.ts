@@ -2709,6 +2709,19 @@ describe('the thread list rows', () => {
     }),
   )
 
+  // Planted fault: draw a page's rows alone, and the thread made while it was on its way is gone until it changes.
+  it.effect('scene: a thread created after a late page was read stays', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Snapshot', threads: [] } }))
+      s.subscription('threads', ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: thread('new', 3), cursor: 'g:5' } }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false, empty: [], since: 'g:4' }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      s.expect(Locator.attr('data-thread', 'new')).toExist()
+    }),
+  )
+
   // Planted fault: leave `asked` out after a purge, and the page read right after it counts as asked for before.
   it.effect('a purge confirmed here is a removal the next page is asked for after', () =>
     Effect.gen(function* () {

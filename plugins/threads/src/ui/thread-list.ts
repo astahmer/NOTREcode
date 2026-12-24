@@ -1048,6 +1048,16 @@ const inListProject = (thread: Thread, project: string, view: ReadonlyArray<stri
   return view === null || (thread.project !== null && view.includes(thread.project))
 }
 
+/** Whether a thread the feed sends belongs to the list drawn now: its projects, its filter and its Started by. */
+const joinsList = (
+  thread: Thread,
+  list: { readonly project: string; readonly layoutProjects: ReadonlyArray<string> | null; readonly filter: string; readonly by: string },
+) =>
+  inListProject(thread, list.project, list.layoutProjects) &&
+  !ListScope.onlyArchived(list.filter) &&
+  // The server narrowed the pages to the creators picked, so the feed's rows are narrowed the same way.
+  ThreadRow.startedByKeeps(thread, list.by, viewer)
+
 /** How long a next page may load before the list says "Loading…": a fast page shows nothing at all. */
 const slowLoadMillis = 400
 
@@ -3856,7 +3866,9 @@ const makeThreadList = (compact: boolean) =>
       Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(refreshRequest($.model, $.model.project, $.model.layoutProjects))),
       ReceivedPage: ($, { threads: read, next, append, empty, refresh, since, asked }) => {
         const page = ThreadFeed.page($.model.feed, { threads: read, since, asked }, $.model.threads)
-        const threads = page.threads
+        // A thread made while the page was on its way is in no page: the rows the page replaces keep it.
+        const missed = append ? [] : ThreadFeed.missedByPage(page.feed, { threads: read, since }, $.model.threads)
+        const threads = [...missed.filter(thread => joinsList(thread, $.model)), ...page.threads]
         // A re-read of the first page under pages already loaded keeps them and their cursor.
         const keeps = refresh === true && !append && $.model.threads.length > threads.length
         // A row this page re-read that now has messages leaves Empty drafts: keep the older rows' empties only.
@@ -4407,8 +4419,10 @@ const makeThreadList = (compact: boolean) =>
           if (first && ThreadFeed.holds($.model.feed, event.cursor)) return heard
           return heard.run(LoadThreadsPage.make(pageRequest($.model, $.model.project, $.model.layoutProjects)))
         }
-        // A Gone is always followed by the Snapshot that relists; a Bookmark only moves the resume cursor.
-        if (event._tag === 'Gone' || event._tag === 'Bookmark') return $.evolve({})
+        // The Snapshot after a Gone relists even when it is the first one heard: a page read before it may miss rows.
+        if (event._tag === 'Gone') return $.evolve({ heardSnapshot: true })
+        // A Bookmark only moves the resume cursor.
+        if (event._tag === 'Bookmark') return $.evolve({})
         const removed = event._tag === 'Removed'
         const change = { thread: removed ? event.thread : event.thread.id, cursor: event.cursor, removed }
         const feed = ThreadFeed.accept($.model.feed, change)
@@ -4439,10 +4453,7 @@ const makeThreadList = (compact: boolean) =>
           })
         // A row not loaded yet joins the top of the page only when it belongs to the project and filter drawn now.
         const creatorsSeen = seenCreators($.model.creatorsSeen, [thread])
-        if (!inListProject(thread, $.model.project, $.model.layoutProjects)) return $.evolve({ feed, creatorsSeen })
-        if (ListScope.onlyArchived($.model.filter)) return $.evolve({ feed, creatorsSeen })
-        // Started by: the server narrowed the pages to the creators picked, so the feed's new rows are narrowed the same way.
-        if (!ThreadRow.startedByKeeps(thread, $.model.by, viewer)) return $.evolve({ feed, creatorsSeen })
+        if (!joinsList(thread, $.model)) return $.evolve({ feed, creatorsSeen })
         return $.evolve({
           feed,
           creatorsSeen,
