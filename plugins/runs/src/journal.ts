@@ -408,6 +408,7 @@ const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: 
 export type EventRow = typeof EventRow.Type
 
 const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow))
+const decodeKindCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ kind: Schema.String, runs: Schema.Int })))
 const decodeRunSummaries = Schema.decodeUnknownEffect(Schema.Array(RunSummaryRow))
 const decodeActivities = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ name: Schema.String, result: Schema.String, committed_at: Schema.Number })))
 const decodeSignals = Schema.decodeUnknownEffect(Schema.Array(SignalRow))
@@ -1244,6 +1245,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           decodeEvents,
         ),
       ),
+
+    /** Answered from `runs_thread_kind` alone, whatever a thread's runs hold. */
+    countByKind: (threadId: string) =>
+      query('countByKind')(Effect.flatMap(sql`SELECT kind, COUNT(*) AS runs FROM runs WHERE thread_id = ${threadId} GROUP BY kind`, decodeKindCounts)),
 
     /** The events of a thread's runs and of the runs they started (its subagents), in `(after, upto]`. */
     threadEvents: (filter: { readonly threadId: string; readonly after: number; readonly upto: number; readonly limit: number }) =>

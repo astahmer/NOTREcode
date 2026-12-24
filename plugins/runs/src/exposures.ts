@@ -337,6 +337,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'runs.countByKind',
+    reason: 'count seam: usage.thread reads how many turns a thread ran; runs.list is the exposed read',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'runs.rested',
     reason: 'run-following seam: the engine tells plugins such as the inbox that a run it continued by itself waits again or ended',
   },

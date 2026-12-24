@@ -74,6 +74,7 @@ import {
   RunStates,
 } from './contracts.ts'
 import { type EventTail, makeEventTail } from './event-tail.ts'
+import { runsCountByKind } from './count-by-kind.ts'
 import { runsHandover } from './handover.ts'
 import { runsRested } from './rested.ts'
 import { runActivity } from './activity.ts'
@@ -3304,6 +3305,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsReconcile,
       runsDriving,
       runsHandover,
+      runsCountByKind,
       runsRested,
       runsSignal,
       runsCompensate,
@@ -3746,6 +3748,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
               return yield* engine.withSlotReasons(rows.map(row => summaryOf(row, viewOf(row.snapshot))))
             }),
         }),
+        contribute(runsCountByKind).impl({ name: 'journal', run: input => Effect.flatMap(resolveThreadId(input.threadId), journal.countByKind) }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),
         // Private: the queue that owns a stranded landing reconciles exactly that run (queues own their recovery).

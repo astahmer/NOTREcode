@@ -5,7 +5,7 @@ import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Layer, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { recoverRuns, runsDriving, runsList, runsStorage } from '../src/index.ts'
+import { recoverRuns, runsCountByKind, runsDriving, runsList, runsStorage } from '../src/index.ts'
 import { makeJournal } from '../src/journal.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
@@ -69,6 +69,17 @@ describe('reads of the runs table that name threads', () => {
         like: /json_each.*AS named/su,
       })
       assert.include(plan, 'SEARCH runs USING INDEX runs_thread_kind (thread_id=? AND kind=?)')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  // 2026-12-24: the thread meter listed up to 1,000 runs, whole rows, only to count them.
+  it.live("a thread's runs are counted from the index, without reading a run", () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+
+      const plan = yield* planOf({ db, read: kernel.invoke(runsCountByKind, { threadId: 'a' }), like: /COUNT\(\*\) AS runs FROM runs/u })
+      assert.deepStrictEqual(plan, ['SEARCH runs USING COVERING INDEX runs_thread_kind (thread_id=?)'])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
