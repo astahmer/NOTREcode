@@ -5,7 +5,7 @@ import 'effect/schema/SchemaJITCompiler/enable'
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
 import * as NodeStdio from '@effect/platform-node/NodeStdio'
-import { Host, silenceWarnings } from '@notrecode/host'
+import { Host, JjWidth, silenceWarnings } from '@notrecode/host'
 import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { Cause, Config, Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Scope, Stdio, Stream, Terminal } from 'effect'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
@@ -114,7 +114,10 @@ const childProcesses = Layer.effect(
       ).pipe(Effect.provideContext(platform)),
     )
 
-    return ChildProcessSpawner.make(command => Effect.flatMap(spawner, context => Context.get(context, ChildProcessSpawner.ChildProcessSpawner).spawn(command)))
+    // Every program the CLI and `notre serve` start passes here, so a jj from any plugin gets its width in one place.
+    return ChildProcessSpawner.make(command =>
+      Effect.flatMap(spawner, context => Context.get(context, ChildProcessSpawner.ChildProcessSpawner).spawn(JjWidth.set(command))),
+    )
   }),
 )
 
