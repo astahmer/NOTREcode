@@ -393,13 +393,41 @@ export const agentInterrupt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running command ends with its child processes and a read is cut, any other started change finishes first, and the run ends `cancelled`. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Background commands keep running (shell.kill). Runs only when the user asked; agent.run starts a new turn.',
+    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running command ends with its child processes and a read is cut, any other started change finishes first, and the run ends `cancelled`. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Background commands the thread started go on after a stop; `force` ends them too and names them on the thread (agent.backgroundCommands lists them first). Runs only when the user asked; agent.run starts a new turn.',
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),
-    force: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Cancel the turn now even if it never reaches a step boundary (a hung turn).' })),
+    force: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description: 'Cancel the turn now even if it never reaches a step boundary (a hung turn), and end the background commands its thread started.',
+      }),
+    ),
   }),
   output: Schema.Struct({ runId: Schema.String, state: RunState }),
+  error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
+})
+
+const BackgroundCommand = Schema.Struct({
+  name: Schema.String,
+  /** False for a background task that is no command (a watch, a helper). */
+  command: Schema.Boolean,
+})
+
+export const agentBackgroundCommands = defineOperation({
+  id: 'agent.backgroundCommands',
+  kind: 'query',
+  exposure: ['ui', 'guest'],
+  description:
+    'What a Force stop of a running turn (agent.interrupt with `force`) ends besides the turn, by name: the commands its thread left running in the background, and those it leaves because no thread started them. Stop ends none of them. Read-only.',
+  input: Schema.Struct({ runId: Schema.String }),
+  output: Schema.Struct({
+    ends: Schema.Array(BackgroundCommand),
+    leaves: Schema.Array(BackgroundCommand),
+    /** False when the process that runs the turn cannot name what it left running: `ends` is then incomplete, not empty. */
+    known: Schema.Boolean,
+    /** The same as a sentence, for the place Force stop is offered; `''` when it ends nothing but the turn. */
+    text: Schema.String,
+  }),
   error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
 })
 
@@ -653,6 +681,7 @@ export const operations = [
   agentSteer,
   agentSteerDeliver,
   agentInterrupt,
+  agentBackgroundCommands,
   agentsList,
   agentsGet,
   agentsOfThread,

@@ -382,7 +382,7 @@ export const runsCancel = defineOperation({
     force: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Cancel a hung run now, without waiting for its next activity boundary. Background commands keep running (shell.kill).',
+          'Cancel a hung run now, without waiting for its next activity boundary. For an agent turn it also ends the background commands its thread started, and names them there (agent.backgroundCommands lists them first).',
       }),
     ),
   }),

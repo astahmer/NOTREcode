@@ -80,7 +80,6 @@ describe('toolsCoreFsPlugin', () => {
           // The `tools` built-in entry, as data beside its operations (`builtin.ts`): the harness catalog's row lives
           // with the plugin, so a composition ships it from here.
           './builtin': './src/builtin.ts',
-          './context-env': './src/context-env.ts',
           './contracts': './src/contracts.ts',
           './fs': './src/fs-plugin.ts',
           // The hidden child `fs.grep` runs a repeating pattern in: the CLI's generated entry table imports it.
@@ -98,6 +97,7 @@ describe('toolsCoreFsPlugin', () => {
           './secret-files': './src/secret-files.ts',
           './spawn-guard': './src/spawn-guard.ts',
           './workspace': './src/workspace.ts',
+          './written-command': './src/written-command.ts',
         })
 
         const root = yield* Effect.promise(() => import('../src/index.ts'))

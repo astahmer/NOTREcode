@@ -605,6 +605,26 @@ export const shellKill = defineOperation({
   error: JobError,
 })
 
+/** A background job as a list names it: its command on one line. */
+const NamedJob = Schema.Struct({ jobId: Schema.String, name: Schema.String })
+
+export const shellThreadJobs = defineOperation({
+  id: 'shell.threadJobs',
+  kind: 'query',
+  description:
+    'The background jobs of `shell.run` that still run: `own`, those the agent of this thread started, and `unattributed`, those started outside any thread. Jobs of other threads are left out. Read-only.',
+  input: Schema.Struct({ threadId: Schema.String }),
+  output: Schema.Struct({ own: Schema.Array(NamedJob), unattributed: Schema.Array(NamedJob) }),
+})
+
+export const shellEndThreadJobs = defineOperation({
+  id: 'shell.endThreadJobs',
+  kind: 'mutation',
+  description: `Ends every background job the agent of this thread started, with its process group, and names them. A job another thread started, or nobody's, is left alone. Posts nothing on the thread: the caller says what ended. ${mutates}`,
+  input: Schema.Struct({ threadId: Schema.String }),
+  output: Schema.Struct({ ended: Schema.Array(NamedJob) }),
+})
+
 export const ShellGuardInput = Schema.Union([
   Schema.TaggedStruct('Claim', {
     command: Schema.String,
@@ -705,6 +725,8 @@ export const toolOperations = [
 ] as const
 /** Seams for agents NOTREcode launches but whose own tools it does not run: their hooks call these, no agent gets them as tools. */
 export const shellGuardOperations = [shellGuard] as const
+/** What a Force stop asks of the shell: the agent loop calls these, and no agent gets them as tools. */
+export const shellThreadOperations = [shellThreadJobs, shellEndThreadJobs] as const
 export const approvalOperations = [approvalsGetMode, approvalsSetMode] as const
 /**
  * Opening any path on the machine, for the owner alone: registered by the plugin and reachable from the owner's page

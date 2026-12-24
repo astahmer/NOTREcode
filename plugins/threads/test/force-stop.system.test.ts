@@ -3,11 +3,12 @@ import { Effect, FileSystem, Path } from 'effect'
 import { fill, openSession, platform, press, seeAttached, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
- * Stop on a turn that does not reach a step boundary, in the real app at 1280 and 390 px: a scripted turn runs a command
- * held open by a gate file nobody opens, and that a stop may not cut (`interruptibleTools` is empty), so Stop only
+ * Stop on a turn that does not reach a step boundary, in the real app at 1280 and 390 px: a scripted turn starts two
+ * background commands, then runs one held open by a gate file nobody opens, and that a stop may not cut (`interruptibleTools` is empty), so Stop only
  * records the cancel and the turn keeps running. The next frame after the press says Stopping…, on the button at a desk
  * and in the line above it on a phone. Once the turn ran on past `web.forceStopAfter` (3 s here), the same seat reads
- * Force stop, that line says what it leaves running, and pressing it ends the turn `cancelled` at once.
+ * Force stop, that line names the background commands it also ends, and pressing it ends the turn `cancelled` at once and
+ * names on the thread what it ended.
  *
  * The composer row's edges and the words a phone folds away are `apps/web/test/menu-boxes.system.test.ts`'s.
  *
@@ -15,9 +16,10 @@ import { fill, openSession, platform, press, seeAttached, type Viewport } from '
  * Screenshots under `plugins/threads/artifacts/force-stop/` with `NOTRECODE_SCREENSHOTS=1`.
  */
 
-const viewports: ReadonlyArray<Viewport> = [
-  { name: 'desktop', width: 1280, height: 800 },
-  { name: 'phone', width: 390, height: 844, touch: true },
+/** Each page starts commands of its own names, so what one page ended never reads as the other's. */
+const viewports: ReadonlyArray<Viewport & { readonly background: ReadonlyArray<string> }> = [
+  { name: 'desktop', width: 1280, height: 800, background: ['tail -f /dev/null', 'sleep 600'] },
+  { name: 'phone', width: 390, height: 844, touch: true, background: ['tail -F /dev/null', 'sleep 900'] },
 ]
 
 describe('web: Stop becomes Force stop on a turn that runs on', () => {
@@ -36,7 +38,14 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
           const script = JSON.stringify(
             viewports.map(viewport => ({
               match: `Hang on ${viewport.name}`,
-              toolCalls: [{ id: `${viewport.name}-hang`, name: 'shell_run', params: { command: `while [ ! -e ${gate(viewport)} ]; do sleep 0.05; done` } }],
+              toolCalls: [
+                ...viewport.background.map((command, index) => ({
+                  id: `${viewport.name}-background-${String(index)}`,
+                  name: 'shell_run',
+                  params: { command, background: true },
+                })),
+                { id: `${viewport.name}-hang`, name: 'shell_run', params: { command: `while [ ! -e ${gate(viewport)} ]; do sleep 0.05; done` } },
+              ],
             })),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'force-stop'), { recursive: true })
@@ -93,13 +102,15 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
             const force = page.locator('#interrupt[aria-label="Force stop"]')
             yield* Effect.promise(() => force.waitFor({ timeout: 30_000 }))
             yield* seeAttached(page, '#run-state[data-state="running"]')
-            const leaves = page.locator('[data-part="stop-note"]', { hasText: 'Background commands keep running.' })
-            yield* Effect.promise(() => leaves.waitFor({ state: 'visible', timeout: 10_000 }))
+            const names = `2 background commands: ${viewport.background.join(', ')}.`
+            const ends = page.locator('[data-part="stop-note"]', { hasText: `Force stop ends this turn. Also ends ${names}` })
+            yield* Effect.promise(() => ends.waitFor({ state: 'visible', timeout: 10_000 }))
             yield* paths.shoot(page, `force-stop/${viewport.name}-01-force-stop.png`)
 
             yield* Effect.promise(() => force.click())
             yield* seeAttached(page, '#run-state[data-state="cancelled"]')
             yield* seeAttached(page, '#send')
+            yield* Effect.promise(() => page.getByText(`Force stop ended ${names}`).waitFor({ state: 'visible', timeout: 10_000 }))
             yield* paths.shoot(page, `force-stop/${viewport.name}-02-cancelled.png`)
             yield* Effect.promise(() => page.close())
           }

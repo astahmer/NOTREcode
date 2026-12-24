@@ -32,24 +32,36 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
     const pressed = step(running, ThreadViewMessage.Interrupt())
     assert.strictEqual(pressed.commands[0]?.name, 'InterruptTurn')
     assert.deepStrictEqual(argsOf(pressed.commands[0]), { runId: 'run-1', force: false })
-    assert.deepStrictEqual(pressed.model.stopping, { runId: 'run-1', force: false }, 'the press itself shows, before any answer')
+    assert.deepStrictEqual(pressed.model.stopping, { runId: 'run-1', force: false, also: null }, 'the press itself shows, before any answer')
     assert.strictEqual(pressed.commands[1]?.name, 'AwaitStop')
     assert.deepStrictEqual(argsOf(pressed.commands[1]), { runId: 'run-1', millis: 10_000 }, 'the wait counts from the press')
     assert.lengthOf(step(pressed.model, ThreadViewMessage.Interrupt()).commands, 0, 'a second Stop asks nothing twice')
 
     const stillRunning = step(pressed.model, ThreadViewMessage.Interrupted({ runId: 'run-1', state: 'running' }))
     assert.isTrue(stillRunning.model.busy, 'the turn is still running: its Stop stays')
-    assert.deepStrictEqual(stillRunning.model.stopping, { runId: 'run-1', force: false })
+    assert.deepStrictEqual(stillRunning.model.stopping, { runId: 'run-1', force: false, also: null })
     assert.lengthOf(stillRunning.commands, 0, 'the answer starts no second wait')
 
     const overdue = step(stillRunning.model, ThreadViewMessage.StopOverdue({ runId: 'run-1' })).model
-    assert.deepStrictEqual(overdue.stopping, { runId: 'run-1', force: true })
+    assert.deepStrictEqual(overdue.stopping, { runId: 'run-1', force: true, also: null })
     const forced = step(overdue, ThreadViewMessage.ForceStop())
     assert.deepStrictEqual(argsOf(forced.commands[0]), { runId: 'run-1', force: true })
-    assert.deepStrictEqual(forced.model.stopping, { runId: 'run-1', force: false }, 'Force stop says Stopping at its press too')
+    assert.deepStrictEqual(forced.model.stopping, { runId: 'run-1', force: false, also: null }, 'Force stop says Stopping at its press too')
     const stopped = step(overdue, ThreadViewMessage.Interrupted({ runId: 'run-1', state: 'cancelled' })).model
     assert.isFalse(stopped.busy)
     assert.isNull(stopped.stopping)
+  })
+
+  it('reads the names of what Force stop ends while it is offered, and stops reading once it is not', () => {
+    const pressed = step(running, ThreadViewMessage.Interrupt()).model
+    const offered = step(pressed, ThreadViewMessage.StopOverdue({ runId: 'run-1' }))
+    assert.deepStrictEqual([offered.commands[0]?.name, argsOf(offered.commands[0])], ['NameBackground', { runId: 'run-1', afterMillis: 0 }])
+    const names = ThreadViewMessage.NamedBackground({ runId: 'run-1', also: 'Also ends 1 background command: pnpm dev.' })
+    const named = step(offered.model, names)
+    assert.strictEqual(named.model.stopping?.also, 'Also ends 1 background command: pnpm dev.')
+    assert.strictEqual(named.commands[0]?.name, 'NameBackground', 'a command may end, or start, while the button is there')
+    assert.lengthOf(step(step(named.model, ThreadViewMessage.ForceStop()).model, names).commands, 0, 'the press ends the reading')
+    assert.lengthOf(step({ ...named.model, runId: 'run-2' }, names).commands, 0, 'another turn asks for its own')
   })
 
   it('gives the button back when the request fails, and never calls a running turn over', () => {
@@ -59,7 +71,7 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
     assert.deepStrictEqual([back.busy, back.stopping, back.error, back.errorTag], [true, null, 'No answer', 'AgentLoopFailure'])
     assert.lengthOf(step(back, ThreadViewMessage.Interrupt()).commands, 2, 'Stop can be pressed again')
     const forced = step(pressed, refused(true, 'AgentLoopFailure')).model
-    assert.deepStrictEqual(forced.stopping, { runId: 'run-1', force: true }, 'a failed Force stop is offered again')
+    assert.deepStrictEqual(forced.stopping, { runId: 'run-1', force: true, also: null }, 'a failed Force stop is offered again')
     const unknown = step(pressed, refused(false, 'AgentRunNotFound')).model
     assert.deepStrictEqual([unknown.busy, unknown.stopping, unknown.error], [false, null, 'No answer'], 'a turn the server lost frees the composer')
     const next = { ...running, runId: 'run-2' }
@@ -104,7 +116,7 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
     assert.deepStrictEqual([undefined, 0, 601, 2.5, '5'].map(after), [10_000, 10_000, 10_000, 10_000, 10_000])
   })
 
-  it.effect('the line above the row says Stopping, then what Force stop ends and leaves running, by the agent', () =>
+  it.effect('the line above the row says Stopping, then what Force stop ends, by name', () =>
     Effect.gen(function* () {
       const note = Locator.attr('data-part', 'stop-note')
       const own: ThreadViewModel = { ...running, profiles: ['default'], agent: { id: 'default', model: 'm' } }
@@ -113,30 +125,35 @@ describe('Stop becomes Force stop on a turn that runs on', () => {
       const pressed = yield* HtmlScene.make(SeatHost(step(own, ThreadViewMessage.Interrupt()).model), {})
       pressed.expect(note).toHaveText('Stopping…')
       pressed.expect(note).toHaveAttribute('role', 'status')
-      const overdue: ThreadViewModel = { ...own, stopping: { runId: 'run-1', force: true } }
+      const overdue: ThreadViewModel = { ...own, stopping: { runId: 'run-1', force: true, also: '' } }
       const forced = yield* HtmlScene.make(SeatHost(overdue), {})
-      forced.expect(note).toHaveText('Force stop ends this turn. Background commands keep running.')
-      const byThread = yield* HtmlScene.make(SeatHost({ ...overdue, agent: { id: '', model: '' }, threadAgent: 'default' }), {})
-      byThread.expect(note).toHaveText('Force stop ends this turn. Background commands keep running.')
-      for (const [id, words] of [
-        ['claude', 'The command is still running. Force stop ends this turn and its background commands.'],
-        ['', 'Force stop ends this turn.'],
+      forced.expect(note).toHaveText('Force stop ends this turn.')
+      const also = 'Also ends 2 background commands: pnpm dev, tail -f.'
+      const named = { ...overdue, stopping: { runId: 'run-1', force: true, also } }
+      const byThread = yield* HtmlScene.make(SeatHost({ ...named, agent: { id: '', model: '' }, threadAgent: 'default' }), {})
+      byThread.expect(note).toHaveText(`Force stop ends this turn. ${also}`)
+      for (const [id, lead] of [
+        ['claude', 'The command is still running. '],
+        ['', ''],
       ] as const) {
-        const other = yield* HtmlScene.make(SeatHost({ ...overdue, agent: { id, model: 'm' }, threadAgent: '' }), {})
-        other.expect(note).toHaveText(words)
+        const other = yield* HtmlScene.make(SeatHost({ ...named, agent: { id, model: 'm' }, threadAgent: '' }), {})
+        other.expect(note).toHaveText(`${lead}Force stop ends this turn. ${also}`)
       }
+      // Not read yet, or not readable: the line still warns that they end.
+      const unread = yield* HtmlScene.make(SeatHost({ ...overdue, stopping: { runId: 'run-1', force: true, also: null } }), {})
+      unread.expect(note).toHaveText('Force stop ends this turn and its background commands.')
     }),
   )
 
   it.effect('the seat reads Force stop in words, on its own and beside a draft', () =>
     Effect.gen(function* () {
-      const forced = { ...running, stopping: { runId: 'run-1', force: true } }
+      const forced = { ...running, stopping: { runId: 'run-1', force: true, also: null } }
       const alone = yield* HtmlScene.make(SeatHost(forced), {})
       alone.expect(Locator.attr('aria-label', 'Force stop')).toHaveText('Force stop')
       const drafted = yield* HtmlScene.make(SeatHost({ ...forced, draft: 'try again' }), {})
       drafted.expect(Locator.attr('aria-label', 'Force stop')).toHaveText('Force stop')
       // A press on the turn before this one says nothing about this one.
-      const plain = yield* HtmlScene.make(SeatHost({ ...running, stopping: { runId: 'run-0', force: true } }), {})
+      const plain = yield* HtmlScene.make(SeatHost({ ...running, stopping: { runId: 'run-0', force: true, also: null } }), {})
       plain.expect(Locator.attr('aria-label', 'Stop')).toExist()
       plain.expect(Locator.attr('aria-label', 'Force stop')).toBeAbsent()
     }),

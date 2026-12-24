@@ -153,6 +153,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'agent.backgroundCommands',
+    render: { _tag: 'Text', lines: ['Force stop ends the turn. {text}'] },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'agent.queue.list',
     render: {
       _tag: 'Text',

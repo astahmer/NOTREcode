@@ -22,8 +22,8 @@ describe('page.run.forcestop', () => {
         return action.run({ m: ShellMessage, model: { ...bootModel(), currentPanel: 'p1', threads: { p1: tab } }, correlationId: '', input: {} })
       }
       assert.isString(call(null))
-      assert.isString(call({ runId: 'run-1', force: false }))
-      assert.deepStrictEqual(call({ runId: 'run-1', force: true }), [
+      assert.isString(call({ runId: 'run-1', force: false, also: null }))
+      assert.deepStrictEqual(call({ runId: 'run-1', force: true, also: null }), [
         ShellMessage.GotThreadsMessage({ key: 'p1', message: ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.ForceStop() }) }),
       ])
     }),

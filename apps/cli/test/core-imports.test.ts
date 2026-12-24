@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contextVariables as pluginContextVariables } from '@notrecode/tools-core/context-env'
+import { contextVariables as pluginContextVariables } from '@notrecode/tools-core/written-command'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contextVariables } from '../src/context-env.ts'
 

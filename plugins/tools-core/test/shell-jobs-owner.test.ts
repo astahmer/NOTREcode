@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
-import { shellKill, shellOutput, shellRun } from '../src/contracts.ts'
+import { shellEndThreadJobs, shellKill, shellOutput, shellRun, shellThreadJobs } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /**
@@ -37,6 +37,27 @@ describe('a background job and the thread that started it', () => {
         assert.strictEqual(stopped.status, 'killed')
       }),
     20_000,
+  )
+
+  it.live('ending the jobs of a thread names them, and leaves those of another thread and of nobody', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace()
+      const start = (command: string, by: typeof alice) =>
+        Effect.gen(function* () {
+          const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(by))
+
+          return started._tag === 'Started' ? started.jobId : yield* Effect.die('a background job answers with its id')
+        })
+      const mine = yield* start('/bin/sleep  30', agentIn('t1'))
+      const others = yield* start('/bin/sleep 31', agentIn('t2'))
+      const nobodys = yield* start('/bin/sleep 32', alice)
+      const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
+      assert.deepStrictEqual(jobs, { own: [{ jobId: mine, name: '/bin/sleep 30' }], unattributed: [{ jobId: nobodys, name: '/bin/sleep 32' }] })
+      assert.deepStrictEqual(yield* kernel.invoke(shellEndThreadJobs, { threadId: 't1' }), { ended: jobs.own })
+      const status = (jobId: string) => Effect.map(kernel.invoke(shellOutput, { jobId }).pipe(withInvocation(alice)), job => job.status)
+      assert.deepStrictEqual(yield* Effect.forEach([mine, others, nobodys], status), ['killed', 'running', 'running'])
+      assert.deepStrictEqual(yield* kernel.invoke(shellEndThreadJobs, { threadId: 't1' }), { ended: [] }, 'an ended job is not named twice')
+    }),
   )
 
   it.live('a job started outside any thread stays readable and killable from every thread', () =>

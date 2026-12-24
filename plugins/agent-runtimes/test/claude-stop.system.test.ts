@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentInterrupt, agentRun, agentSteer } from '@notrecode/agent-loop'
+import { agentBackgroundCommands, agentInterrupt, agentRun, agentSteer } from '@notrecode/agent-loop'
 import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -209,6 +209,8 @@ describe('the commands of a claude-code turn', () => {
         Effect.timeout('10 seconds'),
       )
       assert.deepStrictEqual(yield* on.alive([turn.cli, ...turn.step, ...turn.background]), [true, true, true, true])
+      const before = yield* turn.kernel.invoke(agentBackgroundCommands, { runId: turn.runId })
+      assert.strictEqual(before.text, 'Also ends 2 background commands: pnpm dev, tail -f server.log.')
       yield* turn.kernel.invoke(runsCancel, { runId: turn.runId, force: true })
       yield* turn.settles(turn.runId, 'cancelled')
       assert.deepStrictEqual(yield* on.ended([turn.cli, ...turn.step, ...turn.background]), [false, false, false, false])

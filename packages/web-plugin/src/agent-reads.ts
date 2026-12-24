@@ -223,6 +223,8 @@ export interface AgentReads {
     client: TransportClient,
     input: { readonly runId: string; readonly force?: boolean },
   ): Effect.Effect<{ readonly runId: string; readonly state: string }, unknown>
+  /** What a Force stop of the turn ends besides the turn (`agent.backgroundCommands`), as the sentence shown beside it. */
+  backgroundCommands(client: TransportClient, input: { readonly runId: string }): Effect.Effect<{ readonly text: string }, unknown>
   /**
    * Takes a steering message the running turn already holds now (`agent.steer.deliver`): the command it is in is
    * interrupted, so the message it waits with is read next, without being posted again. `delivered: false` when the
@@ -264,6 +266,7 @@ const empty: AgentReads = {
   run: unavailable,
   steer: unavailable,
   interrupt: unavailable,
+  backgroundCommands: unavailable,
   deliver: unavailable,
   events: () => Stream.empty,
   agents: never,

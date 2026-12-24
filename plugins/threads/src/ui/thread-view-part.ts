@@ -525,8 +525,11 @@ export const ThreadViewModel = Schema.Struct({
   modifierHeld: Schema.Boolean,
   /** How long a stopped turn may still run before Stop becomes Force stop (`web.forceStopAfter`, in milliseconds here). */
   forceStopAfterMillis: Schema.Number,
-  /** The turn Stop was pressed on, from the press until it settles; `force` once it ran past `forceStopAfterMillis`. */
-  stopping: Schema.NullOr(Schema.Struct({ runId: Schema.String, force: Schema.Boolean })),
+  /**
+   * The turn Stop was pressed on, from the press until it settles; `force` once it ran past `forceStopAfterMillis`. `also`
+   * is the sentence that names the background commands a Force stop ends, null until the server answered it.
+   */
+  stopping: Schema.NullOr(Schema.Struct({ runId: Schema.String, force: Schema.Boolean, also: Schema.NullOr(Schema.String) })),
   /** The conversation's text size in pixels (`web.fontSize`): the timeline and the composer, nothing else on the page. */
   fontSize: Schema.Number,
   /** The image the gallery shows (its attachment uri); `''` while it is closed. */
@@ -1099,6 +1102,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   StopFailed: { runId: Schema.String, force: Schema.Boolean, message: Schema.String, tag: Schema.String },
   /** A stopped turn still runs `forceStopAfterMillis` after Stop: Stop becomes Force stop. */
   StopOverdue: { runId: Schema.String },
+  NamedBackground: { runId: Schema.String, also: Schema.NullOr(Schema.String) },
   SteerFailed: { message: Schema.String, text: Schema.optionalKey(Schema.String) },
   /** A queued steering message was taken now: its delivery flips the bubble itself, on `agent.events`. */
   SteerTaken: {},
@@ -2518,6 +2522,28 @@ const AwaitStop = Command.make('AwaitStop', { args: { runId: Schema.String, mill
   Effect.as(Effect.sleep(Duration.millis(millis)), ThreadViewMessage.StopOverdue({ runId })),
 )
 
+/** How often the names beside Force stop are read again while it is offered: a command may end, or start, meanwhile. */
+const namesEveryMillis = 5_000
+
+/** The background commands a Force stop of the turn would end, by name; null when the server could not say. */
+class NameBackground extends Command.Service<NameBackground>()('NameBackground', {
+  args: { runId: Schema.String, afterMillis: Schema.Number },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ runId, afterMillis }) =>
+        Effect.sleep(Duration.millis(afterMillis)).pipe(
+          Effect.andThen(agentReads.of().backgroundCommands(client, { runId })),
+          Effect.map(named => ThreadViewMessage.NamedBackground({ runId, also: named.text })),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.NamedBackground({ runId, also: null }))),
+        )
+    }),
+  )
+}
+
 /** Send now is answered well under a second; past this its row says what it waits for. */
 const steerSlowAfterMillis = 4_000
 
@@ -2560,6 +2586,7 @@ const layer = Layer.mergeAll(
   SeeThread.layer,
   ReadPlace.layer,
   InterruptTurn.layer,
+  NameBackground.layer,
   RevealImage.layer,
   KeepThreadAgent.layer,
 )
@@ -2598,6 +2625,7 @@ type ThreadViewServices =
   | SeeThread
   | ReadPlace
   | InterruptTurn
+  | NameBackground
   | RevealImage
   | KeepThreadAgent
 
@@ -4745,12 +4773,23 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const told = { ...model, error: message.message, errorTag: message.tag }
       // A turn the server does not know is no turn to stop: the composer sends again.
       if (message.tag === 'AgentRunNotFound') return only(idleTurn(told))
-      return only({ ...told, stopping: message.force ? { runId: message.runId, force: true } : null })
+      return only({ ...told, stopping: message.force ? { runId: message.runId, force: true, also: model.stopping?.also ?? null } : null })
     },
     StopOverdue: (message): ThreadViewStep =>
       model.busy && model.runId === message.runId && model.stopping?.runId === message.runId
-        ? only({ ...model, stopping: { runId: message.runId, force: true } })
+        ? {
+            model: { ...model, stopping: { runId: message.runId, force: true, also: model.stopping.also } },
+            commands: [NameBackground.make({ runId: message.runId, afterMillis: 0 })],
+          }
         : only(model),
+    NamedBackground: (message): ThreadViewStep => {
+      const { stopping } = model
+      if (!model.busy || model.runId !== message.runId || stopping?.runId !== message.runId || !stopping.force) return only(model)
+      return {
+        model: { ...model, stopping: { ...stopping, also: message.also } },
+        commands: [NameBackground.make({ runId: message.runId, afterMillis: namesEveryMillis })],
+      }
+    },
     SendFailed: (message): ThreadViewStep =>
       only({
         ...(message.posted ? sentFrom(model) : restoredFrom(model)),
@@ -4768,7 +4807,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
 
 /** The press itself draws Stopping, before the server answers; the one wait for Force stop starts with it. */
 const stopPressed = (model: ThreadViewModel, force: boolean): ThreadViewStep => ({
-  model: { ...model, stopping: { runId: model.runId, force: false } },
+  model: { ...model, stopping: { runId: model.runId, force: false, also: model.stopping?.runId === model.runId ? model.stopping.also : null } },
   commands: [InterruptTurn.make({ runId: model.runId, force }), AwaitStop.make({ runId: model.runId, millis: model.forceStopAfterMillis })],
 })
 

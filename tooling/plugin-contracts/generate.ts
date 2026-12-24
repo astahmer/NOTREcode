@@ -59,6 +59,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/tools-core', subpath: 'contracts', array: 'downloadOperations' },
   // The hook a launched Claude Code or Codex session runs before its own shell tool: `notre ops run shell.guard`.
   { package: '@notrecode/tools-core', subpath: 'contracts', array: 'shellGuardOperations' },
+  { package: '@notrecode/tools-core', subpath: 'contracts', array: 'shellThreadOperations' },
   { package: '@notrecode/instructions', subpath: 'contracts' },
   { package: '@notrecode/memory', subpath: 'contracts' },
   { package: '@notrecode/relay', subpath: 'contracts' },
