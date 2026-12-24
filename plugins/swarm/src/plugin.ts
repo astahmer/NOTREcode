@@ -387,7 +387,11 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
           Effect.catch(() => Effect.succeed(null)),
         )
 
-      /** The frozen prefix `agent.context` reports: system prompt plus tools, the part equal hashes attest. */
+      /**
+       * The frozen prefix `agent.context` reports: system prompt plus tools, the part equal hashes attest. Asked without
+       * `summary`: that form reads the newest messages only, so on a thread a CLI took over it misses the tools our own
+       * loop had loaded before, and its hash differs from the full one.
+       */
       const readPrefix = (kernel: KernelShape, thread: string) =>
         Effect.option(kernel.invoke(agentContext, { threadId: thread })).pipe(
           Effect.map(option => Option.map(option, report => ({ hash: report.prefix.hash, tokens: report.prefix.tokens }))),
