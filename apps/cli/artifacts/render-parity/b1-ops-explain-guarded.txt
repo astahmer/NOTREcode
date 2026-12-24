@@ -1,8 +1,7 @@
 $ notre ops explain processes.start
-processes.start	generation 2	plan 6580cb4c
+processes.start	generation 2	plan 8e016373
 impl    processes/supervisor
 admit   approvals/mode:processes.start [approvals, installation] unordered: verdicts combine as Deny > Ask > Defer > Allow
-around  self-improve/friction-timing [self-improve, installation, outermost] band:outermost; tie:authority,id
 impl    processes/supervisor [processes, installation] winner
 skipped mcp/caller-writes:processes.start: participant kind human
 
