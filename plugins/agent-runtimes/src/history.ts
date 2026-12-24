@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { interruptPartKind, type Message, messagesList, ModelChanges, type ModelRef, Quotes } from '@notrecode/threads/contracts'
+import { interruptPartKind, type Message, messagesList, ModelChanges, type ModelRef, modelChangePartKind, Quotes } from '@notrecode/threads/contracts'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { Effect, Option, Schema } from 'effect'
@@ -9,8 +9,6 @@ import { SessionInstructions } from './contributed-instructions.ts'
 
 const Page = 500
 const FirstNewestPage = 25
-/** How far back a turn looks for the thread's model: a thread older than this restates it. */
-const ModelReach = 5000
 const participantIdOf = (agent: string) => `agent:${agent}`
 
 /**
@@ -321,15 +319,16 @@ export class ExternalThreadHistory {
     return oldest !== undefined && oldest <= Math.min(ExternalThreadHistory.lastOwnSeq(messages, input.agent), input.below ?? Number.POSITIVE_INFINITY)
   }
 
-  /** The model the thread last recorded a change to, read from its end; null when none is within reach. */
+  /**
+   * The model the thread last recorded a change to; null when it recorded none. Read through the changes alone, which have
+   * their own index: most threads change model once, in their first answer, so a read from the end loaded the whole thread.
+   */
   static readonly lastModel = (threadId: string) =>
-    Effect.map(
-      ExternalThreadHistory.newest({
-        threadId,
-        enough: messages => messages.length >= ModelReach || messages.some(message => ModelChanges.changeOf(message) !== undefined),
-      }),
-      (messages): ModelRef | null => ModelChanges.changesOf(messages).at(-1)?.to ?? null,
-    )
+    ExternalThreadHistory.newestMarked<ModelRef>({
+      threadId,
+      kind: modelChangePartKind,
+      pick: messages => ModelChanges.changesOf(messages).at(-1)?.to ?? null,
+    })
 
   /**
    * Highest seq the agent answered: everything after it is input this turn has not answered. A turn that failed on its
