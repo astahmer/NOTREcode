@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, AgentLoopSettings, agentRun, ThreadSettings } from '@notrecode/agent-loop'
+import { agentSteer } from '@notrecode/agent-loop/contracts'
+import { agentQueueAdd, agentQueueList, agentQueuePause, agentQueueResume } from '@notrecode/agent-loop/queue'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -14,7 +16,7 @@ import { builtin, local } from '@notrecode/runtime'
 import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@notrecode/inbox/contracts'
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
-import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
+import { Clock, ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Option, Ref, Schedule, Schema, type Scope, Stream } from 'effect'
 import { budgetsGet, budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
 import {
   agentMailPlugin,
@@ -96,6 +98,37 @@ const noticeGate = (gate: { readonly entered: Deferred.Deferred<void>; readonly 
     ]),
   })
 
+/** The thread whose next steer meets a busy turn; null once it did. */
+interface Steers {
+  thread: string | null
+}
+
+/**
+ * The next steer once `thread` is set meets a turn that reads nothing until it ends, as a CLI runtime's does when another
+ * server drives it: the message goes into the thread's real queue, and every later steer (the queue's own) passes.
+ */
+const busyOnce = (steers: Steers) =>
+  definePlugin({
+    id: 'agent-mail-test-busy-once',
+    version: '0.0.0',
+    operations: [],
+    setup: Effect.succeed([
+      contribute(agentSteer).around({
+        name: 'busy-once',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const threadId = steers.thread
+            if (threadId === null) return yield* next(input)
+            steers.thread = null
+            const kernel = yield* Kernel
+            const queued = yield* kernel.invoke(agentQueueAdd, { threadId, text: input.text }).pipe(Effect.orDie)
+
+            return { runId: input.runId, queuedId: queued.queued.id, mode: 'next-step' as const, delivered: 'queued' as const }
+          }),
+      }),
+    ]),
+  })
+
 /** A rules judge standing in for `decide.ask`: one deterministic verdict, and every question it read. */
 const RulesAsk = defineOperation({
   id: 'decide.ask',
@@ -136,6 +169,7 @@ const session = <A, E>(
     readonly calls?: { count: number }
     readonly notice?: { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void>; readonly refuse: boolean }
     readonly judge?: { readonly asked: Ref.Ref<ReadonlyArray<string>>; readonly verdict: string }
+    readonly steers?: Steers
   },
   use: Effect.Effect<A, E, Kernel | Scope.Scope>,
 ) =>
@@ -197,6 +231,7 @@ const session = <A, E>(
         ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)]),
         ...(options.notice === undefined ? [] : [noticeGate(options.notice)]),
         ...(options.judge === undefined ? [] : [rulesJudge(options.judge)]),
+        ...(options.steers === undefined ? [] : [busyOnce(options.steers)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -782,6 +817,46 @@ describe('agent mail', () => {
           )
         }),
       ),
+    // Boots the local runtime (SQLite, every built-in).
+    15_000,
+  )
+
+  it.live(
+    'a mail that waits in the thread’s queue says queued until its message is posted, then delivered and read',
+    () => {
+      const steers: Steers = { thread: null }
+
+      return session(
+        { pingPong: false, steers },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const first = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: one' })
+          yield* reaches(first.id, 'read')
+          const thread = first.thread
+          if (thread === null) return assert.fail('the first mail was posted to beta’s mailbox thread')
+          yield* agentSays(thread, 'noted')
+          // Paused, so the queue holds the message for as long as this test reads it.
+          yield* kernel.invoke(agentQueuePause, { threadId: thread })
+          steers.thread = thread
+
+          const sent = yield* kernel.invoke(agentsSend, { to: 'agent:beta', body: 'FYI: two' })
+          assert.lengthOf((yield* kernel.invoke(agentQueueList, { threadId: thread })).messages, 1, 'the message waits in the queue')
+          assert.deepInclude(sent, { state: 'queued', thread, messageId: null, deliveredAt: null }, 'nothing is posted, so nothing is delivered')
+          assert.strictEqual((yield* kernel.invoke(agentsMail, { id: sent.id })).state, 'queued', 'reading it again changes nothing')
+
+          yield* kernel.invoke(agentQueueResume, { threadId: thread })
+          // The queue posts after the resume returned; the test's own limit bounds the wait.
+          const settled = yield* kernel
+            .invoke(agentsMail, { id: sent.id })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: mail => mail.state !== 'queued' }))
+          const { messages } = yield* kernel.invoke(messagesList, { thread, limit: 200 })
+          const post = messages.find(message => textOf(message).includes('FYI: two'))
+          assert.include(['delivered', 'read'], settled.state)
+          assert.strictEqual(settled.messageId, post?.id)
+          assert.strictEqual(settled.deliveredAt, post?.at, 'delivered when its message was posted, not when it was sent')
+        }),
+      )
+    },
     // Boots the local runtime (SQLite, every built-in).
     15_000,
   )

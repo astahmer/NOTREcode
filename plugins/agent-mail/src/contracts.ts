@@ -4,8 +4,8 @@ import { Schema, Struct } from 'effect'
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /**
- * Where a mail is in its life: `queued` (accepted, not yet in the recipient's thread), `delivered` (posted to the
- * recipient's thread, its turn woken), `read` (a model call of the recipient's turn had it in its prompt), `answered` (a
+ * Where a mail is in its life: `queued` (accepted, not yet in the recipient's thread, also while it waits in that
+ * thread's queue for the running turn to end), `delivered` (posted to the recipient's thread, its turn woken), `read` (a model call of the recipient's turn had it in its prompt), `answered` (a
  * reply naming it was sent). `refused` (loop guard, rate limit, unknown recipient) and `failed` (delivery broke) end it.
  */
 export const MailState = Schema.Literals(['queued', 'delivered', 'read', 'answered', 'refused', 'failed'])

@@ -33,6 +33,9 @@ describe('the agent mail store', () => {
       const store = yield* makeStore
       yield* Effect.forEach(['not-posted', 'posted', 'was-read'], id => store.insert(mail(id, id, 1_000)), { discard: true })
       yield* store.insert({ ...mail('elsewhere', 'elsewhere', 1_000), to: 'thread:t2' })
+      // Sent to an agent, not to the thread: only the queue it waits in says which thread it is for.
+      yield* store.insert({ ...mail('in-queue', 'in-queue', 1_000), to: 'agent:beta', toKind: 'agent' })
+      yield* store.waits({ id: 'in-queue', thread: 't1', agent: 'beta', queuedId: 'row-1' })
       yield* Effect.forEach(
         ['posted', 'was-read'],
         id => store.delivered({ id, thread: 't1', agent: null, messageId: `message-${id}`, messageSeq: 1, runId: null, at: 2_000 }),
@@ -43,6 +46,7 @@ describe('the agent mail store', () => {
       const waiting = yield* store.waitingIn(['t1'])
 
       assert.deepStrictEqual(waiting.map(found => [found.id, found.state]).toSorted(), [
+        ['in-queue', 'queued'],
         ['not-posted', 'queued'],
         ['posted', 'delivered'],
       ])

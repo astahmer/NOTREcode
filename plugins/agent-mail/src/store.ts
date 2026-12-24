@@ -105,6 +105,13 @@ export interface Sender {
   readonly thread: string | null
 }
 
+/** A mail waiting in its thread's message queue: the queue posts it under `queuedId` as the correlation id. */
+export interface Waiting {
+  readonly id: string
+  readonly thread: string
+  readonly queuedId: string
+}
+
 /** A delivered mail whose read state a later turn may settle: where it was posted and at which seq. */
 export interface Unread {
   readonly id: string
@@ -125,7 +132,8 @@ const toMail = (row: Row): Mail => ({
   depth: row.depth,
   state: row.state,
   reason: row.reason,
-  messageId: row.message_id,
+  // While a mail waits in its thread's queue the column holds the queue row's id: no message exists yet.
+  messageId: row.state === 'queued' ? null : row.message_id,
   runId: row.run_id,
   answerId: row.answer_id,
   reply: row.reply_thread === null ? null : { thread: row.reply_thread, mail: row.reply_mail },
@@ -219,6 +227,11 @@ export const makeStore = Effect.gen(function* () {
         message_id = ${input.messageId}, message_seq = ${input.messageSeq}, run_id = ${input.runId}, delivered_at = ${input.at}
       WHERE id = ${input.id} AND state = 'queued'`.pipe(Effect.mapError(storage('record delivery')), Effect.andThen(publish(input.id)))
 
+  /** The recipient's running turn could not take the mail: it stays `queued`, naming the queue row that will post it. */
+  const waits = (input: { readonly id: string; readonly thread: string; readonly agent: string | null; readonly queuedId: string }) =>
+    sql`UPDATE agent_mail SET thread = ${input.thread}, agent = COALESCE(${input.agent}, agent), message_id = ${input.queuedId}
+      WHERE id = ${input.id} AND state = 'queued'`.pipe(Effect.mapError(storage('record the queued mail')), Effect.andThen(publish(input.id)))
+
   /** Only forward: a mail already answered keeps its state (a reply can be recorded before the read event arrives). */
   const read = (input: { readonly id: string; readonly runId: string | null; readonly at: number }) =>
     sql`UPDATE agent_mail SET state = 'read', read_at = ${input.at}, run_id = COALESCE(${input.runId}, run_id)
@@ -248,14 +261,28 @@ export const makeStore = Effect.gen(function* () {
       ? Effect.succeed<ReadonlyArray<Mail>>([])
       : Effect.flatMap(
           sql`SELECT * FROM agent_mail WHERE state = 'delivered' AND to_kind != 'human' AND ${sql.in('thread', threads)}
-            UNION ALL SELECT * FROM agent_mail WHERE state = 'queued' AND ${sql.in(
+            UNION ALL SELECT * FROM agent_mail WHERE state = 'queued' AND to_kind != 'human' AND (${sql.in('thread', threads)} OR ${sql.in(
               'to_address',
               threads.map(thread => `thread:${thread}`),
-            )}`,
+            )})`,
           decodeRows,
         ).pipe(
           Effect.map(rows => rows.map(toMail)),
           Effect.mapError(storage('read waiting mail')),
+        )
+
+  /** Mails that wait in their thread's message queue, as far as this table knows (`settle` looks for their posts). */
+  const waiting = (ids: ReadonlyArray<string>) =>
+    ids.length === 0
+      ? Effect.succeed<ReadonlyArray<Waiting>>([])
+      : Effect.flatMap(
+          sql`SELECT * FROM agent_mail WHERE ${sql.in('id', ids)} AND state = 'queued' AND thread IS NOT NULL AND message_id IS NOT NULL`,
+          decodeRows,
+        ).pipe(
+          Effect.map(rows =>
+            rows.flatMap(row => (row.thread === null || row.message_id === null ? [] : [{ id: row.id, thread: row.thread, queuedId: row.message_id }])),
+          ),
+          Effect.mapError(storage('read mail')),
         )
 
   /**
@@ -360,6 +387,8 @@ export const makeStore = Effect.gen(function* () {
     matching,
     insert,
     delivered,
+    waits,
+    waiting,
     read,
     answered,
     failed,

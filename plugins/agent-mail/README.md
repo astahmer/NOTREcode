@@ -38,6 +38,10 @@ Recorded CLI session: [plugins/agent-mail/artifacts/agents-send-tasks-session.tx
 | `human:<id>`                           | the person's inbox (`notifications.send`)                               | none                                                                                                               | not tracked                                                                                          |
 | `notre://…/agent/<name>` + `via: peer` | the peer's own mailbox (`peers.call agents.send`, with a reply address) | the peer's turn there, on the peer                                                                                 | the peer's answer pushed back here (`answered` here, `replyTo` this mail)                            |
 
+A running turn that cannot take the message (a CLI turn another server drives) leaves it in the thread's message queue.
+The mail then stays `queued`, with no message id, until the queue posts it; `agents.mail` and `agents.read` look for the
+post and report `delivered` with the time it was posted.
+
 The post is authored by `mail:<sender>` (kind `automation`, on behalf of the sender), so an agent messaging its own
 agent id still gives the recipient input (a turn never reads its own messages). The text names the message id and how
 to answer (`agents_send { replyTo }`); an `Extension` part `agent-mail` carries `{ mailId, from, replyTo }` when the

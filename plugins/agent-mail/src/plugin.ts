@@ -351,11 +351,44 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
         })
 
       /**
+       * Marks each mail the thread's queue has posted since as delivered, at the time and seq of its message. The queue may
+       * run in another process, so the message is looked up by the correlation id it is posted under (the queue row's id).
+       */
+      const settleQueued = (mails: ReadonlyArray<Mail>) =>
+        Effect.gen(function* () {
+          const waiting = yield* store.waiting(mails.filter(mail => mail.state === 'queued').map(mail => mail.id))
+          if (waiting.length === 0) return mails
+          const kernel = yield* Kernel
+          const posted = yield* Effect.forEach(waiting, mail =>
+            Effect.gen(function* () {
+              const page = yield* kernel.invoke(messagesList, { thread: mail.thread, correlationId: mail.queuedId, limit: 1 }).pipe(Effect.option)
+              const message = Option.getOrUndefined(page)?.messages[0]
+              if (message === undefined) return []
+              const delivered = yield* store.delivered({
+                id: mail.id,
+                thread: mail.thread,
+                agent: null,
+                messageId: message.id,
+                messageSeq: message.seq,
+                runId: null,
+                at: message.at,
+              })
+
+              return [delivered]
+            }),
+          )
+          const settled = new Map(posted.flat().map(mail => [mail.id, mail]))
+
+          return mails.map(mail => settled.get(mail.id) ?? mail)
+        })
+
+      /**
        * The durable read check, for what no live event reported (`wake: false`, a turn in another process, a restart): a
        * mail is read once a step message in its thread says the step's prompt reached the mail (`promptThrough ≥ seq`).
        */
-      const settle = (mails: ReadonlyArray<Mail>) =>
+      const settle = (found: ReadonlyArray<Mail>) =>
         Effect.gen(function* () {
+          const mails = yield* settleQueued(found)
           const unread = yield* store.unread(mails.filter(mail => mail.state === 'delivered').map(mail => mail.id))
           if (unread.length === 0) return mails
           const kernel = yield* Kernel
@@ -414,10 +447,11 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               const steered = yield* kernel
                 .invoke(agentSteer, { runId: previous.value.runId, text, mode: 'next-step' })
                 .pipe(as, Effect.mapError(failure('agent.steer', 'Check the agent loop, then send again.')))
+              // A runtime that cannot read mid-turn queues the mail for the next turn: nothing is posted yet.
+              if (steered.queuedId !== undefined) return { queuedId: steered.queuedId }
               const messageId = steered.messageId ?? ''
               return {
                 messageId,
-                // A runtime that cannot read mid-turn queues the mail for the next turn: nothing is posted yet.
                 messageSeq: steered.messageSeq ?? null,
                 runId: steered.runId,
                 wake: { _tag: 'Steered', messageId, runId: steered.runId } satisfies Wake,
@@ -448,6 +482,12 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               wake: { _tag: 'Started', messageId: message.id, runId: started.runId } satisfies Wake,
             }
           }).pipe(Effect.tapError(() => Deferred.succeed(signal, Option.none())))
+          if ('queuedId' in outcome) {
+            // No event names the mail before it is posted, maybe by another process: each read of the mail settles it.
+            yield* Deferred.succeed(signal, Option.none())
+
+            return yield* store.waits({ id: input.mail.id, thread: input.threadId, agent: agent ?? null, queuedId: outcome.queuedId })
+          }
           const delivered = yield* store.delivered({
             id: input.mail.id,
             thread: input.threadId,
