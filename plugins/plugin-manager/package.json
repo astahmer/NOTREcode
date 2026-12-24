@@ -22,6 +22,7 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/first-run": "./src/ui/first-run.ts",
     "./ui/first-visit": "./src/ui/first-visit.ts",
+    "./ui/setup-first-visit": "./src/ui/setup-first-visit.ts",
     "./ui/discover": "./src/ui/discover/discover.ts",
     "./ui/packs": "./src/ui/packs.ts",
     "./ui/manager": "./src/ui/manager.ts",
