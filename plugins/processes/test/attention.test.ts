@@ -10,7 +10,7 @@ import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Path, Schema } from 'effect'
 import { makeAttention } from '../src/attention.ts'
 
 const esc = '\u001b'
@@ -59,7 +59,54 @@ describe('process terminal notifications', () => {
       yield* Effect.provide(body(home), SqlitePlatform.node({ filename: path.join(home, 'notre.db') }))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.live('two loops that read the same log record each notification once, and a replaced log notifies again', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'processes-attention-' })
+      yield* Effect.provide(twoLoops(home), SqlitePlatform.node({ filename: path.join(home, 'notre.db') }))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
+
+const twoLoops = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), inboxPlugin])
+    const alice = human('alice', { correlationId: 'corr' })
+    const handle: KernelHandleShape = { current: Effect.succeed(kernel), ready: Effect.succeed(kernel), retired: Effect.never }
+    const bodies = kernel.invoke(inboxList, {}).pipe(
+      withInvocation(alice),
+      Effect.map(inbox => inbox.items.map(item => item.body).sort()),
+    )
+    const log = path.join(home, 'web.log')
+    yield* fs.writeFileString(log, '')
+    const slow = yield* makeAttention({ home })
+    const other = yield* makeAttention({ home })
+    yield* slow.track({ name: 'web', log }).pipe(withInvocation(alice))
+
+    // The slow loop has read the first escape and not saved its cursor when the other one reads it as well.
+    const reading = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const held = { ...handle, ready: Deferred.succeed(reading, undefined).pipe(Effect.andThen(Deferred.await(release)), Effect.as(kernel)) }
+    yield* fs.writeFileString(log, `${esc}]9;compiled${bel}`)
+    const pass = yield* Effect.forkScoped(slow.scan(held))
+    yield* Deferred.await(reading)
+    yield* fs.writeFileString(log, `\n${esc}]9;compiled${bel}`, { flag: 'a' })
+    assert.strictEqual(yield* other.scan(handle), 2, 'the same words twice in the log are two notifications')
+    yield* Deferred.succeed(release, undefined)
+    assert.strictEqual(yield* Fiber.join(pass), 0, 'the slow loop adds nothing')
+    // It saved an older cursor than the other loop did, so the second escape is read once more.
+    assert.strictEqual(yield* other.scan(handle), 0)
+    assert.deepStrictEqual(yield* bodies, ['compiled', 'compiled'])
+
+    // A new log starts at zero again: the same words at the same place are a new notification.
+    yield* fs.writeFileString(log, `${esc}]9;compiled${bel}`)
+    assert.strictEqual(yield* other.scan(handle), 1)
+    assert.deepStrictEqual(yield* bodies, ['compiled', 'compiled', 'compiled'])
+  })
 
 const body = (home: string) =>
   Effect.gen(function* () {

@@ -594,6 +594,11 @@ export const notificationsSend = defineOperation({
 const TerminalNotificationInput = Schema.Struct({
   title: Schema.String.check(Schema.isMaxLength(2_000)),
   body: Schema.String.check(Schema.isMaxLength(8_192)),
+  key: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(500)).annotate({
+      description: 'Names this one notification within its source, so a caller that may read the same output twice records it once. Omitted: always recorded.',
+    }),
+  ),
 })
 
 export const notificationsTerminal = defineOperation({

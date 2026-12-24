@@ -23,6 +23,8 @@ export interface ScanResult {
   /** The input without notification sequences. */
   readonly text: string
   readonly notifications: ReadonlyArray<TerminalNotification>
+  /** For each notification, where its sequence ended in the scanned input: what tells it apart from an equal one later. */
+  readonly ends: ReadonlyArray<number>
 }
 
 const esc = '\u001b'
@@ -94,6 +96,7 @@ export const makeOscScanner = () => {
     const input = pending + chunk
     pending = ''
     const notifications: Array<TerminalNotification> = []
+    const ends: Array<number> = []
     let text = ''
     let index = 0
     while (index < input.length) {
@@ -110,14 +113,14 @@ export const makeOscScanner = () => {
       const bodyStart = start + oscStart.length
       const belAt = input.indexOf(bel, bodyStart)
       const stAt = input.indexOf(`${esc}\\`, bodyStart)
-      const ends = [belAt, stAt].filter(at => at >= 0)
-      if (ends.length === 0) {
+      const terminators = [belAt, stAt].filter(at => at >= 0)
+      if (terminators.length === 0) {
         if (input.length - start > maxSequenceLength) {
           text += input.slice(start)
         } else pending = input.slice(start)
         break
       }
-      const end = Math.min(...ends)
+      const end = Math.min(...terminators)
       const terminatorLength = end === belAt ? 1 : 2
       const raw = input.slice(start, end + terminatorLength)
       index = end + terminatorLength
@@ -129,9 +132,12 @@ export const makeOscScanner = () => {
       }
       const found = interpret(input.slice(bodyStart, end))
       if (found === undefined) text += raw
-      else if (found !== 'consumed') notifications.push(found)
+      else if (found !== 'consumed') {
+        notifications.push(found)
+        ends.push(index)
+      }
     }
-    return { text, notifications }
+    return { text, notifications, ends }
   }
 
   return {

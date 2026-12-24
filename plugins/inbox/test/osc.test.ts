@@ -65,7 +65,7 @@ describe('terminal notification escapes', () => {
     assert.strictEqual(held.text, 'c')
     assert.strictEqual(scanner.pending(), `${esc}]9;half`)
     const rest = scanner.push(` done${bel}d`)
-    assert.deepStrictEqual(rest, { text: 'd', notifications: [{ code: 9, title: '', body: 'half done' }] })
+    assert.deepStrictEqual(rest, { text: 'd', notifications: [{ code: 9, title: '', body: 'half done' }], ends: [14] })
   })
 
   it('assembles kitty chunks by id, decodes base64 and ignores non-text payloads', () => {

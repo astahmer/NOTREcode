@@ -74,6 +74,11 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/processes/test/attention.test.ts",
+          "test": "two loops that read the same log record each notification once, and a replaced log notifies again"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/processes/test/processes-panel.effect.test.ts",
           "test": "scene: Logs reads the tail, and the pane polls while it is open"
         },

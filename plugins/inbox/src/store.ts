@@ -684,6 +684,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
         storageFailure,
       ),
 
+    /** Records a row, or answers undefined when its dedupe key is already recorded: also by another server a moment ago. */
     insert: (input: NewItem) =>
       atomically(
         Effect.gen(function* () {
@@ -694,12 +695,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
           const rows = yield* Effect.flatMap(
             sql`INSERT INTO inbox_items (id, participant, participant_id, installation, thread, run_id, kind, needs_you, title, body, url, source, status, dedupe_key, created_at, updated_at, waiting_on, anchor, from_participant)
             VALUES (${input.item.id}, ${participant}, ${input.item.participant.id}, ${input.item.participant.installation}, ${input.item.thread}, ${input.item.runId}, ${input.item.kind}, ${input.item.needsYou ? 1 : 0},
-              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}, ${anchor}, ${from}) RETURNING ${sql.literal(columns)}`,
+              ${input.item.title}, ${input.item.body}, ${input.item.url}, ${source}, ${input.item.status}, ${input.dedupeKey}, ${input.item.createdAt}, ${input.item.updatedAt}, ${input.item.waitingOn ?? null}, ${anchor}, ${from}) ON CONFLICT DO NOTHING RETURNING ${sql.literal(columns)}`,
             decodeItems,
           )
           const row = rows[0]
-          if (row === undefined) return yield* storageFailure('SQLite did not return the inserted item')
-          return yield* changeOf(row, input.item.updatedAt)
+
+          return row === undefined ? undefined : yield* changeOf(row, input.item.updatedAt)
         }),
       ),
 

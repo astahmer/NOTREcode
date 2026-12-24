@@ -17,6 +17,9 @@ const Entry = Schema.Struct({
   cursor: Schema.Int,
   participant: Schema.NullOr(ParticipantRef),
   thread: Schema.NullOr(Schema.String),
+  /** Which start of the process this is, and how often its log began again since: with a place in the log, they name one escape. */
+  run: Schema.optionalKey(Schema.String),
+  restarts: Schema.optionalKey(Schema.Int),
 })
 type Entry = typeof Entry.Type
 
@@ -98,7 +101,9 @@ export const makeAttention = Effect.fn('attention make')(function* (options: { r
         const thread = Option.getOrNull(Option.map(invocation, value => value.scope.thread ?? null))
         const state = yield* read
         const cursor = yield* sizeOf(input.log)
-        yield* write({ entries: bounded({ ...state.entries, [input.name]: { log: input.log, cursor, participant, thread } }) })
+        yield* write({
+          entries: bounded({ ...state.entries, [input.name]: { log: input.log, cursor, participant, thread, run: WallClock.randomId(), restarts: 0 } }),
+        })
       }),
     )
 
@@ -141,16 +146,24 @@ export const makeAttention = Effect.fn('attention make')(function* (options: { r
             }
             if (size.value === entry.cursor) continue
             // The log was replaced: start over at its beginning.
-            const from = size.value < entry.cursor ? 0 : entry.cursor
+            const replaced = size.value < entry.cursor
+            const from = replaced ? 0 : entry.cursor
+            const restarts = (entry.restarts ?? 0) + (replaced ? 1 : 0)
             const bytes = yield* readFrom(entry.log, from, size.value)
             // A cut may split a character: leave its remainder for the next pass.
             const text = decoder.decode(bytes).replace(/\uFFFD+$/u, '')
             const result = scanOsc(text)
             const consumed = encoder.encode(text.slice(0, text.length - result.pending.length)).length
-            entries[name] = { ...entry, cursor: from + consumed }
+            entries[name] = { ...entry, cursor: from + consumed, restarts }
             changed = true
             if (result.notifications.length === 0 || entry.participant === null) continue
-            const [first, ...rest] = result.notifications.map(found => ({ title: found.title, body: found.body }))
+            // Another server or plugin generation may read the same bytes before either saves its cursor, so each escape
+            // carries the place it ended at: the inbox records one place once.
+            const [first, ...rest] = result.notifications.map((found, index) => ({
+              title: found.title,
+              body: found.body,
+              key: `${entry.run ?? ''}:${restarts}:${from + encoder.encode(text.slice(0, result.ends[index])).length}`,
+            }))
             if (first === undefined) continue
             const kernel = yield* handle.ready
             // Without the inbox there is nowhere to record it; the escape is still stripped from displayed output.
@@ -162,9 +175,9 @@ export const makeAttention = Effect.fn('attention make')(function* (options: { r
             }
             if (entry.thread !== null) call.thread = entry.thread
             yield* kernel.invoke(notificationsTerminal, call).pipe(
-              Effect.tap(() =>
+              Effect.tap(recorded =>
                 Effect.sync(() => {
-                  sent += 1 + rest.length
+                  sent += recorded.items.length
                 }),
               ),
               Effect.catchCause(cause => Effect.logWarning(`processes: the notification from ${name} could not be recorded`, { cause: Cause.pretty(cause) })),
