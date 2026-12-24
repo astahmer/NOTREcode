@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount, agentExternalPlanCheck } from '@notrecode/agent-runtime-contracts/accounts'
+import { agentExternalAccount, agentExternalPlanCheck, agentExternalRoom } from '@notrecode/agent-runtime-contracts/accounts'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -87,6 +87,35 @@ describe('a login that would bill extra usage nobody allowed', () => {
       const plain = yield* Effect.flip(kernel.invoke(agentExternalAccount, request))
       assert(plain._tag === 'ExternalAccountUnavailable')
       assert.match(plain.message, /extra usage is off/)
+    }),
+  )
+
+  // Lead 2026-12-24: the queue says that Send now waits as well, and only when the readings prove it.
+  it.effect('says until when a turn sent now would wait while no account has room, and nothing once one has or nobody knows', () =>
+    Effect.gen(function* () {
+      const { kernel, database } = yield* accountsKernel()
+      const { spans, tracer } = recordingTracer()
+      const now = yield* Clock.currentTimeMillis
+      const room = (requiredAccount?: string) =>
+        kernel
+          .invoke(agentExternalRoom, { agent: 'claude-code', threadId: 't1', model: null, ...(requiredAccount === undefined ? {} : { requiredAccount }) })
+          .pipe(
+            Effect.map(answer => answer.waitsUntil),
+            Effect.provideService(Tracer.Tracer, tracer),
+          )
+      assert.isNull(yield* room(), 'no account: nothing to wait for')
+      yield* kernel.invoke(accountsAdd, { id: 'cc-one', kind: 'claude' })
+      assert.isNull(yield* room(), 'an account nobody read proves nothing')
+      yield* record(database, reading({ account: 'cc-one', now, session: 100 }))
+      assert.strictEqual(yield* room(), now + 4 * hour, 'the only account is full')
+      yield* kernel.invoke(accountsAdd, { id: 'cc-two', kind: 'claude' })
+      yield* record(database, reading({ account: 'cc-two', now, session: 20 }))
+      assert.isNull(yield* room(), 'another account has room')
+      assert.strictEqual(yield* room('cc-one'), now + 4 * hour, 'the thread runs as the full one only')
+      yield* record(database, reading({ account: 'cc-two', now, session: 20, weekly: 100 }))
+      assert.strictEqual(yield* room(), now + 4 * hour, 'both are full: the earlier refill')
+      assert.strictEqual(yield* room('cc-two'), now + 5 * day)
+      assert.deepStrictEqual(reread(spans), [], 'it reads no quota')
     }),
   )
 
