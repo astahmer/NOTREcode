@@ -69,6 +69,7 @@ import { projectValue, resolveProject, type ResolvedProject, type ResolvedRepo }
 import { WorkspaceRecipes, type RecipeDefinition, type RecipeRefusal } from './recipe.ts'
 import { runSetupCommands } from './provision.ts'
 import { makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
+import { siblingPictures } from './sibling-pictures.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import type { VcsBackend } from './vcs-backend.ts'
@@ -1966,6 +1967,7 @@ export const workspaceContributions = ({
           }),
       }),
     ),
+    ...siblingPictures({ store, fs, path }),
     // Always registered, so an installation that never configured a token still gets a refusal naming the command that
     // turns publishing on instead of a missing implementation.
     ...pullRequestContributions({ load, requireDirectory, jj, git, secret: pullRequests?.secret, http: pullRequests?.http, apiBase: pullRequests?.apiBase }),

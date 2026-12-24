@@ -1805,8 +1805,9 @@ export const Timeline = TimelineDef.make({
           return known?.chip === true && known.found ? [chipView({ kind: scheme, target: value, start: 0, end: 0 })] : null
         },
         image: (image, label) => {
-          // A name the server could not find on disk (`image.png` in prose) is words, not a picture to open.
-          if (named.unshown[image.uri] !== undefined) return label
+          // A bare name the server could not find on disk (`image.png` in prose) is words, not a picture to open. A whole
+          // path stays one: its reader may see it, and the card says why when not.
+          if (named.unshown[image.uri] !== undefined && !/^~?\//u.test(image.uri)) return label
           index += 1
           const uri = resolved(image.uri)
           // A read that already failed shows on the link itself; its card still says why.
@@ -1846,8 +1847,9 @@ export const Timeline = TimelineDef.make({
       const name = embed.alt === '' ? embed.name : embed.alt
       const size = named.sizes[uri]
       const box = size === undefined && embed.kind === 'video' ? reservedBox(videoRatio, false) : reservedBox(size, true)
-      // The server's reason first: it knows why it could not copy the file, the page only that its own read failed.
-      const problem = named.unshown[embed.uri] ?? facts.unreadable[uri]
+      // The page's own read decides: its reader may see a picture the agent's post was refused. The recorded reason stands
+      // until that read starts, and for a video, which the page never reads.
+      const problem = facts.unreadable[uri] ?? (facts.thumbs[uri] === undefined ? named.unshown[embed.uri] : undefined)
       if (problem !== undefined)
         return h.span
           .class(styles.embedProblem)
