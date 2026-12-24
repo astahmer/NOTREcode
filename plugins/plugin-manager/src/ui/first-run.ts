@@ -5,8 +5,9 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { ThemePart } from '@notrecode/web-plugin/theme-part'
 import { Effect, Schema } from 'effect'
-import { OnboardingReport, onboardingStatus, type OnboardingStepStatus } from '../contracts.ts'
+import { OnboardingReport, type OnboardingStepStatus } from '../contracts.ts'
 import { Onboarding } from './onboarding.ts'
+import { SetupFirstVisit } from './setup-first-visit.ts'
 import { setupNotice } from './setup-notice.ts'
 
 /**
@@ -52,7 +53,7 @@ export class LoadFirstRun extends Command.Service<LoadFirstRun>()('onboarding-fi
       const dismissed = params['dismissed'] === 'true'
 
       return () =>
-        client.invoke(onboardingStatus, {}).pipe(
+        SetupFirstVisit.report(client).pipe(
           Effect.map(report => FirstRunMessage.Loaded({ report, remote, compact, dismissed })),
           Effect.catch(error => Effect.succeed(FirstRunMessage.Failed({ message: describeError(error) }))),
         )
