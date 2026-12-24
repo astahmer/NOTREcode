@@ -177,6 +177,16 @@ export const migrations: ReadonlyArray<Migration> = [
         WHERE archived_at IS NULL AND resolved_at IS NULL`,
     ).pipe(Effect.asVoid),
   },
+  {
+    // What a thread is asked about its rows: whether someone settled a notice there, holds an open one, or has a run waiting on a tool.
+    // migration-guard-allow: two partial indexes over the 15,801 rows of a busy installation, short columns only, once
+    id: '011-inbox-thread-notices',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`CREATE INDEX inbox_items_notices ON inbox_items (installation, participant_id, thread, resolved_at) WHERE notice IS NOT NULL`
+      yield* sql`CREATE INDEX inbox_items_run_waits ON inbox_items (installation, participant_id, thread, waiting_on) WHERE waiting_on IS NOT NULL`
+    }),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
