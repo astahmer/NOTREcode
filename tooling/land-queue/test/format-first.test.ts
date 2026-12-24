@@ -10,5 +10,6 @@ describe.concurrent('format first', () => {
     'leaves the tree as staged when a file cannot be read': { part: 'broken', checks: 1 },
     'uses the oxfmt the install brings, or none': { part: 'install', checks: 3 },
     'runs before a re-gate plans': { part: 'regate', checks: 2 },
+    'names the staged commit for the other lane': { part: 'staged', checks: 3 },
   })
 })

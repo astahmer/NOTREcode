@@ -23,6 +23,9 @@ const FleetBudgets = Schema.Struct({
   batchSeconds: budgetPart('Predicted seconds one batch’s lines may take together (LANDQ_BATCH_SECONDS, default 900).'),
   laneMinPending: budgetCount('Queued lines needed before a second lane admits one (LANDQ_LANE_MIN_PENDING, default 1).'),
   laneScan: budgetPart('Queued lines the consumer scans per turn (LANDQ_LANE_SCAN; default every queued line).'),
+  stackLines: budgetCount(
+    'Most lines a batch may have for the other lane to gate on top of it instead of on main; 0 turns that off (LANDQ_STACK_LINES, default 2).',
+  ),
   laneTry: budgetCount('Seconds between two attempts to admit a second lane (LANDQ_LANE_TRY, default 30).'),
   lanePoll: budgetPart(
     'Seconds between two consumer turns when nothing changed (LANDQ_LANE_POLL, default 5); a new ledger row or a finished lane starts one within a second.',
@@ -186,6 +189,7 @@ export interface QueueConfig {
     readonly laneMinPending: number
     readonly laneScan: number
     readonly laneTry: number
+    readonly stackLines: number
     readonly lanePoll: number
     readonly probeTtl: number
     /** Seconds a down mark holds a lander out after a batch lost its ssh (`LANDQ_DOWN_TTL`, 300); then its probe decides. */
@@ -309,6 +313,7 @@ export const configEnvironmentNames = [
   'LANDQ_SELF_UPDATE_LIMIT',
   'LANDQ_SPARE',
   'LANDQ_SPARE_ALERT',
+  'LANDQ_STACK_LINES',
   'LANDQ_STATE',
   'LANDQ_STATS_CMD',
   'LANDQ_VERDICT_GRACE',
@@ -596,6 +601,7 @@ export class QueueConfigRules {
         laneMinPending: budgetCountOf('laneMinPending', 'LANDQ_LANE_MIN_PENDING', 1),
         laneScan: budget('laneScan', 'LANDQ_LANE_SCAN', Number.POSITIVE_INFINITY),
         laneTry: budgetCountOf('laneTry', 'LANDQ_LANE_TRY', 30),
+        stackLines: budgetCountOf('stackLines', 'LANDQ_STACK_LINES', 2),
         lanePoll: budget('lanePoll', 'LANDQ_LANE_POLL', 5),
         probeTtl: budget('probeTtl', 'LANDQ_PROBE_TTL', 600),
         downTtl: budget('downTtl', 'LANDQ_DOWN_TTL', 300),

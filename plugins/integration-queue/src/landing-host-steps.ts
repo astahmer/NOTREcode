@@ -15,6 +15,7 @@ import { makeLandingLanes } from './landing-lanes.ts'
 import { heldIn, LedgerFormat, type HostLedger } from './landing-ledger.ts'
 import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
+import { makeLaneCandidates } from './lane-candidates.ts'
 import { makeNextPush } from './next-push.ts'
 import { PostMergeRules } from './post-merge.ts'
 import { makeRefusedNotes } from './refused.ts'
@@ -355,6 +356,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
   })
 
   const nextPush = yield* makeNextPush()
+  const candidates = yield* makeLaneCandidates()
   const lanes = yield* makeLandingLanes({
     directory: config.directory,
     landers: config.landers,
@@ -785,6 +787,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
           ledger,
           pusher,
           nextPush,
+          stack: { candidates, lines: config.limits.stackLines },
           verdicts: makeLandingVerdicts({ ledger, guard: config.guard.on ? Option.some(guard) : Option.none(), main, spare: config.spare.includes(lander) }),
           lane: number,
           host: { name: lander, config: host.config, command: host.command, ssh: host.ssh, local: false },

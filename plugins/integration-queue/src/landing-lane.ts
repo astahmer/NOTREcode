@@ -1,5 +1,6 @@
-import { Array, Clock, Duration, Effect, Fiber, FileSystem, Option, Path, Ref } from 'effect'
+import { Array, Clock, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Option, Path, Ref } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { candidateOutcome, type LaneCandidate, type LaneCandidates, StackText } from './lane-candidates.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 import { HookRules } from './landing-detach.ts'
@@ -17,7 +18,7 @@ import { WorkStamp } from './work-stamp.ts'
  * sharding, one budget for every gate (owner, 2026-12-17: never a full-gate fallback), the deadline the lander lands what
  * it has on and the kill past the grace, naming the steps still running, a host that answered nothing (its probe forgotten, marked down, the batch requeued as a host failure), the push
  * mutex, verification and publication, gate records, the delete-landed hook, one re-gate when the other lane moved main
- * (which then has the next push, `next-push.ts`),
+ * (which then has the next push, `next-push.ts`), a gate on top of the other lane's batch (`lane-candidates.ts`),
  * two failed verifications refusing, and the verdicts recorded. Where the shell would run `record_verdicts`, the
  * output's copy is left in a trailer file for the shell's post-record steps (hooks, mirror) until S9 moves them.
  */
@@ -88,6 +89,11 @@ interface LaneInput {
   readonly pusher: Pusher
   /** Which lane pushes next: one for every lane of the consumer. */
   readonly nextPush: NextPush
+  /**
+   * The batches the lanes gate now, and the most lines one may have for the other lane to gate on top of it
+   * (`LANDQ_STACK_LINES`); every gate stands on main without it, or with 0 lines.
+   */
+  readonly stack?: { readonly candidates: LaneCandidates; readonly lines: number } | undefined
   readonly verdicts: Verdicts
   readonly lane: number
   readonly host: LaneHost
@@ -250,12 +256,13 @@ export class LaneGate {
   }
 
   /**
-   * The gates a batch has finished so far: the failed batch gate (`BATCH_FAILED`) and each bisection gate's record. Each
+   * The gates a batch has finished so far: the failed batch gate (`BATCH_FAILED`), a red one on top of the other lane's
+   * batch (`UNSTACKED … red`, gated again on main) and each bisection gate's record. Each
    * one starts the next gate's budget, so a batch that splits is not killed after its first lone gate (2026-12-21: 31 of
    * the last 120 verdicts were host failures of that kind).
    */
   static finishedGates(output: string) {
-    return output.split('\n').filter(line => line.startsWith('BATCH_FAILED') || line.startsWith('GATE_RECORD ')).length
+    return output.split('\n').filter(line => line.startsWith('BATCH_FAILED') || line.startsWith('GATE_RECORD ') || /^UNSTACKED \S+ red /u.test(line)).length
   }
 
   /**
@@ -379,6 +386,8 @@ export class LaneGate {
     readonly workItems?: ReadonlyArray<{ readonly branch: string; readonly items: ReadonlyArray<string> }>
     /** The members whose previous refusal's record went stale (`LaneGate.staleRefusals`): the lander clears it first. */
     readonly regateDrop?: ReadonlyArray<string>
+    /** The other lane's staged commit this gate stands on instead of main. */
+    readonly stackBase?: string | undefined
   }) {
     const list = input.branches.map(branch => `${branch} `).join('')
     const why = `landq-gate:${input.branches.join(',')}`
@@ -389,7 +398,9 @@ export class LaneGate {
     // Only a batch can split; a half waits this long for the one before it to reach main (`publishReady`).
     const wait = input.branches.length > 1 ? 'LAND_PUSH_WAIT=30 ' : ''
 
-    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${wait}${shard}${drop}${awake} ${input.host.command} ${list}`
+    const stack = input.stackBase === undefined ? '' : `LAND_STACK_BASE=${input.stackBase} `
+
+    return `${WorkStamp.env(input.workItems ?? [])}LANDQ_TOKEN=${input.token} LANDER_CONFIG=${input.host.config} ${wait}${shard}${drop}${stack}${awake} ${input.host.command} ${list}`
   }
 
   /**
@@ -485,6 +496,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       Effect.orElseSucceed(() => ''),
     )
 
+  /** Unset when no gate stands on another. */
+  const stack = input.stack === undefined || input.stack.lines === 0 ? undefined : input.stack
+  const closeCandidate = (pushed: ReadonlyArray<string>) => (stack === undefined ? Effect.void : stack.candidates.close(input.lane, pushed))
+
   const attachBase = (token: string) => Effect.map(henv('LANDER_GATES'), gates => LaneGate.attachBase(gates, token))
 
   /** The lines of a batch withdrawn so far; a ledger that cannot be read names none, and the next look asks again. */
@@ -537,9 +552,89 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         if (left === 0) continue
         const pushed = yield* Effect.uninterruptible(input.pusher.publish(output, sha, token, remote))
         tries.set(sha, pushed ? 0 : left - 1)
-        if (pushed) yield* appendLog(`=== lane ${String(input.lane)}: ${sha} pushed while gate ${token} still runs`)
+        if (!pushed) continue
+        yield* closeCandidate([sha])
+        yield* appendLog(`=== lane ${String(input.lane)}: ${sha} pushed while gate ${token} still runs`)
       }
     }
+  })
+
+  /** Rewrites the row of each line that still runs; `detail` answers none to leave it. */
+  const retell = Effect.fnUntraced(function* (lines: ReadonlyArray<BatchLine>, detail: (now: string) => Option.Option<string>) {
+    const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
+    yield* each(lines, line => {
+      const row = latest.find(row => row.seq === line.seq && row.state === 'running')
+      const next = Option.flatMap(Option.fromNullishOr(row), row => detail(row.detail))
+
+      return Option.isSome(next) ? ledger.append(line.seq, line.branch, 'running', next.value) : Effect.void
+    })
+  })
+
+  /**
+   * Beside a gate, while the lanes may stand on each other: names the commit it will push for the other lane, as long as
+   * that commit stands on main and none of its lines was withdrawn; finds what a re-attached gate stands on (`on`); and
+   * says in the ledger when the gate dropped it.
+   */
+  const watchStack = Effect.fnUntraced(function* (
+    stack: { readonly candidates: LaneCandidates },
+    lines: ReadonlyArray<BatchLine>,
+    out: string,
+    on: Ref.Ref<Option.Option<LaneCandidate>>,
+  ) {
+    const remote = input.remote(yield* henv('LANDER_CLONE'))
+    let output = ''
+    let offered = ''
+    let told = false
+    let looked = yield* seconds
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a poll: each tick reads the output after the previous one
+    while (true) {
+      // A follow that starts again after an ssh drop empties the file and copies the gate's output anew: until it holds as
+      // much as before, what is missing says nothing about the commit.
+      const read = LandedOutput.whole(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
+      if (read.length > output.length) output = read
+      const base = StackText.base(output)
+      if (Option.isSome(base) && Option.isNone(yield* Ref.get(on))) yield* Ref.set(on, yield* stack.candidates.named(base.value))
+      const under = yield* Ref.get(on)
+      const onMain = Option.isNone(base) || (Option.isSome(under) && Option.contains(yield* candidateOutcome(under.value), 'pushed'))
+      const staged = StackText.staged(output)
+      if (Option.isNone(staged) && offered !== '') {
+        offered = ''
+        yield* stack.candidates.close(input.lane)
+      }
+      if (Option.isSome(staged) && onMain && offered !== staged.value.sha) {
+        const { sha, branches } = staged.value
+        offered = sha
+        yield* stack.candidates.offer({ lane: input.lane, sha, seqs: lines.filter(line => branches.includes(line.branch)).map(line => line.seq), remote })
+      }
+      const dropped = StackText.dropped(output)
+      if (!told && Option.isSome(dropped)) {
+        told = true
+        // Its base reached main first: it still stands on those lines.
+        if (!/ on main(?: now)?$/u.test(dropped.value)) yield* retell(lines, detail => StackText.again(detail, dropped.value))
+      }
+      const now = yield* seconds
+      if (now - looked >= limits.pollSeconds) {
+        looked = now
+        const latest = yield* ledger.latest.pipe(Effect.orElseSucceed(() => []))
+        // Withdrawn or held while it gates: the other lane may not stand on it, whatever its verdict.
+        // A line held while it gates keeps the state `running`; a replaced one still lands when green.
+        const held = (yield* withdrawnOf(lines)).some(({ word }) => word === 'hold')
+        if (held || lines.some(line => latest.some(row => row.seq === line.seq && row.state !== 'running'))) return yield* stack.candidates.close(input.lane)
+      }
+      yield* Effect.sleep(Duration.millis(limits.tickMillis ?? 1000))
+    }
+  })
+
+  /**
+   * How the batch this ended gate stands on ended: waits for it. One no lane names any more was recorded before this
+   * consumer started, or is about to be named: one more look, then the push itself compares it with main.
+   */
+  const settled = Effect.fnUntraced(function* (candidates: LaneCandidates, on: Option.Option<LaneCandidate>, base: string) {
+    if (Option.isSome(on)) return yield* Deferred.await(on.value.outcome)
+    yield* Effect.sleep(Duration.seconds(limits.pollSeconds))
+    const named = yield* candidates.named(base)
+
+    return Option.isSome(named) ? yield* Deferred.await(named.value.outcome) : ('pushed' as const)
   })
 
   /**
@@ -554,6 +649,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     out: string,
     attachedAt: Option.Option<number>,
     behind: Effect.Effect<boolean>,
+    on: Ref.Ref<Option.Option<LaneCandidate>>,
   ) {
     const started = Option.isSome(attachedAt) ? attachedAt.value : yield* seconds
     const budget = limits.budget
@@ -568,13 +664,13 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       )
       const branches = lines.map(line => line.branch)
       const regateDrop = LaneGate.staleRefusals({ rows: yield* ledger.rows.pipe(Effect.orElseSucceed(() => [])), branches })
-      const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop })
+      const command = LaneGate.command({ token, host, mode, branches, workItems, regateDrop, stackBase: Option.getOrUndefined(yield* Ref.get(on))?.sha })
       yield* stopPending
       const launched = yield* detached.launch(base, command, out)
       if (launched !== 0) {
         const after = LaneGate.afterLaunch(yield* probe(token))
         if (after === 'stop-at-next-contact') yield* stopLater(base)
-        if (after !== 'follow') return { code: launched, over: '', reds: '' }
+        if (after !== 'follow') return { code: launched, over: '', reds: '', dropped: false }
         yield* appendLog(`=== lane ${String(input.lane)}: launch on ${host.name} exited ${String(launched)} after gate ${token} started; following it`)
       }
     }
@@ -601,6 +697,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         const done = yield* Ref.make(Option.none<number>())
         const follower = yield* Effect.forkScoped(follow.pipe(Effect.flatMap(code => Ref.set(done, Option.some(code)))))
         if (Option.isNone(attachedAt)) yield* Effect.forkScoped(publishReady(token, out, done, behind))
+        if (stack !== undefined) yield* Effect.forkScoped(watchStack(stack, lines, out, on))
         let polled = started
         let gateStarted = started
         let finished = 0
@@ -615,7 +712,18 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             const full = `${out}.full`
             if (ended.value !== 255 && (yield* detached.collect(base, full)) === 0) yield* fs.rename(full, out).pipe(Effect.ignore)
             yield* fs.remove(full, { force: true }).pipe(Effect.ignore)
-            return { code: ended.value, over: '', reds: '' }
+            return { code: ended.value, over: '', reds: '', dropped: false }
+          }
+          // Refused, split or withdrawn: what this gate would prove can never be pushed, so it ends now, not at its verdict.
+          // A lease that was taken over ended the other lane's gate for this consumer only: the new owner follows both.
+          const under = yield* Ref.get(on)
+          if (Option.isSome(under) && Option.contains(yield* candidateOutcome(under.value), 'gone') && (yield* input.pusher.owns())) {
+            const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
+            if (Option.isSome(StackText.base(output))) {
+              if (!(yield* detached.stopAndClear([base]))) yield* stopLater(base)
+              yield* Fiber.interrupt(follower)
+              return { code: 143, over: '', reds: '', dropped: true }
+            }
           }
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
@@ -645,7 +753,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           yield* input.run('p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true')
           if (!(yield* detached.stop(base))) yield* stopLater(base)
           yield* Fiber.interrupt(follower)
-          return { code: 143, over, reds }
+          return { code: 143, over, reds, dropped: false }
         }
       }),
     )
@@ -684,6 +792,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       const branches = lines.map(line => `${line.branch} `).join('')
       const verifyFails = path.join(input.directory, `.verify-fails.${String(first.seq)}`)
       let regated = false
+      // One try: a batch whose gate lost what it stood on is gated on main from then on.
+      let onMain = false
       let result = Option.none<string>()
       let token = ''
       let attached = attach
@@ -703,6 +813,14 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           ? attached.value.token
           : yield* input.pusher.begin(first.seq, host.name, branches, limits.budget + limits.graceSeconds + limits.verdictSeconds)
         tokens.push(token)
+        const on = yield* Ref.make(Option.none<LaneCandidate>())
+        if (stack !== undefined && Option.isNone(attached) && !regated && !onMain && !(yield* urgent)) {
+          const candidate = yield* stack.candidates.under(input.lane, stack.lines)
+          if (Option.isSome(candidate) && (yield* input.pusher.carry(candidate.value.remote, input.remote(yield* henv('LANDER_CLONE')), candidate.value.sha))) {
+            yield* Ref.set(on, candidate)
+            yield* retell(lines, detail => Option.some(StackText.onTop(detail, candidate.value.seqs)))
+          }
+        }
         const ran = yield* gate(
           token,
           mode,
@@ -710,9 +828,19 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           out,
           Option.map(attached, gate => gate.startedAt),
           behind,
+          on,
         )
-        const landed = LandedOutput.shas(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
-        if (!Array.isReadonlyArrayEmpty(landed) && (yield* behind)) {
+        const told = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
+        const landed = LandedOutput.shas(told)
+        const base = StackText.base(told)
+        // Green first: what it stands on decides whether this commit can be pushed as it is.
+        const gone =
+          ran.dropped ||
+          (stack !== undefined &&
+            Option.isSome(base) &&
+            !Array.isReadonlyArrayEmpty(landed) &&
+            (yield* settled(stack.candidates, yield* Ref.get(on), base.value)) === 'gone')
+        if (!gone && !Array.isReadonlyArrayEmpty(landed) && (yield* behind)) {
           yield* ledger
             .note({
               seq: first.seq,
@@ -747,6 +875,22 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             break
           }
         }
+        // Without what it stood on this gate proves nothing, and one that ran out of time on top of the other lane's lines
+        // is not blamed on its own: gated again on main.
+        if (gone || (ran.over !== '' && Option.isSome(base) && Array.isReadonlyArrayEmpty(landed))) {
+          const why = gone ? 'the other lane did not push them' : ran.over
+          // As below: a batch with a withdrawn line is not gated again in place, and the ledger ends that line.
+          if (!Array.isReadonlyArrayEmpty(yield* withdrawnOf(lines))) {
+            yield* closeCandidate([])
+            yield* each(lines, line => ledger.append(line.seq, line.branch, 'queued', `not on top of the other lane any more: ${why}; re-gating`))
+            break
+          }
+          onMain = true
+          yield* retell(lines, detail => StackText.again(detail, why))
+          yield* input.pusher.end(token)
+          yield* remove(out)
+          continue
+        }
         // A lander that answered nothing failed as a host, not as the line; our own budget kill is not a dead host.
         if (!output.split('\n').some(line => line.startsWith('VERDICT ')) && (ran.code !== 0 || output === '')) {
           const why =
@@ -776,6 +920,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         }
         const verified = yield* input.pusher.verify(output, token, input.remote(yield* henv('LANDER_CLONE')))
         yield* input.pusher.release()
+        // Pushed: this lane has had its push, and the other lane goes on on top of it. Not pushed: nothing may stand on it.
+        if (!Array.isReadonlyArrayEmpty(verified.pushed)) yield* input.nextPush.free(input.lane)
+        yield* closeCandidate(verified.pushed)
         if (ran.over !== '') yield* forget
         if (verified.code === 0) {
           yield* appendRecords(output, true)
@@ -857,6 +1004,8 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       return result
     },
     Effect.ensuring(input.nextPush.free(input.lane)),
+    // Not on an interrupt: a consumer that stops leaves its gates running, and the next one follows them.
+    Effect.onExit(exit => (Exit.hasInterrupts(exit) ? Effect.void : closeCandidate([]))),
   )
 
   /** A take-over: the gates the old owner `pid` left on this lander, stopped through their pid files. */

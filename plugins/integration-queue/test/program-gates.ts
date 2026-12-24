@@ -5,6 +5,8 @@ import { type DetachedGates, LaneGate } from '../src/landing-lane.ts'
 export interface ProgramGate {
   readonly token: string
   readonly branches: ReadonlyArray<string>
+  /** The other lane's staged commit it was told to stand on. */
+  readonly stackBase: string | undefined
   readonly print: (line: string) => Effect.Effect<void>
   readonly wait: (seconds: number) => Effect.Effect<void>
 }
@@ -37,6 +39,7 @@ export const programGates = Effect.fnUntraced(function* (program: (gate: Program
       gates.set(base, gate)
       gate.fiber = yield* program({
         token: /(?:^| )LANDQ_TOKEN=(\S+)/u.exec(command)?.[1] ?? '',
+        stackBase: /(?:^| )LAND_STACK_BASE=(\S+)/u.exec(command)?.[1],
         branches: (command.split(' gate ')[1] ?? '').split(' ').filter(branch => branch !== ''),
         print: line =>
           Effect.suspend(() => {
@@ -58,6 +61,8 @@ export const programGates = Effect.fnUntraced(function* (program: (gate: Program
 
       return 0
     })
+  /** Whole or not at all: a lane that stops its follower still reads what the gate printed, as from the real one, which appends. */
+  const save = (out: string, output: string) => Effect.uninterruptible(Effect.ignore(fs.writeFileString(out, output)))
   const follow: DetachedGates['follow'] = (base, out) =>
     Effect.gen(function* () {
       // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each round copies what the gate printed since the one before
@@ -65,7 +70,7 @@ export const programGates = Effect.fnUntraced(function* (program: (gate: Program
         const gate = gates.get(base)
         if (gate === undefined) return LaneGate.gone
         const { changed, code } = gate
-        yield* Effect.ignore(fs.writeFileString(out, gate.output))
+        yield* save(out, gate.output)
         if (code !== undefined) return code
         yield* Deferred.await(changed)
       }
@@ -88,7 +93,7 @@ export const programGates = Effect.fnUntraced(function* (program: (gate: Program
       Effect.gen(function* () {
         const gate = gates.get(base)
         if (gate === undefined) return 1
-        yield* Effect.ignore(fs.writeFileString(out, gate.output))
+        yield* save(out, gate.output)
 
         return 0
       }),

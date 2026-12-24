@@ -102,5 +102,15 @@ check "a re-gate plans on the formatted tree" '[ "$RC" = 0 ] && formatted && [ "
 check "and its format pass is no pass for the line's own tip" 'case ",$(cat "$T/rerun")," in *,fmt,*) ;; *) false ;; esac'
 fi
 
+if want staged; then
+line 'echo "$ugly" >src/a.ts'
+gate 'LANDQ_TOKEN=t7'
+check "a gate on main names the commit its steps read, for the other lane to stand on" '[ "$RC" = 0 ] && formatted && grep -qx "STAGED t7 $(git rev-parse HEAD) one two" "$T/out"'
+gate 'LANDQ_TOKEN=t7; STACK=$(git rev-parse HEAD); MEMBERS=(one); regate_on() { return 0; }; regate() { [ "$1" != plan ] || : >"$T/planned"; }'
+check "a gate on top of the other lane's batch names its commit too, and runs whole" '[ "$RC" = 0 ] && grep -qx "STAGED t7 $(git rev-parse HEAD) one" "$T/out" && [ ! -e "$T/planned" ]'
+gate 'LANDQ_TOKEN=t7; LAND_PRECHECK=1'
+check "nor does a check of a line nobody queued" '[ "$RC" = 0 ] && ! grep -q "^STAGED" "$T/out"'
+fi
+
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

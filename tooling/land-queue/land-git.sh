@@ -143,6 +143,9 @@ R=$LANDER_CLONE; W=${LAND_W:-$LANDER_WT}; G=${LAND_G:-$LANDER_GATES}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 helper() { if [ -f "$HERE/$1" ]; then echo "$HERE/$1"; else echo "$W/$2/$1"; fi; }
 BASE=${LAND_BASE:-origin/main}  # what test-select reads the stack against; a replay of a landed line names its parent
+# LAND_STACK_BASE (2026-12-24): the staged commit of the other lane's batch, which the queue put into this clone. The batch
+# is then staged on it instead of on main (stack_base), so when that batch is pushed, main is the base this gate ran on.
+STACK=${LAND_STACK_BASE:-}; MAINREF=origin/main
 # 2026-12-06 (previous version: land-git.sh.bak-known-reds): the tests gate runs the WHOLE unit project. It used to run
 # a fixed list plus the test files the branch changed, so a test that reads the tree instead of importing it
 # (plugins/ui-kit/test/coverage.test.ts, apps/web/test/styles.test.ts) went red on main while every landing passed.
@@ -1207,14 +1210,35 @@ lines_in_tip() {
   done
 }
 
+# stack_base → MAINREF: the other lane's staged commit while it stands on origin's main, else origin/main. The queue reads
+# the answer from the output, `STACKED <token> <sha>` or `UNSTACKED <token> <why>`, whichever came last; a gate never stacks
+# again after it dropped the base. The queue lets a lane stand only on a commit that stands on main itself.
+unstack() { echo "UNSTACKED ${LANDQ_TOKEN:-direct} $1"; STACK=""; }
+stack_base() {
+  if [ -n "$STACK" ]; then
+    if ! git cat-file -e "$STACK^{commit}" 2>/dev/null; then unstack "$STACK is not in this clone"
+    elif git merge-base --is-ancestor "$STACK" origin/main; then unstack "$STACK is already on main"
+    elif ! git merge-base --is-ancestor origin/main "$STACK"; then unstack "main moved past the base of $STACK"
+    fi
+  fi
+  MAINREF=${STACK:-origin/main}; BASE=${LAND_BASE:-$MAINREF}
+  [ -z "$STACK" ] || echo "STACKED ${LANDQ_TOKEN:-direct} $STACK"
+}
+
 stage() { # stage <branch>... → sets MEMBERS (and WANTED, each one's commits), TESTS; prints CONFLICTS/NO_TIP verdicts for the ones it drops
   cd "$R" && git fetch -q origin
   ensure_worktree "$W" origin/main 'gate worktree' || { host_failure "the gate worktree $W is not a usable git checkout" "$@"; return 0; }
-  cd "$W" && git rebase --abort >/dev/null 2>&1; git checkout -q -f -B _lander origin/main && clean_checkout
+  cd "$W" && git rebase --abort >/dev/null 2>&1; stack_base; git checkout -q -f -B _lander "$MAINREF" && clean_checkout
   drop_generated
-  MEMBERS=(); WANTED=(); DROPPED=""; STAGED_ON=$(git rev-parse origin/main); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
-  local base from tip commits own replayed
+  MEMBERS=(); WANTED=(); DROPPED=""; STAGED_ON=$(git rev-parse "$MAINREF"); TESTS=""; REGEN=0; LOCKFILE=0; LOCKWHY=""; LTOUCH=0; BUDGETS=0; BTOUCH=0
+  # A lockfile or a budget file the batch underneath changed counts as one more line that changed it.
+  if [ -n "$STACK" ]; then
+    git diff --name-only origin/main "$STACK" | grep -qx pnpm-lock.yaml && LTOUCH=1
+    git diff --name-only origin/main "$STACK" | grep -qxF "$(echo $BUDGET_FILES | tr ' ' '\n')" && BTOUCH=1
+  fi
+  local base from tip commits own replayed at=0
   for b in "$@"; do
+    at=$((at + 1))
     if ! git rev-parse -q --verify "origin/$b" >/dev/null; then echo "VERDICT agent-imp-$b NOT_PUSHED no origin/$b"; continue; fi
     n=$(git rev-list --count "origin/main..origin/$b")
     if [ "$n" = 0 ]; then echo "VERDICT agent-imp-$b NO_TIP agent-imp-$b (already on main)"; continue; fi
@@ -1240,6 +1264,8 @@ stage() { # stage <branch>... → sets MEMBERS (and WANTED, each one's commits),
     if [ $ok = 0 ]; then
       files=$(git diff --name-only --diff-filter=U)
       git rebase --abort >/dev/null 2>&1; git checkout -q -f _lander
+      # On top of the other lane's batch a conflict may be that batch's: only main decides whether this line conflicts.
+      if [ -n "$STACK" ]; then unstack "$b conflicts on top of it"; stage ${MEMBERS[@]+"${MEMBERS[@]}"} "${@:$at}"; return; fi
       # Every file clashing only with lines staged before it: the queue requeues it to stage on main once they land.
       peers=$(conflict_peers "$b" $files) kind=CONFLICTS
       [ -n "$files" ] && [[ $peers != *"(with main "* ]] && kind=PEER_CONFLICT
@@ -1442,7 +1468,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # be broken, so the rebuild starts from main's copy.
   LOCKNOTE=""
   if [ "${LOCKFILE:-0}" = 1 ]; then
-    git checkout -q origin/main -- pnpm-lock.yaml
+    git checkout -q "$MAINREF" -- pnpm-lock.yaml
     timeout 900 pnpm install --lockfile-only --prefer-offline >"$G/lockfile.log" 2>&1 || { FAILGATE=install; FAILLINE="pnpm install --lockfile-only: $(grep -m1 -E 'ERR|rror' "$G/lockfile.log" | cut -c1-180)"; return 1; }
     LOCKNOTE="; pnpm-lock.yaml $LOCKWHY: rebuild left it unchanged"
     [ -n "$(git status --porcelain -- pnpm-lock.yaml)" ] && git add -- pnpm-lock.yaml && git commit -q -m "build(deps): rebuild pnpm-lock.yaml from the batch's merged manifests" -m "The landing batch rebased lines whose lockfiles conflicted or both changed; the lockfile rebuilt from the merged package.json files and catalog is the deterministic resolution." \
@@ -1464,6 +1490,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
     BUDGETNOTE="; budgets set once for the batch in $(($(date +%s) - t))s ($(echo "$raises" | grep -c Budget-Raise) raised)"
   fi
   FMTNOTE=""; format_line
+  # The commit the other lane may stand on while this gate runs; of a batch on top of another, once that one is on main.
+  [ -z "${LANDQ_TOKEN:-}" ] || [ "${LAND_PRECHECK:-0}" = 1 ] || echo "STAGED $LANDQ_TOKEN $(git rev-parse HEAD) ${MEMBERS[*]}"
   # Timed: every gate writes its seconds; the verdict prints them, so a step over budget names itself.
   # A shell function (cached, unit_tests) cannot run under `timeout`: its own commands carry theirs.
   # A step running as its own background job: `$!` is kept so fail_fast can end it, and `set -m` gives each job its own
@@ -1588,7 +1616,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   FLOOR_TRIAGE=""; TRIAGE_SPENT=0; TESTNOTE=""; SELECTNOTE=""; NOTESNOTE=""; STOPNOTE=""; UNTESTEDNOTE=""; MAPNOTE=$(map_age_note)
   rm -f "$G"/*.failing "$G"/*.new "$G"/*.flaky "$G"/*.hostred "$G"/*.hostred.said "$G"/*-rerun.log.* "$G"/*.known "$G"/*.killed "$G"/*.untested "$G"/*.reused "$G/shards.none" "$G/unit.cut"
   REGATE_MODE=full; REGATENOTE=""
-  if regate_on && [ ${#MEMBERS[@]} = 1 ]; then
+  # The earlier refusal was judged on main: on top of the other lane's batch the whole gate runs.
+  if regate_on && [ -z "$STACK" ] && [ ${#MEMBERS[@]} = 1 ]; then
     eval "$(regate plan --branch "${MEMBERS[0]}" --main origin/main 2>"$G/regate.err")"
     if [ "${REGATE_MODE:-full}" != full ]; then
       REGATENOTE="; regate $REGATE_MODE: ran ${REGATE_RUN// /,}${REGATE_SCOPED:+ (${REGATE_SCOPED// /,} on the changed files)}, reused ${REGATE_REUSE// /,}: $REGATE_WHY"
@@ -1834,7 +1863,7 @@ keep_gate_logs() {
   printf '%s\n' "${MEMBERS[@]}" >"$a/members"
   [ -f "$KR" ] && cp "$KR" "$a/known-reds.txt"
   find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} + 2>/dev/null
-  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-held' -o -name '*-host' -o -name '*-batch' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  find "$LANDER_GATE_LOGS" -mindepth 1 -maxdepth 1 \( -name '*-ready' -o -name '*-held' -o -name '*-host' -o -name '*-batch' -o -name '*-stacked' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null
   echo "$a"
 }
 
@@ -2030,6 +2059,17 @@ land() { # land <branch>...
     [ -n "${GATETIME:-}" ] && gate_record "VERDICT agent-imp-${MEMBERS[0]} HOST_FAILED $FAILLINE $GATETIME" >/dev/null
     for b in "${MEMBERS[@]}"; do echo "VERDICT agent-imp-$b HOST_FAILED $FAILLINE ${GATETIME:-}"; done
     return
+  fi
+  # Red on top of the other lane's batch: that batch may be the cause, so nobody is refused and nothing is split. The lines
+  # are gated again on main alone, unless the batch reached main meanwhile: then this was a gate on main.
+  if [ -n "$STACK" ]; then
+    git -C "$R" fetch -q origin 2>/dev/null
+    if git -C "$R" merge-base --is-ancestor "$STACK" origin/main; then unstack "$STACK is on main now"
+    else
+      keep_gate_logs stacked >/dev/null
+      unstack "red gate=${FAILGATE:-gates} ${FAILLINE:-}; gating again without $STACK"
+      land "${MEMBERS[@]}"; return
+    fi
   fi
   if [ ${#MEMBERS[@]} = 1 ]; then
     deferred_system_files >"$G/system.deferred"

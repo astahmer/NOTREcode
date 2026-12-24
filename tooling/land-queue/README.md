@@ -112,7 +112,10 @@ gated on, and never with a force. The queue's lane implements it (`plugins/integ
 then, not when the whole batch ended; the lander waits up to `LAND_PUSH_WAIT` (30 s, set by the lane for a batch) for main
 to hold it, so the next half is gated on top of it, and past that wait gates it on main as it is and says so in the log. A
 push lost to a main that moved gates the line again and never counts toward a refusal; `landq.sh status` prints `lost its
-push <n>x` on such a line. Every writer that is not the queue uses the same rule through one command:
+push <n>x` on such a line. With `LAND_STACK_BASE=<sha>` the lander gates on top of that commit, the
+other lane's batch, and answers `STACKED <token> <sha>`, or `UNSTACKED <token> <why>` when it gates on main instead: the
+commit is missing, main moved past its base, a line conflicts on top of it, or a gate went red on it. A red is only ever
+said of a gate on main. Every writer that is not the queue uses the same rule through one command:
 
 ```sh
 node tooling/land-queue/publish.ts --expect <main sha> --candidate <tip>
@@ -254,6 +257,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
 | `LANDQ_LANDERS_NEVER`          | overrides `never`; unset, the queue config's own `never=` line decides                         |
 | `LANDQ_LANDER`                 | one fixed lander (overrides the list; tests use a fake)                                        |
 | `LANDQ_NO_START`               | `1`: `enqueue` does not start a consumer (tests)                                               |
+| `LANDQ_STACK_LINES`            | most lines of the other lane's batch a lane may gate on top of (2); `0` gates on main always   |
 | `LANDQ_STATE`                  | overrides `state`, default `$LANDQ_DIR/state`                                                  |
 | `LANDQ_REPO`                   | overrides `repo`, the bare repo the consumer fetches and pushes from                           |
 | `LANDQ_ORIGIN_URL`             | overrides `origin`, used once to create that repo                                              |

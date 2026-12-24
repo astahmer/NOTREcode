@@ -1,5 +1,6 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Order, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { StackText } from './lane-candidates.ts'
 
 /**
  * Publication (integration-queue-step2 S4): the queue host's half of a landing, decision for decision as `landq.sh`
@@ -259,6 +260,35 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
   })
 
   /**
+   * Hands the staged commit of one lander's gate to another lander, whose own gate then stands on it: through this host's
+   * repository, to a private ref of that lander's clone. False when either did not answer: that gate stands on main.
+   */
+  const carry = Effect.fn('landing push carry')(function* (from: string, to: string, sha: string) {
+    const carried = Effect.gen(function* () {
+      if (Option.isSome(yield* fetchOnce(from, sha))) return false
+
+      return (yield* inRepo(['push', '-q', '--receive-pack=git receive-pack', to, `+${sha}:refs/landq/stack`])).ok
+    })
+
+    return Option.getOrElse(yield* Effect.timeoutOption(carried, '60 seconds'), () => false)
+  })
+
+  /**
+   * A gate that stood on the other lane's commit proved its own only for a main that is exactly that commit. The commit it
+   * lands contains the other lane's, so a fast-forward would accept it on an older main too and push lines nobody
+   * verified: main is read first, under the push mutex. Read from the gate's output, so a restarted consumer knows it.
+   */
+  const offItsBase = Effect.fnUntraced(function* (output: string, sha: string): Effect.fn.Return<Option.Option<PushWhy>> {
+    const base = StackText.base(output)
+    if (Option.isNone(base)) return Option.none()
+    if (!(yield* ensureRepo())) return Option.some('no-push-repo')
+    if (!(yield* inRepo(['fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'])).ok) return Option.some('cannot-fetch-origin')
+    if ((yield* inRepo(['rev-parse', 'refs/remotes/origin/main'])).text === base.value) return Option.none()
+
+    return (yield* inRepo(['merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main'])).ok ? Option.none() : Option.some('main-moved')
+  })
+
+  /**
    * A verified commit pushed while its gate still runs: a split batch prints each green half's commit as soon as that half
    * is green, and the rest can take ten minutes more, in which the other lane pushes and the green half is gated again
    * (2026-12-22: 21 of 40 green commits waited over a minute for their push). The same proofs as `verify`, in the same
@@ -266,7 +296,7 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
    * commit again once the gate ended, and records it there. True once main holds the commit.
    */
   const publish = Effect.fn('landing push publish early')(function* (output: string, sha: string, token: string, remote: string) {
-    if (LandedOutput.token(output) !== token) return false
+    if (LandedOutput.token(output) !== token || Option.isSome(StackText.base(output))) return false
     if (Option.isSome(yield* fetchOnce(remote, sha))) return false
 
     return yield* Effect.acquireUseRelease(
@@ -295,11 +325,8 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- main moves one fast-forward at a time, in LANDED order
     for (const sha of shas) {
       const fetchError = published.has(sha) ? Option.none<string>() : yield* fetchVerified(remote, sha)
-      const why = Option.isSome(fetchError)
-        ? Option.some<PushWhy>('fetch-failed')
-        : (yield* heldBack(output, sha))
-          ? Option.some<PushWhy>('line-held')
-          : yield* pushVerified(sha)
+      const off = Option.isNone(fetchError) ? yield* offItsBase(output, sha) : Option.some<PushWhy>('fetch-failed')
+      const why = Option.isSome(off) ? off : (yield* heldBack(output, sha)) ? Option.some<PushWhy>('line-held') : yield* pushVerified(sha)
       if (Option.isNone(why)) pushed.push(sha)
       else if (Option.isNone(failed)) {
         failed = why
@@ -310,5 +337,5 @@ export const makeLandingPush = Effect.fnUntraced(function* (input: {
     return { code: Option.isNone(failed) ? 0 : 1, pushed, why: failed, detail, output: LandedOutput.promote(output, pushed) }
   })
 
-  return { begin, owns, ours, end, acquire, release, fetchVerified, pushVerified, publish, verify }
+  return { begin, owns, ours, end, acquire, release, carry, fetchVerified, pushVerified, publish, verify }
 })

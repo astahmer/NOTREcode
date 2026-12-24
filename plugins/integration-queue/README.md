@@ -275,6 +275,18 @@ A line that lost its push to the other lane pushes next (`src/next-push.ts`). Th
 its green line back until that line pushed or was refused, 15 minutes at most. A line moved to the front of the queue
 does not wait. The ledger notes both ends of a wait: `push held: …`, then `push held <N>s: …`.
 
+The later lane gates on top of the other lane's batch (`src/lane-candidates.ts`), so that main is exactly what it gated on
+once that batch is pushed, and it pushes without a second gate. Its row says so: `on top of 3387, 3389`.
+
+- Only on a batch that stands on main itself, has its commit staged and holds at most `LANDQ_STACK_LINES` lines
+  (`limits.stackLines`, 2 by default, 0 turns it off; read when the consumer starts). Urgent lines gate on main.
+- The commit goes from one lander to the other as `refs/landq/stack`, through the consumer's own clone.
+- Green first: it waits until the other batch is pushed or not. The push is still fast-forward only, and only when main is
+  the commit it gated on; anything else on main means another gate.
+- The other batch is refused, split, withdrawn, held or gated again: the later lane stops at once and gates on main.
+- Red or out of time on top of the other batch: nobody is refused for it. The batch is gated again on main, and that
+  verdict counts. The row then says `on main again without 3387, 3389: <why>`.
+
 The consumer keeps itself on main the way the auto-deploy keeps the landers (`src/landing-checkout.ts`). While work
 waits it compares main@origin with the commit its checkout had when it started, every `LANDQ_SELF_UPDATE_EVERY` seconds
 (60), so a checkout moved by hand still leads to a fresh consumer. When main changed the queue's own code
