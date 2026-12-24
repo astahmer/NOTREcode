@@ -25,6 +25,8 @@ import {
   tableFrame,
   tableScroll,
   tableStyle,
+  taskBox,
+  taskItem,
   topHeadingStyle,
 } from './markdown-blocks.ts'
 import { buttonClasses } from './button-classes.ts'
@@ -385,16 +387,30 @@ const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>, ref
     )
 
 const list = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'List' }>, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg>[number] =>
-  (item.ordered ? h.ol : h.ul)
-    .attr('start', item.start === undefined ? undefined : String(item.start))
-    .children(
-      ...item.items.map(entry =>
-        h.li.children(
-          ...(entry.blocks === undefined ? inline(h, entry.text, refs) : blocksOf(h, entry.blocks, refs)),
-          ...entry.nested.map(nested => list(h, nested, refs)),
-        ),
-      ),
-    )
+  (item.ordered ? h.ol : h.ul).attr('start', item.start === undefined ? undefined : String(item.start)).children(
+    ...item.items.map(entry => {
+      const nested = entry.nested.map(each => list(h, each, refs))
+      if (entry.blocks !== undefined) return h.li.children(...blocksOf(h, entry.blocks, refs), ...nested)
+      const task = /^\[([ xX])\]\s+(?=\S)/u.exec(entry.text)
+      if (task === null) return h.li.children(...inline(h, entry.text, refs), ...nested)
+      // Read-only, as GitHub draws another person's list: the file or the message it comes from is what changes it.
+      const done = task[1] !== ' '
+      return h.li
+        .class(taskItem)
+        .attr('data-markdown-task', done ? 'done' : 'open')
+        .children(
+          h.input
+            .class(taskBox)
+            .attr('type', 'checkbox')
+            .attr('checked', done ? '' : undefined)
+            .attr('aria-label', done ? 'Done' : 'Not done')
+            .attr('aria-readonly', 'true')
+            .attr('tabindex', '-1'),
+          ...inline(h, entry.text.slice(task[0].length), refs),
+          ...nested,
+        )
+    }),
+  )
 
 const block = <Msg>(h: Html.H<Msg>, item: Exclude<Block, { _tag: 'Comment' }>, refs: MarkdownRefs<Msg> | undefined, at: number) => {
   return Match.valueTags(item, {

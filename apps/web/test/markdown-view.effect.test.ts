@@ -107,6 +107,19 @@ describe('markdown on Effect UI', () => {
     ])
   })
 
+  it.effect('draws a task list as boxes, ticked or not, and leaves other brackets alone', () =>
+    Effect.gen(function* () {
+      const scene = yield* drawn('- [x] Phone checked\n- [ ] Remove the flag\n- [y] not a task')
+      const box = (state: string, label: string) => Locator.inside(Locator.attr('data-markdown-task', state), Locator.attr('aria-label', label))
+      scene.expect(Locator.attr('data-markdown-task', 'done')).toHaveText('Phone checked')
+      scene.expect(Locator.attr('data-markdown-task', 'open')).toHaveText('Remove the flag')
+      scene.expect(box('done', 'Done')).toExist()
+      scene.expect(box('open', 'Not done')).toExist()
+      scene.expect(Locator.tag('input')).toHaveCount(2)
+      scene.expect(Locator.text('[y] not a task')).toExist()
+    }),
+  )
+
   it('keeps a list going across blank lines, starts at its first number, and ends where the marker kind changes', () => {
     assert.deepStrictEqual(parseBlocks('3. three\n\n4. four\n   more of four\n- dot\n\nAfter'), [
       {

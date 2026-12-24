@@ -97,6 +97,10 @@ export const diffRow = {
   meta: css.class(diffRowBase, { color: 'fg-muted' }),
 }
 
+/** A task item (`- [x] done`, GFM): its box stands where the bullet would. */
+export const taskItem = css.class({ listStyleType: 'none' })
+export const taskBox = css.class({ marginBlock: 0, marginInlineStart: '-18px', marginInlineEnd: '6px', verticalAlign: '-2px', pointerEvents: 'none' })
+
 /** DSH's links: the accent at medium weight, a dotted underline only under the pointer or the focus. */
 export const linkStyle = css.class({
   color: 'accent-ink',
