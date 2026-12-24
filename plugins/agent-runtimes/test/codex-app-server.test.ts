@@ -759,6 +759,33 @@ describe('codex app-server: a runtime that names the protocol', () => {
     ),
   )
 
+  for (const stop of [
+    { name: 'stopped', force: false },
+    { name: 'stopped by force', force: true },
+  ])
+    live(`the question of a turn that was ${stop.name} stays open, and its answer reaches the agent in the next turn`, () =>
+      questionSession(
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('tidy greet()')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex' })
+          yield* statesUntil(started.runId, 'waitingApproval')
+          yield* kernel.invoke(agentInterrupt, { runId: started.runId, force: stop.force })
+          yield* statesUntil(started.runId, 'cancelled')
+          const [open] = yield* kernel.invoke(questionsList, { threadId })
+          assert.strictEqual(open?.question, 'codex asks: Style: Trim both ends?')
+
+          yield* kernel.invoke(questionsAnswer, { id: open?.id ?? '', selected: ['start'] })
+          // The turn the answer starts asks its own question: the fake asks one in every turn.
+          const [next] = yield* kernel
+            .invoke(questionsList, { threadId })
+            .pipe(Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: questions => questions.length > 0 }))
+          assert.notStrictEqual(next?.id, open?.id)
+          assert.include(textOf(yield* messagesOf(threadId)), 'asked in a turn that ended before the answer: start.')
+        }),
+      ),
+    )
+
   live('a batched request_user_input parks once, stores one batch, and answers every id when the person replies', () =>
     questionSession(
       Effect.gen(function* () {

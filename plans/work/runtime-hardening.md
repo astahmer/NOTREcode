@@ -325,6 +325,8 @@ every line is applied again as before, each message still posted once.
   - At the 21:54 restart each of five turns searched every project folder for a logo before it started: 7 s, five times over.
   - A turn, a `@p:` mention, the versions panel and the workstream board now ask for the projects without pictures. The project list still shows them; callers that ask together share one search.
 - [ ] The project list shows at once, its pictures when they are found; a new project, or one whose folder changed, is searched again in the background ^r2vn6xkt
+- [x] An answer given after Stop reaches the agent as one message and starts one turn, also with a restart in between; after a Stop only a person's answer starts a turn ^k3wt7qnh
+  - It takes the path of a late answer (mails 49b1be90, 661d2778). The question names the turn that asked; an answer nobody has told the agent yet is kept as owed on its row, and any server's sweep tells it.
 - [ ] A turn that starts right after a stopping server handed over its last turn is not cut: today that server stops without handing it over, and the turn goes on by itself once, on the next server ^g4vr9dkt
 - [ ] It is known why a second test server needed over 30 s to start twice on cachyos (2026-12-25 03:36, fleet run `6be70788595d54d7`): starts around them took 22 s and 16 s, others about 4 s. A crowded host is likely, not proven; the test now allows 60 s. Look again when a start takes that long once more: compare the host's load and what else ran in that minute ^x7hq3nwd
 

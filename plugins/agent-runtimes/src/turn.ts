@@ -760,7 +760,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               }
               const wait = yield* Ref.updateAndGet(questionWaits, count => count + 1)
               // Skip approves the wait: the person decided the question, so its older identical asks go with it.
-              const skipped = yield* awaitApproval(asked, {
+              const { skipped, undecided } = yield* awaitApproval(asked, {
                 key: `cli-question:${wait}:${approvalDigest(request).slice(0, 12)}`,
                 request,
                 live: true,
@@ -776,12 +776,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 ),
               }).pipe(
                 Effect.provideService(RunScope, scope),
-                Effect.map(decision => decision._tag === 'Approved'),
-                Effect.orElseSucceed(() => false),
+                Effect.map(decision => ({ skipped: decision._tag === 'Approved', undecided: false })),
+                Effect.orElseSucceed(() => ({ skipped: false, undecided: true })),
               )
               const answered = yield* Deferred.poll(answer)
               if (Option.isSome(answered)) return yield* answered.value
               yield* Fiber.interrupt(asking)
+              // Nobody decided: the turn was stopped, and the question stays open for an answer that starts the next turn.
+              if (undecided) return blank
               const open = yield* kernel.invoke(questionsList, { threadId: input.threadId }).pipe(
                 withInvocation(as),
                 Effect.orElseSucceed(() => []),

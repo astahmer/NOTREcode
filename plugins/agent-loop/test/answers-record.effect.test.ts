@@ -47,6 +47,7 @@ describe('the text of an answer', () => {
       given({ selected: [] }),
       given({ how: 'late' }),
       given({ how: 'recommended' }),
+      given({ how: 'ended', custom: 'after the demo' }),
     ]
     for (const answer of answers) {
       const text = QuestionAnswers.text([answer])
