@@ -1953,11 +1953,12 @@ describe.concurrent('a child that works again after its delegated turn', () => {
           home,
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            const ended = (runId: string) =>
+            const reached = (runId: string, state: 'running' | 'completed') =>
               kernel.stream(runsWatch, { runId }).pipe(
-                Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+                Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === state),
                 Stream.runHead,
               )
+            const ended = (runId: string) => reached(runId, 'completed')
             /** Delegates a quick task under `parent` and waits for its turn to end. */
             const finishedChild = (parent: string, title: string) =>
               Effect.gen(function* () {
@@ -1971,7 +1972,11 @@ describe.concurrent('a child that works again after its delegated turn', () => {
             const startAgain = (threadId: string) =>
               Effect.gen(function* () {
                 yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'Task: hold the line' }] })
-                return yield* kernel.invoke(agentRun, { threadId, agent: 'holder' })
+                const turn = yield* kernel.invoke(agentRun, { threadId, agent: 'holder' })
+                // Until it has its slot a turn is queued, which reads as waiting.
+                yield* reached(turn.runId, 'running')
+
+                return turn
               })
             const thread = yield* kernel.invoke(threadsCreate, { title: 'lead' })
             const child = yield* finishedChild(thread.id, 'child')
