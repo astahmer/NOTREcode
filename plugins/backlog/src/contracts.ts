@@ -160,7 +160,7 @@ export const Activity = Schema.Struct({
 })
 export type Activity = typeof Activity.Type
 
-/** What one attempt spent, from `usage.report` on its thread when the run reached review or ended. */
+/** What an attempt's thread had spent in all, from `usage.report`, when the run reached review or ended. */
 export const Receipt = Schema.Struct({
   item: ItemId,
   runId: Schema.String,
@@ -178,7 +178,7 @@ export const ItemDetail = Schema.Struct({
   comments: Schema.Array(Comment),
   activity: Schema.Array(Activity),
   receipts: Schema.Array(Receipt),
-  /** Sum of the receipts. */
+  /** The newest receipt of each thread, added up. */
   spent: Schema.Struct({ calls: Count, tokens: Count, costMicros: Count }),
   children: Schema.Array(ItemId),
 })
@@ -280,7 +280,8 @@ export const backlogGet = defineOperation({
   id: 'backlog.get',
   kind: 'query',
   exposure: ['default'],
-  description: 'One item (`b:<id>` or the bare id) with its comments, activity, receipts (what each attempt spent) and children. Read-only.',
+  description:
+    'One item (`b:<id>` or the bare id) with its comments, activity, receipts (what the thread had spent when each attempt ended), `spent` (each thread counted once) and children. Read-only.',
   input: Schema.Struct({ id: Schema.String }),
   output: ItemDetail,
   error: ReadError,

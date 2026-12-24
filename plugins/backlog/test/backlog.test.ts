@@ -437,6 +437,37 @@ describe('lifecycle', () => {
     }),
   )
 
+  // Seen 2026-12-24: an item with two runs in one thread showed 209 calls where the thread had made 134.
+  live('two runs in one thread count once in what the item spent', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [...reviewedTurn('first.txt'), ...reviewedTurn('second.txt')] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Two attempts', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
+          yield* untilItem(item.id, each => each.status === 'review')
+          const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
+          if (review === undefined) return yield* Effect.die('no pending review')
+          yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
+          yield* untilItem(item.id, each => each.status === 'done')
+          yield* kernel.invoke(messagesSend, { thread: started.threadId, parts: [{ _tag: 'Text', text: 'Once more.' }] })
+          yield* kernel.invoke(agentRun, { threadId: started.threadId, wait: true })
+          yield* untilItem(item.id, each => each.links.filter(link => link.type === 'review').length === 2)
+
+          const { receipts, spent } = yield* kernel.invoke(backlogGet, { id: item.id })
+          const [first, second] = receipts
+          if (first === undefined || second === undefined) return yield* Effect.die(`expected two receipts, found ${receipts.length}`)
+          assert.strictEqual(first.threadId, second.threadId)
+          assert.isAbove(first.calls, 0)
+          assert.isAbove(second.calls, first.calls, 'the second receipt holds the whole thread, the first run included')
+          assert.deepStrictEqual(spent, { calls: second.calls, tokens: second.inputTokens + second.outputTokens, costMicros: second.costMicros })
+        }),
+      )
+    }),
+  )
+
   // Dogfooding F8: `notre backlog start` answered a run id its process never recorded; reconcile left the item in doing.
   live('reconcile puts an attempt whose run was never recorded back in todo, flagged and unclaimed', () =>
     Effect.gen(function* () {

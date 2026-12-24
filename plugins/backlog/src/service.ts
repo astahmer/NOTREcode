@@ -455,7 +455,9 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       const item = yield* load(raw)
       const [comments, activity, receipts, all] = yield* Effect.all([store.comments(item.id), store.activity(item.id), store.receipts(item.id), store.all()])
 
-      const spent = receipts.reduce(
+      // A receipt holds its thread's running total, so a thread with several attempts counts once, by its newest receipt.
+      const newest = new Map(receipts.map(receipt => [receipt.threadId, receipt]))
+      const spent = [...newest.values()].reduce(
         (sum, receipt) => ({
           calls: sum.calls + receipt.calls,
           tokens: sum.tokens + receipt.inputTokens + receipt.outputTokens,
