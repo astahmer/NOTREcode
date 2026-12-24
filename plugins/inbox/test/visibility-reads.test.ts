@@ -135,12 +135,16 @@ describe('inbox thread access', () => {
         const counts = yield* countsInbox(kernel)
         assert.strictEqual(counts.unread, live.filter(item => item.status === 'unread').length)
         assert.strictEqual(counts.unseen, live.filter(item => item.seenAt === null).length)
+        // A settled or put away row leaves its thread's badge though it stays unread.
+        const unread = live.filter(item => item.status === 'unread').length
+        const badges = yield* kernel.invoke(inboxThreadBadges, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(badges.threads, [{ thread: thread.id, unread, waiting: 0, readable: unread }])
       }
     }).pipe(Effect.provide(database)),
   )
 
   // 2026-12-24: every badge read 7,400 whole rows, notice and body included, to answer eight numbers.
-  it.effect('counts read no row whole, and a question asked again in one thread once', () =>
+  it.effect('counts and thread badges read no row whole, and a question asked again in one thread once', () =>
     Effect.gen(function* () {
       const asked = NotificationKinds.define({
         id: RepeatedAsks.noticeKind,
@@ -192,8 +196,13 @@ describe('inbox thread access', () => {
         },
       })
       const counts = yield* countsInbox(kernel).pipe(Effect.provideService(Tracer.Tracer, recording))
-      assert.strictEqual(statements.length, 1)
-      assert.notMatch(statements[0] ?? '', /SELECT \*|\bbody\b/u)
+      const badges = yield* kernel.invoke(inboxThreadBadges, {}).pipe(withInvocation(alice), Effect.provideService(Tracer.Tracer, recording))
+      assert.strictEqual(statements.length, 2)
+      for (const statement of statements) assert.notMatch(statement, /SELECT \*|\bbody\b/u)
+      assert.sameDeepMembers(Array.from(badges.threads), [
+        { thread: first.id, unread: 4, waiting: 2, readable: 2 },
+        { thread: second.id, unread: 1, waiting: 1, readable: 0 },
+      ])
 
       // Four asks are three questions; the two finished rows are two.
       const { items } = yield* listInbox(kernel, { status: 'all' })
