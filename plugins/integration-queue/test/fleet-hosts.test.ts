@@ -89,6 +89,10 @@ describe('fleet hosts', () => {
       'missing-scripts:tooling/land-shard/shard-unit.ts (deploy main: the gate runs its helpers from the gated tree)',
     )
     assert.strictEqual(ProbeRules.explain('no-origin-main', host, 'c'), 'no-origin-main')
+    assert.strictEqual(
+      ProbeRules.explain('old-node:v24.21.0, main pins v24.22.3', host, 'c'),
+      'old-node:v24.21.0, main pins v24.22.3 (update Node on host-a, or point its LANDER_PATH at a current one with node tooling/land-queue/setup-lander.ts --path)',
+    )
   })
 
   it('rejects an invalid fleet host setting and fills the probe fields it leaves unset', () => {
@@ -182,6 +186,19 @@ describe('fleet hosts', () => {
         const passed = yield* sh(root, ['bash', '-c', ProbeRules.remote(local, false)])
         assert.isTrue(passed.ok, passed.output)
         assert.include(passed.output, `@env LANDER_CLONE=${clone}`)
+        const pin = Effect.fnUntraced(function* (version: string) {
+          yield* fs.writeFileString(path.join(work, '.node-version'), `${version}\n`)
+          yield* sh(work, ['git', 'add', '-A'])
+          yield* sh(work, ['git', 'commit', '-qm', `node ${version}`])
+          yield* sh(work, ['git', 'push', '-q', origin, 'main'])
+          yield* sh(clone, ['git', 'fetch', '-q', 'origin'])
+
+          return yield* sh(root, ['bash', '-c', ProbeRules.remote(local, false)])
+        })
+        const node = (yield* sh(root, ['node', '-v'])).output
+        assert.isTrue((yield* pin(node.slice(1))).ok, 'the pinned Node itself can gate')
+        assert.isTrue((yield* pin('9.99.0')).ok, 'a newer Node than the pin can gate: 9 is below 24 as a number, not as text')
+        assert.deepStrictEqual(yield* pin('999.0.0'), { ok: false, output: `old-node:${node}, main pins v999.0.0` })
         yield* fs.remove(script)
         const missing = yield* sh(root, ['bash', '-c', ProbeRules.remote(local, false)])
         assert.deepStrictEqual(missing, { ok: false, output: `missing-scripts:${script}` })

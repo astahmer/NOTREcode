@@ -3,9 +3,9 @@ import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 /**
  * Transport (integration-queue-step2 S5): whether a lander can land, decision for decision as `landq.sh probe_lander`.
  * A host can land when it answers over ssh, has its lander.conf with every required key, the land command's script, the
- * clone that config names with origin/main, node + pnpm + git, main's gate helpers, and can fetch origin. The answer is
- * cached in `<probe dir>/<host>` as `<epoch>|ok` or `<epoch>|<reason>` for the TTL; on success the paths the config names
- * go to `<host>.env`, which every later ssh to that host reads. Same files, same reasons, same TTL as the shell.
+ * clone that config names with origin/main, node + pnpm + git, a Node no older than main's `.node-version`, main's gate
+ * helpers, and can fetch origin. The answer is cached in `<probe dir>/<host>` as `<epoch>|ok` or `<epoch>|<reason>` for
+ * the TTL; on success the paths the config names go to `<host>.env`, which every later ssh to that host reads.
  */
 
 /** The lander.conf keys every later ssh reads (the shell's ENV_KEYS). */
@@ -28,6 +28,13 @@ const helpers = [
   'tooling/land-shard/rerun-alone.ts',
   'tooling/land-line/set-budgets.ts',
 ]
+
+/** Exits 1 when the Node in the first argument is older than the one in the second; a pin that is no version passes. */
+const nodeIsCurrent = [
+  'const [have, want] = process.argv.slice(1).map(version => version.trim().replace(/^v/, "").split(".").map(Number))',
+  'const apart = [0, 1, 2].map(part => (have[part] ?? 0) - (want[part] ?? 0)).find(difference => difference !== 0) ?? 0',
+  'process.exit(apart < 0 ? 1 : 0)',
+].join('; ')
 
 export interface LanderHost {
   readonly name: string
@@ -114,6 +121,9 @@ export class ProbeRules {
       'cd "$LANDER_CLONE" || { echo no-clone; exit 1; }',
       'command -v node >/dev/null && command -v pnpm >/dev/null && command -v git >/dev/null || { echo no-node-pnpm; exit 1; }',
       'git rev-parse --verify -q origin/main >/dev/null || { echo no-origin-main; exit 1; }',
+      // A gate on an older Node than main pins judges the change on a runtime nobody ships: another host takes the line.
+      'want=$(git show origin/main:.node-version 2>/dev/null); want=${want#v}',
+      `[ -z "$want" ] || node -e '${nodeIsCurrent}' "$(node -v)" "$want" || { echo "old-node:$(node -v), main pins v$want"; exit 1; }`,
       `for t in ${helpers.join(' ')}; do git show origin/main:$t >/dev/null 2>&1 || { echo missing-scripts:$t; exit 1; }; done`,
       `${proof} >/dev/null 2>&1 || { echo ${fail}; exit 1; }`,
       `for k in ${keys}; do echo "@env $k=\${!k}"; done`,
@@ -127,6 +137,8 @@ export class ProbeRules {
     if (why.startsWith('no-clone')) return `no-clone (the clone LANDER_CLONE names in ${host.config} is missing on ${host.name})`
     if (why.startsWith('no-node-pnpm'))
       return `no-node-pnpm (install node+pnpm on ${host.name}, or set its LANDER_PATH with node tooling/land-queue/setup-lander.ts --path)`
+    if (why.startsWith('old-node'))
+      return `${why} (update Node on ${host.name}, or point its LANDER_PATH at a current one with node tooling/land-queue/setup-lander.ts --path)`
     if (why.startsWith('missing-scripts:tooling')) return `${why} (deploy main: the gate runs its helpers from the gated tree)`
     if (why.startsWith('missing-scripts')) return `${why} (copy the land command's script to ${host.name})`
     return why
