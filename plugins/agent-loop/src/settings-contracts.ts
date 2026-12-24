@@ -220,10 +220,10 @@ const MemorySettings = Schema.Struct({
 })
 type MemorySettings = typeof MemorySettings.Type
 
-/** How `agent.steer { mode: 'now' }` treats a tool call in flight. */
+/** How `agent.steer { mode: 'now' }` and a stop of the turn treat a tool call in flight. */
 const SteeringSettings = Schema.Struct({
   /**
-   * Operations a `now` steer may cancel while they run, besides every query (reads are always safe to cut). Defaults to
+   * Operations a `now` steer or a stop may cut while they run, besides every query (reads are always safe to cut). Defaults to
    * `['shell.run']`; a mutation not listed here finishes first, and tool calls the step had not started yet are skipped
    * either way.
    */

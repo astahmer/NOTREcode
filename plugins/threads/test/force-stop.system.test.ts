@@ -4,7 +4,7 @@ import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, type 
 
 /**
  * Stop on a turn that does not reach a step boundary, in the real app at 1280 and 390 px: a scripted turn runs a command
- * held open by a gate file nobody opens, so Stop only records the cancel and the turn keeps running. Once it ran on past
+ * held open by a gate file nobody opens, and that a stop may not cut (`interruptibleTools` is empty), so Stop only records the cancel and the turn keeps running. Once it ran on past
  * `web.forceStopAfter` (1 s here), the same seat reads Force stop, and pressing it ends the turn `cancelled` at once.
  *
  * The composer row's edges and the words a phone folds away are `apps/web/test/menu-boxes.system.test.ts`'s.
@@ -44,6 +44,8 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
           for (const [key, value] of [
             ['agent-loop.agents', [{ id: 'default', tools: ['shell.run'] }]],
             ['approvals.mode', 'full-access'],
+            // A command ends with a plain Stop: this one stands for a change that must finish first.
+            ['agent-loop.steering', { interruptibleTools: [] }],
             ['web.forceStopAfter', 1],
           ] as const)
             yield* invoke('config.set', { key, value })

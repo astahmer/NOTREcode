@@ -4,6 +4,7 @@ import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from 
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
 import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { Clock, Config, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -280,6 +281,9 @@ const defaultDetachAfterMs = 30_000
  */
 const makesWayAfterMs = 2_000
 
+/** How long a stopped command's process group has to clean up (git and package managers hold lock files) before it is killed. */
+const endGrace = '3 seconds'
+
 export const shellContributions = Effect.fn('shell contributions')(function* (options: {
   readonly resolve: Resolver
   readonly limits: ToolLimits
@@ -331,7 +335,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         const outcome = yield* Effect.scoped(
           Effect.gen(function* () {
             const handle = yield* spawner.spawn(
-              ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
+              ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: endGrace }),
             )
             if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
             const notify = notifyTerminal({ command: params.command, execution })
@@ -380,6 +384,10 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     const stderr = tails.stderr.snapshot()
     return { stdout: stdout.text, stderr: stderr.text, stdoutDropped: stdout.dropped, stderrDropped: stderr.dropped }
   }
+
+  /** What a command cut in the foreground leaves its turn, once it ended: what it printed until then. */
+  const leaveOutput = (tails: { readonly stdout: Tail; readonly stderr: Tail }) =>
+    Effect.flatMap(OutputSoFar, leave => leave({ _tag: 'Completed', status: 'killed', exitCode: null, ...output(tails) }))
 
   const snapshot = (job: Job): ShellJob => ({ jobId: job.id, command: job.command, status: job.status, exitCode: job.exitCode, ...output(job) })
 
@@ -492,7 +500,9 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         const keepOnTimeout = (input.onTimeout ?? (options.shell?.timedOutToBackground === true ? 'background' : 'kill')) === 'background'
         const detach = yield* detachOf(input)
         if (input.background !== true && !keepOnTimeout && detach === undefined) {
-          const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) })
+          const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) }).pipe(
+            Effect.onInterrupt(() => leaveOutput(tails)),
+          )
           return { _tag: 'Completed', ...outcome, ...output(tails) } as const
         }
         if (input.background !== true) {
@@ -507,7 +517,9 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
           // Until it is kept as a job the command belongs to this call: a stopped turn stops it.
           /** Whether the command ended before its wait did, or before it made way for a message. */
           const settle = (leave: Effect.Effect<void>) =>
-            Effect.raceFirst(Effect.as(Deferred.await(start.job.done), true), Effect.as(leave, false)).pipe(Effect.onInterrupt(() => stop))
+            Effect.raceFirst(Effect.as(Deferred.await(start.job.done), true), Effect.as(leave, false)).pipe(
+              Effect.onInterrupt(() => Effect.andThen(stop, leaveOutput(tails))),
+            )
           const completed = Effect.gen(function* () {
             const failure = start.failure()
             if (failure !== undefined) return yield* failure

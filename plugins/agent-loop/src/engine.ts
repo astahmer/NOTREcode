@@ -2,6 +2,7 @@ import { type ResolutionError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Finish, ModelError, ModelRouteAudit, type ModelRequest, modelsInvoke, type RouteAttemptSink } from '@notrecode/models/contracts'
+import type { StoppedBy } from '@notrecode/runs/contracts'
 import { type MessagePart, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Match, type Schema, Stream } from 'effect'
 
@@ -48,7 +49,7 @@ export const callModel = Effect.fn('call model')(function* (input: {
   readonly as: Invocation
   readonly onText?: (delta: string) => Effect.Effect<void>
   readonly onReasoning?: (delta: string) => Effect.Effect<void>
-  readonly abort?: Deferred.Deferred<void>
+  readonly abort?: Deferred.Deferred<StoppedBy>
   /** Ends the stream like `abort`, without ending the turn. */
   readonly cut?: Deferred.Deferred<void>
   /**
@@ -76,7 +77,7 @@ export const callModel = Effect.fn('call model')(function* (input: {
   const parts = input.onSettled === undefined ? audited : audited.pipe(Stream.ensuring(input.onSettled))
   const abort = input.abort
   const cut = input.cut
-  const stops = [abort, cut].flatMap(deferred => (deferred === undefined ? [] : [Deferred.await(deferred)]))
+  const stops = [...(abort === undefined ? [] : [Effect.asVoid(Deferred.await(abort))]), ...(cut === undefined ? [] : [Deferred.await(cut)])]
   yield* (stops.length === 0 ? parts : Stream.interruptWhen(parts, Effect.raceAll(stops))).pipe(
     Stream.runForEach(part => {
       return Effect.andThen(onPart, () =>
