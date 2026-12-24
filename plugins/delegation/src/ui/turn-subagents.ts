@@ -37,12 +37,12 @@ import { ThreadSubagentsSource } from './thread-subagents-source.ts'
  * Claude Code folds a subagent's transcript under its `Agent` call, followed live with the rest of the list.
  *
  * Also under a running turn's Working line (`timeline.turn.live`), where a Claude Code turn waits on its `Agent` calls,
- * while one still runs or failed; once all succeeded the line drops it, and the footer starts folded to its summary.
- * Once drawn, only the person folds or opens it: the thread keeps their choice over new turns and a reload (`StripFold`).
+ * from the turn's first subagent until the turn ends, so a woken one never brings the list back. It starts folded and
+ * only a press on its header opens or folds it: the thread keeps that over new turns and a reload (`StripFold`).
  * Every value is `delegation.turnChildren` for the slot's thread and run, read with the rest of its page through
  * `delegation.pageTurnChildren` (with the running ones of the page's one subagents source on the banner,
- * `thread-subagents-source.ts`), read at mount, on each new message of the thread, and every 30 s while one runs; a list
- * mounted again draws what it drew last until its read answers.
+ * `thread-subagents-source.ts`), read at mount, on each new message of the thread, when that source says a subagent's
+ * state changed, and every 30 s while one runs; a list mounted again draws what it drew last until its read answers.
  */
 
 export const TurnSubagentsMessage = UiSchema.TaggedEnum({
@@ -70,6 +70,8 @@ export const TurnSubagentsMessage = UiSchema.TaggedEnum({
   Missed: {},
   Failed: { message: Schema.String },
   Refresh: {},
+  /** What the page's one subagents source holds for the thread now: read again only where the list draws something else. */
+  Followed: { rows: Schema.Array(TurnChild) },
   Ticked: { now: Schema.Number },
   /** A row's Open thread or Show its call. */
   Pressed: { id: Schema.String },
@@ -136,21 +138,23 @@ export class LoadTurnSubagents extends Command.Service<LoadTurnSubagents>()('tur
       const panel = params['panel'] ?? ''
       const readTurn = turnRowsOf(client)
       const turnRows = runId === '' ? Effect.succeed([]) : readTurn({ group: threadId, id: runId }).pipe(Effect.map(rows => rows ?? []))
-      const threadRunning = banner
+      const key = keyOf({ threadId, runId, banner })
+      // A thread read that fails leaves the list what it drew last, never fewer subagents.
+      const threadRows: Effect.Effect<ReadonlyArray<TurnChild>> = banner
         ? ThreadSubagentsSource.read(threadId).pipe(
             Effect.provideService(KernelClient, client),
             Effect.map(answer => answer.rows),
-            Effect.orElseSucceed(() => []),
+            Effect.catch(() => Effect.sync(() => keptRows.get(key) ?? [])),
           )
         : Effect.succeed([])
       return () =>
         threadId === '' || (runId === '' && !banner)
           ? Effect.succeed(TurnSubagentsMessage.Loaded({ threadId, runId, rows: [], now: 0, ended, banner, panel }))
-          : Effect.all([turnRows, threadRunning, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
+          : Effect.all([turnRows, threadRows, Clock.currentTimeMillis], { concurrency: 'unbounded' }).pipe(
               Effect.match({
                 onSuccess: ([turn, thread, now]) => {
-                  const rows = TurnSubagentRows.withRunning({ turn, thread })
-                  keep(keyOf({ threadId, runId, banner }), rows)
+                  const rows = TurnSubagentRows.withRunning({ turn, thread, listed: ended ? [] : (keptRows.get(key) ?? []) })
+                  keep(key, rows)
                   return TurnSubagentsMessage.Loaded({ threadId, runId, rows, now, ended, banner, panel })
                 },
                 onFailure: error => TurnSubagentsMessage.Failed({ message: `This turn's subagents could not be read: ${describeError(error)}` }),
@@ -197,8 +201,10 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
           : Option.none()
     return Option.match(rows, {
       onNone: () => TurnSubagentsMessage.Missed(),
-      onSome: recalled =>
-        TurnSubagentsMessage.Recalled({
+      onSome: recalled => {
+        // Drawn now, so the first read of a running turn's list keeps them too.
+        if (!input.ended) keep(keyOf(input), recalled)
+        return TurnSubagentsMessage.Recalled({
           threadId: input.threadId,
           runId: input.runId,
           rows: recalled,
@@ -206,7 +212,8 @@ export class RecallTurnSubagents extends Command.Service<RecallTurnSubagents>()(
           ended: input.ended,
           banner: input.banner,
           panel: input.panel,
-        }),
+        })
+      },
     })
   }
 
@@ -341,6 +348,28 @@ const shownOf = (row: TurnChild): Shown =>
  */
 const childKey = (row: TurnChild): string => (row.source === 'notrecode' ? (row.threadId ?? row.id) : row.id)
 
+/**
+ * Whether the thread's subagents moved on from what the list draws: one works that it does not draw working, or one it
+ * draws is in another state. A settled one of an earlier turn is not the list's.
+ */
+const movedOn = (drawn: ReadonlyArray<TurnChild>, thread: ReadonlyArray<TurnChild>): boolean => {
+  const states = new Map(drawn.map(row => [childKey(row), shownOf(row)]))
+  return thread.some(row => (row.state === 'running' || states.has(childKey(row))) && states.get(childKey(row)) !== shownOf(row))
+}
+
+const statesOf = (rows: ReadonlyArray<TurnChild>) => rows.map(row => `${childKey(row)} ${shownOf(row)}`).join('\n')
+
+/**
+ * The page's one subagents source, once per change of a state: a message or a wake starts a subagent's new turn on its
+ * own thread, which the coordinator's messages and runs never tell. The list's own read hands its answer to the source
+ * too, so an answer with the same states asks for nothing.
+ */
+const followThread = (threadId: string) =>
+  ThreadSubagentsSource.follow(threadId).pipe(
+    Stream.changesWith((a, b) => statesOf(a.rows) === statesOf(b.rows)),
+    Stream.map(answer => TurnSubagentsMessage.Followed({ rows: answer.rows })),
+  )
+
 /** The turn's own subagents: a row whose parent is not in the list (it was cut) counts as the turn's own. */
 const turnOwn = (rows: ReadonlyArray<TurnChild>) => rows.filter(row => row.parent === null || !rows.some(each => each.id === row.parent))
 
@@ -368,16 +397,27 @@ const countsOf = (rows: ReadonlyArray<TurnChild>): ReadonlyArray<{ readonly stat
 export class TurnSubagentRows {
   /**
    * The turn's own rows, then the thread's other subagents still running: one banner names every one at work. The two are
-   * read apart, so a child woken in between is in both under two runs: its later one is listed, once.
+   * read apart, so a child woken in between is in both: its later run is listed, once, and of one run the thread's,
+   * which is followed live and says it works again while the turn's still says it ended. `listed`: what a
+   * running turn's list drew before, whose rows stay once settled, so the list never empties before the turn ends.
    */
-  static readonly withRunning = (input: { readonly turn: ReadonlyArray<TurnChild>; readonly thread: ReadonlyArray<TurnChild> }): ReadonlyArray<TurnChild> => {
+  static readonly withRunning = (input: {
+    readonly turn: ReadonlyArray<TurnChild>
+    readonly thread: ReadonlyArray<TurnChild>
+    readonly listed?: ReadonlyArray<TurnChild>
+  }): ReadonlyArray<TurnChild> => {
     const running = new Map(input.thread.filter(row => row.state === 'running').map(row => [childKey(row), row] as const))
     const turn = input.turn.map(row => {
       const now = running.get(childKey(row))
-      return now !== undefined && now.startedAt > row.startedAt ? now : row
+      return now !== undefined && now.startedAt >= row.startedAt ? now : row
     })
-    const listed = new Set(turn.map(childKey))
-    return [...turn, ...[...running].filter(([key]) => !listed.has(key)).map(([, row]) => row)]
+    const own = new Set(turn.map(childKey))
+    const before = new Set((input.listed ?? []).map(childKey))
+    const others = new Map([
+      ...input.thread.filter(row => row.state !== 'running' && before.has(childKey(row))).map(row => [childKey(row), row] as const),
+      ...running,
+    ])
+    return [...turn, ...[...others].filter(([key]) => !own.has(key)).map(([, row]) => row)]
   }
 
   /** DSH's run-fold summary: the turn's own total with its noun, then the failed, the running and the succeeded counts. */
@@ -759,11 +799,8 @@ const Model = Schema.Struct({
   panel: Schema.String,
   /** The thread's one banner above the composer: its fold is the thread's, any other list's is its turn's. */
   banner: Schema.Boolean,
-  /**
-   * The list folded to its header, as `StripFold` remembers it. `null` until the first rows are drawn: they place it once
-   * (a list whose subagents all succeeded folded, any other open), and from then on only a press on the header moves it.
-   */
-  folded: Schema.NullOr(Schema.Boolean),
+  /** The list folded to its header, as `StripFold` remembers it: only a press on the header changes it. */
+  folded: Schema.Boolean,
   /** The rows opened in place, by `childKey`, as `StripFold` keeps them for the list's next mount. */
   open: Schema.Array(Schema.String),
   /** The rows whose Stop was asked or pressed and has not answered. */
@@ -778,15 +815,6 @@ type Model = typeof Model.Type
 
 const Def = Html.component({ name: 'TurnSubagents', model: Model, message: TurnSubagentsMessage, events: IslandEvents })
 
-/** Every subagent of the turn succeeded or was redone: nothing left to watch or decide. */
-const allSucceeded = (rows: ReadonlyArray<TurnChild>) => rows.length > 0 && rows.every(row => shownOf(row) === 'finished' || shownOf(row) === 'redone')
-
-/**
- * Under a running turn's Working line the list is for what still runs or failed (owner 2026-12-11: a "2 subagents · 2
- * succeeded" card stayed there for the rest of a long turn); the turn's footer keeps the record once it ends.
- */
-const settledWhileLive = (model: Model) => !model.ended && allSucceeded(model.rows)
-
 /**
  * The names the list's fold is kept under. Each turn mounts its own list, live and then as its footer, so the banner goes
  * by its thread first; it is kept under its turn too, for the day a newer turn takes the banner over.
@@ -796,15 +824,14 @@ const placesOf = ({ panel, threadId: thread, runId: turn, banner }: Model): Read
   ...(turn === '' ? [] : [{ panel, thread, turn }]),
 ]
 
-/** The first rows a mounted list draws open as the person left them: each turn mounts its own list, live and then as its footer. */
-const reopened = (before: Model, model: Model): Model =>
-  before.threadId === '' && model.threadId !== '' ? { ...model, open: StripFold.openRows('subagents', placesOf(model)) } : model
-
-/** Places the fold on the first rows drawn; what the subagents do afterwards never moves it (owner 2026-12-23). */
-const placed = (model: Model): Model =>
-  model.folded !== null || model.threadId === '' || model.rows.length === 0 || settledWhileLive(model)
-    ? model
-    : { ...model, folded: !StripFold.mount('subagents', placesOf(model), !allSucceeded(model.rows)) }
+/**
+ * A mounted list takes the state the person left it in, its header's and its rows', once it knows its thread: each turn
+ * mounts its own list, live and then as its footer. What its subagents do never opens or folds it.
+ */
+const placed = (before: Model, model: Model): Model =>
+  before.threadId === '' && model.threadId !== ''
+    ? { ...model, folded: !StripFold.mount('subagents', placesOf(model)), open: StripFold.openRows('subagents', placesOf(model)) }
+    : model
 
 const glyphOf = Def.fragment((h, row: TurnChild) => {
   if (row.waitingOn !== undefined)
@@ -1157,7 +1184,7 @@ export const TurnSubagentsNoDeps = Def.make({
       runId: '',
       panel: '',
       banner: false,
-      folded: null,
+      folded: true,
       open: [],
       stopping: [],
       retrying: [],
@@ -1166,16 +1193,17 @@ export const TurnSubagentsNoDeps = Def.make({
     }).run(RecallTurnSubagents.make(), LoadTurnSubagents.make()),
   update: {
     Loaded: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
-      settled($, placed(reopened($.model, { ...$.model, threadId, runId, rows, ended, banner, panel, now: Math.max($.model.now, now), error: '' }))),
+      settled($, placed($.model, { ...$.model, threadId, runId, rows, ended, banner, panel, now: Math.max($.model.now, now), error: '' })),
     // A read that answered first is newer than anything recalled.
     Recalled: ($, { threadId, runId, rows, now, ended, banner, panel }) =>
-      $.model.threadId === '' ? $.set(placed(reopened($.model, { ...$.model, threadId, runId, rows, now, ended, banner, panel }))) : $,
+      $.model.threadId === '' ? $.set(placed($.model, { ...$.model, threadId, runId, rows, now, ended, banner, panel })) : $,
     Missed: $ => $,
     Failed: ($, { message }) => settled($, { ...$.model, error: message }),
     Refresh: $ => read($, $.model),
+    Followed: ($, { rows }) => (movedOn($.model.rows, rows) ? read($, $.model) : $),
     Ticked: ($, { now }) => $.evolve({ now }),
     Toggled: $ => {
-      const folded = $.model.folded !== true
+      const folded = !$.model.folded
       StripFold.press('subagents', placesOf($.model), !folded)
       return $.evolve({ folded })
     },
@@ -1233,14 +1261,15 @@ export const TurnSubagentsNoDeps = Def.make({
     return [
       // An ended turn with nothing running gets no new subagents from the thread's messages: only its own buttons read.
       model.threadId === '' || (model.ended && !running) ? false : Subscription.make('thread', model.threadId, watchThread),
+      // The one list above the composer names whoever works, so it also hears of a subagent woken after all had ended.
+      model.threadId !== '' && model.banner ? Subscription.make('subagents', model.threadId, followThread) : false,
       running ? Subscription.make('tick', ticks) : false,
       running ? Subscription.make('poll', polls) : false,
     ]
   },
   view: (h, model) => {
-    if ((model.rows.length === 0 || settledWhileLive(model)) && model.error === '')
-      return h.div.attr('data-turn-subagents', String(model.rows.length)).attr('hidden', '')
-    const folded = model.folded === true
+    if (model.rows.length === 0 && model.error === '') return h.div.attr('data-turn-subagents', String(model.rows.length)).attr('hidden', '')
+    const folded = model.folded
     const listId = `turn-subagents-${model.rows[0]?.id ?? 'none'}`
     return h.div
       .class(styles.card)

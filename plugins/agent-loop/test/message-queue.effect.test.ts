@@ -89,6 +89,7 @@ describe('the queue in the composer stack', () => {
     Effect.gen(function* () {
       const header = Locator.attr('data-part', 'queue-header')
       const s = yield* loadedQueue(true)
+      yield* HtmlScene.make(Queue, { panel: 'p2', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
       s.click(header)
       // Folded, no row draws, so nothing mounts the drag.
       const again = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
@@ -99,6 +100,9 @@ describe('the queue in the composer stack', () => {
         .subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
         .expectMount(DragQueued({}))
       otherTab.expect(header).toHaveAttribute('aria-expanded', 'true')
+      const newTab = yield* HtmlScene.make(Queue, { panel: 'p3', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
+      newTab.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
+      newTab.expect(header).toHaveAttribute('aria-expanded', 'false')
       again.click(header).expectMount(DragQueued({}))
       again.expect(Locator.attr('data-queued')).toHaveCount(3)
     }),
