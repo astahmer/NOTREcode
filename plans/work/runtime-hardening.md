@@ -284,3 +284,14 @@ sandbox than it applies; the run waits with the reason and the command that runs
   - Today `serversFor` in `plugins/runs/src/runs-plugin.ts` waits 3 s for a booting server and then counts a silent one as able, so an answer it cannot act on is used up and the run waits for good (left out of `fix/answer-needs-able-server`; asked by the orchestrator, mail 2c413514)
   - Test: a server row that never names its plugins, an approval from a command, then a server with the plugins starts and finishes the run
 - [ ] A turn started by a mail records the sender's folder as its run's project, so a problem with that folder holds the reader's turn, and after a crash the sender's project recovers it. The turn itself already works in its thread's project. Record the thread's project on the run where a turn starts, and keep the settings check on that project. ^mvprj4st
+
+## A turn the next server goes on with (2026-12-24, mails 619ae2d0 and 7c206118)
+
+`DECIDED` (orchestrator, 2026-12-24): the next server starts working at the line of the turn's last stored message. The
+lines before it only rebuild the turn's state. When that line is not certain (a message edited or removed, a file cut),
+every line is applied again as before, each message still posted once.
+
+- [x] After a restart, a turn that already did a lot shows its next message in seconds: the work before its last stored message is not done again ^b6rw2ksn
+  - Before, 11 of 13 turns taken over at the 20:53 restart needed over 9 minutes. On a copy of such a session (24 MB, 969 old calls), the first new message came after 2.9 s instead of 67.7 s.
+  - Handled again even so: approvals and questions, whose answer reaches the CLI only after it is stored.
+- [x] A question answered after a restart closes its row in the thread ^q7hn4vdt

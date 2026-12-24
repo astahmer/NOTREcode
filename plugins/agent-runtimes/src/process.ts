@@ -144,6 +144,11 @@ interface WarmSession {
   readonly asksAgain?: boolean | undefined
   /** A drive resuming this run after its server died: read the turn from where `onStart` recorded, write nothing. */
   readonly resume?: WarmStart | undefined
+  /**
+   * With `resume`: everything this run did for the lines before this one is stored (`lastStoredLine`). They only rebuild
+   * the turn's state. Absent when that is not certain: every line from the start is applied again.
+   */
+  readonly finishedBefore?: number | undefined
   /** The messages the CLI gave back to the server before this one, which ended before it sent them again. */
   readonly withdrawn?: ReadonlyArray<{ readonly uuid: string; readonly text: string }> | undefined
   /** This turn settled from the spool of a session whose keeper is gone: removes it once no other turn needs it. */
@@ -781,8 +786,10 @@ export const runExternalProcess = <E>(
       /**
        * `backfill`: a warm session's line no turn read (printed between two of its turns): only what its subagents did is
        * applied, posted to their own threads as the turn reading it would have; the rest belonged to a turn already over.
+       * `finished`: this run stored all it did for the line before its server ended, so its events only rebuild the turn's
+       * state. A request to the person is still handled as new: its answer reaches the CLI after it is stored, and may not have.
        */
-      const handleLine = (line: string, replay = false, key?: string, backfill = false, position?: string) =>
+      const handleLine = (line: string, replay = false, key?: string, backfill = false, position?: string, finished = false) =>
         Effect.gen(function* () {
           if (backfill) {
             const subagents = Option.match(request.protocol.parseLine(line), {
@@ -821,7 +828,7 @@ export const runExternalProcess = <E>(
           yield* Ref.update(seen, count => count + 1)
           cliSession = readable.findLast(event => event._tag === 'Session')?.sessionId ?? cliSession
           if (closing !== undefined && readable.some(event => event._tag === closing)) yield* Ref.set(answered, true)
-          if (!replay) return yield* request.onEvents(readable, key, position)
+          if (!replay && !finished) return yield* request.onEvents(readable, key, position)
           if (request.onReplayed !== undefined) yield* request.onReplayed(readable)
         })
       /** Text without notification escapes; a sequence split across chunks is held until it completes. */
@@ -931,14 +938,17 @@ export const runExternalProcess = <E>(
       let printedBy: string | undefined
       const keptLine = (line: { readonly seq: number; readonly text: string; readonly replay: boolean }, backfill = false) =>
         Effect.gen(function* () {
+          const before = request.keeper?.session?.finishedBefore
+          const finished = before !== undefined && line.seq < before
           const scanned = scanner.push(`${line.text}\n`)
+          // Also for a finished line: a notification's key is its place among the run's, so each is counted (and kept once).
           const notify = request.onNotifications
           if (!line.replay && !backfill && scanned.notifications.length > 0 && notify !== undefined) yield* notify(scanned.notifications)
           const parts = scanned.text.split('\n').slice(0, -1)
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
           for (const [index, part] of parts.entries()) {
             const at = `${String(line.seq)}.${String(index)}`
-            yield* handleLine(part, line.replay, `${linePrefix}${at}`, backfill, printedBy === undefined ? undefined : `${printedBy}:${at}`)
+            yield* handleLine(part, line.replay, `${linePrefix}${at}`, backfill, printedBy === undefined ? undefined : `${printedBy}:${at}`, finished)
           }
         })
       /**

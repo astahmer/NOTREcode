@@ -10,6 +10,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsStart } from '@notrecode/runs'
+import { messagesSend } from '@notrecode/threads/contracts'
 import { Console, Deferred, Effect, Schema, Stdio, Stream } from 'effect'
 import { session } from './harness.ts'
 
@@ -37,10 +38,16 @@ export const TurnServerOptions = Schema.Struct({
 
 /**
  * `ask` starts a turn for the thread: `holdAt: start` stops before the first `runs.start` until `go`, `holdAt: drive` once
- * the turn is in the journal and before it is driven, for good.
+ * the turn is in the journal and before it is driven, for good. `holdPost` stops it for good `before` or `after` it stores
+ * the message whose parts contain `text`.
  */
 export const TurnServerCommand = Schema.Union([
-  Schema.TaggedStruct('ask', { threadId: Schema.String, wait: Schema.Boolean, holdAt: Schema.optionalKey(Schema.Literals(['start', 'drive'])) }),
+  Schema.TaggedStruct('ask', {
+    threadId: Schema.String,
+    wait: Schema.Boolean,
+    holdAt: Schema.optionalKey(Schema.Literals(['start', 'drive'])),
+    holdPost: Schema.optionalKey(Schema.Struct({ text: Schema.String, at: Schema.Literals(['before', 'after']) })),
+  }),
   Schema.TaggedStruct('go', {}),
 ])
 
@@ -60,6 +67,7 @@ const serve = Effect.gen(function* () {
   const options = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TurnServerOptions))(raw)
   const go = yield* Deferred.make<void>()
   let holdAt: 'start' | 'drive' | undefined
+  let holdPost: { readonly text: string; readonly at: 'before' | 'after' } | undefined
   const holding = definePlugin({
     id: 'test-holds-start',
     version: '1.0.0',
@@ -80,6 +88,18 @@ const serve = Effect.gen(function* () {
             }
 
             return yield* next(input)
+          }),
+      }),
+      contribute(messagesSend).around({
+        name: 'held-post',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            const held = holdPost !== undefined && JSON.stringify(input.parts).includes(holdPost.text) ? holdPost.at : undefined
+            if (held === undefined) return yield* next(input)
+            if (held === 'after') yield* next(input)
+            yield* emit({ type: 'held' })
+
+            return yield* Effect.never
           }),
       }),
     ]),
@@ -105,6 +125,7 @@ const serve = Effect.gen(function* () {
           Effect.gen(function* () {
             if (command._tag === 'go') return yield* Effect.asVoid(Deferred.succeed(go, undefined))
             holdAt = command.holdAt
+            holdPost = command.holdPost
             yield* Effect.forkChild(
               Effect.flatMap(kernel.invoke(agentRun, { threadId: command.threadId, agent: 'claude-code', wait: command.wait }), run =>
                 emit({ type: 'answer', runId: run.runId, started: run.started }),

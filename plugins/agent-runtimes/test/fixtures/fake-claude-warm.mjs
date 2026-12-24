@@ -56,6 +56,9 @@
 // turn ended. A message containing QUESTIONS
 // asks the person a question the same way (`AskUserQuestion` on the permission channel). A message containing EXITS ends
 // the process with code 0 in the middle of its turn, unless this process resumed a session.
+// A message containing STEPS prints a turn of every kind of line at once, up to its question: text, a command and its
+// result, a running subagent, spend. STEPS<n> first prints n commands with their results. Once the question is answered it
+// says so and stops at FAKE_WARM_LATE_GATE before its last words.
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -170,6 +173,41 @@ const next = async () => {
     writeFileSync(toolFile, String(tool.pid))
     const input = { command: 'sleep 300' }
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'toolu-long', name: 'Bash', input }] } })
+  }
+  const steps = /STEPS(\d*)/.exec(text)
+  if (steps !== null) {
+    const say = (type, content, more = {}) => write({ type, session_id: session, ...more, message: { content: [content], ...more.message } })
+    const call = (id, input, name = 'Bash') => ({ type: 'tool_use', id, name, input })
+    const result = (id, content) => ({ type: 'tool_result', tool_use_id: id, content, is_error: false })
+    for (let at = 0; at < Number(steps[1]); at++) {
+      say('assistant', call(`toolu-old-${at}`, { command: `echo ${at}` }))
+      say('user', result(`toolu-old-${at}`, `old output ${at}`))
+    }
+    say('assistant', { type: 'text', text: 'first words' })
+    say('assistant', call('toolu-step', { command: 'make' }))
+    say('user', result('toolu-step', 'made'))
+    say('assistant', call('toolu-helper', { description: 'helper', prompt: 'look around', run_in_background: true }, 'Agent'))
+    write({ type: 'system', subtype: 'task_started', task_id: 'task-helper', tool_use_id: 'toolu-helper', task_type: 'local_agent', is_backgrounded: true })
+    say('assistant', { type: 'text', text: 'helper looks' }, { parent_tool_use_id: 'toolu-helper' })
+    say('assistant', { type: 'text', text: 'words beside the helper' })
+    say('assistant', { type: 'text', text: 'helper found it' }, { parent_tool_use_id: 'toolu-helper' })
+    await permission(line.uuid, 'AskUserQuestion', {
+      questions: [
+        {
+          question: 'Which one?',
+          header: 'Pick',
+          options: [
+            { label: 'A', description: 'a' },
+            { label: 'B', description: 'b' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    })
+    say('assistant', { type: 'text', text: 'words after the answer' })
+    await gated(process.env.FAKE_WARM_LATE_GATE)
+    say('assistant', { type: 'text', text: 'last words' })
+    write({ type: 'system', subtype: 'task_notification', task_id: 'task-helper', tool_use_id: 'toolu-helper', status: 'completed', summary: 'found' })
   }
   const command = process.env.FAKE_WARM_COMMAND
   const commandId = `toolu-command-${line.uuid}`
