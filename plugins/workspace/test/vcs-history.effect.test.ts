@@ -498,7 +498,7 @@ describe('VCS graph on Effect UI', () => {
           { source: { _tag: 'Range', root, from: 'c-main', to: 'c-merge' } },
           { source: { _tag: 'Revision', root, revision: 'c-merge' } },
         ])
-        // On the trunk itself "changes since trunk" would be empty, so only the revision is offered.
+        // On the trunk itself the branch range would be empty, so only the revision is offered.
         assert.deepStrictEqual(trunk === undefined ? [] : VcsRowMenu.added(jj, trunk).map(entry => entry.value), ['plugin:code-viewer/open-revision'])
         s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'mmmmmmmm', x: 0, y: 0 }))
           .send(VcsHistoryMessage.PickedRowAction({ action: 'plugin:code-viewer/open-revision' }))

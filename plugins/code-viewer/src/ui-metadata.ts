@@ -171,13 +171,13 @@ export const openRevisionEntry = {
   input: { source: { _tag: 'Revision', root: '{root}', revision: '{revision}' } },
 } satisfies UiContribution
 
-/** Everything from the trunk to a revision as one range (GitHub's compare view); left out where the history names no trunk. */
+/** Everything from the trunk up to that revision as one range (GitHub's compare view); left out where the history names no trunk. */
 export const openRangeEntry = {
   _tag: 'MenuItem',
   plugin: 'code-viewer',
   id: 'open-range',
   menu: 'revision',
-  title: 'Open changes since trunk in viewer',
+  title: 'Open all branch changes in viewer',
   icon: 'branch',
   group: 'open',
   rank: 1,

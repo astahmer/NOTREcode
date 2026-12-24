@@ -666,7 +666,7 @@ const stackRows = (branches: ReadonlyArray<Branch>, selected: Branch) => {
 
 /**
  * The entries plugins add to a revision (VS Code's `scm/history/item/context`, the VCS history's own row menu), on the
- * branch's tip: the code viewer's "Open in viewer" and "Open changes since trunk in viewer". The trunk fact is the
+ * branch's tip: the code viewer's "Open in viewer" and "Open all branch changes in viewer". The trunk fact is the
  * commit a branch's changes are counted from, not the bookmark's label.
  */
 const tipEntries = (model: BranchMapModel, branch: Branch) => {

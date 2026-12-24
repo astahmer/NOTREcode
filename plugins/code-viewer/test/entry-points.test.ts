@@ -20,7 +20,7 @@ describe('viewer entry points', () => {
     for (const entry of viewerUi) assert.deepStrictEqual(Schema.decodeUnknownSync(UiContribution)(entry), entry)
   })
 
-  it('open a revision, and the changes since trunk only where the history names a trunk', () => {
+  it('open a revision, and all branch changes only where the history names a trunk', () => {
     const facts = { revision: 'abc123', root: '/repo', trunk: 'def456' }
     const entries = menuEntries({ items: menuItems, menu: 'revision', facts })
     assert.deepStrictEqual(

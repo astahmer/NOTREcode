@@ -176,7 +176,7 @@ describe('the Branch map panel', () => {
           plugin: 'code-viewer',
           id: 'open-range',
           menu: 'revision',
-          title: 'Open changes since trunk in viewer',
+          title: 'Open all branch changes in viewer',
           command: 'page.codeviewer.open',
           input: { source: { _tag: 'Range', root: '{root}', from: '{trunk}', to: '{revision}' } },
         },
@@ -188,7 +188,7 @@ describe('the Branch map panel', () => {
         .mounted(BranchMapCanvas, { _tag: 'Selected', id: 'kq' })
         .resolve(branchMapUrl.writing, undefined)
         .expect(Locator.attr('data-branch-map-entry', 'plugin:code-viewer/open-range'))
-        .toHaveText('Open changes since trunk in viewer')
+        .toHaveText('Open all branch changes in viewer')
         .click(Locator.attr('data-branch-map-entry', 'plugin:code-viewer/open-range'))
         .emitted(
           IslandEvents.RunCommand({

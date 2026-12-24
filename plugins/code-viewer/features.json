@@ -121,7 +121,7 @@
     {
       "id": "entry-points",
       "title": "Open in viewer from a revision, a range, a thread's changes, a pull request or a file link",
-      "summary": "The history's row menu and detail offer Open in viewer and Open changes since trunk in viewer; a pull request row and the thread header menu open the pull request or the thread's changes; a file link pinned to a revision opens the viewer there; the palette lists the thread's changes and each pull request; notre viewer open takes rev:, range:, changeset:, pr: or file: text. Without the workspace plugin the viewer names notre plugins enable workspace.",
+      "summary": "The history's row menu and detail offer Open in viewer and Open all branch changes in viewer; a pull request row and the thread header menu open the pull request or the thread's changes; a file link pinned to a revision opens the viewer there; the palette lists the thread's changes and each pull request; notre viewer open takes rev:, range:, changeset:, pr: or file: text. Without the workspace plugin the viewer names notre plugins enable workspace.",
       "surfaces": ["web", "cli", "mcp", "agent"],
       "evidence": {
         "web": {
@@ -144,7 +144,7 @@
         {
           "kind": "unit",
           "file": "plugins/code-viewer/test/entry-points.test.ts",
-          "test": "open a revision, and the changes since trunk only where the history names a trunk"
+          "test": "open a revision, and all branch changes only where the history names a trunk"
         },
         {
           "kind": "unit",
