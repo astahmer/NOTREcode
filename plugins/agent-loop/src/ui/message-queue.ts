@@ -2,7 +2,7 @@ import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentQueueList, QueuedMessage, QueueHold } from '../queue-contracts.ts'
 import { Quotes } from '@notrecode/threads/contracts'
-import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
+import { Effect, Queue as Mailbox, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { unlessNotExposed } from '@notrecode/web-plugin/unless-not-exposed'
@@ -14,6 +14,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { QueueChange } from '@notrecode/threads/web/queue-change'
 import { CommandNames, SteerLines } from '@notrecode/threads/web/steer-lines'
 import { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
+import { RunWaits } from '@notrecode/runs/contracts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
@@ -47,14 +48,42 @@ const QueueProps = Schema.Struct({
   wait: Schema.NullOr(SteerWait),
 })
 
-/** The local time a spent limit refills: the clock today, the day too when it is another one. */
-const refillWords = (at: number) => {
-  const time = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  if (new Date(at).toDateString() === new Date(WallClock.currentTimeMillis()).toDateString()) return time
-  return `${new Date(at).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`
+/** Words of the header's one line; `wide` ones are left out on a phone. */
+interface HeldWord {
+  readonly text: string
+  readonly wide?: true
 }
 
-const pausedWords = { stopped: 'Queue paused after Stop', failed: 'Queue paused after the turn failed' } as const
+/** Why the queue holds: the header's few words, and the whole of it over the open rows. */
+interface HeldLine {
+  readonly words: ReadonlyArray<HeldWord>
+  readonly why: string
+  /** The words name the step that ends the wait. */
+  readonly wayOut?: true
+}
+
+const heldWords = (input: { readonly held: QueueHold | null; readonly paused: 'stopped' | 'failed' | null }): HeldLine => {
+  const refill = input.held?.continuesAt ?? null
+  if (refill !== null) {
+    const at = RunWaits.clock({ at: refill, now: WallClock.currentTimeMillis() })
+    return { words: [{ text: `until ${at}` }, { text: ' · usage limit', wide: true }], why: `Goes on by itself at ${at}, when the usage limit refills.` }
+  }
+  if (input.paused !== 'failed')
+    return { words: [{ text: 'you stopped it' }, { text: ' · send to go on', wide: true }], why: 'You stopped the turn. Send to go on.' }
+  // The failed turn's own line has the provider's words; the queue says what gets past them, beside its Send now.
+  if (input.held?.limit === true)
+    return {
+      words: [{ text: 'limit' }, { text: ' reached', wide: true }, { text: ' · switch account' }],
+      wayOut: true,
+      why: 'The turn reached a limit, and nothing goes on by itself. Switch the account, or send to try again.',
+    }
+  // The whole reason reads in the open row, the tip and the failed turn's own line: cut in half here, it told nothing.
+  const reason = input.held?.reason
+  return {
+    words: [{ text: 'the turn failed' }, { text: ' · send to go on', wide: true }],
+    why: `Send to go on. The turn failed${reason === undefined ? '.' : `: ${reason}`}`,
+  }
+}
 
 /** A drag in progress, from the handle's pointer: the row it carries and where it would land. */
 const Drag = Schema.Union([
@@ -138,9 +167,12 @@ const QueueModel = Schema.Struct({
   drag: Schema.NullOr(Schema.Struct({ id: Schema.String, over: Schema.Int })),
 })
 
-/** The queue as stored, read again whenever the panel raises `version` (it changed it, or a turn started or ended). */
+/**
+ * The queue as stored, read again whenever the panel raises `version` (it changed it, or a turn started or ended). While it
+ * waits for a refill it is read each minute too: an account gets room without any turn, and Send now then waits no longer.
+ */
 const watchQueue = ([threadId]: readonly [string, string]) =>
-  Stream.fromEffect(
+  Stream.fromEffectSchedule(
     KernelClient.use(client =>
       client.invoke(agentQueueList, { threadId }).pipe(
         Effect.map(found => QueueMessage.Loaded(found)),
@@ -154,7 +186,8 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
         ),
       ),
     ),
-  )
+    Schedule.spaced('1 minute'),
+  ).pipe(Stream.takeUntil(message => message._tag === 'Loaded' && (message.held?.continuesAt ?? null) === null))
 
 /**
  * Where a dragged row would land: how many of the other rows have their middle above the pointer, which is the `index`
@@ -250,13 +283,14 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     color: 'fg-muted',
-    phone: { insetInlineEnd: '23px' },
+    // The whole end of the row folds it, not the mark alone: a thumb needs 44 px.
+    phone: { insetInlineEnd: 0, width: '44px', justifyContent: 'flex-end' },
   }),
-  markIcon: css.class({ width: '14px', height: '14px' }),
+  markIcon: css.class({ width: '14px', height: '14px', phone: { marginInlineEnd: '23px' } }),
   headerState: css.class({ flex: 'none', color: 'fg-muted', '&[data-needs]': { color: 'warning', fontWeight: 'semibold' } }),
   /** What runs next, cut to one line. */
   next: css.class({ minWidth: 0, flex: 1, color: 'fg-muted', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  /** Why the queue holds: one line, and on a phone two small ones inside the same 44 px, so the time is never cut. */
+  /** Why the queue holds: one line, and on a phone up to two small ones inside the same 44 px, so a time with its day is never cut. */
   hold: css.class({
     minWidth: 0,
     flex: 1,
@@ -266,6 +300,29 @@ const styles = {
     whiteSpace: 'nowrap',
     phone: { whiteSpace: 'normal', fontSize: 'xs', maxHeight: '36px', $raw: { lineHeight: '18px' } },
   }),
+  /** The step that ends the wait, on one line on a phone too, in the colour of the state it stands in for there. */
+  wayOut: css.class({
+    minWidth: 0,
+    flex: 1,
+    color: 'fg-muted',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    phone: { fontSize: 'xs', color: 'warning' },
+  }),
+  /** That a message sent by hand waits as well: small, under the button it is about. */
+  sendWaits: css.class({
+    margin: 0,
+    $raw: { paddingRight: '36px' },
+    paddingLeft: 1.5,
+    paddingBottom: 1,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    textAlign: 'end',
+    phone: { $raw: { paddingRight: '44px' } },
+  }),
+  /** Left out on a phone, where Send now and the tip say it: broken over two lines it began with its dot. */
+  wide: css.class({ phone: { display: 'none' } }),
   /** The whole reason, over the open queue's rows: it runs over several lines, on a phone too. */
   paused: css.class({
     margin: 0,
@@ -526,7 +583,8 @@ export const Queue = QueueDef.make({
       const loaded = $.evolve({ messages, paused, held, error: '' })
       return $.props.pending.some(entry => entry.settled) ? loaded.emit(QueueEvents.Read()) : loaded
     },
-    Failed: ($, { message }) => $.evolve({ error: message }),
+    // What was read earlier may no longer hold: nothing is said about an account's room.
+    Failed: ($, { message }) => $.evolve({ error: message, held: $.model.held === null ? null : { ...$.model.held, sendWaitsUntil: null } }),
     Toggled: $ => {
       StripFold.press('queue', [{ panel: $.props.panel, thread: $.props.threadId }], $.model.folded)
       return $.evolve({ folded: !$.model.folded })
@@ -566,20 +624,8 @@ export const Queue = QueueDef.make({
     // Claude Code puts the queued text back in the input after Esc; here it stays queued, so the card says so (QA 2026-12-12).
     const refill = model.held?.continuesAt ?? null
     const holds = !model.paused && top !== undefined && (refill !== null || (h.props.paused !== null && !h.props.busy))
-    const failure = h.props.paused === 'failed' ? (model.held?.reason ?? null) : null
-    const why =
-      refill !== null
-        ? `Waiting for the usage limit, continues at ${refillWords(refill)}`
-        : failure !== null
-          ? `${pausedWords.failed}: ${failure}`
-          : pausedWords[h.props.paused ?? 'stopped']
-    // The same in the header's few words, the time first: a narrow line cuts the end.
-    const short =
-      refill !== null
-        ? `until ${refillWords(refill)} · usage limit`
-        : h.props.paused === 'failed'
-          ? `the turn failed${failure === null ? '' : `: ${failure}`}`
-          : 'you stopped the turn'
+    const { words, why, wayOut } = heldWords({ held: model.held, paused: h.props.paused })
+    const sendWaits = holds && refill !== null ? (model.held?.sendWaitsUntil ?? null) : null
     const refused = model.messages.filter(message => message.state === 'failed').length
     const unsure = model.messages.filter(message => message.state === 'uncertain').length
     const unsent = refused > 0 ? `${refused} not sent` : unsure > 0 ? `${unsure} to check` : null
@@ -782,13 +828,17 @@ export const Queue = QueueDef.make({
               h.span.class(stackBanner.count).children(String(count), h.span.class(srOnly).children(' queued')),
               state !== null &&
                 h.span
-                  .class(styles.headerState)
+                  .class(model.folded && holds && wayOut === true ? classes(styles.headerState, styles.wide) : styles.headerState)
                   .attr('data-part', 'queue-state')
                   .attr('data-needs', needs ? '' : undefined)
                   .children(state),
               model.folded &&
                 holds &&
-                h.span.class(styles.hold).attr('data-part', 'queue-hold').attr('data-tip', why).attr('data-tip-when', 'cut').children(short),
+                h.span
+                  .class(wayOut === true ? styles.wayOut : styles.hold)
+                  .attr('data-part', 'queue-hold')
+                  .attr('data-tip', why)
+                  .children(...words.map(word => (word.wide === true ? h.span.class(styles.wide).children(word.text) : word.text))),
               model.folded && !holds && next !== undefined && h.span.class(styles.next).attr('data-part', 'queue-next').children(next),
               h.span
                 .class(styles.mark)
@@ -822,6 +872,11 @@ export const Queue = QueueDef.make({
               .on('click', QueueMessage.PauseToggled())
               .children('Pause', h.span.class(srOnly).children(' the queue')),
         ),
+        sendWaits !== null &&
+          h.p
+            .class(styles.sendWaits)
+            .attr('data-part', 'queue-send-waits')
+            .children(`Send now also waits until ${RunWaits.clock({ at: sendWaits, now: WallClock.currentTimeMillis() })}`),
         !model.folded && holds && h.p.class(styles.paused).attr('data-part', 'queue-paused').children(why),
         !model.folded &&
           h.ul

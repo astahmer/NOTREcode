@@ -50,8 +50,17 @@ export const quotaResumePrefix = 'quota-resume-'
 /**
  * The turn a thread's queue waits behind, and why in one line: a failed one, or one that waits for a spent limit to
  * refill. `continuesAt` is that refill, when the queue goes on by itself; null when it is unknown or a person decides.
+ * `limit` tells a spent or rate limit, which another account gets past, from any other failure. `sendWaitsUntil` is when a
+ * message sent by hand would start, while every account it may run as is proven spent; null when one has room or nobody
+ * can say.
  */
-export const QueueHold = Schema.Struct({ runId: Schema.String, reason: Schema.String, continuesAt: Schema.NullOr(Schema.Finite) })
+export const QueueHold = Schema.Struct({
+  runId: Schema.String,
+  reason: Schema.String,
+  limit: Schema.Boolean,
+  continuesAt: Schema.NullOr(Schema.Finite),
+  sendWaitsUntil: Schema.NullOr(Schema.Finite),
+})
 export type QueueHold = typeof QueueHold.Type
 
 /** The queue could not be read or changed. Recovery is in `hint`. */
@@ -212,6 +221,16 @@ export const agentTurnEnding = defineOperation({
   error: QueueFailure,
 })
 
+export const agentTurnRoom = defineOperation({
+  id: 'agent.turn.room',
+  kind: 'query',
+  description:
+    'Until when a turn started now in place of a waiting one would wait too, asked by the message queue: a time only while every account it may run as is proven spent, null when one has room or nobody can say. A runtime answers for its own turns. Read-only.',
+  input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The turn that waits for a spent limit to refill.' }) }),
+  output: Schema.Struct({ waitsUntil: Schema.NullOr(Schema.Finite) }),
+  error: QueueFailure,
+})
+
 export const queueOperations = [
   agentQueueList,
   agentQueueAdd,
@@ -222,4 +241,5 @@ export const queueOperations = [
   agentQueuePause,
   agentQueueResume,
   agentTurnEnding,
+  agentTurnRoom,
 ] as const

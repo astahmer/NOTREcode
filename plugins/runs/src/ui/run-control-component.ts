@@ -262,10 +262,20 @@ const styles = {
     borderRadius: 'md',
     backgroundColor: 'bg-raised',
   }),
-  waitHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
-  waitLine: css.class({ flex: '1', minWidth: 0, margin: 0, display: 'flex', alignItems: 'center', gap: 1, fontVariantNumeric: 'tabular-nums' }),
-  waitDot: css.class({ flex: 'none', width: '7px', height: '7px', borderRadius: 'round', backgroundColor: 'warning' }),
-  waitActions: css.class({ display: 'flex', gap: 1, phone: { flexDirection: 'column' } }),
+  // On a phone the line and its reason read first, then the buttons at their own width: Stop never fills the card.
+  waitHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, phone: { display: 'contents' } }),
+  waitLine: css.class({
+    flex: '1',
+    minWidth: 0,
+    margin: 0,
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 1,
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  // On the first line of a wait that runs over two, not between them.
+  waitDot: css.class({ flex: 'none', width: '7px', height: '7px', borderRadius: 'round', backgroundColor: 'warning', $raw: { translate: '0 -1px' } }),
+  waitActions: css.class({ display: 'flex', gap: 1, phone: { order: 1, marginTop: 0.5 } }),
   waitDetail: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   // DSH and Linear put the way out next to the failure: the line, then Retry at its end, on its first line.
   failure: css.class({ display: 'flex', alignItems: 'baseline', gap: 1.5, phone: { flexDirection: 'column', alignItems: 'stretch' } }),
@@ -292,6 +302,7 @@ const styles = {
     phone: { height: '44px', fontSize: 'field' },
   }),
   answer: css.class(answerSeat),
+  waitAnswer: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
   declaredActions: css.class(declaredRow),
   declaredAnswer: css.class(declaredSeat),
   // Who asked, with the agent's mark: the sidebar group and the tab dot already say it waits on the person.
@@ -530,7 +541,7 @@ export const RunControl = RunControlDef.make({
         .attr('id', id(buttonId))
         .disabled(facts.answering)
         .attr('aria-busy', facts.answering ? 'true' : undefined)
-        .class(`${buttonClasses.secondarySm} ${styles.answer}`)
+        .class(classes(buttonClasses.secondarySm, styles.waitAnswer))
         .on('click', message)
         .children(label)
     const waiting =
@@ -552,7 +563,7 @@ export const RunControl = RunControlDef.make({
                     .class(styles.waitActions)
                     .children(
                       ...(reason.retryNow === null ? [] : [waitButton('Retry now', 'run-retry-now', RunControlMessage.ClickedRetryNow())]),
-                      waitButton('Stop', 'run-stop', RunControlMessage.ClickedStop()),
+                      waitButton('Stop turn', 'run-stop', RunControlMessage.ClickedStop()),
                     ),
                 ),
                 ...[reason.detail, reason.hint]

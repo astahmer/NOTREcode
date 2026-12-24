@@ -112,7 +112,14 @@ describe('the queue in the composer stack', () => {
       s.click(header)
       // Folded, no row draws, so nothing mounts the drag.
       const again = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: false, paused: 'failed', pending: [], ...unsent })
-      again.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason: 'no network', continuesAt: null } }))
+      again.subscription(
+        key,
+        QueueMessage.Loaded({
+          messages: three,
+          paused: false,
+          held: { runId: 'run-1', reason: 'no network', limit: false, continuesAt: null, sendWaitsUntil: null },
+        }),
+      )
       again.expect(header).toHaveAttribute('aria-expanded', 'false')
       again.subscription(key, QueueMessage.Loaded({ messages: [queued('q9', 'new')], paused: false, held: null }))
       again.expect(header).toHaveAttribute('aria-expanded', 'false')
@@ -241,35 +248,40 @@ describe('the queue in the composer stack', () => {
   // QA 2026-12-12 #8, owner 2026-12-15, lead 2026-12-24: a queue that waits says so and why, with the one step that sends it.
   it.effect('behind a stopped or failed turn the row says On hold and why, and Send now sends the top message, folded or open', () =>
     Effect.gen(function* () {
-      const reason = 'Claude reached its limit; it resets at 14:00'
+      const reason = 'the model refused the request'
       const header = Locator.attr('data-part', 'queue-header')
       const state = Locator.attr('data-part', 'queue-state')
       const why = Locator.attr('data-part', 'queue-paused')
       const send = Locator.attr('data-queue-action', 'send-paused')
-      const held = (paused: 'stopped' | 'failed', busy = false) =>
+      const held = (paused: 'stopped' | 'failed', busy = false, limit = false) =>
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy, paused, pending: [], ...unsent })
           s.subscription(
             Subscription.keyOf('queue', ['t1', 'v1']),
-            QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason, continuesAt: null } }),
+            QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason, limit, continuesAt: null, sendWaitsUntil: null } }),
           ).expectMount(DragQueued({}))
 
           return s
         })
       const failed = yield* held('failed')
-      failed.expect(why).toHaveText(`Queue paused after the turn failed: ${reason}`)
+      failed.expect(why).toHaveText(`Send to go on. The turn failed: ${reason}`)
       failed.expect(send).toHaveCount(1)
       failed.click(send).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
       failed.click(header).expect(why).toBeAbsent()
-      failed.expect(header).toHaveText(`Queue3 queuedOn holdthe turn failed: ${reason}`)
-      failed.expect(Locator.attr('data-part', 'queue-hold')).toHaveAttribute('data-tip', `Queue paused after the turn failed: ${reason}`)
+      failed.expect(header).toHaveText(`Queue3 queuedOn holdthe turn failed · send to go on`)
+      failed.expect(Locator.attr('data-part', 'queue-hold')).toHaveAttribute('data-tip', `Send to go on. The turn failed: ${reason}`)
       failed.expect(state).toHaveAttribute('data-needs', '')
       failed.click(send).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'RunNext' } }))
       opened()
+      // A limit says so, with what gets past it; the failed turn's own line has the provider's words.
+      const limited = yield* held('failed', false, true)
+      limited.expect(why).toHaveText('The turn reached a limit, and nothing goes on by itself. Switch the account, or send to try again.')
+      limited.click(header).expect(header).toHaveText('Queue3 queuedOn holdlimit reached · switch account')
+      opened()
       // A person's Stop is its own reason.
       const stopped = yield* held('stopped')
-      stopped.expect(why).toHaveText('Queue paused after Stop')
-      stopped.click(header).expect(header).toHaveText('Queue3 queuedOn holdyou stopped the turn')
+      stopped.expect(why).toHaveText('You stopped the turn. Send to go on.')
+      stopped.click(header).expect(header).toHaveText('Queue3 queuedOn holdyou stopped it · send to go on')
       opened()
       // A running turn, or a turn that ended on its own, keeps the queue moving.
       const running = yield* held('failed', true)
@@ -286,17 +298,17 @@ describe('the queue in the composer stack', () => {
       const header = Locator.attr('data-part', 'queue-header')
       const why = Locator.attr('data-part', 'queue-paused')
       const now = WallClock.currentTimeMillis()
-      const at = (continuesAt: number) =>
+      const at = (continuesAt: number, sendWaitsUntil: number | null = null) =>
         Effect.gen(function* () {
           const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
-          const held = { runId: 'quota-resume-1-run', reason: 'the usage limit is reached', continuesAt }
+          const held = { runId: 'quota-resume-1-run', reason: 'the usage limit is reached', limit: true, continuesAt, sendWaitsUntil }
           s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held })).expectMount(DragQueued({}))
 
           return s
         })
       const clock = (time: number) => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       const today = yield* at(now)
-      today.expect(why).toHaveText(`Waiting for the usage limit, continues at ${clock(now)}`)
+      today.expect(why).toHaveText(`Goes on by itself at ${clock(now)}, when the usage limit refills.`)
       today.expect(Locator.attr('data-queue-action', 'pause')).toBeAbsent()
       today.click(Locator.attr('data-queue-action', 'send-paused')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'SendNow' } }))
       today
@@ -304,10 +316,20 @@ describe('the queue in the composer stack', () => {
         .expect(header)
         .toHaveText(`Queue3 queuedOn holduntil ${clock(now)} · usage limit`)
       opened()
+      const waits = Locator.attr('data-part', 'queue-send-waits')
+      today.expect(waits).toBeAbsent()
+      // Lead 2026-12-24: with no account that has room, Send now waits for the refill too, and the row says so, folded or open.
+      const spent = yield* at(now, now)
+      spent.expect(waits).toHaveText(`Send now also waits until ${clock(now)}`)
+      spent
+        .click(header)
+        .expect(waits)
+        .toHaveText(`Send now also waits until ${clock(now)}`)
+      opened()
       const later = now + 3 * 24 * 60 * 60 * 1_000
       const day = new Date(later).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
       const week = yield* at(later)
-      week.expect(why).toHaveText(`Waiting for the usage limit, continues at ${day}, ${clock(later)}`)
+      week.expect(why).toHaveText(`Goes on by itself at ${day}, ${clock(later)}, when the usage limit refills.`)
     }),
   )
 
