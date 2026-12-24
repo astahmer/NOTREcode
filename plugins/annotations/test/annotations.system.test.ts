@@ -513,12 +513,12 @@ describe('web: annotations', () => {
       240_000,
     )
 
-    // Owner 2026-12-24: annotating a long selection was refused, in the words of the Schema.
+    // Owner 2026-12-24, 14:41: annotating a long selection was refused, in the words of the Schema.
     it.effect(
-      'a selection longer than the window and than 4,000 characters is annotated whole, from controls that stay on the screen',
+      'selections of 4,001 and of 20,000 characters are annotated whole, from controls that stay on the screen',
       () =>
         Effect.gen(function* () {
-          const paragraphs = Array.from({ length: 60 }, (_, index) => `Step ${String(index + 1)} of the plan. ${'It says what to do and why. '.repeat(5)}`)
+          const paragraphs = Array.from({ length: 170 }, (_, index) => `Step ${String(index + 1)} of the plan. ${'It says what to do and why. '.repeat(5)}`)
           const long = { text: [paragraphs.join('\n\n')] }
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([long, turns[1], long, turns[1]]), { artifacts })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
@@ -535,45 +535,40 @@ describe('web: annotations', () => {
               )
             yield* fill(page, '#message-draft', `What is the plan (${viewport.name})?`)
             yield* press(page, '#message-draft', 'Enter')
-            yield* seeText(page, '#messages [data-turn="agent"][data-message-id]', 'Step 60 of the plan')
+            yield* seeText(page, '#messages [data-turn="agent"][data-message-id]', 'Step 170 of the plan')
             yield* Effect.promise(() => page.locator('#thread-working').waitFor({ state: 'detached', timeout: 30_000 }))
             yield* Effect.promise(() => page.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
-            const length = yield* Effect.promise(() =>
-              page.evaluate(() => {
-                const steps = [...document.querySelectorAll('#messages [data-turn="agent"][data-message-id] p')].filter(each =>
-                  each.textContent?.startsWith('Step '),
-                )
-                const first = steps[0]
-                const last = steps.at(-1)
-                if (first === undefined || last === undefined) return 0
-                steps[30]?.scrollIntoView({ block: 'center' })
-                const range = document.createRange()
-                range.setStart(first, 0)
-                range.setEnd(last, last.childNodes.length)
-                window.getSelection()?.removeAllRanges()
-                window.getSelection()?.addRange(range)
-                return window.getSelection()?.toString().trim().length ?? 0
-              }),
-            )
-            assert.isAbove(length, 4_000)
-            yield* seeVisible(page, '[data-annotations="annotate"]', 30_000)
-            assert.isTrue(yield* insideWindow('[data-annotations="annotate"]'), 'Annotate is on the screen')
-            yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
-            yield* fill(page, '[data-annotations="comment-field"]', 'Split this into two plans')
-            assert.isTrue(yield* insideWindow('[data-annotations="comment"]'), 'the comment box is on the screen')
-            yield* shoot('11-long-comment')
-            yield* press(page, '[data-annotations="comment-field"]', 'Enter')
-            yield* seeText(page, '[data-annotations="open"]', '1 annotation')
+            const passages: Array<string> = []
+            // Two passages that do not touch: the long one from the first step, the short one from step 140.
+            for (const { from, size, comment } of [
+              { from: 0, size: 20_000, comment: 'Split this into two plans' },
+              { from: 139, size: 4_001, comment: 'then same for these' },
+            ]) {
+              const passage = yield* Effect.promise(() => page.evaluate(selectExactly, { from, size }))
+              assert.strictEqual(passage.length, size, 'the selection is as long as the test says')
+              yield* seeVisible(page, '[data-annotations="annotate"]', 30_000)
+              assert.isTrue(yield* insideWindow('[data-annotations="annotate"]'), 'Annotate is on the screen')
+              yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
+              yield* fill(page, '[data-annotations="comment-field"]', comment)
+              assert.isTrue(yield* insideWindow('[data-annotations="comment"]'), 'the comment box is on the screen')
+              if (size === 20_000) yield* shoot('11-long-comment')
+              yield* press(page, '[data-annotations="comment-field"]', 'Enter')
+              passages.push(passage)
+              yield* seeText(page, '[data-annotations="open"]', passages.length === 1 ? '1 annotation' : '2 annotations')
+              yield* Effect.promise(() => page.locator('[data-annotations="comment"]').waitFor({ state: 'detached', timeout: 10_000 }))
+            }
             yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote')))
             yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
             yield* seeText(page, '[data-annotations="popover"]', 'Split this into two plans')
+            yield* seeText(page, '[data-annotations="popover"]', 'then same for these')
             yield* shoot('12-long-list')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
-            yield* fill(page, '#message-draft', 'See my note')
+            yield* fill(page, '#message-draft', 'See my notes')
             yield* press(page, '#message-draft', 'Enter')
-            yield* seeText(page, '#messages [data-part="message-quote"]', 'Split this into two plans')
-            const quoted = yield* Effect.promise(() => page.locator('#messages [data-part="message-quote-text"]').first().textContent())
-            assert.include(quoted ?? '', 'Step 60 of the plan', 'the sent message holds the passage to its end')
+            yield* seeText(page, '#messages', 'then same for these')
+            const quoted = yield* Effect.promise(() => page.locator('#messages [data-part="message-quote-text"]').allTextContents())
+            const words = (text: string) => text.replaceAll(/\s+/gu, ' ').trim()
+            assert.deepStrictEqual(quoted.map(words), passages.map(words), 'the sent message holds both passages from first to last character')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
@@ -583,3 +578,31 @@ describe('web: annotations', () => {
     )
   })
 })
+
+/** In the page: selects exactly `size` characters of the last answer, from the start of its paragraph `from`; answers the text. */
+const selectExactly = ({ from, size }: { readonly from: number; readonly size: number }): string => {
+  const steps = [...document.querySelectorAll('#messages [data-turn="agent"][data-message-id] p')].filter(each => each.textContent?.startsWith('Step '))
+  const selection = window.getSelection()
+  if (selection === null) return ''
+  // A few characters into the first word at most: a length that falls on a paragraph's end moves by one.
+  for (const start of [0, 1, 2, 3]) {
+    let last = ''
+    for (const step of steps.slice(from)) {
+      const [head, text] = [steps[from]?.firstChild, step.firstChild]
+      if (!(head instanceof Text) || !(text instanceof Text)) return ''
+      const read = (end: number) => {
+        selection.setBaseAndExtent(head, start, text, end)
+        return selection.toString()
+      }
+      last = read(text.data.trimEnd().length)
+      if (last.length < size) continue
+      last = read(text.data.trimEnd().length - (last.length - size))
+      if (last.length === size && last.trim() === last) {
+        step.scrollIntoView({ block: 'center' })
+        return last
+      }
+      break
+    }
+  }
+  return ''
+}

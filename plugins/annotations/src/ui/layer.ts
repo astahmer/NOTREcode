@@ -85,7 +85,7 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
         }).pipe(
           Effect.match({
             onSuccess: () => LayerMessage.Answered(),
-            onFailure: error => LayerMessage.Failed({ message: `${describeError(error)}. Try again.` }),
+            onFailure: error => LayerMessage.Failed({ message: describeError(error) }),
           }),
         )
     }),
