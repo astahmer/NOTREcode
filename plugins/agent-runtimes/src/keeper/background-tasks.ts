@@ -3,7 +3,7 @@ import { Option, Schema } from 'effect'
 /**
  * The background tasks a warm Claude Code session runs (`task_started` minus `task_notification`), and how many of them
  * are a pure poll: a shell loop that only waits (`landq wait`, an `until …; do sleep …; done`). A session whose every task
- * is a poll holds its CLI for nothing but a wake-up, so `ClaudeSessions.makeRoom` stops it before an idle one.
+ * is a poll holds its CLI for nothing but a wake-up, so `ClaudeSessions.makeRoom` may stop it, after every idle one.
  */
 
 const ToolUse = Schema.Struct({

@@ -51,7 +51,7 @@
 // A message containing ASKS sends a `can_use_tool` request before its result, as claude does for a command its own parser
 // cannot analyse, and prints nothing more until the `control_response` naming that request arrives. A message containing
 // WAKE-ASK does so in the CLI's own turn, once its background task (BACKGROUND) reported, and reads no message until that
-// turn ended. A message containing QUESTIONS
+// turn ended; WAKE-QUESTION asks a question there instead. A message containing QUESTIONS
 // asks the person a question the same way (`AskUserQuestion` on the permission channel). A message containing EXITS ends
 // the process with code 0 in the middle of its turn, unless this process resumed a session.
 //
@@ -126,6 +126,21 @@ const permission = (uuid, tool_name = 'Bash', input = { command: 'echo ${(u)HOME
     })
   })
 
+const question = uuid =>
+  permission(uuid, 'AskUserQuestion', {
+    questions: [
+      {
+        question: 'Which one?',
+        header: 'Pick',
+        options: [
+          { label: 'A', description: 'a' },
+          { label: 'B', description: 'b' },
+        ],
+        multiSelect: false,
+      },
+    ],
+  })
+
 const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: session })
 
 /** The process-wide ledger a `FAKE_WARM_LEDGER` result carries: each turn adds one prompt of 10 uncached, 90 read, 4 written. */
@@ -177,20 +192,7 @@ const next = async () => {
     const behavior = await permission(line.uuid)
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `permission: ${behavior}` }] } })
   }
-  if (text.includes('QUESTIONS'))
-    await permission(line.uuid, 'AskUserQuestion', {
-      questions: [
-        {
-          question: 'Which one?',
-          header: 'Pick',
-          options: [
-            { label: 'A', description: 'a' },
-            { label: 'B', description: 'b' },
-          ],
-          multiSelect: false,
-        },
-      ],
-    })
+  if (text.includes('QUESTIONS')) await question(line.uuid)
   // Once its lines are out: a pipe keeps what `process.exit` would drop.
   if (text.includes('EXITS') && resumed < 0) return process.stdout.write('', () => process.exit(0))
   await Promise.race([opened(), new Promise(resolve => (turn.move = text.includes('WRITES') ? undefined : resolve))])
@@ -227,7 +229,11 @@ const next = async () => {
     })
   lifecycle(line.uuid, 'completed')
   running = null
-  for (const task of tasks) void reportLater(task, { asks: text.includes('WAKE-ASK'), calls: text.includes('CALLS') })
+  for (const task of tasks)
+    void reportLater(task, {
+      asks: text.includes('WAKE-ASK') ? permission : text.includes('WAKE-QUESTION') ? question : undefined,
+      calls: text.includes('CALLS'),
+    })
   if (subagent) void subagentSaysLater()
   void next()
 }
@@ -252,10 +258,10 @@ const reportLater = async (task, { asks, calls }) => {
   await gated(process.env.FAKE_WARM_REPORT_GATE)
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   await gated(process.env.FAKE_WARM_WORK_GATE)
-  const holds = asks || calls
+  const holds = asks !== undefined || calls
   if (holds) ownAsk = true
-  if (asks) {
-    const behavior = await permission(task)
+  if (asks !== undefined) {
+    const behavior = await asks(task)
     write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `wake permission: ${behavior}` }] } })
   }
   if (calls) {

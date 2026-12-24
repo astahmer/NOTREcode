@@ -256,7 +256,7 @@ const program = Effect.gen(function* () {
   /**
    * The background tasks of a warm session's CLI still running (`task_started` minus `task_notification`): an idle reap
    * waits for them, so a subagent outlives the turn that launched it. The record carries their summary, so a server
-   * making room stops a session held only by polls first (`ClaudeSessions.makeRoom`).
+   * making room stops a session held only by polls last (`ClaudeSessions.makeRoom`).
    */
   const background = makeBackgroundTasks()
   const pin = yield* SubscriptionRef.make(background.summary())
