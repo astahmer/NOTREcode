@@ -1,7 +1,7 @@
 import { Clock, Cron, Duration, Effect, Option, Result, Schema, Stream } from 'effect'
 import type { MissedPolicy, SourceEvent } from '../contracts.ts'
 import { Durations } from '../duration.ts'
-import { triggerSource } from '../source.ts'
+import { SourceEnd, triggerSource } from '../source.ts'
 import { TimeSchedule } from '../time-schedule.ts'
 
 const { lastOf, parseCron } = TimeSchedule
@@ -34,7 +34,7 @@ const schedule = (options: {
 }) =>
   Stream.paginate(Option.some(options.first), (current: Option.Option<number>) =>
     Option.match(current, {
-      onNone: () => Effect.never,
+      onNone: () => Effect.succeed([[SourceEnd.event('its time has passed')], Option.none<Option.Option<number>>()] as const),
       onSome: initial =>
         Effect.gen(function* () {
           yield* sleepUntil(initial)
@@ -95,8 +95,7 @@ export const timerSource = triggerSource({
         onMissed,
       })
     }
-    // A one-shot timer that already fired stays quiet.
-    if (last !== undefined) return Stream.never
+    if (last !== undefined) return Stream.succeed(SourceEnd.event('its time has passed'))
     const due =
       config.at !== undefined ? (Durations.parseInstant(config.at) ?? context.createdAt) : context.createdAt + (Durations.parse(config.after ?? '') ?? 0)
     const summary = config.at !== undefined ? `it is ${new Date(due).toISOString()}` : `${Durations.describe(due - context.createdAt)} elapsed`

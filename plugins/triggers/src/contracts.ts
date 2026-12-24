@@ -72,13 +72,14 @@ export type StepsAction = typeof StepsAction.Type
 export const TriggerAction = Schema.Union([WakeAction, StartRunAction, InvokeAction, SignalAction, StepsAction])
 export type TriggerAction = typeof TriggerAction.Type
 
-/** The thread a fire acts in: a Wake's thread, the first Wake step of a `Steps`, else none. */
-export const wakeThreadOf = (action: TriggerAction): string | null => {
-  if (action._tag === 'Wake') return action.threadId
-  if (action._tag !== 'Steps') return null
-  const wake = action.steps.find(step => step._tag === 'Wake')
-  return wake !== undefined && wake._tag === 'Wake' ? wake.threadId : null
+/** The wake a fire runs: the action itself, or the first Wake step of a `Steps`. */
+export const wakeOf = (action: TriggerAction): Extract<StepAction, { readonly _tag: 'Wake' }> | undefined => {
+  if (action._tag === 'Wake') return action
+  return action._tag === 'Steps' ? action.steps.find(step => step._tag === 'Wake') : undefined
 }
+
+/** The thread a fire acts in: a Wake's thread, the first Wake step of a `Steps`, else none. */
+export const wakeThreadOf = (action: TriggerAction): string | null => wakeOf(action)?.threadId ?? null
 
 export const RateLimit = Schema.Struct({
   max: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })),
@@ -164,11 +165,13 @@ export const SourceEvent = Schema.Struct({
   cursor: Schema.optionalKey(Schema.Json),
   /** Only moves the cursor (a first observation, a skipped past); never fires. */
   checkpoint: Schema.optionalKey(Schema.Boolean),
+  /** What the source watches is finished or gone, so nothing can come any more: `summary` says why, and the trigger ends. */
+  ended: Schema.optionalKey(Schema.Boolean),
 })
 export type SourceEvent = typeof SourceEvent.Type
 
-/** `firing`: the action is running (it holds the dedup key until it settles). `skipped`: a guard on `triggers.admit` refused the fire (a budget). */
-const fireOutcomes = ['firing', 'fired', 'failed', 'deduped', 'rateLimited', 'loop', 'rejected', 'dryRun', 'skipped'] as const
+/** `firing`: the action is running (it holds the dedup key until it settles). `skipped`: a guard on `triggers.admit` refused the fire (a budget). `ended`: nothing can fire it any more, so it switched itself off. */
+const fireOutcomes = ['firing', 'fired', 'failed', 'deduped', 'rateLimited', 'loop', 'rejected', 'dryRun', 'skipped', 'ended'] as const
 export const FireOutcome = Schema.Literals(fireOutcomes)
 export type FireOutcome = typeof FireOutcome.Type
 
@@ -315,7 +318,7 @@ export const triggersHistory = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it) or dryRun. `threadId` keeps the fires of the triggers that wake that thread.',
+    'Fires, newest first, with the event, the outcome and why: fired, failed, deduped, rateLimited, loop, rejected (webhook signature), skipped (a guard such as a budget refused it), ended (nothing can fire it any more) or dryRun. `threadId` keeps the fires of the triggers that wake that thread.',
   input: Schema.Struct({
     id: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String.annotate({ description: 'Keep the fires of the triggers that wake this thread.' })),
@@ -348,6 +351,8 @@ export const triggersSource = defineOperation({
     cursor: Schema.NullOr(Schema.Json),
     createdAt: Schema.Number,
     onMissed: Schema.optionalKey(MissedPolicy),
+    once: Schema.optionalKey(Schema.Boolean),
+    quietMillis: Schema.optionalKey(Schema.Number),
   }),
   output: SourceEvent,
   error: Schema.Union([SourceFailed, InvalidTrigger]),

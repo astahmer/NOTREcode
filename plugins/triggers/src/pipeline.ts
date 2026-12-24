@@ -1,7 +1,7 @@
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsKinds, runsSignal, runsStart } from '@notrecode/runs'
-import { threadsCreate } from '@notrecode/threads/contracts'
+import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
 import {
   type Fire,
@@ -11,6 +11,7 @@ import {
   type TriggerAction,
   triggersAdmit,
   triggersCheck,
+  wakeOf,
   wakeThreadOf,
   type Writable,
 } from './contracts.ts'
@@ -148,6 +149,8 @@ export interface Pipeline {
     readonly event: SourceEvent
     readonly mode: FireMode
   }) => Effect.Effect<Option.Option<Fire>, never, Kernel>
+  /** Switches off a trigger nothing can fire any more, and tells the thread it never woke. `event.summary` says why. */
+  readonly end: (trigger: Trigger, event: SourceEvent) => Effect.Effect<void, never, Kernel>
 }
 
 /**
@@ -160,6 +163,7 @@ export const makePipeline = (options: {
   readonly disabled: (trigger: Trigger) => Effect.Effect<void>
   readonly scope: Scope.Scope
   readonly maxDepth: number
+  readonly quietMillis: number
 }): Pipeline => {
   const store = options.store
 
@@ -459,5 +463,76 @@ export const makePipeline = (options: {
       ),
     )
 
-  return { handle }
+  /**
+   * Tells the thread its wake is over. It waits for this one, so a turn starts as the wake itself would have started it; a
+   * wait older than the quiet limit, or one a guard refuses, leaves a note instead: no turn starts for a thread long gone.
+   * An archived thread is read-only and gets neither: the answer is what `triggers.history` says about it instead.
+   */
+  const tell = (trigger: Trigger, event: SourceEvent, at: number) =>
+    Effect.gen(function* () {
+      const wake = wakeOf(trigger.action)
+      if (wake === undefined) return ''
+      const kernel = yield* Kernel
+      if ((yield* kernel.invoke(threadsGet, { thread: wake.threadId })).archivedAt !== null)
+        return `. Its thread is archived, so it was not told: restore the thread (notre threads unarchive ${wake.threadId}), then arm a new wake there`
+      const text = `Wake "${trigger.name}" ended: ${event.summary}. Nothing will wake this thread for it any more; arm a new one if you still need it.`
+      const note = kernel.invoke(messagesSend, {
+        thread: wake.threadId,
+        parts: [{ _tag: 'Text', text }],
+        once: `trigger-ended:${trigger.id}:${trigger.createdAt}`,
+      })
+      if (at - trigger.createdAt >= options.quietMillis) return yield* Effect.as(note, '')
+      yield* kernel.invoke(triggersAdmit, { triggerId: trigger.id, action: 'Wake', threadId: wake.threadId })
+      const { context: _fresh, ...here } = wake
+      const context = { event: { summary: text }, trigger: { id: trigger.id, name: trigger.name }, fire: { id: `ended:${trigger.id}`, at } } satisfies Json
+      yield* actStep(trigger, { ...here, message: '{{event.summary}}' }, context, () => Effect.void).pipe(Effect.catch(() => note))
+
+      return ''
+    })
+
+  const end: Pipeline['end'] = (known, event) =>
+    Effect.gen(function* () {
+      const stored = Option.getOrUndefined(yield* store.get(known.id))
+      // Its one event went through and switched it off, or a person edited it meanwhile: that version has its own source.
+      if (stored === undefined || !stored.trigger.enabled || stored.trigger.updatedAt !== known.updatedAt) return
+      const trigger = stored.trigger
+      const at = yield* Clock.currentTimeMillis
+      const id = WallClock.randomId()
+      const thread = wakeThreadOf(trigger.action)
+      const invocation: Invocation = {
+        participant: triggerParticipant(trigger),
+        scope: thread === null ? {} : { thread },
+        correlationId: `trigger:${trigger.id}:${id}`,
+      }
+      // Told before it is switched off: a crash in between says it twice, never not at all.
+      const untold =
+        trigger.fires === 0
+          ? yield* tell(trigger, event, at).pipe(
+              withInvocation(invocation),
+              Effect.catchCause(cause =>
+                Effect.as(Effect.logWarning(`trigger ${trigger.id} ended, and its thread could not be told; triggers.history says why it ended`, cause), ''),
+              ),
+            )
+          : ''
+      yield* options.disabled(trigger)
+      const fire: Fire = {
+        id,
+        triggerId: trigger.id,
+        triggerName: trigger.name,
+        at,
+        outcome: 'ended',
+        reason: `${event.summary}${untold}`,
+        dedupKey: null,
+        event,
+        result: null,
+        depth: 0,
+      }
+      yield* store.settle(fire)
+      yield* options.publish(fire)
+    }).pipe(
+      Effect.withSpan('trigger end', { attributes: { triggerId: known.id, source: known.source.type } }),
+      Effect.catchCause(cause => Effect.logWarning(`trigger ${known.id} could not be ended; switch it off with triggers.disable`, cause)),
+    )
+
+  return { handle, end }
 }

@@ -49,7 +49,7 @@ import { triggerExposures } from './exposures.ts'
 import { triggerActivity } from './activity.ts'
 import { catalogEntries as catalogRows } from './exposures.ts'
 import { defaultMaxDepth, makePipeline } from './pipeline.ts'
-import { triggerSource } from './source.ts'
+import { SourceEnd, triggerSource } from './source.ts'
 import { commandSources } from './sources/commands.ts'
 import { eventSource, pluginSource, processSource, runSource, threadSource } from './sources/kernel.ts'
 import { guardSource } from './sources/guard.ts'
@@ -83,6 +83,8 @@ export interface TriggersOptions {
   readonly restartDelay?: Duration.Input
   /** How far apart a source's saved positions are while it reports nothing to fire. A fire saves its own at once. Default 5 seconds. */
   readonly checkpointInterval?: Duration.Input
+  /** How long a one-time wait may see nothing move, or fail to look, before it ends itself. Default a day. */
+  readonly quietLimit?: Duration.Input
   /** Resolves `secret:ALIAS` for webhook signatures, server-side. The runtime built-in passes its `Secrets` service. */
   readonly resolveSecret?: (ref: string) => Effect.Effect<string, string>
   /**
@@ -172,6 +174,7 @@ const webhookStatus = {
   rejected: 200,
   dryRun: 200,
   skipped: 200,
+  ended: 200,
 } satisfies Readonly<Record<FireOutcome, number>>
 
 /**
@@ -239,6 +242,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       }
 
       const notify = Effect.asVoid(PubSub.publish(changes, undefined))
+      const quietMillis = Duration.toMillis(Duration.fromInputUnsafe(options.quietLimit ?? SourceEnd.quietDefault))
       const pipeline = makePipeline({
         store,
         publish: fire => Effect.asVoid(PubSub.publish(fires, fire)),
@@ -250,6 +254,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           ),
         scope,
         maxDepth,
+        quietMillis,
       })
 
       const load = (id: string) => Effect.flatMap(store.get(id), Option.match({ onNone: () => Effect.fail(notFound(id)), onSome: Effect.succeed }))
@@ -651,6 +656,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           while (true) {
             yield* untilServing
             const through = yield* Effect.gen(function* () {
+              if (event.ended === true) {
+                yield* pipeline.end(trigger, event)
+
+                return true
+              }
               const fire = yield* pipeline.handle({ trigger, event, mode: 'live' })
               if (trigger.once && Option.exists(fire, ({ outcome }) => outcome === 'failed' || outcome === 'skipped')) return false
               yield* passed
@@ -715,6 +725,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
                 cursor: stored.cursor,
                 createdAt: trigger.createdAt,
                 onMissed: trigger.onMissed,
+                once: trigger.once,
+                quietMillis,
               })
               .pipe(
                 Stream.runForEach(event =>

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runsGet, runsStart, runsWatch } from '@notrecode/runs'
 import { threadsCreate } from '@notrecode/threads/contracts'
-import { Clock, Effect, Option, Queue, Ref, Schedule, type Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import {
   hmacHex,
   macLayer,
@@ -153,12 +153,14 @@ describe('triggers', () => {
       yield* Ref.set(status, { state: 'OPEN', checks: 3 })
       const events = yield* sourceEvents(kernel, 'poll', { operation: 'fixture.status', every: '10 millis', select: 'state' })
       const baseline = yield* events.next
-      assert.deepStrictEqual([baseline.checkpoint, baseline.cursor], [true, { last: 'OPEN' }])
+      // The bookmark also says since when the value is the same, so a restart does not count the quiet time from zero.
+      const seen = Schema.decodeUnknownSync(Schema.Struct({ last: Schema.String, at: Schema.Number }))
+      assert.deepStrictEqual([baseline.checkpoint, seen(baseline.cursor).last], [true, 'OPEN'])
       // A change outside the selected field is not a change.
       yield* Ref.set(status, { state: 'OPEN', checks: 4 })
       yield* Ref.set(status, { state: 'MERGED', checks: 4 })
       const changed = yield* events.next
-      assert.deepStrictEqual([changed.checkpoint, changed.data, changed.cursor], [undefined, { value: 'MERGED', previous: 'OPEN' }, { last: 'MERGED' }])
+      assert.deepStrictEqual([changed.checkpoint, changed.data, seen(changed.cursor).last], [undefined, { value: 'MERGED', previous: 'OPEN' }, 'MERGED'])
       assert.match(changed.key ?? '', /^poll:[\da-f]{8}$/)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

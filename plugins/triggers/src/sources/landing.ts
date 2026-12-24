@@ -1,9 +1,9 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
-import { Duration, Effect, Exit, Option, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { InvalidTrigger, type SourceEvent, SourceFailed, type TriggerSource } from '../contracts.ts'
 import { Durations } from '../duration.ts'
-import { triggerSource } from '../source.ts'
+import { SourceEnd, triggerSource } from '../source.ts'
 
 const Config = Schema.Struct({
   bookmark: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
@@ -29,7 +29,12 @@ interface Poll {
   /** Every bookmark's verdict count when this trigger last looked; undefined until its first read. */
   readonly seen: number | undefined
   readonly first: boolean
+  /** Since when the queue has not held the bookmark, as this start saw it. */
+  readonly goneAt: number | undefined
 }
+
+/** How long a bookmark may be missing from the queue before nothing will settle it: a requeue leaves a gap of moments. */
+const goneAfter = 600_000
 
 const latestPage = 20
 const latestTtl = Duration.seconds(15)
@@ -51,6 +56,26 @@ const latest = Effect.gen(function* () {
   return yield* read
 })
 
+const queueReads = processState({
+  key: '@notrecode/triggers/sources/landing#queueReads',
+  make: () => new WeakMap<object, Effect.Effect<Effect.Success<ReturnType<typeof decodeQueue>>, unknown, Kernel>>(),
+})
+
+/** The queue's lines, one read per kernel every 15 seconds, as `latest` reads the ledger. */
+const queueNow = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const known = queueReads.get(kernel)
+  if (known !== undefined) return yield* known
+  const read = yield* Effect.cachedWithTTL(Effect.flatMap(kernel.invokeEncoded('landing.queue', {}), decodeQueue), exit =>
+    Exit.isSuccess(exit) ? latestTtl : Duration.zero,
+  )
+  queueReads.set(kernel, read)
+  return yield* read
+})
+
+const holds = (input: { readonly queue: Effect.Success<ReturnType<typeof decodeQueue>>; readonly bookmark: string }) =>
+  input.queue.some(entry => entry.bookmark === input.bookmark && !closed.has(entry.status))
+
 /** Whether the verdicts settled since `seen` (every bookmark's count) may name `bookmark`; unknown when more settled than one page shows. */
 const mayName = (input: { readonly page: History; readonly seen: number | undefined; readonly bookmark: string }) => {
   if (input.seen === undefined) return true
@@ -66,7 +91,7 @@ export const armLanding = (source: TriggerSource) =>
     const config = yield* Schema.decodeUnknownEffect(Config)(source.config)
     const baseline = yield* history({ bookmark: config.bookmark, limit: 1 })
     const queue = yield* Kernel.use(kernel => kernel.invokeEncoded('landing.queue', {}).pipe(Effect.flatMap(decodeQueue)))
-    const queued = queue.some(entry => entry.bookmark === config.bookmark && !closed.has(entry.status))
+    const queued = holds({ queue, bookmark: config.bookmark })
     const newest = baseline.rows[0]
     // A wake armed after its bookmark already settled would wait for a verdict that never comes: it takes that one instead.
     const settled = !queued && newest !== undefined && final.has(newest.verdict)
@@ -86,13 +111,32 @@ export const landingSource = triggerSource({
     const interval = Duration.millis(Durations.parse(config.every ?? '30s') ?? 30_000)
     const after = typeof context.cursor === 'number' ? context.cursor : config.after
     const failed = () => new SourceFailed({ type: 'landing', message: 'Cannot read landing.history.', hint })
-    const start: Poll = { after, seen: undefined, first: true }
+    const start: Poll = { after, seen: undefined, first: true, goneAt: undefined }
+    // Read only once the wake is old enough to end; a queue that cannot be read says nothing about the bookmark.
+    const goneSince = (known: number | undefined) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        if (SourceEnd.mayBeAhead({ createdAt: context.createdAt, now })) return undefined
+        const queue = yield* Effect.option(queueNow)
+        if (Option.isNone(queue) || holds({ queue: queue.value, bookmark: config.bookmark })) return undefined
+
+        return known ?? now
+      })
+    const nothingNew = (state: Poll, next: Pick<Poll, 'after' | 'seen'>) =>
+      Effect.gen(function* () {
+        const goneAt = yield* goneSince(state.goneAt)
+        const now = yield* Clock.currentTimeMillis
+        if (goneAt !== undefined && now - goneAt >= goneAfter)
+          return [[SourceEnd.event(`${config.bookmark} is no longer in the landing queue, so no verdict is coming`)], Option.none<Poll>()] as const
+
+        return [[], Option.some<Poll>({ ...next, first: false, goneAt })] as const
+      })
     return Stream.paginate(start, (state): Effect.Effect<readonly [ReadonlyArray<SourceEvent>, Option.Option<Poll>], SourceFailed, Kernel> =>
       Effect.gen(function* () {
         if (!state.first) yield* Effect.sleep(interval)
         const everyone = yield* latest.pipe(Effect.mapError(failed))
         if (!mayName({ page: everyone, seen: state.seen, bookmark: config.bookmark }))
-          return [[], Option.some({ after: state.after, seen: everyone.total, first: false })] as const
+          return yield* nothingNew(state, { after: state.after, seen: everyone.total })
         const page = yield* history({ bookmark: config.bookmark, limit: 200 }).pipe(Effect.mapError(failed))
         const events: Array<SourceEvent> = []
         for (const [index, row] of page.rows.entries()) {
@@ -107,8 +151,9 @@ export const landingSource = triggerSource({
             cursor,
           })
         }
+        if (events.length === 0) return yield* nothingNew(state, { after: page.total, seen: everyone.total })
 
-        return [events, Option.some({ after: page.total, seen: everyone.total, first: false })] as const
+        return [events, Option.some({ after: page.total, seen: everyone.total, first: false, goneAt: undefined })] as const
       }),
     )
   },

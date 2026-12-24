@@ -318,6 +318,60 @@ describe('wake', () => {
   )
 
   // Owner 2026-12-23: a subagent whose turn ended with a wake armed read as finished, and left the list.
+  it.effect(
+    'a landing wake whose bookmark left the queue with no verdict ends: its subagent is told once and waits no more',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-gone-' })
+        const fleet = { ledger: `${home}/ledger.tsv`, queue: `${home}/queue` }
+        const config = { plugins: { builtin: { 'integration-queue': { enabled: true, config: { paused: true, fleet } } } } }
+        yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
+        yield* fs.writeFileString(fleet.queue, 'abcdef123456 l-gone\n')
+        yield* fs.writeFileString(fleet.ledger, '')
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const root = yield* kernel.invoke(threadsCreate, { title: 'root' })
+            const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+            yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: root.id, kind: 'delegation' })
+            yield* kernel.invoke(messagesSend, { thread: child.id, parts: [{ _tag: 'Text', text: 'land it' }] })
+            yield* kernel.invoke(agentRun, { threadId: child.id, wait: true })
+            const state = Effect.map(kernel.invoke(threadsFacts, { threads: [child.id] }), facts => facts.facts[0]?.state)
+            yield* kernel.invoke(wakeMe, { threadId: child.id, on: 'landing', target: 'l-gone' })
+            const fires = yield* Queue.unbounded<Fire>()
+            yield* Effect.forkScoped(Stream.runForEach(kernel.stream(triggersRun, {}), fire => Queue.offer(fires, fire)))
+            const minutes = (count: number) => Effect.forEach(Array.from({ length: count * 2 }), () => TestClock.adjust('30 seconds'), { discard: true })
+
+            yield* minutes(75)
+            assert.strictEqual(yield* Queue.size(fires), 0, 'a queued bookmark is waited for, however long')
+            assert.strictEqual(yield* state, 'waiting')
+
+            yield* fs.writeFileString(fleet.queue, '')
+            yield* minutes(5)
+            assert.strictEqual(yield* Queue.size(fires), 0, 'a requeue leaves a gap')
+            yield* minutes(10)
+            const ended = yield* Queue.take(fires)
+            assert.deepInclude(ended, { outcome: 'ended', reason: 'l-gone is no longer in the landing queue, so no verdict is coming' })
+            const [stored] = yield* kernel.invoke(triggersList, {})
+            assert.deepInclude(stored, { enabled: false, fires: 0 })
+            const answer = yield* kernel.stream(messagesWatch, { thread: child.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.map(textOf),
+              Stream.filter(text => text.startsWith('awake: Wake "')),
+              Stream.runHead,
+            )
+            assert.include(Option.getOrThrow(answer), 'l-gone is no longer in the landing queue')
+            yield* minutes(10)
+            assert.strictEqual(yield* Queue.size(fires), 0, 'told once')
+            assert.notStrictEqual(yield* state, 'waiting')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    30_000,
+  )
+
   it.effect('a subagent with an armed wake waits on it until it is cancelled; a repeating timer and a root thread do not wait', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

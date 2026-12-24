@@ -1,9 +1,9 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunState, RunStates, runsGet, runsWatch } from '@notrecode/runs'
 import { type Message, messagesWatch, participantKinds } from '@notrecode/threads/contracts'
-import { Effect, Option, Record, Ref, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Record, Ref, Schedule, Schema, Stream } from 'effect'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
-import { triggerSource } from '../source.ts'
+import { SourceEnd, type SourceContext, triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
 
 const failed = (type: string, hint: string) => (error: { readonly _tag: string; readonly message?: string }) =>
@@ -46,6 +46,43 @@ const RunEventData = Schema.Struct({
   reason: Schema.NullOr(Schema.String),
   output: Schema.Json,
 })
+
+const overStates: ReadonlySet<string> = new Set(['completed', 'cancelled'])
+
+/** Whether a run can no longer reach a state: it ended, it is gone, or it failed so long ago that nothing drives it again. */
+const runIsOver = Effect.fn('triggers run over')(function* (input: { readonly runId: string; readonly context: SourceContext }) {
+  const kernel = yield* Kernel
+  const now = yield* Clock.currentTimeMillis
+  return yield* kernel.invoke(runsGet, { runId: input.runId }).pipe(
+    Effect.map(run => overStates.has(run.state) || (run.state === 'failed' && now - run.updatedAt >= input.context.quietMillis)),
+    Effect.catchTag('RunNotFound', () => Effect.succeed(!SourceEnd.mayBeAhead({ createdAt: input.context.createdAt, now }))),
+    Effect.orElseSucceed(() => false),
+  )
+})
+
+/**
+ * Ends the trigger once none of its runs can move: `runs.watch` waits for ever on a run that ended in a state nobody asked
+ * for, or whose record is gone. Seen on two looks a minute apart, so a run's own last event always comes first.
+ */
+const runsOver = (input: { readonly runIds: ReadonlyArray<string>; readonly context: SourceContext }) =>
+  Stream.fromEffectSchedule(
+    Effect.map(
+      Effect.forEach(input.runIds, runId => runIsOver({ runId, context: input.context }), { concurrency: 4 }),
+      over => over.every(each => each),
+    ).pipe(Effect.delay(Duration.minutes(1))),
+    Schedule.forever,
+  ).pipe(
+    Stream.mapAccum(
+      () => 0,
+      (seen, over) => {
+        const looks = over ? seen + 1 : 0
+        return [
+          looks,
+          looks === 2 ? [SourceEnd.event(input.runIds.length === 1 ? 'the run it waits for is over' : 'the runs it waits for are over')] : [],
+        ] as const
+      },
+    ),
+  )
 
 /** `run:<id>` events: one per run reaching a watched state, or one batched event once all listed runs did. */
 export const runSource = triggerSource({
@@ -132,7 +169,7 @@ export const runSource = triggerSource({
                 ),
               ),
             )
-          return Stream.mergeAll(runIds.map(perRun), { concurrency: 'unbounded' })
+          return Stream.mergeAll([...runIds.map(perRun), runsOver({ runIds, context })], { concurrency: 'unbounded' })
         }),
       ).pipe(Stream.mapError(failed('run', hint)))
     }

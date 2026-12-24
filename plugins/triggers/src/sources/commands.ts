@@ -1,11 +1,11 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { ContentHash } from '@notrecode/kernel/hash'
-import { Duration, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
 import { Durations } from '../duration.ts'
-import { triggerSource } from '../source.ts'
+import { SourceEnd, type SourceContext, triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
@@ -35,31 +35,65 @@ const shellCommand = (command: string, cwd: string | undefined) =>
     cwd === undefined ? { shell: true, stdin: 'ignore', forceKillAfter: '1 second' } : { shell: true, stdin: 'ignore', forceKillAfter: '1 second', cwd },
   )
 
+/** Between two looks: the value, since when it is the same, and the last look that answered. */
+interface Look {
+  readonly previous: Json | null
+  readonly movedAt: number
+  readonly seenAt: number | undefined
+  readonly first: boolean
+}
+
+const numberOf = (value: Json | undefined): number | undefined => (typeof value === 'number' ? value : undefined)
+
 /**
  * Observes `observe` every `every` milliseconds and emits when the observed value changes. The first observation only
- * records the value, unless `fireOnStart`; a failed observation is skipped (logged) and retried next round.
+ * records the value, unless `fireOnStart`; a failed observation is skipped (logged) and retried next round. A trigger that
+ * waits for one event ends when nothing can bring it: `over` says so, or every look failed for the quiet limit, or, with
+ * `stale`, the value did not move for as long. A standing watch never ends.
  */
 const changes = (options: {
   readonly everyMs: number
-  readonly previous: Json | null
+  readonly context: SourceContext
+  /** Why no later change can matter, read off the value (a merged pull request); null while one still can. */
+  readonly over?: (current: Json) => string | null
+  /** Ends a one-time wait whose value stays the same: for a command, which cannot say it is finished. */
+  readonly stale?: boolean
   readonly fireOnStart: boolean
   readonly observe: Effect.Effect<Json, string, Kernel>
   readonly toEvents: (current: Json, previous: Json | null) => ReadonlyArray<SourceEvent>
   readonly label: string
-}) =>
-  Stream.paginate({ previous: options.previous, first: true }, state =>
+}) => {
+  const { context } = options
+  const saved = Template.objectOf(context.cursor)
+  const quiet = Math.max(context.quietMillis, 3 * options.everyMs)
+  const start: Look = { previous: saved['last'] ?? null, movedAt: numberOf(saved['at']) ?? context.createdAt, seenAt: undefined, first: true }
+  const end = (why: string) => [[SourceEnd.event(why)], Option.none<Look>()] as const
+
+  return Stream.paginate(start, (state): Effect.Effect<readonly [ReadonlyArray<SourceEvent>, Option.Option<Look>], never, Kernel> =>
     Effect.gen(function* () {
       if (!state.first) yield* Effect.sleep(Duration.millis(options.everyMs))
+      const now = yield* Clock.currentTimeMillis
       const observed = yield* Effect.result(options.observe)
       if (observed._tag === 'Failure') {
         yield* Effect.logWarning(`${options.label}: ${observed.failure}; it is observed again in ${Durations.describe(options.everyMs)}`)
-        return [[], Option.some({ previous: state.previous, first: false })] as const
+        // Counted from this start: what failed while nothing ran was never looked at.
+        const seenAt = state.seenAt ?? now
+        if (context.once && now - seenAt >= quiet) return end(`${options.label} could not be read for ${Durations.describe(quiet)} (${observed.failure})`)
+
+        return [[], Option.some({ ...state, seenAt, first: false })] as const
       }
 
       const current = observed.success
-      const next = Option.some({ previous: current, first: false })
-      if (JSON.stringify(current) === JSON.stringify(state.previous)) return [[], next] as const
-      const cursor: Json = { last: current }
+      const over = context.once ? (options.over?.(current) ?? null) : null
+      if (JSON.stringify(current) === JSON.stringify(state.previous)) {
+        if (over !== null) return end(over)
+        if (context.once && options.stale === true && now - state.movedAt >= quiet)
+          return end(`${options.label} answered the same for ${Durations.describe(quiet)}`)
+
+        return [[], Option.some({ ...state, seenAt: now, first: false })] as const
+      }
+      const next = Option.some<Look>({ previous: current, movedAt: now, seenAt: now, first: false })
+      const cursor: Json = { last: current, at: now }
       const checkpoint: SourceEvent = { key: null, subject: null, summary: '', data: null, cursor, checkpoint: true }
       if (state.previous === null && !options.fireOnStart) return [[checkpoint], next] as const
       const events = options.toEvents(current, state.previous).map(event => ({ ...event, cursor }))
@@ -67,6 +101,7 @@ const changes = (options: {
       return [events.length === 0 ? [checkpoint] : events, next] as const
     }),
   )
+}
 
 const PollConfig = Schema.Struct({
   every: Schema.optionalKey(Schema.String).annotate({ description: 'Interval, default 1m.' }),
@@ -211,12 +246,12 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
               const text = result.stdout.trim()
               return select(Option.getOrElse(decodeJson(text), (): Json => text))
             })
-      const previous = Template.objectOf(context.cursor)['last'] ?? null
       return changes({
         everyMs: Durations.parse(config.every ?? '1m') ?? 60_000,
-        previous,
+        context,
         fireOnStart: config.fireOnStart ?? false,
         observe,
+        stale: true,
         label: `poll ${config.command ?? config.operation}`,
         toEvents: (current, before) => [
           {
@@ -307,13 +342,13 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
 
         return prSnapshot(view.value)
       })
-      const previous = Template.objectOf(context.cursor)['last'] ?? null
       return changes({
         everyMs: Durations.parse(config.every ?? '1m') ?? 60_000,
-        previous,
+        context,
         // The first observation fires only for a terminal state (asking to wake on a PR that already merged wakes at once).
         fireOnStart: true,
         observe,
+        over: current => (Template.fieldOf(current, 'state') === 'MERGED' ? `PR ${config.repo}#${config.number} is merged` : null),
         label: `PR ${config.repo}#${config.number}`,
         toEvents: (current, before) =>
           prEvents(current, before)
@@ -357,10 +392,9 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
 
         return { commit: commits[0] ?? '' }
       })
-      const previous = Template.objectOf(context.cursor)['last'] ?? null
       return changes({
         everyMs: Durations.parse(config.every ?? '1m') ?? 60_000,
-        previous,
+        context,
         // The first observation only records the commit: a trigger created now fires on the next move, not on its own start.
         fireOnStart: false,
         observe,
