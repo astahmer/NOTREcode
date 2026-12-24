@@ -16,6 +16,7 @@ import {
   ContextColumnNoDeps,
   CopyFact,
   LoadCards,
+  LoadLateCards,
   rememberedCards,
   SheetCloseButton,
   StripButton,
@@ -116,6 +117,9 @@ const loaded = (
     scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards }))
     return scene
   })
+
+/** The late cards read again, and still without an answer. */
+const stillLate = (...cards: ReadonlyArray<ContextCardView>) => ContextColumnMessage.LoadedLate({ threadId: 't1', asked: cards.map(each => each.id), cards })
 
 const cardIds = (scene: { readonly root: Parameters<typeof Locator.all>[0] }) =>
   Locator.all(scene.root, Locator.attr('data-context-card')).map(node => node.attrs?.['data-context-card'])
@@ -280,6 +284,7 @@ describe('the context column', () => {
       scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
       const timedOut = card('delegation.subagents', { title: 'Subagents', summary: 'Could not read now', unread: true })
       scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [timedOut] }))
+      scene.resolve(LoadLateCards, stillLate(timedOut))
       scene
         .expect(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-card-summary')))
         .toHaveText('1 running')
@@ -290,7 +295,9 @@ describe('the context column', () => {
   // Owner 2026-12-17: Changes, Where, Workstream and Questions said "Could not read now" while the server was busy.
   it.effect('a card the server had no time for shows no words and is read again soon, quietly', () =>
     Effect.gen(function* () {
-      const scene = yield* loaded([card('workspace.changes', { title: 'Changes', summary: null, unread: true })])
+      const late = card('workspace.changes', { title: 'Changes', summary: null, unread: true })
+      const scene = yield* loaded([late])
+      scene.resolve(LoadLateCards, stillLate(late))
       scene.expect(Locator.inside(Locator.attr('data-context-card', 'workspace.changes'), Locator.attr('data-part', 'context-card-summary'))).toBeAbsent()
       assert.include([...scene.subscriptions], Subscription.keyOf('unread'))
       scene.subscription(Subscription.keyOf('unread'), ContextColumnMessage.Refresh())
@@ -299,16 +306,49 @@ describe('the context column', () => {
     }),
   )
 
+  // 2026-12-24: twelve cards were ready in 0.2 s and drew after 5.3 s, behind the Branch map's counts.
+  it.effect('the cards that answered draw at once, and only the late one is asked for again', () =>
+    Effect.gen(function* () {
+      const slow = card('branch-map.branches', { title: 'Branches', summary: null, unread: true })
+      const scene = yield* loaded([where, slow, subagents])
+      assert.deepStrictEqual(cardIds(scene), ['host-open.where', 'delegation.subagents'])
+      scene.expectExact(LoadLateCards.make({ threadId: 't1', since: null, cards: [slow.id] }))
+      // A change meanwhile is read at once: the late card holds nobody.
+      scene.subscription(Subscription.keyOf('changes', 't1'), ContextColumnMessage.Refresh())
+      scene.expectHas(LoadCards.make({ threadId: 't1', since: null }))
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, subagents] }))
+      const answered = card(slow.id, { title: 'Branches', summary: '3 waiting' })
+      scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, slow, subagents] }))
+      scene.resolve(LoadLateCards, ContextColumnMessage.LoadedLate({ threadId: 't1', asked: [slow.id], cards: [answered] }))
+      assert.sameMembers(cardIds(scene), ['host-open.where', slow.id, 'delegation.subagents'])
+    }),
+  )
+
+  it.effect('while every card is late the column loads on, and says there is nothing only once they answered so', () =>
+    Effect.gen(function* () {
+      const slow = card('branch-map.branches', { title: 'Branches', summary: null, unread: true })
+      const scene = yield* loaded([slow])
+      scene.expect(Locator.attr('data-part', 'context-loading')).toExist()
+      scene.expect(Locator.attr('data-part', 'context-empty')).toBeAbsent()
+      scene.resolve(LoadLateCards, ContextColumnMessage.LoadedLate({ threadId: 't1', asked: [slow.id], cards: [] }))
+      scene.expect(Locator.attr('data-part', 'context-loading')).toBeAbsent()
+      scene.expect(Locator.attr('data-part', 'context-empty')).toExist()
+    }),
+  )
+
   // Owner 2026-12-19: an empty Workstream card showed, went away on the next read, then came back on a slow one.
   it.effect('a card that ran out of time before it ever answered draws nothing, on every slow read', () =>
     Effect.gen(function* () {
       const slow = card('workstream.work', { title: 'Workstream', summary: null, unread: true })
       const scene = yield* loaded([where, slow])
+      scene.resolve(LoadLateCards, stillLate(slow))
       assert.deepStrictEqual(cardIds(scene), ['host-open.where'])
       scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
       scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where] }))
       scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
       scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [where, slow] }))
+      scene.resolve(LoadLateCards, stillLate(slow))
       assert.deepStrictEqual(cardIds(scene), ['host-open.where'])
     }),
   )
@@ -317,10 +357,9 @@ describe('the context column', () => {
     Effect.gen(function* () {
       const scene = yield* loaded([subagents])
       scene.subscription(Subscription.keyOf('every'), ContextColumnMessage.Refresh())
-      scene.resolve(
-        LoadCards,
-        ContextColumnMessage.Loaded({ threadId: 't1', cards: [card('delegation.subagents', { title: 'Subagents', summary: null, unread: true })] }),
-      )
+      const late = card('delegation.subagents', { title: 'Subagents', summary: null, unread: true })
+      scene.resolve(LoadCards, ContextColumnMessage.Loaded({ threadId: 't1', cards: [late] }))
+      scene.resolve(LoadLateCards, stillLate(late))
       const remembered = [...rememberedCards.values()].flatMap(entry => entry.cards)
       assert.deepStrictEqual(
         remembered.map(kept => [kept.id, kept.summary, kept.unread ?? false]),
@@ -339,7 +378,9 @@ describe('the context column', () => {
         subscribe: () => () => undefined,
       })
       yield* Effect.addFinalizer(() => Effect.sync(() => pageSlots.provide(before)))
-      const scene = yield* loaded([card('delegation.subagents', { title: 'Subagents', summary: 'Could not read now', unread: true })])
+      const late = card('delegation.subagents', { title: 'Subagents', summary: 'Could not read now', unread: true })
+      const scene = yield* loaded([late])
+      scene.resolve(LoadLateCards, stillLate(late))
       scene.expect(Locator.attr('data-slot-item', 'delegation.subagents.body')).toExist()
       scene.expect(Locator.inside(Locator.attr('data-context-card', 'delegation.subagents'), Locator.attr('data-part', 'context-card-summary'))).toBeAbsent()
     }),

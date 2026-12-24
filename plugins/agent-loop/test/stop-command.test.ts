@@ -9,7 +9,7 @@ import { Host } from '@notrecode/host'
 import { runsApprove, runsGet, type RunState } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { fsWrite, shellKill, shellOutput } from '@notrecode/tools-core/contracts'
-import { Deferred, Effect, Schedule, type Scope } from 'effect'
+import { Deferred, Effect, Schedule, type Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { scratch, session, type SessionOptions } from './harness.ts'
@@ -41,10 +41,10 @@ const database = Effect.gen(function* () {
 const turn = <A, E>(
   options: Pick<SessionOptions, 'plugins'> & {
     readonly tool: string
-    readonly call: { readonly name: string; readonly params: object }
+    readonly call: { readonly name: string; readonly params: Schema.Json }
     readonly asks?: boolean
     /** What the turn calls first, each in a step of its own. */
-    readonly before?: ReadonlyArray<{ readonly name: string; readonly params: object }>
+    readonly before?: ReadonlyArray<{ readonly name: string; readonly params: Schema.Json }>
   },
   use: (turn: {
     readonly runId: string
