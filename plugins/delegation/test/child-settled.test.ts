@@ -7,6 +7,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
@@ -66,14 +67,15 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
       ],
     }),
   ]
+  const booted = onlyBuiltins(['threads', 'runs', 'usage'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...booted.entries(distribution), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), ...options.plugins],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
 }
 
 /** Records each `models.invoke` request, in the order the provider receives it. */
@@ -165,7 +167,7 @@ describe('a parent hears its settled children', () => {
           'one reminder for one settled child, not one per step',
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs three scripted agent turns; a busy CI host doubles it.
+    // Boots the local runtime (SQLite) and runs three scripted agent turns; a busy CI host doubles it.
     30_000,
   )
 
@@ -182,7 +184,7 @@ describe('a parent hears its settled children', () => {
           'the setting is off by default: it changes prompt bytes',
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in) and runs three scripted agent turns; a busy CI host doubles it.
+    // Boots the local runtime (SQLite) and runs three scripted agent turns; a busy CI host doubles it.
     30_000,
   )
 })

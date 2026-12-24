@@ -7,6 +7,7 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref, Schema, type Scope, Stream } from 'effect'
@@ -131,14 +132,15 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
       ],
     }),
   ]
+  const booted = onlyBuiltins(['threads', 'runs', 'usage', 'decide'])
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation'), ...extra],
+    builtins: distribution => [...booted.entries(distribution), ...extra],
     plugins: [triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }), delegationPlugin(options.delegation), ...options.fixtures],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
 }
 
 const scratchHome = Effect.gen(function* () {
@@ -213,7 +215,7 @@ describe('the report of a resumed child', () => {
           'a coordinator turn is never spent reading a hand-back it did not ask for',
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Boots the local runtime (SQLite, every built-in), runs four scripted agent turns and one judge; a busy CI host doubles it.
+    // Boots the local runtime (SQLite), runs four scripted agent turns and one judge; a busy CI host doubles it.
     30_000,
   )
 })
