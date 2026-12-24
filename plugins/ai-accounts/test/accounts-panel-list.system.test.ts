@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { liveTimeout, openLiveSession, paletteRow, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, paletteRow, platform, seeAttached, seeCount, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 import { addAccounts, readLimits } from './panel-accounts.ts'
 
 const Added = Schema.Struct({ profileDir: Schema.String })
@@ -62,6 +63,54 @@ describe("web: DSH's AI accounts panel from the palette", () => {
           yield* Effect.promise(() => page.locator('[data-account-open="copilot-r13"]').click())
           yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Connected"]', 10_000)
           yield* paths.shoot(page, 'accounts-r13/accounts-r13-phone-checked.png')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    it.effect(
+      'the list menu hides the accounts turned off on a desktop and a phone, says how many, and the setting is still there after a reload',
+      () =>
+        Effect.gen(function* () {
+          const { open, home, invoke, paths, pageErrors } = yield* openLiveSession('[]', { artifacts })
+          yield* addAccounts({ invoke })
+          yield* invoke('accounts.add', { id: 'codex-old', kind: 'codex', displayName: 'Codex Old' })
+          yield* invoke('accounts.add', { id: 'claude-old', kind: 'claude', displayName: 'Claude Old' })
+          yield* readLimits({ home })
+          for (const account of ['codex-old', 'claude-old']) yield* invoke('accounts.disable', { account })
+          const pick = (page: Page, item: string) =>
+            Effect.promise(async () => {
+              await page.locator('[data-list-menu]').click()
+              await page.locator(`[data-panel-menu="list"] [data-menu-item="${item}"]`).click()
+            })
+          for (const viewport of [desktop, { ...desktop, name: 'desktop-dark', colorScheme: 'dark' } satisfies Viewport, phone]) {
+            const page = yield* open(viewport)
+            const shot = (name: string) => paths.shoot(page, `ai-accounts/ai-accounts-${viewport.name}-off-${name}.png`)
+            const openPanel = Effect.gen(function* () {
+              yield* seeAttached(page, '#connection[data-status="connected"]')
+              yield* paletteRow({ page, query: 'Open AI accounts', value: 'action:panel.open:ai-accounts' })
+              yield* seeVisible(page, '[data-account-row="codex-mine"]', 60_000)
+            })
+            yield* openPanel
+            yield* seeVisible(page, '[data-account-row="codex-old"]')
+            yield* shot('01-before')
+            yield* pick(page, 'hide-off')
+            yield* seeVisible(page, '[data-accounts-off="2"]')
+            yield* seeText(page, '[data-accounts-off="2"]', '2 turned off, hidden')
+            yield* seeCount(page, '[data-account-row$="-old"]', 0)
+            yield* shot('02-hidden')
+            yield* Effect.promise(() => page.locator('[data-accounts-off-toggle]').click())
+            yield* seeVisible(page, '[data-account-row="codex-old"]')
+            yield* shot('03-shown')
+            // The setting is the server's: a reload still hides them, and what Show opened was this panel's alone.
+            yield* Effect.promise(() => page.reload())
+            if (yield* Effect.promise(() => page.locator('[data-ai-accounts-panel]').isHidden())) yield* openPanel
+            yield* seeVisible(page, '[data-accounts-off="2"]', 60_000)
+            yield* seeCount(page, '[data-account-row$="-old"]', 0)
+            yield* pick(page, 'show-off')
+            yield* seeVisible(page, '[data-account-row="codex-old"]')
+            yield* Effect.promise(() => page.close())
+          }
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       liveTimeout,
