@@ -69,11 +69,12 @@ ended and its passes are stored.
    first; the uploads to one endpoint get 15 s together, and the report's detail names the passes one did not take. That
    is a note, never a red: another host checks those units again.
 6. Only passes are stored, and only when the inputs did not change while the task ran, no test was retried, every
-   test the file holds ran and passed (a skipped one proves nothing), the run had no unhandled error and the file read nothing
-   git ignores; the report's `notes` say why one was not. A red ends its file's earlier passes, so a run that was cut short
+   test the file holds ran and passed (a skipped one proves nothing) and the run had no unhandled error; the report's `notes` say why one was not. A red ends its file's earlier passes, so a run that was cut short
    (an early refusal, a budget, a stop) stores neither: every stop signals the process that stores before the tests' own
-   processes, and a run Vitest did not finish by itself is dropped whole. What a test names under a workspace package's `node_modules` is the exception: it is keyed as it is on disk
-   (`installed.ts`), and a source behind a workspace link there is refused. A package a test only imports, and everything
+   processes, and a run Vitest did not finish by itself is dropped whole. What a test names that git does not track
+   (a generated folder, a workspace package's `node_modules`) is keyed as it is on disk (`installed.ts`): another content
+   or another name in a listed folder is another key. The pass is refused when such a path changed after Vitest started,
+   by write time or change time, or is a link that leaves the checkout. A package a test only imports, and everything
    under the root `node_modules`, is keyed by the installed lockfile alone: an edited or half-installed one is not seen.
    The tests run in a child process whose environment carries no `NOTRECODE_CACHE_*` setting. A machine that cannot sign
    keeps the typecheck's own gate cache and stores no typecheck pass.
