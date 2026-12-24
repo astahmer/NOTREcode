@@ -98,6 +98,7 @@ import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
 import { cliQuestionTool } from './tool-views.ts'
 import { lostSessionIn } from './lost-session.ts'
+import { ModelTime } from './model-time.ts'
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
@@ -860,6 +861,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       started: yield* Clock.currentTimeMillis,
       firstPartAt: null,
     })
+    /** The time the model worked for the next usage row, tools left out: what the row's speed divides by. */
+    const modelTime = new ModelTime({ startedAt: yield* Clock.currentTimeMillis, total: input.sessionSpent?.modelTime })
     const toolCalls = yield* Ref.make(0)
     /** Content messages posted (not session markers): a refused account is retried only before any. */
     const produced = yield* Ref.make(0)
@@ -1210,9 +1213,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const parts: Array<MessagePart> = []
         let reached: string | null = null
         if (!live) yield* Ref.set(spanTiming, { started: null, firstPartAt: null })
+        if (!live) modelTime.lose()
         // Events are applied in stream order: a session marker or usage line must land before the parts on the same line.
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
         for (const event of events.map(throughGateway)) {
+          modelTime.see(event, yield* Clock.currentTimeMillis)
+          if (event._tag === 'ToolClock') continue
           // The CLI repeats its notice while it waits: one start, ended by whatever it says next.
           const left = yield* Ref.get(leftover)
           if (event._tag === 'Leftover' ? !left.waiting : left.waiting) {
@@ -1343,12 +1349,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   })
                 : totals
             const caused = misses.take(Math.max(0, spent.inputTokens - spent.cachedTokens))
+            const outputMs = modelTime.take({ time: event.time, outputTokens: spent.outputTokens, at: yield* Clock.currentTimeMillis })
             const lastCall = misses.lastCall
             // The session's new total rides beside its marker, so the next turn resuming it records only its own spend. Its
             // last request rides there too, also for a CLI that reports each turn alone and so has no total to keep.
             const counted = event.ledger === 'session' || warmProcess
             const baseline = counted ? totals : yield* Ref.get(sessionSpent)
-            if ((counted || lastCall !== null) && current !== null)
+            if ((counted || lastCall !== null || modelTime.total !== undefined) && current !== null)
               yield* effect(
                 Effect.asVoid(
                   postKeyed(
@@ -1356,7 +1363,15 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                       {
                         _tag: 'Extension',
                         kind: sessionSpentKind,
-                        data: { agent: input.agent, sessionId: current, spent: lastCall === null ? baseline : { ...baseline, lastCall } },
+                        data: {
+                          agent: input.agent,
+                          sessionId: current,
+                          spent: {
+                            ...baseline,
+                            ...(lastCall === null ? {} : { lastCall }),
+                            ...(modelTime.total === undefined ? {} : { modelTime: modelTime.total }),
+                          },
+                        },
                       },
                     ],
                     `spent/${String(usages)}`,
@@ -1386,6 +1401,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 // Another reader of the session may have recorded this line's spend already.
                 ...(position === undefined ? {} : { once: `${position}/usage/${String(usages)}` }),
                 ...(timing.started === null ? {} : { durationMs: Math.max(0, now - timing.started) }),
+                ...(outputMs === undefined ? {} : { outputMs }),
                 ...(timing.started === null || timing.firstPartAt === null ? {} : { ttftMs: Math.max(0, timing.firstPartAt - timing.started) }),
               })
               .pipe(

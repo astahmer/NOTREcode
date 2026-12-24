@@ -93,6 +93,11 @@ export const UsageRecordInput = Schema.Struct({
   durationMs: Schema.optionalKey(Count),
   /** Milliseconds from the request to the first streamed part (time to first token); omitted when nothing streamed. */
   ttftMs: Schema.optionalKey(Count),
+  /**
+   * Milliseconds the model worked for `outputTokens`, from the request to its last word, the time tools ran left out:
+   * what a speed divides by. Omitted when the recorder could not tell the two apart, so a wrong speed is never shown.
+   */
+  outputMs: Schema.optionalKey(Count),
   /** The finish reason (`stop`, `tool-calls`, `length`) or the failure's reason (`rate-limited`). */
   reason: Schema.optionalKey(Schema.String),
   /** Names the spend itself, for a recorder that may read one report twice (two readers of a session): a name already recorded adds nothing. */
@@ -126,6 +131,8 @@ export const UsageEntry = Schema.Struct({
   outcome: UsageOutcome,
   durationMs: Schema.NullOr(Count),
   ttftMs: Schema.NullOr(Count),
+  /** The time the model worked for `outputTokens`, tools left out; absent when its recorder could not tell. */
+  outputMs: Schema.optionalKey(Count),
   reason: Schema.NullOr(Schema.String),
   /** Epoch milliseconds, from the Effect `Clock`. */
   at: Count,

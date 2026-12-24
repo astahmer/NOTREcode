@@ -99,7 +99,7 @@ export const entries: ReadonlyArray<Exposure> = [
     render: {
       _tag: 'Text',
       lines: [
-        '[[{turns} turn(s) · ]]{steps} step(s) · {tokens} tok[[ · cache hit {cacheHit}%]] · {costMicros|dollars}',
+        '[[{turns} turn(s) · ]]{steps} step(s) · {tokens} tok[[ · cache hit {cacheHit}%]] · {costMicros|dollars}[[ · {tokensPerSecond} tok/s]]',
         { status: 'uncached input {uncachedInputTokens} · cached input {cachedInputTokens} · cache write {cacheWriteTokens} · output {outputTokens}' },
       ],
     },

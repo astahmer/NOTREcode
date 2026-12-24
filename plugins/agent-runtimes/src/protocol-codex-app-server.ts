@@ -326,6 +326,13 @@ const startedCall = (item: typeof CodexItem.Type): ExternalEvent | null => {
   return null
 }
 
+/** When a tool starts and ends, for the time the model did not work; what the model writes itself is no tool. */
+const toolClock = (decoded: Option.Option<typeof ItemCompleted.Type>, running: boolean): ReadonlyArray<ExternalEvent> =>
+  Option.match(decoded, {
+    onNone: () => [],
+    onSome: ({ item }) => (item.type === 'agentMessage' || item.type === 'reasoning' ? [] : [{ _tag: 'ToolClock', callId: item.id, running }]),
+  })
+
 /** The approval asks about a command or a patch, whose call the turn shows before it asks. */
 const callApprovals = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'])
 
@@ -370,6 +377,7 @@ const notificationEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent
         outputTokens: Math.trunc(usage.outputTokens),
         cachedTokens: Math.trunc(usage.cachedInputTokens ?? 0),
         costMicros: 0,
+        time: { _tag: 'ToolsMarked' },
       },
     ]
   }
@@ -679,12 +687,13 @@ export const codexAppServerThread = (
         if (message.method === 'item/started') {
           const started = decodeItemCompleted(message.params)
           const call = Option.isSome(started) ? startedCall(started.value.item) : null
-          if (call === null || call._tag !== 'ToolCall' || announced.has(call.callId)) return []
+          const clock = toolClock(started, true)
+          if (call === null || call._tag !== 'ToolCall' || announced.has(call.callId)) return clock
           announced.add(call.callId)
-          return [call]
+          return [call, ...clock]
         }
-        const events = notificationEvents(message) ?? []
-        return events.filter(event => event._tag !== 'ToolCall' || !announced.has(event.callId))
+        const events = (notificationEvents(message) ?? []).filter(event => event._tag !== 'ToolCall' || !announced.has(event.callId))
+        return message.method === 'item/completed' ? [...events, ...toolClock(decodeItemCompleted(message.params), false)] : events
       }
 
       const turn = (prompt: string, images: ReadonlyArray<ExternalImage> = []): Stream.Stream<ExternalEvent, ExternalAgentFailure> =>

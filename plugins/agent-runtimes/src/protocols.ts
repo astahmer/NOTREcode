@@ -204,6 +204,8 @@ const ClaudeLine = Schema.Union([
     result: Schema.optionalKey(Schema.String),
     session_id: Schema.String,
     total_cost_usd: Schema.optionalKey(Schema.Number),
+    /** The process's time in model requests so far, its subagents' included and its tools' not (claude 2.1.332, recorded). */
+    duration_api_ms: Schema.optionalKey(Schema.Number),
     modelUsage: Schema.optionalKey(Schema.Record(Schema.String, ClaudeModelUsage)),
     /** The same ledger since the previous result of this process (claude 2.1.332): a warm CLI answers many turns. */
     model_usage_since_last_result: Schema.optionalKey(Schema.Record(Schema.String, ClaudeModelUsage)),
@@ -456,6 +458,12 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
   const ledger = Object.values(value.modelUsage ?? {})
   // Only a process that answered this one turn: a warm CLI's count may span every turn it answered.
   const modelCalls = value.num_turns !== undefined && Number.isInteger(value.num_turns) && value.num_turns > 1 ? { modelCalls: value.num_turns } : {}
+  const apiMs = value.duration_api_ms
+  // The time is the process's, so only the process's own token total can tell which part of it is this result's.
+  const time =
+    apiMs !== undefined && Number.isFinite(apiMs) && apiMs >= 0 && ledger.length > 0
+      ? { time: { _tag: 'Total' as const, ms: Math.trunc(apiMs), outputTokens: ledger.reduce((sum, entry) => sum + Math.trunc(entry.outputTokens), 0) } }
+      : {}
   // A result's `usage` is its own segment only, and a turn with a background subagent prints two of them, while
   // `modelUsage` and `total_cost_usd` are the process's running totals, the subagent's work included (t3code reads the
   // same ledger): the turn records that total once.
@@ -474,6 +482,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       cachedTokens: cached,
       ...(cacheWrite === 0 ? {} : { cacheWriteTokens: cacheWrite }),
       costMicros: Number.isFinite(spent) ? Math.max(0, Math.round(spent * 1_000_000)) : 0,
+      ...time,
     })
   } else if (ledger.length > 0) {
     const cached = ledger.reduce((sum, entry) => sum + Math.trunc(entry.cacheReadInputTokens ?? 0), 0)
@@ -489,6 +498,7 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       costMicros,
       ledger: 'process',
       ...modelCalls,
+      ...time,
     })
   } else if (value.usage !== undefined) {
     const cached = Math.trunc(value.usage.cache_read_input_tokens ?? 0)
@@ -566,6 +576,11 @@ const CodexLine = Schema.Union([
     type: Schema.Literal('item.completed'),
     item: codexItem,
   }),
+  // Of a started item only a tool is read, for the time it runs: its row comes with the completed item.
+  Schema.Struct({
+    type: Schema.Literal('item.started'),
+    item: Schema.Struct({ id: Schema.String, type: Schema.Literals(['command_execution', 'file_change', 'mcp_tool_call', 'web_search']) }),
+  }),
 ])
 const decodeCodexLine = Schema.decodeUnknownOption(CodexLine)
 
@@ -590,12 +605,15 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
         cachedTokens: Math.trunc(value.usage.cached_input_tokens ?? 0),
         costMicros: 0,
         ledger: 'session',
+        time: { _tag: 'ToolsMarked' },
       },
     ])
+  if (value.type === 'item.started') return Option.some([{ _tag: 'ToolClock', callId: value.item.id, running: true }])
   // Only completed items become messages: started/updated would duplicate the call and the result.
   const item = value.item
   if (item.type === 'agent_message') return Option.some([{ _tag: 'Text', text: item.text }])
   if (item.type === 'reasoning') return Option.some([{ _tag: 'Reasoning', text: item.text }])
+  const ended: ExternalEvent = { _tag: 'ToolClock', callId: item.id, running: false }
   if (item.type === 'command_execution')
     return Option.some([
       { _tag: 'ToolCall', callId: item.id, tool: 'shell', input: { command: item.command } },
@@ -609,11 +627,13 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
         },
         isError: item.exit_code !== undefined && item.exit_code !== null && item.exit_code !== 0,
       },
+      ended,
     ])
   if (item.type === 'file_change')
     return Option.some([
       { _tag: 'ToolCall', callId: item.id, tool: 'file_change', input: { changes: item.changes } },
       { _tag: 'ToolResult', callId: item.id, output: { status: item.status ?? null }, isError: item.status === 'failed' },
+      ended,
     ])
   if (item.type === 'mcp_tool_call')
     return Option.some([
@@ -630,8 +650,9 @@ const codexEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>> 
         // Codex writes `"error": null` on every call that succeeded.
         isError: (item.error !== undefined && item.error !== null) || item.status === 'failed',
       },
+      ended,
     ])
-  if (item.type === 'web_search') return Option.some([{ _tag: 'ToolCall', callId: item.id, tool: 'web_search', input: { query: item.query ?? null } }])
+  if (item.type === 'web_search') return Option.some([{ _tag: 'ToolCall', callId: item.id, tool: 'web_search', input: { query: item.query ?? null } }, ended])
   return Option.some([])
 }
 

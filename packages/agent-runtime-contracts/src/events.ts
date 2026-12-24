@@ -66,7 +66,16 @@ export const ExternalEvent = Schema.Union([
      * keeps (`sessionSpentKind`).
      */
     ledger: Schema.optionalKey(Schema.Literals(['process', 'session'])),
+    /**
+     * How to know the time the model worked for these tokens, tools left out. `Total`: the CLI process's running total of
+     * its model requests' time, with the output tokens it had written by then (Claude Code's `duration_api_ms`, subagents
+     * included in both). `ToolsMarked`: the CLI reports no time and marks each tool's start and end (`ToolClock`). Absent
+     * for a CLI that does neither.
+     */
+    time: Schema.optionalKey(Schema.Union([Schema.TaggedStruct('Total', { ms: Count, outputTokens: Count }), Schema.TaggedStruct('ToolsMarked', {})])),
   }),
+  /** A tool of the CLI's main session started or ended: only the time it took is read, its row is the call's own event. */
+  Schema.TaggedStruct('ToolClock', { callId: Schema.String, running: Schema.Boolean }),
   /**
    * The prompt the CLI's latest main-session request sent (cache reads, writes and uncached input), and the point where
    * the CLI compacts it on its own, when the runtime knows it: the thread's context meter reads the CLI's context, not
