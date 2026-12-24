@@ -113,8 +113,8 @@ describe('the run control card draws the run the thread panel publishes', () => 
         call: null,
         pendingWait: { key: 'w', kind: 'event', until, event: 'agent.retry-now:r1', reason },
       })
-      s.expect(Locator.attr('id', 'run-wait-line')).toHaveText(/^Rate limited · retrying in \d+ h \d\d min · attempt 2 of 8$/u)
-      s.expect(Locator.attr('id', 'run-wait')).toHaveText(/Retry nowStopopencode-go rate-limited the request$/u)
+      s.expect(Locator.attr('id', 'run-wait-line')).toHaveText(/^Rate limited · retrying in \d+ h \d\d min, at .+ · attempt 2 of 8$/u)
+      s.expect(Locator.attr('id', 'run-wait')).toHaveText(/Retry nowStop turnopencode-go rate-limited the request$/u)
       s.click(Locator.attr('id', 'run-retry-now')).emitted(RunControlEvents.RetryNow())
       s.click(Locator.attr('id', 'run-stop')).emitted(RunControlEvents.Stop())
       const parkedAfter = yield* opened('rc-parked-wait', {

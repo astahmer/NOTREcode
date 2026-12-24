@@ -1910,14 +1910,15 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   // row sits between them (`goals.row`, rank 200).
                                   // The Working line (agent-loop's Working row, then what else the turn keeps at work), keyed by the
                                   // turn so a new turn's items read their own. A turn parked on a person shows its approval or
-                                  // question card instead (dogfood 2026-12-04 #6).
+                                  // question card instead (dogfood 2026-12-04 #6), and one waiting out a spent limit its countdown card,
+                                  // which has the Stop: nothing works then.
                                   // A Send now on its way ends the wait for the command the card names: `data-leaving` lets the card say so
                                   // without new params, which would mount it again.
                                   'core:live': () =>
                                     model.threadView.threadId === '' ||
                                     !working(model.threadView) ||
                                     model.threadView.inLine !== '' ||
-                                    RunControlPart.waitsOnAnswer(model.runControl)
+                                    model.threadView.waitingOut
                                       ? null
                                       : h.div
                                           .key(`working:${inputs.panel}:${model.threadView.runId}`)
