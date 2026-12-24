@@ -603,6 +603,8 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             // The sheet keeps only the properties that have a value, and its note drops the title it repeats.
             yield* seeText(page, '[data-work-detail="n3khr430"] [data-work-fact="stage"]', 'Queued')
             // The plumbing folds under Details at the sheet's end (council round 19); open it to read it.
+            // Activity fills in above Details once its own read answers and pushes Details down: a click aimed before that lands on Activity.
+            yield* seeAttached(page, '[data-work-detail="n3khr430"] [data-work-activity-section][aria-busy="false"]')
             yield* click(page, '[data-work-detail="n3khr430"] [data-work-section-toggle="details"]')
             yield* seeAttached(page, '[data-work-detail="n3khr430"] [data-work-details]')
             // The page header already names the plan, so the sheet does not repeat it as a row.
