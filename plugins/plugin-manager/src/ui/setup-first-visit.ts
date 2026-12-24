@@ -1,6 +1,7 @@
 import { threadsList } from '@notrecode/threads/contracts'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { type Context, Effect, Option, Schema } from 'effect'
+import { onboardingStatus } from '../contracts.ts'
 import { SetupAddress } from './setup-address.ts'
 
 type Kernel = Context.Service.Shape<typeof KernelClient>
@@ -37,29 +38,41 @@ const opens = (options: {
   readonly owner: boolean
 }) => options.owner && options.setting !== 'never' && !options.complete && !options.remote && options.threads === 0
 
-/** Asks the installation whether this visit opens setup; a refused read keeps the shell, which is never a dead end. */
-const check = (client: Kernel, options: { readonly complete: boolean; readonly remote: boolean; readonly owner: boolean }) =>
-  options.complete || options.remote || !options.owner
-    ? Effect.succeed(false)
-    : Effect.all(
-        {
-          setting: client.invokeById('config.get', { key }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SettingRead))),
-          threads: client.invoke(threadsList, { limit: 1 }),
-        },
-        { concurrency: 'unbounded' },
-      ).pipe(
-        Effect.map(read =>
-          opens({ setting: read.setting.settings[0]?.value, complete: false, remote: false, owner: true, threads: read.threads.threads.length }),
-        ),
-        Effect.orElseSucceed(() => false),
-      )
+/**
+ * Asks the installation whether this visit opens setup; a refused read keeps the shell, which is never a dead end. One
+ * thread, archived or not, settles it, and nearly every page load finds one: the setup state, seconds of work on a busy server, is asked
+ * only of an installation that has none.
+ */
+const check = Effect.fn('setup first visit check')(
+  function* (client: Kernel, options: { readonly remote: boolean; readonly owner: boolean }) {
+    if (options.remote || !options.owner) return false
+    const { threads } = yield* client.invoke(threadsList, { limit: 1, includeArchived: true })
+    if (threads.length > 0) return false
+    const read = yield* Effect.all(
+      {
+        setting: client.invokeById('config.get', { key }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SettingRead))),
+        status: client.invoke(onboardingStatus, {}),
+      },
+      { concurrency: 'unbounded' },
+    )
+
+    return opens({
+      setting: read.setting.settings[0]?.value,
+      complete: read.status.complete,
+      remote: options.remote,
+      owner: options.owner,
+      threads: threads.length,
+    })
+  },
+  Effect.orElseSucceed(() => false),
+)
 
 /**
- * The shell's first status read hands over to the setup page when this visit opens it: the page loads again on
+ * The shell's first visit check hands over to the setup page when this visit opens it: the page loads again on
  * `?setup`, so the shell never draws behind it.
  */
-const handOver = (client: Kernel, options: { readonly complete: boolean; readonly remote: boolean; readonly participant: Option.Option<string> }) =>
-  check(client, { complete: options.complete, remote: options.remote, owner: owner(options.participant) }).pipe(
+const handOver = (client: Kernel, options: { readonly remote: boolean; readonly participant: Option.Option<string> }) =>
+  check(client, { remote: options.remote, owner: owner(options.participant) }).pipe(
     Effect.flatMap(opens => (opens ? Effect.sync(SetupAddress.open).pipe(Effect.andThen(Effect.never)) : Effect.void)),
   )
 
@@ -69,6 +82,7 @@ const settle = (client: Kernel) => client.invokeById('config.set', { key, value:
 export class SetupFirstVisit {
   static readonly owner = owner
   static readonly opens = opens
+  static readonly check = check
   static readonly handOver = handOver
   static readonly settle = settle
 }
