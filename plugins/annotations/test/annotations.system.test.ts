@@ -49,9 +49,9 @@ const passageBox = (page: Page, text: string) =>
   )
 
 /** A desktop selection is a mouse drag over the passage; a phone's is the touch selection the page settles on. */
-const selectPassage = (page: Page, viewport: Viewport) =>
+const selectPassage = (page: Page, viewport: Viewport, words = passage) =>
   Effect.gen(function* () {
-    const box = yield* passageBox(page, passage)
+    const box = yield* passageBox(page, words)
     assert.isNotNull(box, 'the answer holds the passage')
     if (box === null) return
     if (viewport.touch !== true) {
@@ -77,7 +77,7 @@ const selectPassage = (page: Page, viewport: Viewport) =>
         range.setEnd(node, start + needle.length)
         window.getSelection()?.removeAllRanges()
         window.getSelection()?.addRange(range)
-      }, passage),
+      }, words),
     )
   })
 
@@ -268,20 +268,21 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => page.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
 
             server.slow = ['annotations.add', 'annotations.list', 'messages.send']
-            const annotate = Effect.gen(function* () {
-              yield* selectPassage(page, viewport)
+            const annotate = Effect.fn(function* (words: string) {
+              yield* selectPassage(page, viewport, words)
               yield* seeVisible(page, '[data-annotations="annotate"]')
             })
-            yield* annotate
+            yield* annotate(passage)
             yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
             yield* seeVisible(page, '[data-annotations="comment-field"]')
             yield* fill(page, '[data-annotations="comment-field"]', 'Make the count configurable')
             yield* press(page, '[data-annotations="comment-field"]', 'Enter')
             const [first] = yield* heldCalls(page, server, 1)
-            yield* seeText(page, '[data-annotations="open"]', '1 annotation')
-            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote')))
+            yield* seeText(page, '[data-annotations="open"]', '1 annotation saving')
+            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote-saving')))
+            assert.isFalse(yield* highlighted(page, 'notre-quote'), 'one not saved yet never wears the mark of a saved one')
             // The next passage does not wait for the first annotation's answer.
-            yield* annotate
+            yield* annotate(passage)
             yield* Effect.promise(() => page.evaluate(() => window.getSelection()?.removeAllRanges()))
             yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').waitFor({ state: 'detached' }))
             const pinBorder = (state: string) =>
@@ -296,14 +297,29 @@ describe('web: annotations', () => {
             const saving = viewport.touch === true ? null : yield* pinBorder('saving')
             if (saving !== null) assert.strictEqual(saving.style, 'dashed')
             yield* shoot('07-saving')
+            // Edited while it is being saved: the new words show at once, and wait for the write on its way.
+            yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
+            yield* seeText(page, '[data-annotations="popover"] [role="status"]', 'Not saved yet')
+            yield* Effect.promise(() => page.locator('[data-annotations="popover"] [aria-label="Edit annotation 1"]').click())
+            yield* fill(page, '[data-annotation-editor]', 'Make the count configurable, per job')
+            yield* press(page, '[data-annotation-editor]', 'Enter')
+            yield* seeText(page, '[data-annotation-comment]', 'per job')
+            yield* shoot('07-saving-list')
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            assert.lengthOf(server.held, 0, 'the edit waits for the add')
 
             first?.refuse('The server is busy and did not take this')
             yield* seeText(page, '[data-annotations="open"]', '1 annotation not saved')
-            yield* Effect.promise(() => page.waitForFunction(() => !CSS.highlights.has('notre-quote')))
+            yield* Effect.promise(() => page.waitForFunction(() => !CSS.highlights.has('notre-quote-saving') && !CSS.highlights.has('notre-quote')))
             if (viewport.touch !== true) {
-              const failed = yield* pinBorder('failed')
-              assert.strictEqual(failed.style, 'solid')
-              assert.notStrictEqual(failed.color, saving?.color)
+              assert.strictEqual((yield* pinBorder('failed')).style, 'solid')
+              // The colour fades from one state to the next, so it is read once it has left the first.
+              yield* Effect.promise(() =>
+                page.waitForFunction(color => {
+                  const pin = document.querySelector('[data-annotation-pin="1"][data-state="failed"]')
+                  return pin !== null && getComputedStyle(pin).borderTopColor !== color
+                }, saving?.color),
+              )
               yield* Effect.promise(() => page.locator('[data-annotation-pin="1"]').hover())
               yield* seeText(page, '[data-annotations="mark-popover"] [role="alert"]', 'Not saved: ')
               yield* shoot('08-not-saved-pin')
@@ -316,13 +332,35 @@ describe('web: annotations', () => {
             const [again] = yield* heldCalls(page, server, 1)
             again?.pass()
             yield* Effect.promise(() => page.locator('[data-annotations="popover"] [role="alert"]').waitFor({ state: 'detached' }))
-            yield* seeVisible(page, '[data-annotations="popover"] [aria-label="Edit annotation 1"]')
+            yield* Effect.promise(() => page.locator('[data-annotations="popover"] [role="status"]').waitFor({ state: 'detached' }))
+            yield* seeText(page, '[data-annotation-comment]', 'per job')
+            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote')))
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-annotations="popover"] [data-annotation]').count()),
               1,
               'the retry made no second one',
             )
             yield* Effect.promise(() => page.keyboard.press('Escape'))
+
+            // Deleted while it is being saved: it leaves at once, and its add that lands after brings nothing back.
+            yield* annotate('then the job is marked failed')
+            yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
+            yield* fill(page, '[data-annotations="comment-field"]', 'Never mind')
+            yield* press(page, '[data-annotations="comment-field"]', 'Enter')
+            const [late] = yield* heldCalls(page, server, 1)
+            yield* seeText(page, '[data-annotations="open"]', '1 annotation, 1 saving')
+            yield* shoot('07-saved-and-saving')
+            yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
+            yield* shoot('07-saved-and-saving-list')
+            yield* Effect.promise(() => page.locator('[data-annotations="popover"] [aria-label="Delete annotation 2"]').click())
+            yield* Effect.promise(() => page.locator('[data-annotations="popover"] [data-annotation="2"]').waitFor({ state: 'detached' }))
+            late?.pass()
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            server.slow = []
+            yield* Effect.promise(() => page.reload())
+            yield* seeVisible(page, '#message-draft', 30_000)
+            yield* Effect.promise(() => page.waitForFunction(() => document.querySelector('[data-annotations="open"]')?.textContent?.trim() === '1 annotation'))
+            server.slow = ['messages.send']
 
             yield* fill(page, '#message-draft', `See my slow note (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')

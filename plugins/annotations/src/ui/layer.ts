@@ -7,8 +7,8 @@ import { inlineError } from '@notrecode/web-plugin/design'
 import { Intent, KernelClient } from '@notrecode/web-plugin/client'
 import { DraftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Effect, Match, Schema, Stream } from 'effect'
-import { annotationsUpdate } from '../contracts.ts'
 import { FocusField } from './drafts-view.ts'
 import { annotationIcons } from './icons.ts'
 import { LocalDrafts, ShownAnnotation, ShownEvent } from './local-drafts.ts'
@@ -22,8 +22,9 @@ import { Box, layerUi, Passage, Pin, Reveal, Surface, SurfaceReport } from './su
  *    selection settles, 44 px). It opens the comment box: "Add a comment, Enter to save", Cancel / Annotate.
  * 2. Each draft is underlined in the text; a small numbered pin sits in the margin at the passage's first line. Hovering
  *    or pressing a pin (or, on a phone, the underlined text) shows that draft's one popover: never a stack of them.
- *    A draft is drawn from the press, before the server has it; one that could not be saved loses its underline and its
- *    pin reads "!", with why, Retry and Delete in its popover.
+ *    A draft is drawn from the press, before the server has it: grey and dashed until it is saved. One that could not
+ *    be saved loses its underline and its pin reads "!", with why and Retry in its popover. Edit and Delete work in
+ *    every state.
  * 3. `annotations.reveal` (a quote pressed in the composer's list) scrolls to the passage and washes it for a moment.
  */
 
@@ -80,7 +81,7 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
               return LocalDrafts.save(client, { key: Intent.fresh(), threadId, text: write.text, comment: write.comment, messageId: write.messageId })
             }),
           Retry: write => LocalDrafts.retry(client, write.id),
-          Update: write => client.invoke(annotationsUpdate, { threadId, id: write.id, comment: write.comment }).pipe(Effect.asVoid),
+          Update: write => LocalDrafts.edit(client, threadId, write.id, write.comment),
           Remove: write => LocalDrafts.remove(client, threadId, write.id),
         }).pipe(
           Effect.match({
@@ -210,8 +211,9 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'accent-subtle' },
     '&[aria-expanded="true"]': { backgroundColor: 'accent', color: 'bg', borderColor: 'accent' },
-    // On its way to the server: the same mark, not settled yet.
-    '&[data-state="saving"]': { borderStyle: 'dashed' },
+    // On its way to the server: none of the accent a saved one has.
+    '&[data-state="saving"]': { borderStyle: 'dashed', borderColor: 'fg-subtle', backgroundColor: 'bg', color: 'fg-muted' },
+    '&[data-state="saving"][aria-expanded="true"]': { backgroundColor: 'bg-hover', color: 'fg', borderColor: 'fg-subtle' },
     // Not on the server: the mark it stood for is gone, and the pin says why it is still here.
     '&[data-state="failed"]': { borderColor: 'danger', color: 'danger-ink' },
     '&[data-state="failed"][aria-expanded="true"]': { backgroundColor: 'danger', color: 'bg', borderColor: 'danger' },
@@ -445,22 +447,22 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       const annotation = active === null ? undefined : model.annotations.find(each => each.id === active.id)
       if (active === null || annotation === undefined) return null
       const failed = annotation.state === 'failed'
-      return h.div
-        .key(`popover:${annotation.id}`)
-        .attr(layerUi, 'popover')
-        .attr('data-annotations', 'mark-popover')
-        .attr('role', 'dialog')
-        .attr('aria-label', `Annotation ${String(annotation.index)}`)
-        .class(styles.popover)
-        .style(popoverPlace(active.anchor))
-        .on('mouseenter', LayerMessage.Hovered({ id: annotation.id }))
-        .on('mouseleave', LayerMessage.Left())
-        .children(
-          h.div.class(styles.popoverHead).children(
-            h.span.class(styles.number).children(`Annotation ${String(annotation.index)}`),
-            // A draft on its way to the server has nothing to edit or delete there yet.
-            annotation.state === 'saving' && h.span.class(styles.number).attr('role', 'status').children('Saving…'),
-            annotation.state === undefined &&
+      return (
+        h.div
+          // Its id changes when it is saved: the key does not, so a comment being typed keeps its field.
+          .key(`popover:${DraftAnnotations.keyOf(annotation.id)}`)
+          .attr(layerUi, 'popover')
+          .attr('data-annotations', 'mark-popover')
+          .attr('role', 'dialog')
+          .attr('aria-label', `Annotation ${String(annotation.index)}`)
+          .class(styles.popover)
+          .style(popoverPlace(active.anchor))
+          .on('mouseenter', LayerMessage.Hovered({ id: annotation.id }))
+          .on('mouseleave', LayerMessage.Left())
+          .children(
+            h.div.class(styles.popoverHead).children(
+              h.span.class(styles.number).children(`Annotation ${String(annotation.index)}`),
+              annotation.state === 'saving' && h.span.class(`${styles.number} ${textShimmer}`).attr('role', 'status').children('Not saved yet, saving…'),
               h.span.children(
                 h.button
                   .attr('type', 'button')
@@ -477,63 +479,59 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
                   .on('click', LayerMessage.Removed({ id: annotation.id }))
                   .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
               ),
-          ),
-          h.p.class(styles.quote).children(annotation.text),
-          active.editing === null
-            ? annotation.comment === ''
-              ? h.p.class(styles.noComment).children('No comment')
-              : h.p.class(styles.comment).attr('data-annotations', 'mark-comment').children(annotation.comment)
-            : h.div.children(
-                h.textarea
-                  .class(styles.field)
-                  .attr('aria-label', `Comment on annotation ${String(annotation.index)}`)
-                  .attr('placeholder', 'Add a comment, Enter to save')
-                  .value(active.editing)
-                  .onMount(FocusField({}))
-                  .on('input', ({ value }) => LayerMessage.EditTyped({ value }))
-                  .on(
-                    'keydown',
-                    ({ key, shift, composing }) => {
-                      if (composing) return undefined
-                      if (key === 'Enter' && !shift) return LayerMessage.EditSaved()
-                      if (key === 'Escape') return LayerMessage.Dismissed()
-                      return undefined
-                    },
-                    { preventDefault: true },
-                  ),
-              ),
-          failed &&
-            h.div.children(
-              h.p
-                .attr('role', 'alert')
-                .class(inlineError)
-                .children(`Not saved: ${annotation.error ?? ''}`),
-              h.div.class(styles.actions).children(
-                h.button
-                  .attr('type', 'button')
-                  .class(buttonClasses.secondarySm)
-                  .on('click', LayerMessage.Removed({ id: annotation.id }))
-                  .children('Delete'),
-                h.button
-                  .attr('type', 'button')
-                  .class(buttonClasses.primarySm)
-                  .attr('data-annotations', 'retry')
-                  .on('click', LayerMessage.Retried({ id: annotation.id }))
-                  .children('Retry'),
-              ),
             ),
-        )
+            h.p.class(styles.quote).children(annotation.text),
+            active.editing === null
+              ? annotation.comment === ''
+                ? h.p.class(styles.noComment).children('No comment')
+                : h.p.class(styles.comment).attr('data-annotations', 'mark-comment').children(annotation.comment)
+              : h.div.children(
+                  h.textarea
+                    .class(styles.field)
+                    .attr('aria-label', `Comment on annotation ${String(annotation.index)}`)
+                    .attr('placeholder', 'Add a comment, Enter to save')
+                    .value(active.editing)
+                    .onMount(FocusField({}))
+                    .on('input', ({ value }) => LayerMessage.EditTyped({ value }))
+                    .on(
+                      'keydown',
+                      ({ key, shift, composing }) => {
+                        if (composing) return undefined
+                        if (key === 'Enter' && !shift) return LayerMessage.EditSaved()
+                        if (key === 'Escape') return LayerMessage.Dismissed()
+                        return undefined
+                      },
+                      { preventDefault: true },
+                    ),
+                ),
+            failed &&
+              h.div.children(
+                h.p
+                  .attr('role', 'alert')
+                  .class(inlineError)
+                  .children(`Not saved: ${annotation.error ?? ''}`),
+                h.div.class(styles.actions).children(
+                  h.button
+                    .attr('type', 'button')
+                    .class(buttonClasses.primarySm)
+                    .attr('data-annotations', 'retry')
+                    .on('click', LayerMessage.Retried({ id: annotation.id }))
+                    .children('Retry'),
+                ),
+              ),
+          )
+      )
     }
 
     const pins = model.pins.map(pin => {
-      const state = model.annotations.find(each => each.id === pin.id)?.state
+      const state = model.annotations.find(each => DraftAnnotations.same(each.id, pin.id))?.state
       const failed = state === 'failed'
       return h.button
-        .key(pin.id)
+        .key(DraftAnnotations.keyOf(pin.id))
         .attr('type', 'button')
         .attr(layerUi, 'pin')
         .attr('data-annotation-pin', String(pin.index))
-        .attr('aria-label', `Annotation ${String(pin.index)}${failed ? ', not saved' : state === 'saving' ? ', saving' : ''}`)
+        .attr('aria-label', `Annotation ${String(pin.index)}${failed ? ', not saved' : state === 'saving' ? ', not saved yet' : ''}`)
         .attr('aria-expanded', model.active?.id === pin.id ? 'true' : 'false')
         .attr('data-state', state ?? 'saved')
         .class(styles.pin)

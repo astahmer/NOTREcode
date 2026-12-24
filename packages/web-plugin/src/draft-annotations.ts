@@ -1,5 +1,4 @@
 import { Clock, Effect, Exit, Option, Schema, Stream } from 'effect'
-import { describeError } from './errors.ts'
 import { makePageChannel } from './shell-channel.ts'
 
 /**
@@ -11,19 +10,29 @@ import { makePageChannel } from './shell-channel.ts'
  * the server's are one draft, and a repeated add cannot make two.
  */
 
-interface LocalDraft {
+/**
+ * A draft this page changed: written here, edited here, or deleted here. What moves it from one state to the next is the
+ * annotations plugin's `draft-machine.ts`; this page state only keeps it where the send can wait for it.
+ */
+export interface LocalDraft {
   readonly key: string
   readonly threadId: string
   readonly text: string
+  /** The words the person wrote last, whatever the server holds. */
   readonly comment: string
   readonly messageId: string
-  /** `saved`: the server answered, and its list has not shown the draft yet. */
-  readonly state: 'saving' | 'saved' | 'failed'
+  readonly state: 'saving' | 'kept' | 'failed' | 'removing' | 'gone'
   /** Why it was not saved; `''` otherwise. */
   readonly error: string
+  /** The server's id, once known. */
+  readonly serverId: string | null
+  /** The server listed it before this page changed it: it is drawn in its place in that list, never beside it. */
+  readonly listed: boolean
+  /** Changed here since the server last held the same words. */
+  readonly edited: boolean
 }
 
-export type NewLocalDraft = Omit<LocalDraft, 'state' | 'error'>
+export type NewLocalDraft = Pick<LocalDraft, 'key' | 'threadId' | 'text' | 'comment' | 'messageId'>
 
 export interface DraftAnnotationsState {
   readonly local: ReadonlyArray<LocalDraft>
@@ -58,6 +67,9 @@ export class DraftAnnotations {
 
   readonly current = () => this.channel.current()
 
+  /** What names a draft in every id it has. */
+  static readonly keyOf = keyOf
+
   /** Whether two ids name one draft: its id here and the one the server gave it. */
   static readonly same = (left: string, right: string) => keyOf(left) === keyOf(right)
 
@@ -67,52 +79,50 @@ export class DraftAnnotations {
   static readonly idOf = (state: DraftAnnotationsState, draft: LocalDraft) => state.known.get(draft.key) ?? `${localPrefix}${draft.key}`
 
   private readonly change = (next: (state: DraftAnnotationsState) => DraftAnnotationsState) =>
-    Effect.sync(() => this.channel.publish(next(this.channel.current())))
-
-  /** Keeps `draft` on the page at once, then runs `add`, whose failure stays on the draft until a retry or a delete. */
-  readonly save = <R>(draft: NewLocalDraft, add: Effect.Effect<{ readonly annotations: ReadonlyArray<{ readonly id: string }> }, unknown, R>) =>
-    this.change(state => ({
-      ...state,
-      local: state.local.some(entry => entry.key === draft.key)
-        ? state.local.map(entry => (entry.key === draft.key ? { ...draft, state: 'saving', error: '' } : entry))
-        : [...state.local, { ...draft, state: 'saving', error: '' }],
-    })).pipe(
-      Effect.andThen(add),
-      Effect.mapError(describeError),
-      Effect.onExit(exit =>
-        this.change(state => {
-          const settled = Exit.isSuccess(exit)
-            ? { state: 'saved' as const, error: '' }
-            : { state: 'failed' as const, error: Option.getOrElse(Exit.findErrorOption(exit), () => 'The save stopped before the server answered') }
-          const id = Exit.isSuccess(exit) ? exit.value.annotations.find(each => keyOf(each.id) === draft.key)?.id : undefined
-          return {
-            ...state,
-            local: state.local.map(entry => (entry.key === draft.key ? { ...entry, ...settled } : entry)),
-            known: id === undefined ? state.known : new Map(state.known).set(draft.key, id),
-          }
-        }),
-      ),
-      Effect.ignore,
-    )
-
-  /** Forgets drafts of a thread that never reached the server: the one `id` names, or every one that failed. */
-  readonly discard = (threadId: string, id?: string) =>
-    this.change(state => {
-      const kept = state.local.filter(entry => entry.threadId !== threadId || (id === undefined ? entry.state !== 'failed' : entry.key !== keyOf(id)))
-      return kept.length === state.local.length ? state : { ...state, local: kept }
+    Effect.sync(() => {
+      const before = this.channel.current()
+      const after = next(before)
+      this.channel.publish(after)
+      if (after.local !== before.local) this.recorder?.(before.local, after.local)
     })
 
-  /** The server listed a thread's drafts: what it holds, or answered for and no longer holds, needs no copy here. */
-  readonly seen = (threadId: string, ids: ReadonlyArray<string>) =>
+  /** Told every change of the drafts kept here, in the same step: what lets them survive a reload. */
+  recorder: ((before: ReadonlyArray<LocalDraft>, after: ReadonlyArray<LocalDraft>) => void) | null = null
+
+  readonly find = (id: string): LocalDraft | undefined => this.current().local.find(entry => DraftAnnotations.same(entry.key, id))
+
+  /** Keeps `draft` in the place of the one with its key, or after the others. */
+  readonly put = (draft: LocalDraft) =>
+    this.change(state => ({
+      ...state,
+      local: state.local.some(entry => entry.key === draft.key) ? state.local.map(entry => (entry.key === draft.key ? draft : entry)) : [...state.local, draft],
+      known: draft.serverId === null ? state.known : new Map(state.known).set(draft.key, draft.serverId),
+    }))
+
+  /** Lets go of a draft: the server's list is what its views show again. */
+  readonly forget = (key: string) => this.change(state => ({ ...state, local: state.local.filter(entry => entry.key !== key) }))
+
+  /**
+   * The server listed a thread's drafts. One it answered for needs no copy here: from then on the list is the truth, also
+   * for what another tab did to it. One being changed or deleted here keeps its copy until that is answered.
+   */
+  readonly seen = (threadId: string, annotations: ReadonlyArray<{ readonly id: string; readonly comment: string }>) =>
     Effect.flatMap(Clock.currentTimeMillis, now =>
       this.change(state => {
-        const listed = new Map(ids.map(id => [keyOf(id), id]))
-        const covered = state.local.filter(entry => entry.threadId === threadId && (listed.has(entry.key) || entry.state === 'saved'))
+        const listed = new Map(annotations.map(annotation => [keyOf(annotation.id), annotation]))
+        const covered = state.local.filter(entry => {
+          if (entry.threadId !== threadId) return false
+          if (entry.state === 'kept') return true
+          // A change to one that was sent or deleted elsewhere since: nothing is left to retry it on.
+          if (entry.state === 'failed' && entry.listed && !listed.has(entry.key)) return true
+          // Its add arrived, whatever became of the answer.
+          return (entry.state === 'saving' || entry.state === 'failed') && !entry.edited && listed.has(entry.key)
+        })
         const undelivered = [...state.taken].filter(([key, at]) => at !== null && now - at >= settleMillis && listed.has(key)).map(([key]) => key)
         if (covered.length === 0 && undelivered.length === 0) return state
         const known = new Map(state.known)
         for (const entry of covered) {
-          const id = listed.get(entry.key)
+          const id = listed.get(entry.key)?.id
           if (id !== undefined) known.set(entry.key, id)
         }
         return { local: state.local.filter(entry => !covered.includes(entry)), taken: without(state.taken, new Set(undelivered)), known }
@@ -125,13 +135,6 @@ export class DraftAnnotations {
       Stream.filter(state => !state.local.some(entry => entry.state === 'saving' && among(entry))),
       Stream.runHead,
       Effect.map(Option.getOrElse(this.current)),
-    )
-
-  /** Before a thread's drafts are all deleted on the server: one still being saved would land after that and stay. */
-  readonly forgetUnsaved = (threadId: string) =>
-    Effect.andThen(
-      this.settled(entry => entry.threadId === threadId),
-      this.discard(threadId),
     )
 
   /** Waits for the saves still in flight among `keys`, or fails with why one of them did not reach the server. */
@@ -160,7 +163,9 @@ export class DraftAnnotations {
     readonly carried: (answer: A) => boolean
   }): Effect.Effect<A, E | AnnotationNotSaved, R> =>
     Effect.suspend(() => {
-      const free = input.ids.filter(id => !DraftAnnotations.isTaken(this.current(), id))
+      // A view a frame behind can still name one just deleted: the message goes without it.
+      const deleted = (id: string) => ['removing', 'gone'].includes(this.find(id)?.state ?? '')
+      const free = input.ids.filter(id => !DraftAnnotations.isTaken(this.current(), id) && !deleted(id))
       if (free.length === 0) return input.send([])
       const keys = free.map(keyOf)
       const mine = new Set(keys)

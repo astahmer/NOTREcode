@@ -381,6 +381,13 @@ export const notrecodePreset = define.preset(
       // Quoted passages (`@notrecode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
       // the accent, the one its pin or popover points at and a passage a quote reveals take the accent's wash.
       '::highlight(notre-quote)': { textDecorationLine: 'underline', textDecorationColor: 'accent', textDecorationThickness: '2px' },
+      // One the server does not hold yet: the same place, grey and broken, so it never passes for a saved one.
+      '::highlight(notre-quote-saving)': {
+        textDecorationLine: 'underline',
+        textDecorationStyle: 'dashed',
+        textDecorationColor: 'fg-subtle',
+        textDecorationThickness: '1px',
+      },
       '::highlight(notre-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
       '::highlight(notre-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },
       // Find in thread (`@notrecode/web-plugin/find-marks`, CSS Custom Highlights): every occurrence of the query in a soft

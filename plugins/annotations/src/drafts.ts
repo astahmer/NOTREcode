@@ -135,6 +135,9 @@ const discussionOf = (thread: string, draft: Annotation): CommentsAddInput | und
   return { thread, message: draft.messageId, text: room < 200 ? draft.comment : `${quotedWithin(draft.text, room)}${said}` }
 }
 
+/** The id of the draft a caller made under its own key. */
+const keyedId = (owner: DraftOwner, key: string) => `${owner.participant}:${owner.thread}:${key}`
+
 const notFound = (id: string) =>
   new AnnotationNotFound({
     message: `no draft annotation ${id} on this thread`,
@@ -185,7 +188,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
     )
     const drafts = yield* store.list(owner)
     // A key names the draft it made in this thread: the same key again is the same request, answered without a second draft.
-    const id = request.idempotencyKey === undefined ? WallClock.randomId() : `${owner.participant}:${owner.thread}:${request.idempotencyKey}`
+    const id = request.idempotencyKey === undefined ? WallClock.randomId() : keyedId(owner, request.idempotencyKey)
     if (drafts.some(draft => draft.id === id)) return yield* answer(owner)
     if (drafts.length >= maxDrafts)
       return yield* new AnnotationLimit({
@@ -219,6 +222,13 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly bus: Ev
 
   const remove = Effect.fn('annotations remove')(function* (request: typeof annotationsRemove.input.Type) {
     const owner = yield* ownerOf(request.threadId)
+    if (request.id === undefined && request.idempotencyKey !== undefined) {
+      const id = keyedId(owner, request.idempotencyKey)
+      // Refused first, deleted second: an add that lands between the two is deleted, one that lands later is refused.
+      yield* store.refuse(id)
+      yield* store.remove(owner, [id])
+      return yield* answer(owner)
+    }
     const ids = request.id === undefined ? (yield* store.list(owner)).map(annotation => annotation.id) : [(yield* find(owner, request.id)).id]
     yield* store.remove(owner, ids)
     return yield* answer(owner)

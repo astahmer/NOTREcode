@@ -104,6 +104,9 @@ export const annotationsList = defineOperation({
   error: AnnotationStorageFailure,
 })
 
+/** The key a caller makes once per annotation. */
+const AddKey = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{8,64}$/u))
+
 export const annotationsAdd = defineOperation({
   id: 'annotations.add',
   kind: 'mutation',
@@ -127,7 +130,7 @@ export const annotationsAdd = defineOperation({
       }),
     ),
     idempotencyKey: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{8,64}$/u)).annotate({
+      AddKey.annotate({
         description:
           'A key the caller makes once per annotation (a UUID): the same key sent again adds nothing and answers the drafts, so a repeated click or a retried request never adds it twice.',
       }),
@@ -152,10 +155,16 @@ export const annotationsRemove = defineOperation({
   kind: 'mutation',
   exposure: ['default', 'guest'],
   description:
-    'Delete draft annotations of a thread: the one `id` names, or every draft without one. Runs only when the user asked. Irreversible: `confirm: true` is required. Returns the thread’s drafts.',
+    'Delete draft annotations of a thread: the one `id` names, the one `idempotencyKey` made, or every draft without either. Runs only when the user asked. Irreversible: `confirm: true` is required. Returns the thread’s drafts.',
   input: Schema.Struct({
     threadId: ThreadId,
     id: Schema.optionalKey(AnnotationId.annotate({ description: 'The annotation to delete; omit to delete every draft of the thread.' })),
+    idempotencyKey: Schema.optionalKey(
+      AddKey.annotate({
+        description:
+          'The key `annotations.add` was called with, for an annotation whose id is not known yet: it is deleted, or never added when its add arrives later.',
+      }),
+    ),
     confirm: Schema.Literal(true).annotate({ description: 'Required: the drafts cannot be brought back.' }),
   }),
   output: AnnotationDrafts,

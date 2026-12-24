@@ -659,7 +659,8 @@ The page now owns what was just written (`packages/web-plugin/src/draft-annotati
 layer and the Annotations panel draw one list, the server's drafts plus the page's own, less what a message is taking.
 Numbers: `verification/bench/web-frame/README.md`.
 
-- [ ] Keep an annotation the server has not saved yet over a page reload, per tab: `deviceStore` is shared between tabs, so two tabs would both send it (owner's message of 2026-12-24 on annotations and "Sending…") ^kv7m3q9w
+- [x] Keep an annotation the server has not saved yet over a page reload, per tab: `deviceStore` is shared between tabs, so two tabs would both send it (owner's message of 2026-12-24 on annotations and "Sending…") Kept in `sessionStorage`, which a tab does not share ^kv7m3q9w
+- [x] An annotation still being saved looks different from a saved one at a glance, and can be edited and deleted before it is saved. DECIDED (owner, 2026-12-24: "properly handle race conditions!!!"): one state machine and one sender per annotation, the last thing the person did wins, and a delete by key is remembered by the server so a late add brings nothing back. Taken from Linear and Figma (the change shows at once and syncs behind) and Slack (an unsent message is greyed and stays yours to edit or delete) ^sv4e8d2r
 - [ ] Upload a pasted picture while the message is still being written, so "Sending…" does not wait for it (62-626 ms of each send of a 600x600 noise picture on a busy m1, `verification/bench/web-frame/README.md`); a picture removed before the send must leave nothing on the server (owner's message of 2026-12-24 on annotations and "Sending…") ^c5w8h2pq
 
 

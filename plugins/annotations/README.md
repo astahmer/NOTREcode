@@ -9,7 +9,7 @@ quote and a comment.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `annotations.add`     | Quotes a passage with a comment as a draft of the caller's next message to the thread.                                         |
 | `annotations.update`  | Changes one draft's comment.                                                                                                   |
-| `annotations.remove`  | Deletes one draft (`id`) or all of them (`confirm: true`).                                                                     |
+| `annotations.remove`  | Deletes one draft (`id`, or the `idempotencyKey` its add was sent with) or all of them (`confirm: true`).                      |
 | `annotations.list`    | The caller's drafts of a thread, numbered in the order they were made.                                                         |
 | `annotations.watch`   | The drafts, then every change, and each passage `annotations.reveal` asks to show.                                             |
 | `annotations.reveal`  | Every view of the thread the caller has open scrolls to the passage and washes it for a moment.                                |
@@ -30,11 +30,23 @@ A message steered into the running turn (`agent.steer`) and a queued one (`agent
 the same way.
 
 On the page a draft exists from the press, before the server answers (`src/ui/local-drafts.ts`, over
-`@notrecode/web-plugin/draft-annotations`). It reads as one thing at a time: saving (underlined, its pin says so), saved, or
-not saved, which keeps its pin and its row with the reason and Retry but loses its underline. A retry sends the first
-`idempotencyKey` again, so a save whose answer was lost is not made twice. A send takes the drafts out of the chip in the
-same step as the words and the pictures, and a refused send puts all of them back. A draft not saved yet is lost on a
-reload.
+`@notrecode/web-plugin/draft-annotations`). It reads as one thing at a time:
+
+- saving: grey words, a grey dashed underline and pin, "Not saved yet, saving…" beside it, and its own count in the
+  composer's chip ("3 annotations, 1 saving");
+- saved: the coloured underline and pin;
+- not saved: no underline, the reason and Retry beside it.
+
+It can be edited and deleted in every state. One state machine per draft (`src/ui/draft-machine.ts`, XState) decides what
+is sent next, and one sender per draft sends it, so two writes never land in the wrong order and the last thing the person
+did wins. A draft whose add was not answered yet is deleted by its `idempotencyKey`; the server remembers that key, so the
+add that arrives after brings nothing back. A retry sends the first key again, so a save whose answer was lost is not made
+twice. A change to a draft that another tab deleted or sent says so once.
+
+What the server has not confirmed is also kept in the tab (`src/ui/kept-drafts.ts`, `sessionStorage`: a second tab must not
+send it too), and a reload takes it up again. It is lost only when the tab closes before the save, or when the browser's
+storage is full and the page reloads. A send takes the drafts out of the chip in the same step as the words and the
+pictures, and a refused send puts all of them back.
 
 The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
 underlines with a numbered margin pin and one popover each, the reveal; any posted message is annotated, a person's as

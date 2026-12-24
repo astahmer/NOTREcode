@@ -6,14 +6,14 @@
  * breaks).
  *
  * Marks are CSS Custom Highlights, never wrapping elements: the timeline's DOM stays the timeline's, so a redraw cannot
- * lose or duplicate one. Their look is the design preset's (`::highlight(notre-quote)` and its two siblings).
+ * lose or duplicate one. Their look is the design preset's (`::highlight(notre-quote)` and its siblings).
  */
 
 const messageSelector = '[data-message-id]'
 const blockSelector = 'p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, pre'
 
 /** The highlight names the preset styles. */
-const quoteHighlights = { drafts: 'notre-quote', active: 'notre-quote-active', flash: 'notre-quote-flash' } as const
+const quoteHighlights = { drafts: 'notre-quote', saving: 'notre-quote-saving', active: 'notre-quote-active', flash: 'notre-quote-flash' } as const
 
 interface QuoteBox {
   readonly left: number

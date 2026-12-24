@@ -5,11 +5,12 @@ import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { CopiedQuote, CopiedMessages } from '@notrecode/web-plugin/copied-message'
-import { DraftAnnotations, draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
+import { DraftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
+import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
 import { Effect, Queue, Schema, Stream, type Types } from 'effect'
-import { annotationsAdd, annotationsRemove, annotationsReveal, annotationsUpdate } from '../contracts.ts'
+import { annotationsAdd, annotationsReveal } from '../contracts.ts'
 import { annotationIcons } from './icons.ts'
 import { LocalDrafts, ShownAnnotation, ShownEvent } from './local-drafts.ts'
 
@@ -65,15 +66,13 @@ export class CallDrafts extends Command.Service<CallDrafts>()('annotations/CallD
         const threadId = input.threadId
         switch (input.action) {
           case 'update':
-            return client.invoke(annotationsUpdate, { threadId, id: input.id, comment: input.comment }).pipe(Effect.asVoid, Effect.mapError(describeError))
+            return LocalDrafts.edit(client, threadId, input.id, input.comment).pipe(Effect.mapError(describeError))
           case 'remove':
             return LocalDrafts.remove(client, threadId, input.id).pipe(Effect.mapError(describeError))
           case 'retry':
-            return LocalDrafts.retry(client, input.id)
+            return LocalDrafts.retry(client, input.id).pipe(Effect.mapError(describeError))
           case 'clear':
-            return draftAnnotations
-              .forgetUnsaved(threadId)
-              .pipe(Effect.andThen(client.invoke(annotationsRemove, { threadId, confirm: true })), Effect.asVoid, Effect.mapError(describeError))
+            return LocalDrafts.clear(client, threadId).pipe(Effect.mapError(describeError))
           case 'reveal':
             return client.invoke(annotationsReveal, { threadId, id: input.id }).pipe(Effect.asVoid, Effect.mapError(describeError))
         }
@@ -321,6 +320,22 @@ const styles = {
     _hover: { textDecorationThickness: '2px' },
   }),
   comment: css.class({ margin: 0, fontSize: 'sm', color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  // Its mark in the thread, grey and dashed as there.
+  quoteSaving: css.class({
+    margin: 0,
+    maxHeight: '6em',
+    overflow: 'hidden',
+    fontSize: 'sm',
+    lineHeight: 'tight',
+    color: 'fg-muted',
+    textDecorationLine: 'underline',
+    textDecorationStyle: 'dashed',
+    textDecorationColor: 'fg-subtle',
+    textDecorationThickness: '1px',
+    textUnderlineOffset: '3px',
+    overflowWrap: 'anywhere',
+  }),
+  saving: css.class({ margin: 0, fontSize: 'sm' }),
   noComment: css.class({ margin: 0, fontSize: 'sm', color: 'fg-subtle' }),
   actions: css.class({ display: 'flex', alignItems: 'center', gap: 0.25 }),
   editor: css.class({
@@ -364,72 +379,76 @@ const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: Rea
     .children(
       ...annotations.map(annotation => {
         const editing = model.editing !== null && model.editing.id === annotation.id ? model.editing : null
-        return h.li
-          .key(annotation.id)
-          .class(styles.row)
-          .attr('data-annotation', String(annotation.index))
-          .children(
-            h.span.class(styles.number).children(`${String(annotation.index)}.`),
-            h.div.class(styles.body).children(
-              h.p.class(styles.label).children('Selected text'),
-              // Only a saved one is a link: the server shows it in the thread, and it knows no other.
-              annotation.state === undefined
-                ? h.button
+        return (
+          h.li
+            // Its id changes when it is saved: the key does not, so a comment being typed keeps its field.
+            .key(DraftAnnotations.keyOf(annotation.id))
+            .class(styles.row)
+            .attr('data-annotation', String(annotation.index))
+            .children(
+              h.span.class(styles.number).children(`${String(annotation.index)}.`),
+              h.div.class(styles.body).children(
+                h.p.class(styles.label).children('Selected text'),
+                // Only a saved one is a link: the server shows it in the thread, and it knows no other.
+                annotation.state === undefined
+                  ? h.button
+                      .attr('type', 'button')
+                      .class(styles.quote)
+                      .attr('data-annotation-quote', String(annotation.index))
+                      .attr('aria-label', `Show annotation ${String(annotation.index)} in the thread: ${annotation.text}`)
+                      .on('click', DraftsMessage.Revealed({ id: annotation.id }))
+                      .children(annotation.text)
+                  : h.p
+                      .class(annotation.state === 'saving' ? styles.quoteSaving : styles.comment)
+                      .attr('data-annotation-quote', String(annotation.index))
+                      .children(annotation.text),
+                h.p.class(styles.label).children('Your comment'),
+                editing === null
+                  ? annotation.comment === ''
+                    ? h.p.class(styles.noComment).children('No comment')
+                    : h.p.class(styles.comment).attr('data-annotation-comment', '').children(annotation.comment)
+                  : h.div.class(styles.body).children(
+                      h.textarea
+                        .class(styles.editor)
+                        .attr('aria-label', `Comment on annotation ${String(annotation.index)}`)
+                        .attr('data-annotation-editor', '')
+                        .attr('placeholder', 'Add a comment, Enter to save')
+                        .value(editing.comment)
+                        .onMount(FocusField({}))
+                        .on('input', ({ value }) => DraftsMessage.Typed({ value }))
+                        .on(
+                          'keydown',
+                          ({ key, shift, composing }) => {
+                            if (composing) return undefined
+                            if (key === 'Enter' && !shift) return DraftsMessage.Saved()
+                            if (key === 'Escape') return DraftsMessage.Cancelled()
+                            return undefined
+                          },
+                          { preventDefault: true },
+                        ),
+                      h.div
+                        .class(styles.editorActions)
+                        .children(
+                          h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', DraftsMessage.Cancelled()).children('Cancel'),
+                          h.button.attr('type', 'button').class(buttonClasses.primarySm).on('click', DraftsMessage.Saved()).children('Save'),
+                        ),
+                    ),
+                annotation.state === 'failed' &&
+                  h.p
+                    .class(styles.unsaved)
+                    .attr('role', 'alert')
+                    .children(`Not saved: ${annotation.error ?? ''}`),
+                annotation.state === 'saving' && h.p.class(`${styles.saving} ${textShimmer}`).attr('role', 'status').children('Not saved yet, saving…'),
+              ),
+              h.div.class(styles.actions).children(
+                annotation.state === 'failed' &&
+                  h.button
                     .attr('type', 'button')
-                    .class(styles.quote)
-                    .attr('data-annotation-quote', String(annotation.index))
-                    .attr('aria-label', `Show annotation ${String(annotation.index)} in the thread: ${annotation.text}`)
-                    .on('click', DraftsMessage.Revealed({ id: annotation.id }))
-                    .children(annotation.text)
-                : h.p.class(styles.comment).attr('data-annotation-quote', String(annotation.index)).children(annotation.text),
-              h.p.class(styles.label).children('Your comment'),
-              editing === null
-                ? annotation.comment === ''
-                  ? h.p.class(styles.noComment).children('No comment')
-                  : h.p.class(styles.comment).attr('data-annotation-comment', '').children(annotation.comment)
-                : h.div.class(styles.body).children(
-                    h.textarea
-                      .class(styles.editor)
-                      .attr('aria-label', `Comment on annotation ${String(annotation.index)}`)
-                      .attr('data-annotation-editor', '')
-                      .attr('placeholder', 'Add a comment, Enter to save')
-                      .value(editing.comment)
-                      .onMount(FocusField({}))
-                      .on('input', ({ value }) => DraftsMessage.Typed({ value }))
-                      .on(
-                        'keydown',
-                        ({ key, shift, composing }) => {
-                          if (composing) return undefined
-                          if (key === 'Enter' && !shift) return DraftsMessage.Saved()
-                          if (key === 'Escape') return DraftsMessage.Cancelled()
-                          return undefined
-                        },
-                        { preventDefault: true },
-                      ),
-                    h.div
-                      .class(styles.editorActions)
-                      .children(
-                        h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', DraftsMessage.Cancelled()).children('Cancel'),
-                        h.button.attr('type', 'button').class(buttonClasses.primarySm).on('click', DraftsMessage.Saved()).children('Save'),
-                      ),
-                  ),
-              annotation.state === 'failed' &&
-                h.p
-                  .class(styles.unsaved)
-                  .attr('role', 'alert')
-                  .children(`Not saved: ${annotation.error ?? ''}`),
-              annotation.state === 'saving' && h.p.class(styles.noComment).attr('role', 'status').children('Saving…'),
-            ),
-            h.div.class(styles.actions).children(
-              annotation.state === 'failed' &&
-                h.button
-                  .attr('type', 'button')
-                  .class(buttonClasses.secondarySm)
-                  .attr('data-annotations', 'retry')
-                  .attr('aria-label', `Save annotation ${String(annotation.index)} again`)
-                  .on('click', DraftsMessage.Retried({ id: annotation.id }))
-                  .children('Retry'),
-              annotation.state === undefined &&
+                    .class(buttonClasses.secondarySm)
+                    .attr('data-annotations', 'retry')
+                    .attr('aria-label', `Save annotation ${String(annotation.index)} again`)
+                    .on('click', DraftsMessage.Retried({ id: annotation.id }))
+                    .children('Retry'),
                 h.button
                   .attr('type', 'button')
                   .class(buttonClasses.iconSm)
@@ -437,8 +456,6 @@ const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: Rea
                   .attr('data-tip', 'Edit')
                   .on('click', DraftsMessage.Edited({ id: annotation.id }))
                   .children(h.span.class(annotationIcons.pencil).attr('aria-hidden', 'true')),
-              // A draft on its way to the server cannot be deleted there yet.
-              annotation.state !== 'saving' &&
                 h.button
                   .attr('type', 'button')
                   .class(buttonClasses.iconSm)
@@ -446,18 +463,23 @@ const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: Rea
                   .attr('data-tip', 'Delete')
                   .on('click', DraftsMessage.Removed({ id: annotation.id }))
                   .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
-            ),
-          )
+              ),
+            )
+        )
       }),
     )
 
 const counted = (total: number) => (total === 1 ? '1 annotation' : `${String(total)} annotations`)
 
-/** What the next message carries, then what it cannot carry yet: "3 annotations, 1 not saved". */
+/** What is saved, then what is not: "3 annotations, 1 saving, 1 not saved". */
 const count = (annotations: ReadonlyArray<ShownAnnotation>) => {
-  const unsaved = annotations.filter(annotation => annotation.state === 'failed').length
-  if (unsaved === 0) return counted(annotations.length)
-  return unsaved === annotations.length ? `${counted(unsaved)} not saved` : `${counted(annotations.length - unsaved)}, ${String(unsaved)} not saved`
+  const [saved, saving, failed] = ([undefined, 'saving', 'failed'] as const).map(state => annotations.filter(annotation => annotation.state === state).length)
+  const rest = [...(saving ? [`${String(saving)} saving`] : []), ...(failed ? [`${String(failed)} not saved`] : [])]
+  if (saved) return [counted(saved), ...rest].join(', ')
+  // All in one state: the words need no second number.
+  if (saving === annotations.length) return `${counted(annotations.length)} saving`
+  if (failed === annotations.length) return `${counted(annotations.length)} not saved`
+  return [counted(annotations.length), ...rest].join(', ')
 }
 
 const chipView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {

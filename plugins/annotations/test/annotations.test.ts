@@ -99,6 +99,51 @@ describe('annotations', () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   )
 
+  // Owner 2026-12-24: an annotation can be deleted while it is still being saved, and nothing deleted comes back.
+  it.live('a draft deleted by its key stays deleted when its add arrives after the delete, or again', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Late' })
+          const add = (idempotencyKey: string) =>
+            kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'the retry loop', idempotencyKey }).pipe(as('alice'))
+          const remove = (idempotencyKey: string) => kernel.invoke(annotationsRemove, { threadId: thread.id, idempotencyKey, confirm: true }).pipe(as('alice'))
+          assert.lengthOf((yield* remove('click-0001')).annotations, 0, 'nothing arrived yet: that is no error')
+          assert.lengthOf((yield* add('click-0001')).annotations, 0, 'the add that arrives late adds nothing')
+          assert.lengthOf((yield* add('click-0002')).annotations, 1)
+          assert.lengthOf((yield* remove('click-0002')).annotations, 0)
+          assert.lengthOf((yield* remove('click-0002')).annotations, 0, 'a delete made again is no error')
+          assert.lengthOf((yield* add('click-0002')).annotations, 0, 'an add made again brings nothing back')
+          const kept = yield* add('click-0003')
+          yield* kernel.invoke(annotationsRemove, { threadId: thread.id, id: kept.annotations[0]?.id ?? '', confirm: true }).pipe(as('alice'))
+          assert.lengthOf((yield* add('click-0003')).annotations, 0, 'nor after a delete by id')
+          const bobs = yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'mine', idempotencyKey: 'click-0001' }).pipe(as('bob'))
+          assert.lengthOf(bobs.annotations, 1, "alice's delete says nothing about bob's key")
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('a draft a message took is not added again by a repeated add', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Sent' })
+          const add = kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'the retry loop', idempotencyKey: 'click-0001' })
+          const annotations = (yield* add).annotations.map(annotation => annotation.id)
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'See my note' }], annotations })
+          assert.lengthOf((yield* add).annotations, 0)
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
   it.live('the next message carries the drafts as quotes, settles them, and the model reads quote and comment', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

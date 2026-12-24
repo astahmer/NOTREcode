@@ -24,7 +24,8 @@
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "xstate": "catalog:"
   },
   "notrecode": {
     "id": "annotations"

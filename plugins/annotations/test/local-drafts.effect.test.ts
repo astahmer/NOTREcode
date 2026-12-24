@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { annotationsAdd, annotationsWatch, type Annotation } from '@notrecode/annotations/contracts'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { DraftAnnotations } from '@notrecode/web-plugin/draft-annotations'
+import { DraftAnnotations, draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
 import { Effect, Fiber, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { CallDrafts, DraftsMessage } from '../src/ui/drafts-view.ts'
@@ -151,35 +151,27 @@ describe('the drafts a view follows', () => {
       assert.deepStrictEqual(added[0], added[1])
       assert.deepInclude(added[1], { idempotencyKey: 'key-1' })
       assert.lengthOf(page.current().local, 1)
-      assert.strictEqual(page.current().local[0]?.state, 'saved')
+      assert.strictEqual(page.current().local[0]?.state, 'kept')
     }),
   )
 
-  it.effect('deletes one that never reached the server without asking the server', () =>
+  it.effect('an edit of one sent or deleted elsewhere says what happened and one next step, from the list and from the page', () =>
     Effect.gen(function* () {
-      const page = new DraftAnnotations()
-      const { client, added } = server({ watches: [Stream.never], adds: [Effect.fail({ _tag: 'Disconnected', message: 'offline' })] })
-      yield* LocalDrafts.save(client, { key: 'key-1', threadId: 't1', text: 'passage key-1', comment: '', messageId: 'm1' }, page)
-      yield* LocalDrafts.remove(client, 't1', 'local:key-1', page)
-      assert.lengthOf(page.current().local, 0)
-      assert.lengthOf(added, 1)
-    }),
-  )
-
-  it.effect('a refused edit says what happened and one next step, from the list and from the page', () =>
-    Effect.gen(function* () {
+      const listing = server({ watches: [open(drafts(annotation('gone-1', 1), annotation('gone-2', 2)))] })
       const client = KernelClient.of({
-        ...server({ watches: [] }).client,
+        ...listing.client,
         // SAFETY: a scripted failure stands for what the server refused with.
-        invoke: () => Effect.fail({ _tag: 'AnnotationNotFound', message: 'no draft annotation a1b2 on this thread' }) as unknown as Effect.Effect<never>,
+        invoke: () => Effect.fail({ _tag: 'AnnotationNotFound', message: 'no draft annotation on this thread' }) as unknown as Effect.Effect<never>,
       })
-      const said = 'This annotation was sent or deleted already — reload the page to see the ones left'
+      const { until } = yield* following(client, draftAnnotations)
+      yield* until('passage gone-1:kept, passage gone-2:kept')
+      const said = 'This annotation was already sent or deleted, so your last change was not saved — select the passage again to write a new one'
       const call = yield* CallDrafts.pipe(Effect.provide(CallDrafts.layer), Effect.provideService(KernelClient, client))
       const write = yield* WriteDraft.pipe(Effect.provide(WriteDraft.layer), Effect.provideService(KernelClient, client))
       // SAFETY: the command type allows reads of the page's framework; a draft's update makes none.
       const alone = <A>(answer: Effect.Effect<A, never, Command.FrameworkService>) => answer as Effect.Effect<A>
-      const fromList = alone(call({ threadId: 't1', action: 'update', id: 'a1b2', comment: 'x' }))
-      const fromPage = alone(write({ threadId: 't1', write: { _tag: 'Update', id: 'a1b2', comment: 'x' } }))
+      const fromList = alone(call({ threadId: 't1', action: 'update', id: 'alice:gone-1', comment: 'x' }))
+      const fromPage = alone(write({ threadId: 't1', write: { _tag: 'Update', id: 'alice:gone-2', comment: 'x' } }))
       assert.deepStrictEqual(yield* fromList, DraftsMessage.Failed({ message: said }))
       assert.deepStrictEqual(yield* fromPage, LayerMessage.Failed({ message: said }))
     }),

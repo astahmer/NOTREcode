@@ -96,9 +96,9 @@
     {
       "id": "annotate",
       "title": "Select text in a thread and Annotate it; marks, pins and the composer's chip",
-      "summary": "Selecting text in any message, a person's as an agent's, shows an Annotate button above it (44 px once a touch selection settles), and the quote keeps that message's id; a viewer, who only reads, is offered none; it opens a comment box (Enter saves). Each draft is underlined in the text with a numbered pin in the margin and one popover on hover or press (the text itself on a phone); the composer's attachment row shows \"N annotations\", whose list edits, deletes and reveals them. Pressing a quote in a sent message scrolls to the passage and washes it for a moment. Annotate appears from the selection alone and an annotation shows at the press, before the server answers: its pin is dashed while it saves, and one that could not be saved loses its underline and offers Retry, which never makes a second one. A sent message takes its annotations out of the composer in the same step as its words and pictures, also into a running turn or the queue, and a refused send puts them all back.",
+      "summary": "Selecting text in any message, a person's as an agent's, shows an Annotate button above it (44 px once a touch selection settles), and the quote keeps that message's id; a viewer, who only reads, is offered none; it opens a comment box (Enter saves). Each draft is underlined in the text with a numbered pin in the margin and one popover on hover or press (the text itself on a phone); the composer's attachment row shows \"N annotations\", whose list edits, deletes and reveals them. Pressing a quote in a sent message scrolls to the passage and washes it for a moment. Annotate appears from the selection alone and an annotation shows at the press, before the server answers: while it saves it is grey and dashed and the chip counts it apart (\"1 annotation, 1 saving\"), and one that could not be saved loses its underline and offers Retry, which never makes a second one. It can be edited and deleted before it is saved, and a reload keeps it: the last thing the person did wins, and a deleted one never comes back. A sent message takes its annotations out of the composer in the same step as its words and pictures, also into a running turn or the queue, and a refused send puts them all back.",
       "surfaces": ["web"],
-      "operations": ["annotations.add", "annotations.reveal", "messages.send", "agent.steer"],
+      "operations": ["annotations.add", "annotations.update", "annotations.remove", "annotations.reveal", "messages.send", "agent.steer"],
       "settings": [],
       "proof": [
         {
@@ -180,6 +180,86 @@
           "kind": "screenshot",
           "desktop": "plugins/annotations/artifacts/annotations/10-send-refused-desktop.webp",
           "phone": "plugins/annotations/artifacts/annotations/10-send-refused-phone.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "edited while it is being saved: the edit shows at once and reaches the server after the add"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "deleted while it is being saved: it leaves at once, and the add that lands later brings nothing back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "deleted while it is being saved, and the add lands first: its answer does not bring it back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "edited several times in a row: one write at a time, and the last words win"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "edited back to its first words while the edit is on its way: the first words win"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "whose save fails after an edit keeps the edit, and Retry sends the newest words"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "whose add arrived but its answer was lost: an edit then changes the stored one, and makes no second"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "a delete the server did not get is made again by itself, and the annotation stays gone meanwhile"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "a delete this person may not make gives the annotation back"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "Delete all takes the ones being saved too, at once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "deleted in the other one while an edit is on its way: it stays deleted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "edited in the other one after this one was saved: the later edit shows here, and is not written over"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "while an annotation is being saved shows it again with its last words, and saves it once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "before the server got the annotation saves it from the new page"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/draft-races.effect.test.ts",
+          "test": "while an annotation is being deleted finishes the delete, and does not show it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/annotations/artifacts/annotations/07-saved-and-saving-desktop.webp",
+          "phone": "plugins/annotations/artifacts/annotations/07-saved-and-saving-phone.webp"
         }
       ]
     },

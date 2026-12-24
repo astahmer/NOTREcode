@@ -113,9 +113,11 @@ export const Surface = Mount.makeStream(
             }),
           )
           // A draft that was not saved keeps its pin and loses its mark: an underline reads as saved.
-          const unsaved = new Set(current.annotations.flatMap(annotation => (annotation.state === 'failed' ? [annotation.id] : [])))
-          QuoteMarks.paint({ name: QuoteMarks.names.drafts, owner, ranges: [...ranges].flatMap(([id, range]) => (unsaved.has(id) ? [] : [range])) })
-          const active = unsaved.has(current.active) ? undefined : ranges.get(current.active)
+          const states = new Map(current.annotations.map(annotation => [annotation.id, annotation.state]))
+          const inState = (state: 'saving' | undefined) => [...ranges].flatMap(([id, range]) => (states.get(id) === state ? [range] : []))
+          QuoteMarks.paint({ name: QuoteMarks.names.drafts, owner, ranges: inState(undefined) })
+          QuoteMarks.paint({ name: QuoteMarks.names.saving, owner, ranges: inState('saving') })
+          const active = states.get(current.active) === 'failed' ? undefined : ranges.get(current.active)
           const pending = current.pending === null ? undefined : marks.locate(current.pending)
           QuoteMarks.paint({ name: QuoteMarks.names.active, owner, ranges: [active, pending].filter(range => range !== undefined) })
           place()
@@ -193,6 +195,7 @@ export const Surface = Mount.makeStream(
             window.removeEventListener('resize', schedule)
             if (frame !== 0) cancelAnimationFrame(frame)
             QuoteMarks.paint({ name: QuoteMarks.names.drafts, owner, ranges: [] })
+            QuoteMarks.paint({ name: QuoteMarks.names.saving, owner, ranges: [] })
             QuoteMarks.paint({ name: QuoteMarks.names.active, owner, ranges: [] })
           }),
         )

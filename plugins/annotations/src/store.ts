@@ -1,5 +1,5 @@
 import { type Migration, rewriteInBatches } from '@notrecode/storage'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { lineHash } from './anchor.ts'
 import { type Annotation, AnnotationStorageFailure } from './contracts.ts'
@@ -71,7 +71,17 @@ export const migrations: ReadonlyArray<Migration> = [
         })
       }),
   }),
+  {
+    // A deleted or delivered draft's id stays known: a save still on its way when it went away cannot bring it back.
+    id: '005-annotation-gone',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE annotation_drafts_gone (id TEXT PRIMARY KEY, gone_at INTEGER NOT NULL)`),
+    ),
+  },
 ]
+
+/** How long the id of a deleted draft is remembered: far longer than a page keeps trying to save one. */
+const goneKeptMillis = 30 * 24 * 60 * 60 * 1000
 
 const DraftRow = Schema.Struct({
   id: Schema.String,
@@ -152,12 +162,21 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
           Effect.mapError(storageFailure),
         ),
 
+  /** Stores a new draft, unless its id is stored already or belongs to one that was deleted or delivered. */
   insert: (draft: NewDraft): Effect.Effect<void, AnnotationStorageFailure> =>
     sql`INSERT INTO annotation_drafts (id, thread, participant, text, comment, message_id, path, start_line, end_line, side, revision, line_hash, created_at)
-        VALUES (${draft.id}, ${draft.thread}, ${draft.participant}, ${draft.text}, ${draft.comment}, ${draft.messageId},
-                ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.side}, ${draft.revision},
-                ${draft.path === '' ? '' : lineHash(draft.text)}, ${draft.createdAt})
+        SELECT ${draft.id}, ${draft.thread}, ${draft.participant}, ${draft.text}, ${draft.comment}, ${draft.messageId},
+               ${draft.path}, ${draft.startLine}, ${draft.endLine}, ${draft.side}, ${draft.revision},
+               ${draft.path === '' ? '' : lineHash(draft.text)}, ${draft.createdAt}
+        WHERE NOT EXISTS (SELECT 1 FROM annotation_drafts_gone WHERE id = ${draft.id})
         ON CONFLICT (id) DO NOTHING`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+
+  /** Refuses `id` from now on, whether or not its draft arrived yet: the delete of a draft whose add is still on its way. */
+  refuse: (id: string): Effect.Effect<void, AnnotationStorageFailure> =>
+    Effect.flatMap(Clock.currentTimeMillis, now => sql`INSERT OR IGNORE INTO annotation_drafts_gone (id, gone_at) VALUES (${id}, ${now})`).pipe(
+      Effect.asVoid,
+      Effect.mapError(storageFailure),
+    ),
 
   updateComment: (owner: DraftOwner, input: { readonly id: string; readonly comment: string }): Effect.Effect<void, AnnotationStorageFailure> =>
     sql`UPDATE annotation_drafts SET comment = ${input.comment}
@@ -172,11 +191,13 @@ export const makeStore = (sql: SqlClient.SqlClient) => ({
   remove: (owner: DraftOwner, ids: ReadonlyArray<string>): Effect.Effect<void, AnnotationStorageFailure> =>
     ids.length === 0
       ? Effect.void
-      : sql`DELETE FROM annotation_drafts
-            WHERE thread = ${owner.thread} AND participant = ${owner.participant} AND ${sql.in('id', ids)}`.pipe(
-          Effect.asVoid,
-          Effect.mapError(storageFailure),
-        ),
+      : Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const mine = sql`thread = ${owner.thread} AND participant = ${owner.participant} AND ${sql.in('id', ids)}`
+          yield* sql`INSERT OR IGNORE INTO annotation_drafts_gone (id, gone_at) SELECT id, ${now} FROM annotation_drafts WHERE ${mine}`
+          yield* sql`DELETE FROM annotation_drafts WHERE ${mine}`
+          yield* sql`DELETE FROM annotation_drafts_gone WHERE gone_at < ${now - goneKeptMillis}`
+        }).pipe(Effect.mapError(storageFailure)),
 })
 
 export type DraftStore = ReturnType<typeof makeStore>

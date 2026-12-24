@@ -1,8 +1,10 @@
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { DraftAnnotations, draftAnnotations, type DraftAnnotationsState, type NewLocalDraft } from '@notrecode/web-plugin/draft-annotations'
+import { DraftAnnotations, draftAnnotations, type DraftAnnotationsState, type LocalDraft, type NewLocalDraft } from '@notrecode/web-plugin/draft-annotations'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Cause, Duration, Effect, Predicate, Schema, Stream } from 'effect'
-import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsWatch } from '../contracts.ts'
+import { Cause, Deferred, Duration, Effect, Predicate, Schema, Stream } from 'effect'
+import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsUpdate, annotationsWatch } from '../contracts.ts'
+import { stepDraft } from './draft-machine.ts'
+import { KeptDrafts } from './kept-drafts.ts'
 
 /**
  * A thread's drafts as its views draw them: what the server lists, plus what was written on this page and is not listed
@@ -30,10 +32,26 @@ export type DraftsFeed =
   | { readonly _tag: 'Event'; readonly event: ShownEvent }
   | { readonly _tag: 'Unread'; readonly message: string; readonly refused: boolean }
 
+const stateOf = (draft: LocalDraft): Pick<ShownAnnotation, 'state' | 'error'> => ({
+  ...(draft.state === 'saving' || draft.state === 'failed' ? { state: draft.state } : {}),
+  ...(draft.error === '' ? {} : { error: draft.error }),
+})
+
 const shown = (threadId: string, listed: ReadonlyArray<Annotation>, state: DraftAnnotationsState): ReadonlyArray<ShownAnnotation> => {
-  const visible = listed.filter(annotation => !DraftAnnotations.isTaken(state, annotation.id))
+  const local = new Map(state.local.map(draft => [draft.key, draft]))
+  const deleted = (draft: LocalDraft | undefined) => draft?.state === 'removing' || draft?.state === 'gone'
+  const visible = listed.flatMap((annotation): ReadonlyArray<ShownAnnotation> => {
+    const draft = local.get(DraftAnnotations.keyOf(annotation.id))
+    if (DraftAnnotations.isTaken(state, annotation.id) || deleted(draft)) return []
+    return [draft === undefined ? annotation : { ...annotation, comment: draft.comment, ...stateOf(draft) }]
+  })
   const mine = state.local.filter(
-    draft => draft.threadId === threadId && !state.taken.has(draft.key) && !listed.some(annotation => DraftAnnotations.same(annotation.id, draft.key)),
+    draft =>
+      draft.threadId === threadId &&
+      !draft.listed &&
+      !deleted(draft) &&
+      !state.taken.has(draft.key) &&
+      !listed.some(annotation => DraftAnnotations.same(annotation.id, draft.key)),
   )
   const last = listed.at(-1)?.index ?? 0
   return [
@@ -51,8 +69,7 @@ const shown = (threadId: string, listed: ReadonlyArray<Annotation>, state: Draft
       revision: '',
       lineHash: '',
       createdAt: 0,
-      ...(draft.state === 'saved' ? {} : { state: draft.state }),
-      ...(draft.error === '' ? {} : { error: draft.error }),
+      ...stateOf(draft),
     })),
   ]
 }
@@ -98,6 +115,154 @@ const served = (
     )
   })
 
+/** The server answered that it does not hold the draft: deleted elsewhere, or taken by a message. */
+const missing = (error: unknown) => Predicate.isTagged(error, 'AnnotationNotFound')
+
+/** The words written last had no annotation left to go to. */
+export class AnnotationGone extends Schema.TaggedError<AnnotationGone>()('AnnotationGone', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+const goneElsewhere = () =>
+  new AnnotationGone({
+    message: 'This annotation was already sent or deleted, so your last change was not saved',
+    hint: 'select the passage again to write a new one',
+  })
+
+/** What one page is doing with drafts, beside what it shows. */
+interface PageWork {
+  /** What is being sent, by draft: one sender each, so two writes of one draft never land in the wrong order. */
+  readonly sending: Map<string, Deferred.Deferred<void, unknown>>
+  /** Each thread's drafts as the server listed them last. */
+  readonly listed: Map<string, ReadonlyArray<Annotation>>
+  /** The threads whose unfinished drafts of an earlier page were taken up again. */
+  readonly resumed: Set<string>
+}
+
+const works = new WeakMap<DraftAnnotations, PageWork>()
+
+const workOf = (drafts: DraftAnnotations): PageWork => {
+  const work = works.get(drafts) ?? { sending: new Map(), listed: new Map(), resumed: new Set() }
+  works.set(drafts, work)
+  return work
+}
+
+/**
+ * Runs `step` until it has nothing left to send (`null`), unless that already runs, and waits for the end. It belongs to
+ * the page, not to the view that asked: a panel closed or a thread switched half-way does not stop a save.
+ */
+const once = (drafts: DraftAnnotations, name: string, step: () => Effect.Effect<void, unknown> | null): Effect.Effect<void, unknown> =>
+  Effect.suspend(() => {
+    const { sending } = workOf(drafts)
+    const already = sending.get(name)
+    if (already !== undefined) return Deferred.await(already)
+    const ended = Deferred.makeUnsafe<void, unknown>()
+    sending.set(name, ended)
+    const run: Effect.Effect<void, unknown> = Effect.suspend(() => {
+      const next = step()
+      // Let go in the step that found nothing left: a change made right after starts its own sender.
+      if (next === null) sending.delete(name)
+      return next === null ? Effect.void : Effect.andThen(next, run)
+    })
+    const page = run.pipe(
+      Effect.tapCause(() => Effect.sync(() => sending.delete(name))),
+      Effect.exit,
+      Effect.flatMap(exit => Deferred.done(ended, exit)),
+    )
+    return Effect.andThen(Effect.forkDetach(page, { startImmediately: true }), Deferred.await(ended))
+  })
+
+/** Moves a draft on, from wherever it is when the event arrives. */
+const step = (drafts: DraftAnnotations, key: string, event: Parameters<typeof stepDraft>[1]) =>
+  Effect.suspend(() => {
+    const draft = drafts.find(key)
+    const next = draft === undefined ? undefined : stepDraft(draft, event)
+    return next === undefined || next === draft ? Effect.void : drafts.put(next)
+  })
+
+/** Sends a draft's words until the server holds the last ones. Why it could not stays on the draft, with Retry. */
+const sendWords = (client: KernelClient['Service'], drafts: DraftAnnotations, key: string) =>
+  once(drafts, key, () => {
+    const draft = drafts.find(key)
+    if (draft === undefined || draft.state !== 'saving') return null
+    const { threadId, text, comment, messageId, serverId } = draft
+    const lost = Effect.suspend(() => {
+      // Deleted here meanwhile: that is what the person wanted, and nothing to tell.
+      const wanted = drafts.find(key)?.state === 'saving'
+      return Effect.andThen(step(drafts, key, { type: 'missing' }), wanted ? Effect.fail(goneElsewhere()) : Effect.void)
+    })
+    // An add and an update fail differently; both failures are told the same way below.
+    const written: Effect.Effect<Parameters<typeof stepDraft>[1] | null, unknown> =
+      serverId === null
+        ? // The first key again on every try: an add whose answer was lost is not made twice.
+          client.invoke(annotationsAdd, { threadId, text, comment, messageId, idempotencyKey: key }).pipe(
+            Effect.map(answer => answer.annotations.find(annotation => DraftAnnotations.same(annotation.id, key))),
+            Effect.map(held => (held === undefined ? null : ({ type: 'added', id: held.id, comment: held.comment } as const))),
+          )
+        : client.invoke(annotationsUpdate, { threadId, id: serverId, comment }).pipe(Effect.as({ type: 'updated', comment } as const))
+    return written.pipe(
+      Effect.catchCause(cause => {
+        const error = Cause.squash(cause)
+        return Effect.succeed(missing(error) ? null : ({ type: 'refused', error: describeError(error) } as const))
+      }),
+      Effect.flatMap(event => (event === null ? lost : step(drafts, key, event))),
+    )
+  })
+
+/** Deletes a draft on the server, again until it answers: here it is gone already. */
+const sendDelete = (client: KernelClient['Service'], drafts: DraftAnnotations, key: string) =>
+  Effect.suspend(() => {
+    let wait = firstRetry
+    return once(drafts, `delete:${key}`, () => {
+      const draft = drafts.find(key)
+      if (draft === undefined || draft.state !== 'removing') return null
+      const { threadId, serverId } = draft
+      // One written here goes by its key: the server then also refuses an add of it that arrives later.
+      const which = draft.listed && serverId !== null ? { id: serverId } : { idempotencyKey: key }
+      return client.invoke(annotationsRemove, { threadId, ...which, confirm: true }).pipe(
+        Effect.andThen(step(drafts, key, { type: 'missing' })),
+        Effect.catchCause((cause): Effect.Effect<void, unknown> => {
+          const error = Cause.squash(cause)
+          if (missing(error)) return step(drafts, key, { type: 'missing' })
+          if (refused(error)) return Effect.andThen(drafts.forget(key), Effect.fail(error))
+          const pause = Effect.sleep(wait)
+          wait = Duration.min(Duration.times(wait, 2), lastRetry)
+          return pause
+        }),
+      )
+    })
+  })
+
+/** The page's copy of a draft, made from the server's list when this page has not changed it before; undefined when neither has it. */
+const copyOf = (drafts: DraftAnnotations, threadId: string, id: string): LocalDraft | undefined => {
+  const listed = workOf(drafts)
+    .listed.get(threadId)
+    ?.find(annotation => DraftAnnotations.same(annotation.id, id))
+  if (listed === undefined) return drafts.find(id)
+  const { text, comment, messageId } = listed
+  const copy = { key: DraftAnnotations.keyOf(id), threadId, text, comment, messageId, serverId: listed.id }
+  return drafts.find(id) ?? { ...copy, state: 'kept', error: '', listed: true, edited: false }
+}
+
+/** Takes up what an earlier page of this tab left unfinished on a thread, once. */
+const resume = (client: KernelClient['Service'], threadId: string, drafts: DraftAnnotations) =>
+  Effect.suspend(() => {
+    const { resumed } = workOf(drafts)
+    const person = client.participant.id
+    drafts.recorder ??= KeptDrafts.record(person)
+    if (resumed.has(threadId)) return Effect.void
+    resumed.add(threadId)
+    return Effect.forEach(
+      KeptDrafts.read(person, threadId).filter(draft => drafts.find(draft.key) === undefined),
+      draft => {
+        const send = draft.state === 'removing' ? sendDelete(client, drafts, draft.key) : sendWords(client, drafts, draft.key)
+        return Effect.andThen(drafts.put(draft), Effect.forkDetach(Effect.ignore(send), { startImmediately: true }))
+      },
+      { discard: true },
+    )
+  })
+
 /** What the layer, the chip and the panel do with a thread's drafts. */
 export class LocalDrafts {
   /** A thread's drafts as every view of this page shows them, then each change, the server's or this page's. */
@@ -114,47 +279,51 @@ export class LocalDrafts {
           if (event._tag === 'Unread') return Effect.succeed([event])
           if (event._tag === 'Reveal') return Effect.succeed([{ _tag: 'Event', event }])
           listed = event.annotations
-          return drafts
-            .seen(
-              threadId,
-              event.annotations.map(annotation => annotation.id),
-            )
-            .pipe(Effect.map(() => draw(drafts.current())))
+          workOf(drafts).listed.set(threadId, event.annotations)
+          return drafts.seen(threadId, event.annotations).pipe(Effect.map(() => draw(drafts.current())))
         }),
         Stream.flatMap(Stream.fromIterable),
       )
-      return Stream.merge(server, drafts.changes.pipe(Stream.flatMap(state => Stream.fromIterable(draw(state)))))
+      const page = drafts.changes.pipe(Stream.flatMap(state => Stream.fromIterable(draw(state))))
+      return Stream.unwrap(Effect.as(resume(client, threadId, drafts), Stream.merge(server, page)))
     })
 
-  /** Keeps a new draft on the page and saves it; its failure stays on it, with Retry. */
+  /** Keeps a new draft on the page and saves it. */
   static readonly save = (client: KernelClient['Service'], draft: NewLocalDraft, drafts: DraftAnnotations = draftAnnotations) =>
-    drafts.save(
-      draft,
-      client.invoke(annotationsAdd, {
-        threadId: draft.threadId,
-        text: draft.text,
-        comment: draft.comment,
-        messageId: draft.messageId,
-        idempotencyKey: draft.key,
-      }),
-    )
+    Effect.andThen(drafts.put({ ...draft, state: 'saving', error: '', serverId: null, listed: false, edited: false }), sendWords(client, drafts, draft.key))
 
-  /** Sends a draft that failed again, under its first key: a save whose answer was lost is not made twice. */
+  /** Changes a draft's words, saved or not: they show at once, and are sent after the write on its way. */
+  static readonly edit = (client: KernelClient['Service'], threadId: string, id: string, comment: string, drafts: DraftAnnotations = draftAnnotations) =>
+    Effect.suspend(() => {
+      const draft = copyOf(drafts, threadId, id)
+      if (draft === undefined || draft.state === 'removing' || draft.state === 'gone') return Effect.fail(goneElsewhere())
+      return Effect.andThen(drafts.put(stepDraft(draft, { type: 'edit', comment })), sendWords(client, drafts, draft.key))
+    })
+
+  /** Sends the words of a draft that failed again. */
   static readonly retry = (client: KernelClient['Service'], id: string, drafts: DraftAnnotations = draftAnnotations) =>
     Effect.suspend(() => {
-      const draft = drafts.current().local.find(entry => DraftAnnotations.same(entry.key, id) && entry.state === 'failed')
-      return draft === undefined
-        ? Effect.void
-        : LocalDrafts.save(client, { key: draft.key, threadId: draft.threadId, text: draft.text, comment: draft.comment, messageId: draft.messageId }, drafts)
+      const draft = drafts.find(id)
+      return draft === undefined ? Effect.void : Effect.andThen(step(drafts, draft.key, { type: 'retry' }), sendWords(client, drafts, draft.key))
     })
 
-  /** Deletes a draft: here when the server never got it, there otherwise. */
+  /** Deletes a draft, saved or not: it leaves at once, and no answer still on its way brings it back. */
   static readonly remove = (client: KernelClient['Service'], threadId: string, id: string, drafts: DraftAnnotations = draftAnnotations) =>
-    Effect.suspend((): Effect.Effect<void, unknown> => {
-      const unsent = drafts.current().local.some(entry => DraftAnnotations.same(entry.key, id) && entry.state === 'failed')
+    Effect.suspend(() => {
+      const draft = copyOf(drafts, threadId, id)
+      if (draft === undefined) return Effect.void
+      return Effect.andThen(drafts.put(stepDraft(draft, { type: 'remove' })), sendDelete(client, drafts, draft.key))
+    })
+
+  /** Deletes every draft the thread shows, one by one: one written after the press stays. */
+  static readonly clear = (client: KernelClient['Service'], threadId: string, drafts: DraftAnnotations = draftAnnotations) =>
+    Effect.suspend(() => {
+      const state = drafts.current()
+      const doomed = shown(threadId, workOf(drafts).listed.get(threadId) ?? [], state).flatMap(annotation => copyOf(drafts, threadId, annotation.id) ?? [])
       return Effect.andThen(
-        drafts.discard(threadId, id),
-        unsent ? Effect.void : Effect.asVoid(client.invoke(annotationsRemove, { threadId, id, confirm: true })),
+        // All leave in this step, before the first answer.
+        Effect.forEach(doomed, draft => drafts.put(stepDraft(draft, { type: 'remove' })), { discard: true }),
+        Effect.forEach(doomed, draft => sendDelete(client, drafts, draft.key), { concurrency: 4, discard: true }),
       )
     })
 }

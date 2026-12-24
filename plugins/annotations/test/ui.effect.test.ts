@@ -134,23 +134,37 @@ describe('the composer chip', () => {
     }),
   )
 
-  it.effect('counts an unsaved annotation apart, never sends it, and its row retries or deletes it', () =>
+  it.effect('counts an unsaved annotation apart, never sends a failed one, and its row retries, edits or deletes it', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       const failed: ShownAnnotation = { ...annotation(2), id: 'local:k2', state: 'failed', error: 'The server is offline' }
       s.subscription('drafts', drafts([annotation(1), { ...annotation(2), id: 'local:k2', state: 'saving' }]))
       s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'local:k2'] }))
-      s.expect(chip).toHaveText('2 annotations')
+      s.expect(chip).toHaveText('1 annotation, 1 saving')
       s.subscription('drafts', drafts([annotation(1), failed]))
       s.emitted(IslandEvents.SendableChanged({ ids: ['a1'] }))
       s.expect(chip).toHaveText('1 annotation, 1 not saved')
       s.click(chip)
       s.expectMount(Dismiss({}))
       s.expect(HtmlLocator.role('alert')).toHaveText('Not saved: The server is offline')
-      s.expect(HtmlLocator.role('button', { name: 'Edit annotation 2' })).toBeAbsent()
+      s.expect(HtmlLocator.role('button', { name: 'Edit annotation 2' })).toExist()
       s.expect(HtmlLocator.role('button', { name: 'Delete annotation 2' })).toExist()
       s.click(HtmlLocator.role('button', { name: 'Save annotation 2 again' }))
       s.expectHas(CallDrafts.make({ threadId: 't1', action: 'retry', id: 'local:k2', comment: '' }))
+      s.resolve(CallDrafts, DraftsMessage.Answered())
+
+      s.subscription('drafts', drafts([annotation(1), { ...annotation(2), id: 'local:k2', state: 'saving' }]))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'local:k2'] }))
+      s.expect(HtmlLocator.role('status')).toHaveText('Not saved yet, saving…')
+      s.click(HtmlLocator.role('button', { name: 'Edit annotation 2' }))
+      s.mounted(FocusField)
+      s.type(Locator.attr('data-annotation-editor', ''), 'sharper')
+      // It was saved while the person typed: the words stay in the field, and go to the draft under its new id.
+      s.subscription('drafts', drafts([annotation(1), { ...annotation(2), id: 'alice:k2' }]))
+      s.emitted(IslandEvents.SendableChanged({ ids: ['a1', 'alice:k2'] }))
+      s.expect(Locator.attr('data-annotation-editor', '')).toHaveValue('sharper')
+      s.keydown(Locator.attr('data-annotation-editor', ''), 'Enter')
+      s.expectHas(CallDrafts.make({ threadId: 't1', action: 'update', id: 'alice:k2', comment: 'sharper' }))
       s.resolve(CallDrafts, DraftsMessage.Answered())
     }),
   )
@@ -244,7 +258,7 @@ describe('the timeline layer', () => {
   )
 
   // Owner 2026-12-24: "idk if it did work or not since its properly highlighted but also got the error".
-  it.effect('a draft says one thing: saving, or not saved with why, Retry and Delete, or nothing once the server has it', () =>
+  it.effect('a draft says one thing: saving, or not saved with why and Retry, or nothing once the server has it; Edit and Delete always', () =>
     Effect.gen(function* () {
       const s = yield* layer()
       const place = (id: string) => s.mounted(Surface, { _tag: 'Placed', margin: true, pins: [{ id, index: 1, left: 820, top: 100, bottom: 120 }] })
@@ -255,11 +269,12 @@ describe('the timeline layer', () => {
 
       show({ id: 'local:k1', state: 'saving' })
       place('local:k1')
-      s.expect(pin).toHaveAttribute('aria-label', 'Annotation 1, saving')
+      s.expect(pin).toHaveAttribute('aria-label', 'Annotation 1, not saved yet')
       s.click(pin)
-      s.expect(HtmlLocator.role('status')).toHaveText('Saving…')
+      s.expect(HtmlLocator.role('status')).toHaveText('Not saved yet, saving…')
       s.expect(HtmlLocator.role('alert')).toBeAbsent()
-      s.expect(HtmlLocator.role('button', { name: 'Delete annotation 1' })).toBeAbsent()
+      s.expect(HtmlLocator.role('button', { name: 'Edit annotation 1' })).toExist()
+      s.expect(HtmlLocator.role('button', { name: 'Delete annotation 1' })).toExist()
 
       show({ id: 'local:k1', state: 'failed', error: 'The server is offline' })
       s.expect(pin).toHaveText('!')
