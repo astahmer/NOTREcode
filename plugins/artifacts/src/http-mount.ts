@@ -48,7 +48,7 @@ const parseRange = (header: string | undefined, size: number): { readonly start:
 /**
  * `GET /artifacts/<id>?token=<token>`: the bytes a read handle from `artifacts.get` grants (an `<img src>` in the web
  * app, a link an agent hands over). A verified video answers `Range` with a 206 slice, so a browser can seek without
- * downloading the whole file.
+ * downloading the whole file. `&size=preview` asks for the smaller copy a page draws first.
  */
 const artifactsRoute = (options: { readonly kernel: KernelShape; readonly prefix: string }): MountedRoute => ({
   prefix: options.prefix,
@@ -57,16 +57,18 @@ const artifactsRoute = (options: { readonly kernel: KernelShape; readonly prefix
     if (request.method !== 'GET') return HttpServerResponse.jsonUnsafe({ error: 'GET only' }, { status: 405 })
     const [pathname = '', query = ''] = request.url.split('?')
     const id = decodeURIComponent(pathname.slice(options.prefix.length))
-    const token = new URLSearchParams(query).get('token') ?? ''
+    const params = new URLSearchParams(query)
+    const token = params.get('token') ?? ''
+    const size = params.get('size') === 'preview' ? { size: 'preview' as const } : {}
     if (id === '' || token === '')
       return HttpServerResponse.jsonUnsafe({ error: `GET ${options.prefix}<id>?token=<token> from artifacts.get` }, { status: 400 })
-    return yield* options.kernel.invoke(artifactsOpen, { id, token }).pipe(
+    return yield* options.kernel.invoke(artifactsOpen, { id, token, ...size }).pipe(
       Effect.map(opened => {
         // The video type the bytes prove, never a declared one: an artifact stored before video was sniffed can carry a
         // self-declared `video/mp4`.
         const sniffed = sniffMediaType({ bytes: opened.bytes })
         const video = sniffed === 'video/mp4' || sniffed === 'video/webm' ? sniffed : undefined
-        const inline = video !== undefined || inlineTypes.has(opened.artifact.mediaType)
+        const inline = video !== undefined || inlineTypes.has(opened.mediaType)
         const headers = {
           // Content-addressed: the bytes behind an id never change.
           'cache-control': 'private, max-age=86400, immutable',
@@ -75,17 +77,17 @@ const artifactsRoute = (options: { readonly kernel: KernelShape; readonly prefix
           'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${(opened.artifact.name ?? 'artifact').replace(/["\\\r\n]/g, '_')}"`,
         }
         if (video === undefined)
-          return HttpServerResponse.uint8Array(opened.bytes, { contentType: inline ? opened.artifact.mediaType : 'application/octet-stream', headers })
+          return HttpServerResponse.uint8Array(opened.bytes, { contentType: inline ? opened.mediaType : 'application/octet-stream', headers })
         // Only bytes the sniff proved are video can be seeked in; anything else ignores `Range` and sends the whole body.
         const seekable = { ...headers, 'accept-ranges': 'bytes' }
-        const size = opened.bytes.length
-        const range = parseRange(request.headers['range'], size)
-        if (range === 'unsatisfiable') return HttpServerResponse.empty({ status: 416, headers: { ...seekable, 'content-range': `bytes */${size}` } })
+        const length = opened.bytes.length
+        const range = parseRange(request.headers['range'], length)
+        if (range === 'unsatisfiable') return HttpServerResponse.empty({ status: 416, headers: { ...seekable, 'content-range': `bytes */${length}` } })
         if (range === undefined) return HttpServerResponse.uint8Array(opened.bytes, { contentType: video, headers: seekable })
         return HttpServerResponse.uint8Array(opened.bytes.subarray(range.start, range.end + 1), {
           status: 206,
           contentType: video,
-          headers: { ...seekable, 'content-range': `bytes ${range.start}-${range.end}/${size}` },
+          headers: { ...seekable, 'content-range': `bytes ${range.start}-${range.end}/${length}` },
         })
       }),
       Effect.catch(error => {

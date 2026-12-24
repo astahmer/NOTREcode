@@ -14,7 +14,7 @@ import { Effect, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
-import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
+import { NearView, ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { Format } from '@notrecode/web-plugin/format'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { agentToneSlot } from '@notrecode/web-plugin/agent-tile'
@@ -116,9 +116,13 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   HoveredImage: { uri: Schema.String, name: Schema.String },
   /** Try again on a picture that is not shown. */
   RetriedImage: { uri: Schema.String },
+  /** An image a message names is within a screen of the reader, or no longer. */
+  NearedImage: { uri: Schema.String, near: Schema.Boolean },
   /** The preview card asked to open, for the trigger it names, or to close. */
   RequestedPreview: { trigger: Schema.NullOr(Schema.String) },
   ClosedPreview: {},
+  /** The browser has drawn the preview card's picture from this address. */
+  DrewPreview: { src: Schema.String },
   /** A plugin's inline item (a revision chip) asked for a panel. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** A plugin's item beside a tool row asked for one of the page's commands (a refused read's Pick a folder). */
@@ -209,6 +213,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   PreviewedImage: { uri: Schema.String },
   /** Try again on a picture that is not shown: the thread view reads it once more. */
   RetriedImage: { uri: Schema.String },
+  /** An image a message names came within a screen of the reader, or left: the thread view fetches the near ones ahead. */
+  NearedImage: { uri: Schema.String, near: Schema.Boolean },
   /** A right click on an image: the thread view opens its Copy image / Download / Show in Finder menu at the pointer. */
   OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A plugin's inline item asked for a panel (`IslandEvents.OpenPanel`): the shell opens it beside the thread. */
@@ -1191,6 +1197,8 @@ const styles = {
   }),
   previewProblem: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5 }),
   previewImage: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }),
+  /** Asked for and not drawn yet: out of the way of the words that say so. */
+  previewWaiting: css.class({ position: 'absolute', width: '1px', height: '1px', opacity: 0 }),
   previewName: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
   /** Under a message: its time and Copy, quiet until the message is hovered or focused (always on touch and the last answer). */
@@ -1572,7 +1580,14 @@ const dividerOf = (at: number, now: number): string => {
  * The image preview card: the image it shows, the file name it is written under (a copy the message carries loads from an
  * `artifact:` uri, which names nothing), whether it is open and the trigger it is placed against.
  */
-const Preview = Schema.Struct({ uri: Schema.String, name: Schema.String, open: Schema.Boolean, trigger: Schema.NullOr(Schema.String) })
+const Preview = Schema.Struct({
+  uri: Schema.String,
+  name: Schema.String,
+  open: Schema.Boolean,
+  trigger: Schema.NullOr(Schema.String),
+  /** The address the card's picture was last drawn from: until it is the current one, the card says it is reading. */
+  drawn: Schema.String,
+})
 
 const TimelineModel = Schema.Struct({
   facts: TimelineFacts,
@@ -1845,7 +1860,7 @@ export const Timeline = TimelineDef.make({
       copied: '',
       menu: '',
       registry: pageRegistry.of().version(),
-      preview: { uri: '', name: '', open: false, trigger: null },
+      preview: { uri: '', name: '', open: false, trigger: null, drawn: '' },
       mentionLabels: {},
       threadStates: {},
       anchors: {},
@@ -1900,7 +1915,7 @@ export const Timeline = TimelineDef.make({
             facts,
             copied: '',
             menu: '',
-            preview: { uri: '', name: '', open: false, trigger: null },
+            preview: { uri: '', name: '', open: false, trigger: null, drawn: '' },
             mentionLabels: {},
             threadStates: {},
             anchors: {},
@@ -1928,8 +1943,10 @@ export const Timeline = TimelineDef.make({
     HoveredImage: ($, { uri, name }) =>
       $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri, name } }).emit(TimelineEvents.PreviewedImage({ uri })),
     RetriedImage: ($, { uri }) => $.emit(TimelineEvents.RetriedImage({ uri })),
+    NearedImage: ($, { uri, near }) => $.emit(TimelineEvents.NearedImage({ uri, near })),
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
     ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
+    DrewPreview: ($, { src }) => $.evolve({ preview: { ...$.model.preview, drawn: src } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
     RanCommand: ($, { command, input }) => $.evolve({ menu: '' }).run(RunPageCommand.make({ command, input })),
     SentCommand: $ => $.evolve({}),
@@ -2100,6 +2117,8 @@ export const Timeline = TimelineDef.make({
               .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri }) : undefined))
               .children(
                 h.span
+                  .key(`near:${uri}`)
+                  .onMount(NearView({}).pipe(Mount.map(near => TimelineMessage.NearedImage({ uri, near }))))
                   .class(broken ? iconMasks.imageOff : iconMasks.image)
                   .attr('data-part', 'image-ref-icon')
                   .attr('aria-hidden', 'true'),
@@ -2204,7 +2223,17 @@ export const Timeline = TimelineDef.make({
         if (problem !== undefined)
           return frame.attr('role', 'alert').children(h.span.class(styles.previewProblem).children(h.span.children(problem), problemSteps(uri)))
         if (src === '') return frame.attr('aria-busy', 'true').children('Reading the image…')
-        return frame.children(h.img.class(styles.previewImage).attr('src', src).attr('alt', name))
+        const drawn = model.preview.drawn === src
+        return frame.attr('aria-busy', drawn ? undefined : 'true').children(
+          ...(drawn ? [] : [h.span.children('Reading the image…')]),
+          h.img
+            .key(src)
+            .class(classes(styles.previewImage, !drawn && styles.previewWaiting))
+            .attr('src', src)
+            .attr('alt', name)
+            .on('load', TimelineMessage.DrewPreview({ src }))
+            .on('error', TimelineMessage.BrokeImage({ uri, src })),
+        )
       }
       return [image(), h.p.class(styles.previewName).attr('data-part', 'image-preview-name').children(name)]
     }

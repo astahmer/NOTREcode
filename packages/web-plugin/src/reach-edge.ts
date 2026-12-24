@@ -55,3 +55,31 @@ export const ReachEdge = Mount.makeStream('ReachEdge', { args: { edge: Schema.Li
     ),
   ),
 )
+
+/**
+ * Whether an element is on screen or within one screen of it, each time that changes: what is worth reading before the
+ * reader gets there. It starts the frame after the element was drawn, so it never precedes what the page shows first.
+ */
+export const NearView = Mount.makeStream('NearView', { args: {} }, (node: Element) =>
+  Stream.callback<boolean>(queue =>
+    drawn.pipe(
+      Effect.andThen(
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const observer = new IntersectionObserver(
+              entries => {
+                const last = entries.at(-1)
+                if (last !== undefined) Queue.offerUnsafe(queue, last.isIntersecting)
+              },
+              { root: scrollBox(node), rootMargin: '100% 0px' },
+            )
+            observer.observe(node)
+            return observer
+          }),
+          observer => Effect.sync(() => observer.disconnect()),
+        ),
+      ),
+      Effect.andThen(Effect.never),
+    ),
+  ),
+)

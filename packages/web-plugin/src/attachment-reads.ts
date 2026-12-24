@@ -64,8 +64,8 @@ export interface AttachmentReads {
   ): Effect.Effect<{ readonly received: number }, unknown>
   /** Shows a stored artifact's file in the server's file manager (`artifacts.reveal`). */
   reveal(client: TransportClient, id: string): Effect.Effect<void, unknown>
-  /** Reads one image file of the thread's workspace as base64 (`fs.readImage`); refuses a path outside it. */
-  readImage(client: TransportClient, input: { readonly path: string; readonly thread?: string }): Effect.Effect<ReadImage, unknown>
+  /** Reads one image file of the thread's workspace as base64, whole or as a small preview (`fs.readImage`); refuses a path outside it. */
+  readImage(client: TransportClient, input: { readonly path: string; readonly thread?: string; readonly size?: 'preview' }): Effect.Effect<ReadImage, unknown>
   /** Checks many image files of the thread's workspace in one call, reading none of them (`fs.checkImages`). */
   checkImages(
     client: TransportClient,

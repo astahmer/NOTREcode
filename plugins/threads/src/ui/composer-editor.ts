@@ -630,6 +630,8 @@ export class ComposerEditor extends HTMLElement {
       this.#step(step)
       return
     }
+    // The picture viewer is open over the field, which may still hold the focus: these keys are the viewer's.
+    if (globalThis.document.querySelector('[data-part="image-gallery"]') !== null) return
     const picked = this.#picked
     if (picked === null) {
       const step = this.#recallStep(event)

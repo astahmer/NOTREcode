@@ -1,11 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
-import { composerValue, fill, openSession, platform, press, seeAttached, seeText, type Viewport } from '@notrecode/web-testing'
+import { loadSharp } from '@notrecode/artifacts/image'
+import { composerValue, DevSession, fill, platform, press, seeAttached, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
+import { Effect, FileSystem, Layer, Path } from 'effect'
 
 /**
  * DSH's image gallery: a sent image's thumbnail opens it at full size; → and ← walk every image the thread holds, in the
- * order they were sent, and Escape closes it.
+ * order they were sent, Home and End go to the ends, and Escape closes it, wherever the focus is.
+ *
+ * And pictures a message names by path (owner, 2026-12-24: "showing & opening images takes ages", "the left-right arrow
+ * keys do not navigate between images anymore"). An agent's are copied and drawn over HTTP, a person's are read from the
+ * workspace. The page reads them before the reader points at one, so a server too busy to answer holds up neither the
+ * hover card, nor the viewer, nor the next picture.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -13,7 +19,56 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const script = JSON.stringify([{ text: ['Two charts received.'] }, { text: ['Two charts received.'] }])
+const colours = ['#3b6fe0', '#e0703b', '#3ba55d']
+const shots = colours.map((_, at) => `shots/s${at + 1}.png`)
+const mine = colours.map((_, at) => `mine/m${at + 1}.png`)
+/** Pictures a long answer names, with more than a screen of words between one and the next. */
+const many = Array.from({ length: 12 }, (_, at) => `many/p${at + 1}.png`)
+const linked = (names: ReadonlyArray<string>) => names.map(name => `\`${name}\``).join(', ')
+
+const pictures = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-image-links-' })
+  const sharp = yield* loadSharp
+  for (const names of [shots, mine, many])
+    for (const [at, name] of names.entries()) {
+      const png = yield* Effect.promise(() =>
+        sharp({ create: { width: 1600, height: 1000, channels: 3, background: colours[at] ?? { r: at * 20, g: 90, b: 160 } } })
+          .png()
+          .toBuffer(),
+      )
+      yield* fs.makeDirectory(path.dirname(path.join(project, name)), { recursive: true })
+      yield* fs.writeFile(path.join(project, name), new Uint8Array(png))
+    }
+
+  return project
+})
+
+const drawn = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      target => {
+        const image = document.querySelector(target)
+        return image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0
+      },
+      selector,
+      { timeout: 10_000 },
+    ),
+  )
+
+const focusDraft = (page: Page) =>
+  Effect.promise(() => page.locator('#message-draft').evaluate(node => (node instanceof HTMLElement ? node.focus() : undefined)))
+
+/** Each thread's turn by the words it is sent with: the tests share one server and its script. */
+const charts = { match: 'Compare these versions', text: ['Two charts received.'] }
+const named = { match: 'Look at', text: [`Pictures: ${linked(shots)}.`] }
+/** The first picture is the answer's first words and the last its last ones: one is near wherever the thread opens. */
+const words = Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of the step.`).join('\n\n')
+const long = { match: 'A long report', text: [many.map(name => `Step \`${name}\``).join(`\n\n${words}\n\n`)] }
+const session = Layer.unwrap(
+  Effect.map(pictures, project => SessionLayer({ script: JSON.stringify([charts, charts, named, named, long]), devArgs: ['--project', project] })),
+).pipe(Layer.provideMerge(platform))
 
 /** Pastes two generated PNGs in one clipboard event, so their order is the order they are sent in. */
 const pasteImages = (page: Page) =>
@@ -44,12 +99,12 @@ const pasteImages = (page: Page) =>
 const shown = (page: Page) => Effect.promise(() => page.locator('[data-gallery-image]').getAttribute('alt'))
 
 describe('web: the image gallery', () => {
-  it.layer(platform, { excludeTestServices: true })(it => {
+  it.layer(session, { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
       'opens a sent image from its thumbnail, steps through the thread’s images, and closes on Escape',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(script)
+          const { paths, open, pageErrors } = yield* DevSession
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* seeAttached(page, '#message-draft')
@@ -62,7 +117,17 @@ describe('web: the image gallery', () => {
             )
             yield* pasteImages(page)
             yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"] img').nth(1).waitFor({ state: 'attached', timeout: 10_000 }))
-            assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), '@Image1 @Image2 Compare these versions')
+            // The names land in the draft after the tray draws the files.
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                wanted => {
+                  const field = document.querySelector('#message-draft')
+                  return field !== null && 'value' in field && field.value === wanted
+                },
+                '@Image1 @Image2 Compare these versions',
+                { timeout: 10_000 },
+              ),
+            )
             // Each thumbnail names the number a message gives the image, on its open button and its × (owner round 33).
             const second = page.getByRole('button', { name: 'Open Image 2, second.png', exact: true })
             yield* Effect.promise(() => second.waitFor({ state: 'visible', timeout: 10_000 }))
@@ -84,6 +149,8 @@ describe('web: the image gallery', () => {
             assert.deepStrictEqual(loaded, [true, true], 'the pictures are drawn, not blank boxes')
             yield* paths.shoot(page, `web-thread-ux/message-inline-images-${viewport.name}.png`)
 
+            // Opened with the message field focused, as a reader who was typing does.
+            yield* Effect.promise(() => page.locator('#message-draft').click())
             yield* Effect.promise(() => inline.first().click())
             yield* seeText(page, '[data-part="gallery-count"]', 'Image 1 of 2 · first.png')
             yield* seeText(page, '[data-gallery-thumb] [data-part="thumb-number"] >> nth=1', '2')
@@ -93,14 +160,168 @@ describe('web: the image gallery', () => {
             yield* seeText(page, '[data-part="gallery-count"]', 'Image 2 of 2 · second.png')
             yield* Effect.promise(() => page.locator('[aria-label="Previous image"]').click())
             yield* seeText(page, '[data-part="gallery-count"]', 'Image 1 of 2 · first.png')
+            // The last picture turns the pressed Next button off, and the focus falls to the page: the keys still answer.
+            yield* Effect.promise(() => page.locator('[aria-label="Next image"]').click())
+            yield* seeText(page, '[data-part="gallery-count"]', 'Image 2 of 2 · second.png')
+            yield* Effect.promise(() => page.keyboard.press('ArrowLeft'))
+            yield* seeText(page, '[data-part="gallery-count"]', 'Image 1 of 2 · first.png')
+            // The message field takes the focus back while the viewer is open: every key is still the viewer's.
+            const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
+            yield* Effect.promise(() => page.locator('#message-draft').evaluate(node => (node instanceof HTMLElement ? node.focus() : undefined)))
+            for (const [key, name] of [
+              ['End', 'Image 2 of 2 · second.png'],
+              ['Home', 'Image 1 of 2 · first.png'],
+              ['ArrowRight', 'Image 2 of 2 · second.png'],
+              ['ArrowLeft', 'Image 1 of 2 · first.png'],
+            ] as const) {
+              yield* Effect.promise(() => page.keyboard.press(key))
+              yield* seeText(page, '[data-part="gallery-count"]', name)
+            }
+            assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), draft, 'the draft is untouched')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* Effect.promise(() => page.locator('[data-gallery-image]').waitFor({ state: 'detached', timeout: 5_000 }))
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
-        }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium at two viewports, two uploads each.
+        }),
+      // Chromium at two viewports, two uploads each.
       90_000,
+    )
+
+    it.effect(
+      'draw without waiting for a busy server, and the viewer’s keys work with the message field focused',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* DevSession
+
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            yield* fill(page, '#message-draft', `Look at ${linked(mine)}`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'Pictures:')
+            const link = (name: string) => page.locator(`[data-image-ref="${name}"]`).last()
+            // The page reads the pictures of the thread by itself: nobody has pointed at one yet.
+            const answered = new Set<string>()
+            const network = yield* Effect.promise(() => page.context().newCDPSession(page))
+            yield* Effect.promise(() => network.send('Network.enable'))
+            // Chrome's own latency, not an intercepted route: interception turns the browser's cache off.
+            const serverAnswersAfter = (latency: number) =>
+              Effect.promise(() => network.send('Network.emulateNetworkConditions', { offline: false, latency, downloadThroughput: -1, uploadThroughput: -1 }))
+            const readAhead = (whole: boolean, wanted: number) =>
+              Effect.promise(async () => {
+                const seen = () => [...answered].filter(url => url.includes('size=preview') !== whole).length
+                while (seen() < wanted) await page.waitForEvent('requestfinished', { timeout: 10_000 })
+              })
+            page.on('requestfinished', request => {
+              if (request.url().includes('/artifacts/')) answered.add(request.url())
+            })
+            yield* Effect.promise(() => page.reload())
+            yield* Effect.promise(() => link('shots/s1.png').waitFor({ state: 'visible', timeout: 10_000 }))
+            yield* readAhead(false, shots.length)
+
+            if (viewport.touch !== true) {
+              yield* serverAnswersAfter(60_000)
+              yield* Effect.promise(() => link('shots/s2.png').hover())
+              yield* drawn(page, '[data-image-preview] img')
+              yield* paths.shoot(page, `web-thread-ux/image-link-hover-${viewport.name}.png`)
+              yield* Effect.promise(() => page.mouse.move(0, 0))
+              yield* Effect.promise(() => page.locator('[data-image-preview]').waitFor({ state: 'detached', timeout: 10_000 }))
+              yield* serverAnswersAfter(0)
+            }
+
+            for (const names of [shots, mine]) {
+              const name = (at: number) => names[at]?.split('/').at(-1) ?? ''
+              const shows = (at: number) =>
+                Effect.promise(() => page.locator(`img[data-gallery-image][alt="${name(at)}"]`).waitFor({ state: 'visible', timeout: 10_000 }))
+              yield* fill(page, '#message-draft', 'a draft')
+              yield* focusDraft(page)
+              yield* Effect.promise(() => (viewport.touch === true ? link(names[1] ?? '').tap() : link(names[1] ?? '').click()))
+              yield* drawn(page, `img[data-gallery-image][alt="${name(1)}"]`)
+              if (names === shots) {
+                // The open picture and the ones beside it arrive whole; then the server stops answering.
+                yield* readAhead(true, shots.length)
+                yield* serverAnswersAfter(60_000)
+              }
+              yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
+              yield* drawn(page, `img[data-gallery-image][alt="${name(2)}"]`)
+              if (names === shots) yield* paths.shoot(page, `web-thread-ux/image-link-viewer-${viewport.name}.png`)
+              // The message field takes the focus back while the viewer is open.
+              yield* focusDraft(page)
+              yield* Effect.promise(() => page.keyboard.press('ArrowLeft'))
+              yield* shows(1)
+              yield* focusDraft(page)
+              yield* Effect.promise(() => page.keyboard.press('Home'))
+              yield* Effect.promise(() => page.locator('[aria-label="Previous image"]:disabled').waitFor({ state: 'attached', timeout: 10_000 }))
+              yield* focusDraft(page)
+              yield* Effect.promise(() => page.keyboard.press('End'))
+              yield* Effect.promise(() => page.locator('[aria-label="Next image"]:disabled').waitFor({ state: 'attached', timeout: 10_000 }))
+              yield* focusDraft(page)
+              yield* Effect.promise(() => page.keyboard.press('Escape'))
+              yield* Effect.promise(() => page.locator('[data-gallery-image]').waitFor({ state: 'detached', timeout: 10_000 }))
+              assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), 'a draft', 'the draft is untouched')
+              yield* serverAnswersAfter(0)
+            }
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }),
+      // A page per viewport: a turn, a reload and two viewers each.
+      90_000,
+    )
+
+    it.effect(
+      'are read ahead two at a time, and only within a screen of the reader',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* DevSession
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          yield* fill(page, '#message-draft', 'A long report')
+          yield* press(page, '#message-draft', 'Enter')
+          const link = (at: number) => page.locator(`[data-image-ref="${many[at] ?? ''}"]`)
+          yield* Effect.promise(() => link(many.length - 1).waitFor({ state: 'attached', timeout: 20_000 }))
+
+          const network = yield* Effect.promise(() => page.context().newCDPSession(page))
+          yield* Effect.promise(() => network.send('Network.enable'))
+          // Slow enough that two asked for together are in flight together.
+          yield* Effect.promise(() =>
+            network.send('Network.emulateNetworkConditions', { offline: false, latency: 200, downloadThroughput: -1, uploadThroughput: -1 }),
+          )
+          const preview = (url: string) => url.includes('/artifacts/') && url.includes('size=preview')
+          const asked = new Set<string>()
+          let flying = 0
+          let most = 0
+          page.on('request', request => {
+            if (!preview(request.url())) return
+            asked.add(request.url())
+            flying += 1
+            most = Math.max(most, flying)
+          })
+          const landed = (request: { url: () => string }) => {
+            if (preview(request.url())) flying -= 1
+          }
+          page.on('requestfinished', landed)
+          page.on('requestfailed', landed)
+          const oneMore = () => page.waitForEvent('requestfinished', { predicate: request => preview(request.url()), timeout: 10_000 })
+
+          const first = oneMore()
+          yield* Effect.promise(() => page.reload())
+          yield* Effect.promise(() => first)
+          yield* Effect.promise(() => link(many.length - 1).waitFor({ state: 'attached', timeout: 20_000 }))
+          assert.isBelow(asked.size, 5, 'the pictures more than a screen away are not asked for')
+
+          const before = asked.size
+          const next = oneMore()
+          // The middle is far from either end, wherever the thread opened.
+          yield* Effect.promise(() => link(6).evaluate(node => node.scrollIntoView({ block: 'center' })))
+          yield* Effect.promise(() => next)
+          assert.isAbove(asked.size, before, 'a picture is asked for as the reader comes near it')
+          assert.isAtMost(most, 2, 'two at a time')
+          assert.isBelow(asked.size, many.length, 'the pictures passed over are never asked for')
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [])
+        }),
+      // One page: a long turn and a reload.
+      60_000,
     )
   })
 })

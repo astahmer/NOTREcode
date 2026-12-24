@@ -4,9 +4,9 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { fsGlob } from '@notrecode/tools-core/contracts'
+import { fsGlob, fsReadImage } from '@notrecode/tools-core/contracts'
 import { toolsCoreFsPlugin } from '@notrecode/tools-core/fs'
-import { Clock, Effect, Exit, FileSystem } from 'effect'
+import { Clock, Effect, Exit, FileSystem, Tracer } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -255,6 +255,70 @@ describe('artifacts store', () => {
       assert.strictEqual(failureOf(wrongArtifact)._tag, 'ArtifactHandleInvalid')
       const tampered = `${Number(handle.token.split('.')[0]) + 1000}.${handle.token.split('.')[1]}`
       assert.strictEqual(failureOf(yield* Effect.exit(kernel.invoke(artifactsOpen, { id: image.id, token: tampered })))._tag, 'ArtifactHandleInvalid')
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a read handle opened as a preview answers a picture large in bytes as a much smaller one, and a small one as stored', () =>
+    Effect.gen(function* () {
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({ scratch: dir, providers: [toolsCoreFsPlugin({ root: dir.dir })] })
+      const fs = yield* FileSystem.FileSystem
+      const sharp = yield* loadSharp
+      const large = yield* Effect.promise(() =>
+        sharp({ create: { width: 2880, height: 1800, channels: 3, background: '#336699' } })
+          .png({ compressionLevel: 0 })
+          .toBuffer(),
+      )
+      const shot = yield* kernel.invoke(artifactsPut, { base64: Base64.encode(large), name: 'shot.png' })
+      const { handle } = yield* kernel.invoke(artifactsGet, { id: shot.id })
+      const whole = yield* kernel.invoke(artifactsOpen, { id: shot.id, token: handle.token })
+      assert.deepStrictEqual([whole.mediaType, whole.bytes.byteLength], ['image/png', large.byteLength], 'the file itself without a size')
+      const preview = yield* kernel.invoke(artifactsOpen, { id: shot.id, token: handle.token, size: 'preview' })
+      assert.strictEqual(preview.mediaType, 'image/webp')
+      assert.deepInclude(yield* Effect.promise(() => sharp(preview.bytes).metadata()), { width: 1440, height: 900 })
+      assert.isBelow(preview.bytes.byteLength * 20, large.byteLength)
+      const again = yield* kernel.invoke(artifactsOpen, { id: shot.id, token: handle.token, size: 'preview' })
+      assert.strictEqual(again.bytes, preview.bytes, 'made once, kept by content')
+
+      const dot = yield* kernel.invoke(artifactsPut, { base64: pngBase64 })
+      const { handle: dotHandle } = yield* kernel.invoke(artifactsGet, { id: dot.id })
+      const small = yield* kernel.invoke(artifactsOpen, { id: dot.id, token: dotHandle.token, size: 'preview' })
+      assert.deepStrictEqual([small.mediaType, small.bytes], ['image/png', pngBytes()])
+
+      // The same for a picture of the workspace, which no store has a copy of.
+      const named = yield* Effect.promise(() =>
+        sharp({ create: { width: 1600, height: 200, channels: 3, background: '#336699' } })
+          .png({ compressionLevel: 0 })
+          .toBuffer(),
+      )
+      yield* fs.writeFile(dir.join('shot.png'), named)
+      yield* fs.writeFile(dir.join('dot.png'), pngBytes())
+      const file = yield* kernel.invoke(fsReadImage, { path: 'shot.png' })
+      assert.deepInclude(file, { mediaType: 'image/png', bytes: named.byteLength })
+      const resizes: Array<string> = []
+      const tracer = Tracer.make({
+        span: options => {
+          if (options.name === 'image thumbnail') resizes.push(options.name)
+          return new Tracer.NativeSpan(options)
+        },
+      })
+      const readPreview = (path: string) => kernel.invoke(fsReadImage, { path, size: 'preview' }).pipe(Effect.provideService(Tracer.Tracer, tracer))
+      const seen = yield* readPreview('shot.png')
+      assert.strictEqual(seen.mediaType, 'image/webp')
+      assert.isBelow(seen.bytes * 20, named.byteLength)
+      // Kept by content: the same bytes under another name are not resized again, changed bytes are.
+      yield* fs.writeFile(dir.join('copy.png'), named)
+      assert.strictEqual((yield* readPreview('copy.png')).base64, seen.base64)
+      assert.lengthOf(resizes, 1)
+      const changed = yield* Effect.promise(() =>
+        sharp({ create: { width: 1600, height: 200, channels: 3, background: '#993366' } })
+          .png({ compressionLevel: 0 })
+          .toBuffer(),
+      )
+      yield* fs.writeFile(dir.join('shot.png'), changed)
+      assert.notStrictEqual((yield* readPreview('shot.png')).base64, seen.base64)
+      assert.lengthOf(resizes, 2)
+      assert.deepInclude(yield* kernel.invoke(fsReadImage, { path: 'dot.png', size: 'preview' }), { mediaType: 'image/png', base64: pngBase64 })
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
