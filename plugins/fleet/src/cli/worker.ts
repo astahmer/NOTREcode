@@ -110,7 +110,7 @@ const join = Effect.fn('fleet join')(function* (options: JoinOptions) {
       onMessage: message =>
         message._tag === 'RunShard'
           ? out.status(`lease ${message.leaseId} running ${message.files.join(' ')}`)
-          : message._tag === 'RunCommand'
+          : message._tag === 'RunCommand' || message._tag === 'RunKept'
             ? out.status(`command running ${message.command}`)
             : Effect.void,
     },

@@ -84,7 +84,7 @@ describe('fleet blob batches', () => {
         Effect.gen(function* () {
           const root = yield* makeWideWorkspace()
           const cluster = yield* startOne()
-          const first = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
+          const first = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', fresh: true })
           assert.strictEqual(first.result.stdout.trim(), String(fileCount))
           const cold = yield* Ref.get(cluster.batches)
           assert.isAtLeast(cold.length, 8)
@@ -98,13 +98,36 @@ describe('fleet blob batches', () => {
             cold.map((_, index) => index === cold.length - 1),
           )
           // The worker holds every blob after the first run: a second identical run re-sends no bytes.
-          const second = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
+          const second = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', fresh: true })
           assert.strictEqual(second.result.stdout.trim(), String(fileCount))
           const warm = (yield* Ref.get(cluster.batches)).slice(cold.length)
           assert.deepStrictEqual(
             warm.filter(batch => batch.bytes > 0),
             [],
           )
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'a kept folder gets a cold sync in batches under the cap too, and its last batch travels with the command',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const root = yield* makeWideWorkspace()
+          const cluster = yield* startOne()
+          const first = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
+          assert.strictEqual(first.result.stdout.trim(), String(fileCount))
+          const cold = yield* Ref.get(cluster.batches)
+          assert.isAtLeast(cold.length, 7)
+          assert.isTrue(
+            cold.every(batch => batch.bytes <= batchBytes && !batch.last),
+            'every Blobs frame stays under the cap and none closes the sync',
+          )
+          const second = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
+          assert.strictEqual(second.result.stdout.trim(), String(fileCount))
+          assert.strictEqual((yield* Ref.get(cluster.batches)).length, cold.length, 'the second command sends no Blobs frame')
         }),
       ),
     deadline,
@@ -147,7 +170,7 @@ describe('fleet blob batches', () => {
             )
           yield* start('worker-1')
           yield* coordinator.awaitWorkers(1)
-          const first = yield* kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', workerId: 'worker-1' })
+          const first = yield* kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', fresh: true, workerId: 'worker-1' })
           assert.strictEqual(first.result.stdout.trim(), String(fileCount))
           const cold = yield* Ref.get(seen)
           assert.isAbove(
@@ -160,7 +183,7 @@ describe('fleet blob batches', () => {
 
           yield* start('worker-2')
           yield* coordinator.awaitWorkers(2)
-          const second = yield* kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', workerId: 'worker-2' })
+          const second = yield* kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote', fresh: true, workerId: 'worker-2' })
           assert.strictEqual(second.result.stdout.trim(), String(fileCount), 'the second session materializes every file from the shared cache')
           const warm = (yield* Ref.get(seen)).slice(cold.length)
           assert.deepStrictEqual(

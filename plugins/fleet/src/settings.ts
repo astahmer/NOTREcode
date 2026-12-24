@@ -45,5 +45,10 @@ export const FleetSettings = Schema.Struct({
     description: 'How long a connected host may be away before its owner gets a notice, in milliseconds; 0 sends none.',
     default: 300_000,
   }),
+  /** Whether a worker keeps each workspace's folder between `fleet.run` commands, so the next one sends only what changed. */
+  keepFolders: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Workers keep the folder of a workspace ready between commands: only changes are sent, and node_modules stays.',
+    default: true,
+  }),
 })
 export type FleetSettings = typeof FleetSettings.Type

@@ -140,6 +140,14 @@ closes it (`test/hosted-shared-coordinator.test.ts`).
    is editing and revert them. A copy of the coordinator's files must not outlive the run that
    needed it; a later run syncs the same snapshot again and re-materializes it from the still-cached blobs. A worker
    started with `--keep-run-directories` keeps every run for debugging.
+   **A `fleet.run` keeps its folder** (`fleet.keepFolders`, on): the worker holds up to three workspaces under `kept/`,
+   and the next command of the same workspace gets only the files that changed, in one round trip. Files there are copies,
+   so an edit never reaches the blob cache. After each answer the folder is set back to its snapshot: edits are undone and
+   created files, `.env` included, are removed; only `node_modules` stays, so an install is paid once per lockfile: when a
+   lockfile changes, in the workspace or by a command, every `node_modules` below it goes. A folder whose command or update
+   was cut short is reset before it is used again. A second command of that workspace at the same time, and
+   `fresh: true`, run in a copy of their own as above. The folders go after 12 idle hours and when the worker stops
+   (`test/kept-folder.test.ts`).
 5. **Leases decide, not sockets.** A lease is renewed by any message. Socket close is deliberately not trusted (a frozen
    or partitioned worker keeps its socket); a silent worker's lease expires and its pending requests fail. Fencing is
    implicit: an expired request id is gone, so a late reply is rejected as stale rather than completing new work. Only
