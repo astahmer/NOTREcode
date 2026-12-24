@@ -46,7 +46,10 @@ const settlementOf = (input: { readonly updatedAt: number; readonly settleAfter:
   archivesAt: input.updatedAt + millis(input.archiveAfter),
 })
 
-type KeptReason = 'queued' | 'run' | 'setting' | 'held'
+type KeptReason = 'queued' | 'run' | 'setting' | 'held' | 'watched'
+
+/** Whether a person has the thread open right now. */
+type IsWatched = (thread: string) => boolean
 
 const unreadableHolds: ArchiveHold = {
   by: 'threads',
@@ -60,8 +63,11 @@ const keepReason = Effect.fn('keep reason')(function* (input: {
   readonly store: ThreadsStore
   readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
   readonly respectHolds: boolean
+  readonly isWatched: IsWatched
 }): Effect.fn.Return<{ readonly kept: KeptReason | null; readonly holds: ReadonlyArray<ArchiveHold> }, ThreadsStorageFailure, Kernel> {
   const none: ReadonlyArray<ArchiveHold> = []
+  // Archiving closes the thread's tab, also under somebody reading it.
+  if (input.isWatched(input.thread.id)) return { kept: 'watched' as const, holds: none }
   if (yield* input.store.hasQueued(input.thread.id)) return { kept: 'queued' as const, holds: none }
   if (yield* input.keep(input.thread.id)) return { kept: 'setting' as const, holds: none }
   const kernel = yield* Kernel
@@ -88,6 +94,7 @@ const keptText = {
   run: 'a run of it is still live',
   setting: 'its threads.autoArchive setting is off',
   held: 'it holds unfinished work',
+  watched: 'somebody has it open',
 } satisfies Record<KeptReason, string>
 
 /** The one log line a skipped archive leaves: the reason, and each hold with its way out. */
@@ -101,7 +108,7 @@ const moveMessages = (olderThanDays: number) =>
   }).pipe(Effect.catchCause(cause => Effect.logWarning('threads: moving archived messages to segments failed; the next sweep retries', cause)))
 
 /** One sweep: archive every thread idle past the archive threshold that nothing holds, oldest write first. */
-const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
+const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore; readonly isWatched: IsWatched }) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     const idle = yield* config.store.idleSince({ before: now - millis(config.archiveAfter) })
@@ -113,7 +120,13 @@ const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsSto
       candidates,
       thread =>
         Effect.gen(function* () {
-          const verdict = yield* keepReason({ thread, store: config.store, keep: config.keep, respectHolds: config.respectHolds !== false })
+          const verdict = yield* keepReason({
+            thread,
+            store: config.store,
+            keep: config.keep,
+            respectHolds: config.respectHolds !== false,
+            isWatched: config.isWatched,
+          })
           if (verdict.kept !== null) {
             yield* Effect.logInfo(`threads: auto-archive skipped thread ${thread.id}: ${skipText(verdict.kept, verdict.holds)}`)
             return null
@@ -141,7 +154,7 @@ const sweepInterval = (config: ThreadsHousekeepingOptions) =>
     : Duration.min(Duration.fromInputUnsafe(config.sweepEvery), Duration.divideUnsafe(Duration.fromInputUnsafe(config.archiveEmptyAfter), 4))
 
 /** Sweeps a minute after boot, then every `sweepInterval`. Exists only when the built-in configures it. */
-const housekeepingLoop = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
+const housekeepingLoop = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore; readonly isWatched: IsWatched }) =>
   Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(config), Effect.sleep(sweepInterval(config))))).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'threads:housekeeping' }),
   )
@@ -150,6 +163,7 @@ const housekeepingLoop = (config: ThreadsHousekeepingOptions & { readonly store:
 const housekeepingState = (input: {
   readonly store: ThreadsStore
   readonly config: ThreadsHousekeepingOptions | undefined
+  readonly isWatched: IsWatched
   readonly project?: string | undefined
 }) =>
   Effect.gen(function* () {
@@ -165,7 +179,13 @@ const housekeepingState = (input: {
           const verdict =
             input.config === undefined
               ? { kept: null, holds: [] }
-              : yield* keepReason({ thread, store: input.store, keep: input.config.keep, respectHolds: input.config.respectHolds !== false })
+              : yield* keepReason({
+                  thread,
+                  store: input.store,
+                  keep: input.config.keep,
+                  respectHolds: input.config.respectHolds !== false,
+                  isWatched: input.isWatched,
+                })
 
           return { thread, settledAt, archivesAt, kept: verdict.kept, holds: [...verdict.holds] }
         }),

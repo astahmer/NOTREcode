@@ -808,7 +808,8 @@ export const HousekeepingThread = Schema.Struct({
   settledAt: Millis,
   /** The thread's last write plus the archive threshold: the first sweep at or after this instant archives it. */
   archivesAt: Millis,
-  kept: Schema.NullOr(Schema.Literals(['queued', 'run', 'setting', 'held'])),
+  /** Why no sweep archives it: `watched` is a person having the thread open. */
+  kept: Schema.NullOr(Schema.Literals(['queued', 'run', 'setting', 'held', 'watched'])),
   /** What `threads.archiveHolds` reported when `kept` is `held`; empty otherwise. */
   holds: Schema.Array(ArchiveHold),
 })

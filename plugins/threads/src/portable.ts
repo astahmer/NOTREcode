@@ -375,9 +375,10 @@ export const makePortableThreadsPlugin = (
       const settleMillis = Duration.toMillis(options.settleAfter ?? options.housekeeping?.settleAfter ?? Duration.hours(6))
       // The sweeper reaches the kernel once it is live; `KernelHandle.ready` never resumes during generation 1.
       const housekeeping = options.housekeeping
+      const isWatched = (thread: string) => live.presence.read(thread).state === 'attended'
       if (housekeeping !== undefined) {
         yield* Effect.forkScoped(
-          Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.loop({ ...housekeeping, store }), Kernel, kernel)).pipe(
+          Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.loop({ ...housekeeping, store, isWatched }), Kernel, kernel)).pipe(
             Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive fiber stopped; it sweeps again after a restart', cause)),
           ),
         )
@@ -1308,7 +1309,7 @@ export const makePortableThreadsPlugin = (
         contribute(threadsHousekeeping).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input => Housekeeping.state({ store, config: options.housekeeping, project: input.project }),
+          run: input => Housekeeping.state({ store, config: options.housekeeping, project: input.project, isWatched }),
         }),
         // No hold of its own: each plugin that owns unfinished work on a thread appends one with a finalize.
         contribute(threadsArchiveHolds).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ holds: [] }) }),

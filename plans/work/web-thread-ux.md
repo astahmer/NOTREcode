@@ -607,6 +607,6 @@ Slices, in order:
 
 Seen while proving that a tab lets go of far messages. The first and the third are on main without that change too; the second was not checked there.
 
-- [ ] A thread somebody is reading stays open: one minute after the server starts, and then every hour, auto-archive closes the tab of a thread nobody has written to for `archiveAfterDays` (7), also while it is on screen. Measured on plain main: the thread list sends `Removed` and the tab goes (`plugins/threads/src/housekeeping.ts`, `thread-titles.ts`). Probably also why 2 of 24 slowed phone loads lost their thread; those loads kept no event log (ask00064) ^phn7sq4w
+- [x] A thread somebody has open stays open: the auto-archive sweep skips it, and archives it at the next one after they left. Before, a minute after the server started and then every hour, it closed the tab of a thread nobody had written to for `archiveAfterDays` (7), also while it was on screen (ask00064) ^phn7sq4w
 - [ ] A phone that reloads on a slow machine draws the phone layout first, not the wide one for a moment (ask00064) ^wde3fr8k
 - [x] The space above a long thread has its height with the first rows, a guess from the number of messages above until the rows are measured. Before, a CPU slowed six times drew it 5 to 40 frames after them, and a fast throw hit the end of the range (ask00064) ^kq5tn8xd
