@@ -9,6 +9,7 @@
   "packages/runtime/test/boot-generations.test.ts": "compares what consecutive boots of a default installation write and load",
   "packages/runtime/test/builtins.test.ts": "checks which plugins a default installation loads, and in what order",
   "packages/runtime/test/database-copies.test.ts": "checks that a database copy is named after every plugin the runtime brought",
+  "packages/runtime/test/reads-without-programs.test.ts": "calls every read the built-in plugins offer",
   "packages/runtime/test/runtime.test.ts": "compares the settings of every plugin with the defaults",
   "packages/runtime/test/sharing.test.ts": "checks which plugins of a default installation sharing turns on and off",
   "packages/sdk/test/codegen.test.ts": "generates the client of every exposed operation",

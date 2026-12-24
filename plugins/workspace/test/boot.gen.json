@@ -1,0 +1,3 @@
+{
+  "test/screen-workspaces.test.ts": ["health.list","landing.enqueue","runs.recover","runs.watch","threads.watch","tools.exposed","tools.list","tui.offers","tui.pair","ui.contributions","ui.statusItems","workspaces.diff","workspaces.list","workspaces.remove","workspaces.status"]
+}

@@ -1,0 +1,3 @@
+{
+  "test/screen-team.test.ts": ["agent.events","federation.remoteThreads.record","health.list","messages.watch","orgs.teams.record","presence.list","questions.board","runs.list","runs.recover","runs.watch","shares.list","team.create","team.feed","team.list","team.visibility","threads.create","threads.get","threads.list","threads.subscriptions","threads.watch","tools.exposed","tools.list","tui.offers","tui.pair","ui.contributions","ui.statusItems","workstream.board"]
+}

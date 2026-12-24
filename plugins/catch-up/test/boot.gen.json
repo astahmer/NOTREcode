@@ -1,0 +1,3 @@
+{
+  "test/installation-cli.test.ts": ["accounts.list","capabilities.list","catchUp.installation","health.list","host.status","host.targets","integrations.list","integrations.watch","landing.history","landing.main","landing.queue","projects.list","questions.list","runs.recover","runs.watch","tailscale.machines","threads.list","workstream.asks.list"]
+}
