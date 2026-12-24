@@ -2048,6 +2048,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                           ),
                                         ),
                                       ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
+                                      ComposerBar.stopNote(h, model.threadView),
                                       h.div
                                         .class(styles.bar)
                                         .attr('data-part', 'composer-bar')

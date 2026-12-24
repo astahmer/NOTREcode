@@ -4,8 +4,10 @@ import { fill, liveTimeout, openLiveSession, platform, press, seeAttached, type 
 
 /**
  * Stop on a turn that does not reach a step boundary, in the real app at 1280 and 390 px: a scripted turn runs a command
- * held open by a gate file nobody opens, and that a stop may not cut (`interruptibleTools` is empty), so Stop only records the cancel and the turn keeps running. Once it ran on past
- * `web.forceStopAfter` (1 s here), the same seat reads Force stop, and pressing it ends the turn `cancelled` at once.
+ * held open by a gate file nobody opens, and that a stop may not cut (`interruptibleTools` is empty), so Stop only
+ * records the cancel and the turn keeps running. The next frame after the press says Stopping…, on the button at a desk
+ * and in the line above it on a phone. Once the turn ran on past `web.forceStopAfter` (3 s here), the same seat reads
+ * Force stop, that line says what it leaves running, and pressing it ends the turn `cancelled` at once.
  *
  * The composer row's edges and the words a phone folds away are `apps/web/test/menu-boxes.system.test.ts`'s.
  *
@@ -46,7 +48,7 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
             ['approvals.mode', 'full-access'],
             // A command ends with a plain Stop: this one stands for a change that must finish first.
             ['agent-loop.steering', { interruptibleTools: [] }],
-            ['web.forceStopAfter', 1],
+            ['web.forceStopAfter', 3],
           ] as const)
             yield* invoke('config.set', { key, value })
           for (const viewport of viewports) {
@@ -55,10 +57,43 @@ describe('web: Stop becomes Force stop on a turn that runs on', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* Effect.promise(() => page.locator('[data-part="calls-head"][data-status="running"]', { hasText: 'while' }).waitFor({ timeout: 60_000 }))
             yield* paths.shoot(page, `force-stop/${viewport.name}-00-running.png`)
-            yield* Effect.promise(() => page.locator('#interrupt[aria-label="Stop"]').click())
+            const drawn = yield* Effect.promise(() =>
+              page.locator('#interrupt[aria-label="Stop"]').evaluate(async button => {
+                const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+                if (button instanceof HTMLElement) button.click()
+                // The first callback runs before the press is painted, the second after.
+                await frame()
+                await frame()
+                const pressed = document.querySelector<HTMLElement>('#interrupt')
+                const card = document.querySelector('[data-part="composer-card"]')?.getBoundingClientRect()
+                const box = pressed?.getBoundingClientRect()
+                return {
+                  label: pressed?.getAttribute('aria-label'),
+                  // What a person reads: the button's own word at a desk, the line above the row on a phone.
+                  words: [document.querySelector<HTMLElement>('[data-part="stop-note"]'), pressed].map(element =>
+                    element?.checkVisibility() === true ? element.innerText.trim() : '',
+                  ),
+                  inside: card !== undefined && box !== undefined && box.left >= card.left && box.right <= card.right,
+                  least: box === undefined ? 0 : Math.round(Math.min(box.width, box.height)),
+                }
+              }),
+            )
+            assert.deepStrictEqual(
+              drawn,
+              {
+                label: 'Stopping…',
+                words: viewport.name === 'phone' ? ['Stopping…', ''] : ['', 'Stopping…'],
+                inside: true,
+                least: viewport.name === 'phone' ? 44 : 32,
+              },
+              `${viewport.name}: the frame after the press`,
+            )
+            yield* paths.shoot(page, `force-stop/${viewport.name}-03-stopping.png`)
             const force = page.locator('#interrupt[aria-label="Force stop"]')
             yield* Effect.promise(() => force.waitFor({ timeout: 30_000 }))
             yield* seeAttached(page, '#run-state[data-state="running"]')
+            const leaves = page.locator('[data-part="stop-note"]', { hasText: 'Background commands keep running.' })
+            yield* Effect.promise(() => leaves.waitFor({ state: 'visible', timeout: 10_000 }))
             yield* paths.shoot(page, `force-stop/${viewport.name}-01-force-stop.png`)
 
             yield* Effect.promise(() => force.click())

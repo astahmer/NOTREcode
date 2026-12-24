@@ -514,7 +514,7 @@ export const ThreadViewModel = Schema.Struct({
   modifierHeld: Schema.Boolean,
   /** How long a stopped turn may still run before Stop becomes Force stop (`web.forceStopAfter`, in milliseconds here). */
   forceStopAfterMillis: Schema.Number,
-  /** The turn Stop was pressed on while it still ran; `force` once it ran past `forceStopAfterMillis`. */
+  /** The turn Stop was pressed on, from the press until it settles; `force` once it ran past `forceStopAfterMillis`. */
   stopping: Schema.NullOr(Schema.Struct({ runId: Schema.String, force: Schema.Boolean })),
   /** The conversation's text size in pixels (`web.fontSize`): the timeline and the composer, nothing else on the page. */
   fontSize: Schema.Number,
@@ -1036,6 +1036,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ForceStop: {},
   /** `agent.interrupt` answered with the run's state: `running` when the turn has not reached a step boundary yet. */
   Interrupted: { runId: Schema.String, state: Schema.String },
+  /** The Stop (or, with `force`, the Force stop) never took: the turn runs on and its button can be pressed again. */
+  StopFailed: { runId: Schema.String, force: Schema.Boolean, message: Schema.String, tag: Schema.String },
   /** A stopped turn still runs `forceStopAfterMillis` after Stop: Stop becomes Force stop. */
   StopOverdue: { runId: Schema.String },
   SteerFailed: { message: Schema.String, text: Schema.optionalKey(Schema.String) },
@@ -2345,13 +2347,16 @@ class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', {
           .interrupt(client, { runId, force })
           .pipe(
             Effect.map(stopped => ThreadViewMessage.Interrupted({ runId, state: stopped.state })),
-            Effect.catch(failed),
+            Effect.catch(error => {
+              const said = explainError(error)
+              return Effect.succeed(ThreadViewMessage.StopFailed({ runId, force, message: said.text, tag: said.tag }))
+            }),
           )
     }),
   )
 }
 
-/** The turn Stop did not end yet gets its Force stop once it ran this long past the press. */
+/** The turn a press did not end yet gets its Force stop once it ran this long past that press. */
 const AwaitStop = Command.make('AwaitStop', { args: { runId: Schema.String, millis: Schema.Number } }, ({ runId, millis }) =>
   Effect.as(Effect.sleep(Duration.millis(millis)), ThreadViewMessage.StopOverdue({ runId })),
 )
@@ -4384,22 +4389,24 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // (`ShowedLater`), and nothing says it again: the page below is read as soon as the jump is over.
     RevealSettled: (): ThreadViewStep => (model.landing ? readPage({ ...model, landing: false }, 'later') : only(model)),
     Replay: (message): ThreadViewStep => replayed(model, message.event),
-    Interrupt: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: false })] }),
-    ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId, force: true })] }),
+    // Pressed twice, a turn is asked to stop once: the first press already counts towards Force stop.
+    Interrupt: (): ThreadViewStep => (model.runId === '' || model.stopping?.runId === model.runId ? only(model) : stopPressed(model, false)),
+    ForceStop: (): ThreadViewStep => (model.runId === '' ? only(model) : stopPressed(model, true)),
     RunSettled: (message): ThreadViewStep => (message.runId === model.runId ? only(idleTurn(settledLive(model))) : only(model)),
     Retried: (message): ThreadViewStep => only({ ...model, runId: message.runId, busy: true, error: '' }),
     Interrupted: (message): ThreadViewStep => {
-      // A turn that has not reached a step boundary still runs: it stays busy until it settles, and its Stop becomes
-      // Force stop if it runs on.
+      // A turn that has not reached a step boundary still runs: it stays busy, and stopping, until it settles.
       if (message.runId !== model.runId) return only({ ...model, busy: false, stopping: null })
       // A cancelled or paused turn is over here at once: its live step and the call it was running go with it, so the
       // timeline row settles to Stopped instead of keeping the call's running status until another read arrives.
-      if (message.state !== 'running') return only(idleTurn({ ...model, live: idleStep }))
-      if (model.stopping?.runId === message.runId) return only(model)
-      return {
-        model: { ...model, stopping: { runId: message.runId, force: false } },
-        commands: [AwaitStop.make({ runId: message.runId, millis: model.forceStopAfterMillis })],
-      }
+      return only(message.state === 'running' ? model : idleTurn({ ...model, live: idleStep }))
+    },
+    StopFailed: (message): ThreadViewStep => {
+      if (message.runId !== model.runId || !model.busy) return only(model)
+      const told = { ...model, error: message.message, errorTag: message.tag }
+      // A turn the server does not know is no turn to stop: the composer sends again.
+      if (message.tag === 'AgentRunNotFound') return only(idleTurn(told))
+      return only({ ...told, stopping: message.force ? { runId: message.runId, force: true } : null })
     },
     StopOverdue: (message): ThreadViewStep =>
       model.busy && model.runId === message.runId && model.stopping?.runId === message.runId
@@ -4419,6 +4426,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     Failed: (message): ThreadViewStep => only({ ...model, busy: false, seek: null, error: message.message, errorTag: message.tag ?? '' }),
   })
 }
+
+/** The press itself draws Stopping, before the server answers; the one wait for Force stop starts with it. */
+const stopPressed = (model: ThreadViewModel, force: boolean): ThreadViewStep => ({
+  model: { ...model, stopping: { runId: model.runId, force: false } },
+  commands: [InterruptTurn.make({ runId: model.runId, force }), AwaitStop.make({ runId: model.runId, millis: model.forceStopAfterMillis })],
+})
 
 /** An image action's refusal is over once the images change or the person tries again: its notice goes with it. */
 const withoutImageFailure = (model: ThreadViewModel): ThreadViewModel =>
@@ -4443,7 +4456,7 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
   const drawn = replaced ? { ...updated, model: edited } : updated
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
   const next = message._tag !== 'ComposerTyped' && drawn.model.composerTyped ? { ...drawn, model: { ...drawn.model, composerTyped: false } } : drawn
-  return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed'
+  return next.model.error === model.error || message._tag === 'Failed' || message._tag === 'SendFailed' || message._tag === 'StopFailed'
     ? next
     : { ...next, model: { ...next.model, errorTag: '' } }
 }
