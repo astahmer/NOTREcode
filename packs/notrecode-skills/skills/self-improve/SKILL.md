@@ -17,7 +17,7 @@ At most **3 signals investigated, 1 change implemented**, unless the user asks f
 
 ## 1. Read the signals
 
-The plugin is off on a fresh installation. If `improve.signals` is missing, ask the user to run
+The plugin records from the first start. If `improve.signals` is missing, someone switched it off: ask the user to run
 `notre plugins enable self-improve`; it records from then on, so there is nothing to read yet.
 
 ```sh

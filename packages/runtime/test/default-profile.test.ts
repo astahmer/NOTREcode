@@ -73,6 +73,7 @@ describe('the shipped default profile', () => {
       'compositions',
       'diagrams',
       'keep-awake',
+      'self-improve',
       'host-open',
       'project-scripts',
       // Land arrives through `landing.enqueue`, which only this plugin implements: off, a fresh install could not land.
@@ -86,8 +87,8 @@ describe('the shipped default profile', () => {
       assert.isFalse(on(id), `${id} needs another person, host or account, so the shipped default keeps it off`)
     // The owner's inbox hears sign-in requests and guest links redeem only through members and invites.
     for (const id of ['members', 'invites']) assert.isTrue(on(id), `${id} backs sign-in and guest links, so the shipped default keeps it on`)
-    // One watches a person's calls and the other lets an agent drive their page: each waits for that person's switch.
-    for (const id of ['self-improve', 'webmcp']) assert.isFalse(on(id), `${id} is off until a person turns it on`)
+    // It lets an agent drive a person's page, so it waits for that person's switch.
+    assert.isFalse(on('webmcp'), 'webmcp is off until a person turns it on')
     for (const id of [
       'swarm',
       'evals',

@@ -154,6 +154,7 @@ describe('local profile', () => {
               'web-auth',
               'compositions',
               'agent-plan',
+              'self-improve',
               'agent-presets',
               'agents',
               'agent-toolkit',

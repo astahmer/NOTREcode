@@ -64,7 +64,7 @@ The DSH settings `dshfiles-agent-plan` that still have a target:
 | `progressChip` | `false` | The plan's "3/7 done" at the start of the top bar.    |
 | `historyLimit` | `200`   | Newest writes a plan's timing can reach back through. |
 
-On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`notre plugins disable agent-plan` turns it off): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `notre --version` or `notre ops` ([self-improve README](../self-improve/README.md#built-in-off-on-a-fresh-installation)).
+On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`notre plugins disable agent-plan` turns it off): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `notre --version` or `notre ops` ([self-improve README](../self-improve/README.md#built-in-on-by-default)).
 
 ## Design decisions and deltas from upstream
 

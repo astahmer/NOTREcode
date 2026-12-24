@@ -39,10 +39,9 @@ export type DecodedBudgets = typeof BudgetsSchema.Type
 /**
  * Built-ins the shipped default profile turns off whose reads still get a budget: the fixture turns them on, as a person
  * would, so their commands keep a row instead of losing their guard to the neutral default. The people built-ins (comments,
- * invites, members) are off until the first Share, and self-improve and WebMCP until a person switches them on, so they are
- * among them.
+ * invites, members) are off until the first Share, and WebMCP until a person switches it on, so they are among them.
  */
-export const fixturePlugins = ['comments', 'invites', 'members', 'presence', 'self-improve', 'tunnel', 'vision', 'webmcp'] as const
+export const fixturePlugins = ['comments', 'invites', 'members', 'presence', 'tunnel', 'vision', 'webmcp'] as const
 
 const fixturePrefixes = builtinPlacements.filter(placement => fixturePlugins.some(id => id === placement.id)).flatMap(placement => placement.operations)
 

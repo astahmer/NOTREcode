@@ -2,7 +2,7 @@
 
 The harness watching itself. Collectors record **friction** as it happens (failed and slow calls, rejected approvals, retried runs, human corrections) into this plugin's own SQLite tables; a reported event may carry a structured `observation`, which lands in a second **session-pattern** ledger (`improve.patterns`); `improve.review` turns recurring signals into **proposals** a human reviews; nothing touches a file without `improve.apply` and `confirm: true`, and a proposal with no proof is never applied. `improve.verdict` records what a landed proposal did. The human+agent procedure around it is the [`self-improve` skill](../../.agents/skills/self-improve/SKILL.md).
 
-Built-in and off on a fresh installation: `notre plugins enable self-improve`, its switch in Settings › Plugins or the palette starts the recording. The model review stays off until `review.enabled`.
+Built-in and on by default, recording only: `notre plugins disable self-improve`, its switch in Settings › Plugins or the palette stops it. Nothing here spends tokens or starts an agent until a person sets `review.enabled`, `retro.enabled`, `retroThread` or `signalAdvice`.
 
 ## Operations
 
@@ -54,9 +54,9 @@ Collectors are synchronous `around` taps, not `observe`: observers run detached 
 
 `improve.patterns` reads a separate ledger: a `reported` event that carries an `observation` (a wrong landing, a HEAD-moving git command, a short answer that closed nothing) is classified by `src/patterns.ts` and stored as a pattern row, pruned with `maxEvents`. Near misses are not evidence: the detector returns nothing for them, and a legitimately failing test or a request to stop is a documented blind spot of the table.
 
-## Built-in, off on a fresh installation
+## Built-in, on by default
 
-`packages/runtime` registers it as the built-in `self-improve` (`notre plugins enable|disable self-improve`, `plugins.builtin.self-improve.config`): turning it on starts the recording, and the model review stays off. The config Schema lives in `src/settings.ts`, which imports `effect` only, so the built-in table never evaluates the plugin; the plugin itself is imported in `load`, and its tables are migrated on the first event or `improve.*` call, not at boot. Dogfooding F4 ([verification/README.md](../../verification/README.md#dogfooding-a-pass)).
+`packages/runtime` registers it as the built-in `self-improve` (`notre plugins enable|disable self-improve`, `plugins.builtin.self-improve.config`): recording is on, the model review stays off. The config Schema lives in `src/settings.ts`, which imports `effect` only, so the built-in table never evaluates the plugin; the plugin itself is imported in `load`, and its tables are migrated on the first event or `improve.*` call, not at boot. Dogfooding F4 ([verification/README.md](../../verification/README.md#dogfooding-a-pass)).
 
 Measured with both it and `agent-plan` on (bundle, `hyperfine -N --runs 30`, instructions median because the machine ran at load 30–50, Apple M4): `notre --version` 1163 M → 1162 M instructions, `notre ops` 1806 M → 1818 M (other work landed between the two builds), and a runtime boot (`notre threads list`) 2505 M with both off against 2526 M with both on (+0.8 %).
 

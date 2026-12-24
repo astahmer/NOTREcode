@@ -2,7 +2,7 @@
   "format": "notrecode.profile",
   "version": 1,
   "name": "standard",
-  "description": "The shipped default: mostly minimal, plus the conveniences one person needs daily without an account, another machine or a second person — thread history, runs, usage, the inbox with OS notifications, goals, plans, reviews, skills, prompts, artifacts, backup, doctor, activity, catch-up, side chat, the web app and its panels, the landing queue, and, from the first Share, the members and invitations guest links need. Presence, fleet, evals, the skill bench, bridges, tunnel, vision, self-improvement and WebMCP stay off.",
+  "description": "The shipped default: mostly minimal, plus the conveniences one person needs daily without an account, another machine or a second person — thread history, runs, usage, the inbox with OS notifications, goals, plans, reviews, self-improvement (recording only), skills, prompts, artifacts, backup, doctor, activity, catch-up, side chat, the web app and its panels, the landing queue, and, from the first Share, the members and invitations guest links need. Presence, fleet, evals, the skill bench, bridges, tunnel, vision and WebMCP stay off.",
   "config": {
     "plugins": {
       "builtin": {

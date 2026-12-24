@@ -98,8 +98,8 @@ describe('built-in plugins', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  // Planted fault: either entry back to `enabledByDefault: true` fails the first session.
-  it.live('self-improve and WebMCP are off in a fresh home; `plugins.enable` turns each on and a restart keeps it', () =>
+  // Planted fault: self-improve's `enabledByDefault` back to false, or WebMCP's to true, fails the first session.
+  it.live('self-improve is on and WebMCP off in a fresh home; `plugins.enable` turns WebMCP on and a restart keeps it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const switched = ['self-improve', 'webmcp']
@@ -114,8 +114,8 @@ describe('built-in plugins', () => {
         profile,
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
-          assert.deepStrictEqual(yield* loaded, [])
-          yield* Effect.forEach(switched, id => kernel.invoke(pluginsEnable, { id }), { discard: true })
+          assert.deepStrictEqual(yield* loaded, ['self-improve'])
+          yield* kernel.invoke(pluginsEnable, { id: 'webmcp' })
         }),
       })
       yield* session({ home: dirs.home, profile, use: Effect.map(loaded, ids => assert.sameMembers([...ids], switched)) })
@@ -236,6 +236,7 @@ describe('built-in plugins', () => {
               'web-auth',
               'compositions',
               'agent-plan',
+              'self-improve',
               'agent-presets',
               'agents',
               'agent-toolkit',

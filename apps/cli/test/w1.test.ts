@@ -79,6 +79,7 @@ describe.concurrent('W1 wiring', () => {
           'web-auth',
           'compositions',
           'agent-plan',
+          'self-improve',
           'agent-presets',
           'agents',
           'agent-toolkit',

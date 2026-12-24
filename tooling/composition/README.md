@@ -229,7 +229,8 @@ Distribution (owner, 2026-12-06, unless a row says otherwise):
 
 1. `DECIDED` The full distribution stays at least on par with the day before a change; a slim one may only be faster and lighter.
 2. `DECIDED` The distribution's profile holds the on and off defaults (`packages/runtime/profiles/standard.json`); a plugin's own
-   default is a suggestion. A feature that spends tokens or machine time on its own ships off: self-improve and WebMCP do.
+   default is a suggestion. A feature that spends tokens or machine time on its own ships off, and so does WebMCP, which lets an agent drive a
+   person's page. Self-improve ships on because it only records; its model review and automatic retro ship off (owner, 2026-12-24).
 3. `DECIDED` Plugin registries are pluggable sources, and signatures are shown but never block
    ([plugin-manager](../../plugins/plugin-manager/README.md)).
 4. `DECIDED` The landing script sets bundle budgets when a change lands.

@@ -42,6 +42,7 @@ export const comparedReads: ReadonlySet<string> = new Set([
   'harness.grants',
   'harness.installPlan',
   'host.queue',
+  'improve.signals',
   'inbox.counts',
   'instructions.list',
   'instructions.resolve',

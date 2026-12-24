@@ -51,11 +51,11 @@ const handWrittenLeaves = () => {
 }
 
 /**
- * Built-ins a fresh installation leaves off: membership and invitations are multiplayer, self-improve and WebMCP wait for
- * the person's own switch. The generated inventory covers every command a boot can expose, so this scratch home turns
- * them on the way a person would.
+ * Built-ins a fresh installation leaves off: membership and invitations are multiplayer, WebMCP waits for the person's
+ * own switch. The generated inventory covers every command a boot can expose, so this scratch home turns them on the way
+ * a person would.
  */
-const shippedOff = ['members', 'invites', 'self-improve', 'webmcp']
+const shippedOff = ['members', 'invites', 'webmcp']
 
 const enableShippedOff = (home: string) =>
   Effect.gen(function* () {

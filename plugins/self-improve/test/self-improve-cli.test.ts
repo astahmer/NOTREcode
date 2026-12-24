@@ -10,9 +10,9 @@ import { scratch } from '@notrecode/cli-testing/scratch'
 const recordOutput = (options: Omit<RecordedOutput, 'directory'>) =>
   Effect.flatMap(Path.Path, path => recordOutputIn({ ...options, directory: path.resolve(import.meta.dirname, '..', 'artifacts') }))
 
-describe('self-improve: a built-in, off by default, recording only', () => {
+describe('self-improve: a built-in, on by default, recording only', () => {
   it.live(
-    'records friction once a person turns it on, renders it as text, and `notre plugins disable/enable self-improve` switch it',
+    'records friction on a fresh home, renders it as text, and `notre plugins disable/enable self-improve` switch it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -21,9 +21,6 @@ describe('self-improve: a built-in, off by default, recording only', () => {
         // Dogfooding F4: `notre plugins enable self-improve` answered "no plugin named self-improve".
         const listed = yield* notre('plugins', 'list')
         assert.match(listed.stdout, /self-improve/u)
-        assert.isFalse((yield* notre('improve', 'signals')).success, 'off on a fresh home: its commands are not there')
-        const first = yield* notre('plugins', 'enable', 'self-improve')
-        assert.isTrue(first.success, first.output)
 
         // A mutation that fails is friction; the same miss from a query (`runs show`) is a lookup, not recorded. `runs reject`
         // is the generated verb, so the miss reaches the mutation (`runs approve` reads the run first, a query).
@@ -68,7 +65,7 @@ describe('self-improve: a built-in, off by default, recording only', () => {
         assert.isTrue(enabled.success, enabled.output)
         assert.isTrue((yield* notre('improve', 'signals')).success)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // About twelve in-process boots of the full CLI profile on a temp home.
+    // About ten in-process boots of the full CLI profile on a temp home.
     30_000,
   )
 })

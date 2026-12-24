@@ -64,9 +64,7 @@ describe('web: the Improve panel', () => {
       'a recorded proposal is listed with its proof, and a dismissal through its question leaves the list at 1280 and 390 px',
       () =>
         Effect.gen(function* () {
-          // Off by default: a person turns the plugin on before it records anything.
           const { paths, open, pageErrors, invoke } = yield* openLiveSession('[]', {
-            env: { NOTRECODE_WEB_ENABLE: 'self-improve' },
             artifacts: (yield* Path.Path).resolve(import.meta.dirname, '..', 'artifacts'),
           })
           let dismissed = ''

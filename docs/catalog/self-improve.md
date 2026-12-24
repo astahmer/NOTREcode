@@ -2,7 +2,7 @@
 readme: plugins/self-improve/README.md
 ---
 
-The harness watching itself: records friction (failed and slow calls, rejected approvals, retries, corrections) and session patterns, turns recurring signals into proposals with a proof you can run, and records whether the change helped. Off on a fresh installation (`notre plugins enable self-improve`). Model review off by default, and paid for by the plugin's own participant under a daily ceiling when it is on.
+The harness watching itself: records friction (failed and slow calls, rejected approvals, retries, corrections) and session patterns, turns recurring signals into proposals with a proof you can run, and records whether the change helped. On by default, recording only (`notre plugins disable self-improve` turns it off). Model review off by default, and paid for by the plugin's own participant under a daily ceiling when it is on.
 
 ## Use cases
 
