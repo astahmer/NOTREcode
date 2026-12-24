@@ -109,8 +109,41 @@ const outline = (message: Message): Message => ({
   parts: message.parts.flatMap((part): Message['parts'] => (part._tag === 'Extension' ? [{ ...part, data: null }] : [])),
 })
 
+/** How much of one text the short view keeps, in characters: past the 200 a line shows, so a redaction still sees whole keys. */
+export const briefText = 2_000
+/** The blank space the short view drops before a text: the four characters the statement gives `ltrim`. */
+const leadingBlank = /^[ \t\r\n]+/u
+
+/** The first `briefText` characters, counted as SQLite's `substr` counts them: a character is never cut in half. */
+const briefCut = (value: string) =>
+  Array.from(value.replace(leadingBlank, '').slice(0, 2 * briefText))
+    .slice(0, briefText)
+    .join('')
+
+const briefData = (data: ToolJson): ToolJson =>
+  typeof data === 'object' && data !== null && 'runId' in data && typeof data.runId === 'string' ? { runId: data.runId } : null
+
+/**
+ * A message as a reader that counts what happened needs it: who wrote it and when, the start of each text, which tools
+ * were called without what they were given, and the run that stamped it. Results and attachments are left out. SQLite
+ * cuts its rows the same way before they leave the statement (`briefParts` in `store.ts`), so this finds nothing left to
+ * cut there; it is for the implementations that answer whole messages (a paired server's, a shared thread's).
+ */
+const brief = (message: Message): Message => ({
+  ...message,
+  parts: message.parts.flatMap((part): Message['parts'] => {
+    if (part._tag === 'Text') return [{ ...part, text: briefCut(part.text) }]
+    if (part._tag === 'ToolCall') return [{ _tag: 'ToolCall', callId: part.callId, tool: part.tool, input: null }]
+    if (part._tag === 'Extension') return [{ ...part, data: briefData(part.data) }]
+    return []
+  }),
+})
+
 export class MessageViews {
   static readonly text = text
+  static readonly brief = brief
+  /** The views `messages.list` answers, by the name a caller gives; a view answers null for a message it leaves out. */
+  static readonly byName = { full: (message: Message): Message | null => message, text, page, brief }
 
   /**
    * `page` cut to `maxBytes`: it always keeps one message, and the last one kept is where the reader continues, so a

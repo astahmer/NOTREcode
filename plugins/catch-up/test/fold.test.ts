@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { foldRecap, type TurnRow } from '@notrecode/catch-up/fold'
+import { RecapCount, type TurnRow } from '@notrecode/catch-up/fold'
 import type { Message, MessagePart } from '@notrecode/threads/contracts'
 
 /**
@@ -40,9 +40,12 @@ const messages = [
 
 const turns = [turn('r1', 'completed', 2_000, ['old.ts']), turn('r2', 'completed', 4_000, ['a.ts', 'b.ts']), turn('r3', 'failed', 7_000, ['b.ts', 'c.ts'])]
 
+const recapAfter = (after: number, read: ReadonlyArray<Message>, rows: ReadonlyArray<TurnRow>) =>
+  RecapCount.recap({ threadId: 't1', after, counted: RecapCount.add(RecapCount.none(after), { me, messages: read }), turns: rows, complete: true })
+
 describe('catch-up recap fold', () => {
   it('counts only what others posted after the place, and the newest turn says how it ended', () => {
-    const recap = foldRecap({ threadId: 't1', after: 3, me, messages, turns })
+    const recap = recapAfter(3, messages, turns)
     assert.deepStrictEqual(recap, {
       threadId: 't1',
       after: 3,
@@ -61,21 +64,29 @@ describe('catch-up recap fold', () => {
 
   it('takes the first non-empty line of the last answer, and a turn parked on a person needs you', () => {
     const waiting = [turn('r2', 'waitingApproval', 4_000, [])]
-    const recap = foldRecap({ threadId: 't1', after: 3, me, messages: messages.slice(0, 5), turns: waiting })
+    const recap = recapAfter(3, messages.slice(0, 5), waiting)
     assert.strictEqual(recap.lastAnswer, 'Edited two files.')
     assert.strictEqual(recap.status, 'needs-you')
   })
 
   it('is empty once the place is at the end, and knows no status without the agent loop', () => {
-    const read = foldRecap({ threadId: 't1', after: 8, me, messages, turns })
+    const read = recapAfter(8, messages, turns)
     assert.deepStrictEqual([read.messages, read.turns, read.toolCalls, read.since, read.lastAnswer], [0, 0, 0, null, ''])
-    const blind = foldRecap({ threadId: 't1', after: 3, me, messages, turns: [] })
+    const blind = recapAfter(3, messages, [])
     assert.deepStrictEqual([blind.turns, blind.status, blind.changedFiles], [2, 'unknown', []])
   })
 
   it("an unstamped message (a trigger's report of the subagents) is not the last answer", () => {
     const report = message(9, 'delegation:t1', [text('Subagent results (3 reported):'), { _tag: 'Extension', kind: 'delegation.results', data: {} }])
-    const recap = foldRecap({ threadId: 't1', after: 3, me, messages: [...messages, report], turns })
+    const recap = recapAfter(3, [...messages, report], turns)
     assert.strictEqual(recap.lastAnswer, 'Tests fail on CI.')
+  })
+
+  it('counting in two reads, the second overlapping the first, says what one read says', () => {
+    const whole = RecapCount.add(RecapCount.none(1), { me, messages })
+    for (const cut of [1, 3, 5, 7]) {
+      const first = RecapCount.add(RecapCount.none(1), { me, messages: messages.slice(0, cut) })
+      assert.deepStrictEqual(RecapCount.add(first, { me, messages: messages.slice(cut - 1) }), whole)
+    }
   })
 })

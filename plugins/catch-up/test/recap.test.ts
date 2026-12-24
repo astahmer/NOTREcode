@@ -1,12 +1,24 @@
 import { assert, describe, it } from '@effect/vitest'
 import { catchUpPlugin } from '@notrecode/catch-up'
 import { catchUpRecap } from '@notrecode/catch-up/contracts'
+import { RecapCount } from '@notrecode/catch-up/fold'
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
 import { threadsPlugin } from '@notrecode/threads'
-import { type MessagePart, messagesSend, threadsArchive, threadsCreate, threadsFork, threadsPurge } from '@notrecode/threads/contracts'
+import {
+  type Message,
+  type MessagePart,
+  messagesList,
+  messagesSend,
+  threadsArchive,
+  threadsCreate,
+  threadsFork,
+  threadsPurge,
+} from '@notrecode/threads/contracts'
 import { threadsSee } from '@notrecode/threads/seen'
 import { Effect } from 'effect'
 
@@ -26,8 +38,35 @@ const asAlice = withInvocation(alice)
 
 const step = (runId: string): MessagePart => ({ _tag: 'Extension', kind: 'agent.step', data: { runId, step: 1 } })
 
+/** The messages each `messages.list` page answered, and the characters they hold. */
+const reads = { rows: 0, characters: 0 }
+const countReads = definePlugin({
+  id: 'count-message-reads',
+  version: '0.1.0',
+  setup: Effect.succeed([
+    contribute(messagesList).around({
+      name: 'count',
+      wrap: next => input =>
+        Effect.tap(next(input), page =>
+          Effect.sync(() => {
+            reads.rows += page.messages.length
+            reads.characters += JSON.stringify(page.messages).length
+          }),
+        ),
+    }),
+  ]),
+})
+const readBy = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    reads.rows = 0
+    reads.characters = 0
+    const answer = yield* effect
+
+    return { answer, ...reads }
+  })
+
 const setup = Effect.gen(function* () {
-  const kernel = yield* makeKernelWithBus([threadsPlugin, catchUpPlugin()])
+  const kernel = yield* makeKernelWithBus([threadsPlugin, catchUpPlugin(), countReads])
   const thread = yield* kernel.invoke(threadsCreate, { title: 'Away' }).pipe(asAlice)
   const post = (parts: ReadonlyArray<MessagePart>, as: Invocation = agent) => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(as))
   const first = yield* post([{ _tag: 'Text', text: 'Start' }], alice)
@@ -84,6 +123,53 @@ describe('catchUp.recap', () => {
       const onFork = yield* kernel.invoke(catchUpRecap, { threadId: fork.id }).pipe(asAlice)
       assert.strictEqual(onFork.after, 0, 'no place in the fork: the timeline draws no line and the row stays away')
       assert.strictEqual((yield* recap).lastAnswer, 'Before the fork.')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a message in a long thread costs the open page that message, not everything since the reader left', () =>
+    Effect.gen(function* () {
+      const { kernel, thread, post, recap, place } = yield* setup
+      const long = 'a long tool result, line after line. '.repeat(500)
+      for (let turn = 1; turn <= 300; turn += 1) {
+        const run = `r${String(Math.ceil(turn / 3))}`
+        yield* post([step(run), { _tag: 'ToolCall', callId: `c${String(turn)}`, tool: 'fs.write', input: { body: long } }])
+        yield* post([step(run), { _tag: 'ToolResult', callId: `c${String(turn)}`, output: long, isError: false }])
+        if (turn % 3 === 0) yield* post([step(run), { _tag: 'Text', text: `\n  Answer ${String(turn)}\n${long}` }])
+        if (turn % 50 === 0) yield* post([{ _tag: 'Text', text: 'Go on' }], alice)
+      }
+
+      /** What the recap says when it is counted from every whole message, as it was before it read the short ones. */
+      const fromWholeMessages = Effect.gen(function* () {
+        const messages: Array<Message> = []
+        let cursor: number | null = place
+        while (cursor !== null) {
+          const page: typeof messagesList.output.Type = yield* kernel.invoke(messagesList, { thread: thread.id, cursor, limit: 500 }).pipe(asAlice)
+          messages.push(...page.messages)
+          cursor = page.next
+        }
+        const counted = RecapCount.add(RecapCount.none(place), { me: 'alice', messages })
+
+        return [counted.messages, counted.runs.size, counted.toolCalls, counted.lastAnswer, counted.since]
+      })
+      const said = (answer: Effect.Success<typeof recap>) => [answer.messages, answer.turns, answer.toolCalls, answer.lastAnswer, answer.since]
+
+      const first = yield* readBy(recap)
+      const whole = yield* readBy(fromWholeMessages)
+      assert.deepStrictEqual(said(first.answer), whole.answer)
+      assert.deepStrictEqual(said(first.answer).slice(0, 4), [700, 100, 300, 'Answer 300'])
+      assert.strictEqual(first.rows, 706, 'the first recap reads each message since the place once')
+      assert.isBelow(first.characters, whole.characters / 10, 'and none of them whole')
+
+      yield* post([step('r101'), { _tag: 'ToolCall', callId: 'c301', tool: 'fs.read', input: {} }])
+      yield* post([step('r101'), { _tag: 'Text', text: 'One more answer' }])
+      const grown = yield* readBy(recap)
+      assert.strictEqual(grown.rows, 2, 'the next recap reads only the two messages that came since')
+      assert.deepStrictEqual(said(grown.answer), yield* fromWholeMessages)
+      assert.strictEqual(grown.answer.lastAnswer, 'One more answer')
+
+      const same = yield* readBy(recap)
+      assert.strictEqual(same.rows, 0, 'nothing new, nothing read')
+      assert.deepStrictEqual(same.answer, grown.answer)
     }).pipe(Effect.provide(database)),
   )
 })

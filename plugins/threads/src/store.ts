@@ -20,6 +20,7 @@ import {
   ThreadsStorageFailure,
 } from './contracts.ts'
 import { maxSearchEntries, type SearchRow, ThreadSearch } from './search.ts'
+import { briefText } from './message-view.ts'
 import { makeThreadTurns, threadTurnsMigration } from './thread-turns.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
@@ -394,6 +395,18 @@ const invalidCursor = (cursor: string) =>
 
 const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder'
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'
+/**
+ * A message's parts as `MessageViews.brief` leaves them, cut inside the statement: a page of 500 messages of an agent's
+ * work weighed up to 0.9 MB, all of it copied and decoded to count a few of its fields.
+ */
+const briefParts = `(SELECT json_group_array(json(piece)) FROM (
+    SELECT CASE json_extract(part.value, '$._tag')
+      WHEN 'Text' THEN json_set(part.value, '$.text', substr(ltrim(json_extract(part.value, '$.text'), char(32, 9, 13, 10)), 1, ${briefText}))
+      WHEN 'ToolCall' THEN json_object('_tag', 'ToolCall', 'callId', json_extract(part.value, '$.callId'), 'tool', json_extract(part.value, '$.tool'), 'input', NULL)
+      WHEN 'Extension' THEN json_object('_tag', 'Extension', 'kind', json_extract(part.value, '$.kind'),
+        'data', json(CASE WHEN json_type(part.value, '$.data.runId') = 'text' THEN json_object('runId', json_extract(part.value, '$.data.runId')) END))
+      END AS piece
+    FROM json_each(messages.parts) part ORDER BY part.key) WHERE piece IS NOT NULL) AS parts`
 const qualifiedThreadColumns = threadColumns
   .split(', ')
   .map(column => `threads.${column}`)
@@ -452,6 +465,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   const threadFields = sql.literal(threadColumns)
   const joinedThreadFields = sql.literal(qualifiedThreadColumns)
   const messageFields = sql.literal(messageColumns)
+  const briefFields = sql.literal(messageColumns.replace('parts', () => briefParts))
   /** The extra `AND` a page filtered by correlation id adds, or nothing when it asks for the whole thread. */
   const correlationKey = (correlationId: string | undefined) => (correlationId === undefined ? sql.literal('') : sql`AND correlation_id = ${correlationId}`)
   // `+seq` keeps SQLite from walking the whole thread by `seq` to find one correlation id: it takes `messages_by_correlation`
@@ -1189,12 +1203,15 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly author?: string | undefined
       readonly notBy?: string | undefined
       readonly within?: number | undefined
+      /** Only what `MessageViews.brief` keeps of each message. */
+      readonly brief?: boolean | undefined
     }) => {
       if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
+      const fields = input.brief === true ? briefFields : messageFields
       return messages(
         input.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
+          ? sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
+          : sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
       )
     },
 

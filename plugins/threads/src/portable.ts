@@ -1456,6 +1456,7 @@ export const makePortableThreadsPlugin = (
                 author: input.author,
                 notBy: input.notBy,
                 within: input.within,
+                brief: input.view === 'brief',
               })
 
               const messages = rows.slice(0, limit)
@@ -1478,14 +1479,11 @@ export const makePortableThreadsPlugin = (
         // draws from before the person opens a call.
         contribute(messagesList).finalize({
           name: 'text-view',
-          map: (page, input) =>
-            Effect.succeed(
-              input.view === 'text'
-                ? { ...page, messages: page.messages.flatMap(message => MessageViews.text(message) ?? []) }
-                : input.view === 'page'
-                  ? { ...page, messages: page.messages.map(message => MessageViews.page(message)) }
-                  : page,
-            ),
+          map: (page, input) => {
+            const view = input.view === undefined ? undefined : MessageViews.byName[input.view]
+
+            return Effect.succeed(view === undefined ? page : { ...page, messages: page.messages.flatMap(message => view(message) ?? []) })
+          },
         }),
         // A reader that says how many bytes it can hold gets a page that weighs that: a page of 500 messages of 20 kB
         // answers 10 MB, and a caller that only wants a tail has no other way to bound what it receives.
