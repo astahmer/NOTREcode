@@ -41,7 +41,7 @@ export const sendParts = Effect.fn('attachment parts send')(function* (
 })
 
 /** Larger files wait for the send: the server holds every early file in memory, and most pictures are far smaller. */
-export const earlyBytes = 10 * 1024 * 1024
+const earlyBytes = 10 * 1024 * 1024
 /** Under the server's two minutes, so the file of a message that takes long to write stays held. */
 const renewEvery = '1 minute'
 /** After this many minutes the draft was left alone: the server forgets the file, and the send brings it. */
