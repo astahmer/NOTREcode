@@ -57,7 +57,8 @@ type CardAction = typeof CardAction.Type
 
 /**
  * A card with no code of its own: `query` is read with `{threadId}` (the thread the column shows) and `{since}` (when this
- * viewer last read it, `threads.seen`; left out for a first visit) in its `input`, re-read on every `watch` event. The card
+ * viewer last read it, `threads.seen`; left out for a first visit) in its `input`, re-read on every `watch` event (read
+ * with `watchInput` where the watch takes another input than the query). The card
  * shows while `has` holds (default: always, once the query answers); `needs` says it needs the person now, and `reason` the
  * words the column's attention line shows. `summary` is its one line (the folded card, the phone's strip); `{count}` is
  * the number of rows. `delta` is what changed since the viewer last read the thread ("2 done since you looked"), drawn
@@ -78,7 +79,12 @@ export const ContextCard = Schema.TaggedStruct('ContextCard', {
   title: Schema.NonEmptyString,
   icon: Schema.optionalKey(Schema.String),
   rank: Schema.optionalKey(Schema.Number),
-  query: Schema.Struct({ operation: Schema.NonEmptyString, input: Schema.optionalKey(JsonObject), watch: Schema.optionalKey(Schema.NonEmptyString) }),
+  query: Schema.Struct({
+    operation: Schema.NonEmptyString,
+    input: Schema.optionalKey(JsonObject),
+    watch: Schema.optionalKey(Schema.NonEmptyString),
+    watchInput: Schema.optionalKey(JsonObject),
+  }),
   has: Schema.optionalKey(Check),
   needs: Schema.optionalKey(Schema.Struct({ ...Check.fields, reason: Templates })),
   /**
@@ -286,16 +292,22 @@ const filled = (templates: ReadonlyArray<string> | undefined, values: Schema.Jso
 
 const whole = /^\{([A-Za-z0-9_][A-Za-z0-9_.]*)\}$/u
 
-/** A command input whose string values `{field}`, at any depth, are fields of `values` (left out when missing), the rest kept. */
+/** A command input whose string values `{field}`, at any depth and in lists, are fields of `values` (left out when missing), the rest kept. */
 const inputOf = (template: Schema.Json, values: Schema.Json): JsonObject => {
   const filledInput: { [key: string]: Schema.Json } = {}
   if (!isJsonObject(template)) return filledInput
   for (const [key, value] of Object.entries(template)) {
-    const path = typeof value === 'string' ? whole.exec(value)?.[1] : undefined
-    const given = isJsonObject(value) ? inputOf(value, values) : path === undefined ? value : at(values, path)
+    const given = valueOf(value, values)
     if (given !== undefined && given !== null) filledInput[key] = given
   }
   return filledInput
+}
+
+const valueOf = (value: Schema.Json, values: Schema.Json): Schema.Json | undefined => {
+  if (Array.isArray(value)) return value.flatMap((entry: Schema.Json) => valueOf(entry, values) ?? [])
+  if (isJsonObject(value)) return inputOf(value, values)
+  const path = typeof value === 'string' ? whole.exec(value)?.[1] : undefined
+  return path === undefined ? value : at(values, path)
 }
 
 /** The query input a card reads with: `{threadId}` the column's thread, `{since}` when this viewer last read it. */
@@ -544,7 +556,7 @@ const read = <E>(
   )
 
 /**
- * Each card's declared watch, read with its query's input: the card's id once per event after the first; a watch that
+ * Each card's declared watch, read with its `watchInput` or its query's input: the card's id once per event after the first; a watch that
  * fails ends quietly. A watch opens with the state now (`inbox.watch`'s snapshot, `annotations.watch`'s drafts), which
  * the column's own read already has: passed on, it read the cards again half a second after mounting.
  */
@@ -558,7 +570,7 @@ const changes = <E>(
       const watch = card.query.watch
       if (watch === undefined) return []
       return [
-        stream(watch, input({ card, threadId, since: null })).pipe(
+        stream(watch, card.query.watchInput === undefined ? input({ card, threadId, since: null }) : inputOf(card.query.watchInput, { threadId })).pipe(
           Stream.drop(1),
           Stream.map(() => ({ card: `${card.plugin}.${card.id}` })),
           Stream.catchCause(() => Stream.empty),
@@ -600,7 +612,7 @@ export const uiContextCardsChanges = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    "Each change a thread's context cards declare a watch for (`ContextCard.query.watch`, read with the card's own query input): the card's id, once per event, so a column reads `ui.contextCards` again at once instead of on its timer. A watch that fails ends quietly. Read-only.",
+    "Each change a thread's context cards declare a watch for (`ContextCard.query.watch`, read with its `watchInput` or the card's own query input): the card's id, once per event, so a column reads `ui.contextCards` again at once instead of on its timer. A watch that fails ends quietly. Read-only.",
   input: Schema.Struct({ threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
   output: Schema.Struct({ card: Schema.String }),
 })

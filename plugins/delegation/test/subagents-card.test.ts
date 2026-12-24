@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
-import { Effect } from 'effect'
-import type { delegationThreadSubagents } from '../src/contracts.ts'
+import { Effect, Schema, Stream } from 'effect'
+import { delegationSubagentsWatch, type delegationThreadSubagents } from '../src/contracts.ts'
 import * as metadata from '../src/ui-metadata.ts'
 import { subagentsCard } from '../src/ui-metadata.ts'
 
@@ -40,6 +40,23 @@ const row = (over: Partial<Row>): Row => ({
 })
 
 describe("the context column's Subagents card", () => {
+  // 2026-12-24: it read "3 running" under a list that said "3 succeeded", until the column's 30 s timer.
+  it.effect('is read again when a subagent changes on its own thread', () =>
+    Effect.gen(function* () {
+      const events = yield* ContextCards.changes(
+        (operation, input) =>
+          operation === delegationSubagentsWatch.id
+            ? Stream.fromEffect(Schema.decodeUnknownEffect(delegationSubagentsWatch.input)(input)).pipe(
+                Stream.flatMap(({ threads }) => Stream.fromIterable(threads.flatMap(thread => [`${thread} now`, `${thread} later`]))),
+              )
+            : Stream.empty,
+        [subagentsCard],
+        'lead',
+      ).pipe(Stream.runCollect)
+      assert.deepStrictEqual(events, [{ card: 'delegation.subagents' }])
+    }),
+  )
+
   it.effect('lists each subagent with its model and account, and opens a CLI one in its own tab', () =>
     Effect.sync(() => {
       const answer = {

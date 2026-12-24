@@ -648,4 +648,20 @@ describe('ContextCards.changes', () => {
       assert.deepStrictEqual(inputs, [{ threadId: 't1' }, { threadId: 't1' }])
     }),
   )
+
+  it.effect('reads a watch that takes another input than the query with its own, a list filled entry by entry', () =>
+    Effect.gen(function* () {
+      const inputs: Array<Schema.Json> = []
+      const query = { operation: 'checks.done', watch: 'checks.watch', watchInput: { threads: ['{threadId}', '{gone}', 'kept'], limit: 3 } }
+      yield* ContextCards.changes(
+        (_operation, input) => {
+          inputs.push(input)
+          return Stream.empty
+        },
+        [{ ...checks, id: 'watched', query }],
+        't1',
+      ).pipe(Stream.runDrain)
+      assert.deepStrictEqual(inputs, [{ threads: ['t1', 'kept'], limit: 3 }])
+    }),
+  )
 })

@@ -79,7 +79,13 @@ export const subagentsCard = {
   title: 'Subagents',
   icon: 'users',
   rank: 250,
-  query: { operation: 'delegation.threadSubagents', input: { threadId: '{threadId}' } },
+  // A subagent works on its own thread: nothing on this one says that it ended, and the count stood wrong for up to 30 s.
+  query: {
+    operation: 'delegation.threadSubagents',
+    input: { threadId: '{threadId}' },
+    watch: 'delegation.subagentsWatch',
+    watchInput: { threads: ['{threadId}'] },
+  },
   has: { field: 'rows' },
   summary: ['{runningText} · {finishedText}', '{runningText}', '{finishedText}', '{count|plural:subagent|subagents}'],
   rows: {
