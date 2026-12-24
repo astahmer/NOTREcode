@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { Subscription } from '@effect/ui'
-import { type AttentionItem, ThreadBadges } from '../src/contracts.ts'
+import { ThreadBadges } from '../src/contracts.ts'
 import { Configure, ReadThread, RowBadgeMessage, RowBadgeNoDeps } from '../src/ui/row-badge.ts'
 import { rowBadge } from '../src/ui-metadata.ts'
 
@@ -17,20 +17,14 @@ import { rowBadge } from '../src/ui-metadata.ts'
  * 4. a settled ask counts nowhere, a question asked again counts once.
  */
 
-const item = (id: string): AttentionItem => ({
-  id,
-  participant: { id: 'local', kind: 'human', installation: null },
+/** Alike rows of one thread, as the store groups them. */
+const group = (over: { readonly thread?: string | null; readonly kind?: string; readonly unread?: boolean; readonly count?: number } = {}) => ({
   thread: 't1',
-  runId: null,
   kind: 'notification',
-  needsYou: false,
-  title: 'Dev server',
-  body: 'ready',
-  url: null,
-  source: { kind: 'process', id: 'dev-server' },
-  status: 'unread',
-  createdAt: 1,
-  updatedAt: 1,
+  title: '',
+  unread: true,
+  count: 1,
+  ...over,
 })
 
 const pill = Locator.attr('data-part', 'unread')
@@ -44,14 +38,8 @@ const configured = (over: { readonly inPanel?: boolean; readonly selected?: bool
 const counted = (over: { readonly unread?: number; readonly waiting?: number; readonly readable?: number } = {}) =>
   RowBadgeMessage.Received({ badge: { thread: 't1', unread: over.unread ?? 0, waiting: over.waiting ?? 0, readable: over.readable ?? 0 } })
 
-/** A stored row with its notice: only the notice's kind tells a question asked again. */
-const asked = (id: string, title: string): AttentionItem & { readonly notification: { readonly kind: string } } => ({
-  ...item(id),
-  kind: 'needsApproval',
-  needsYou: true,
-  title,
-  notification: { kind: 'questions.asked' },
-})
+/** Rows that ask one question: only the notice's kind tells a question asked again. */
+const asked = (title: string, count = 1) => ({ ...group({ kind: 'needsApproval', count }), title, notification: { kind: 'questions.asked' } })
 
 describe('the inbox row badge', () => {
   it('is a thread.row.badges item the page loads from the inbox package', () => {
@@ -116,17 +104,12 @@ describe('the inbox row badge', () => {
 describe("a thread row's counts", () => {
   // Council round 11 (codex-ask21): a question asked again in the thread counts once, as the Notifications page folds it.
   it('count a question asked again in its thread once, and an approval as waiting', () => {
-    const rows = [asked('q1', 'Which style?'), asked('q2', 'Which style?'), asked('q3', 'Ship it?'), item('n1')]
-    assert.deepStrictEqual(ThreadBadges.of(rows), [{ thread: 't1', unread: 3, waiting: 2, readable: 1 }])
+    // The first question is in two groups: one of its rows was seen, two were not.
+    const groups = [asked('Which style?'), asked('Which style?', 2), asked('Ship it?'), group({ count: 3 }), group({ kind: 'needsApproval', count: 2 })]
+    assert.deepStrictEqual(ThreadBadges.of(groups), [{ thread: 't1', unread: 7, waiting: 4, readable: 3 }])
   })
 
-  // Council round 5 (codex-ask13): an answered ask left a "1" on its now idle thread.
-  it('leave out an ask settled anywhere though its row stays unread, a read row and a row with no thread', () => {
-    const rows = [
-      { ...item('i1'), resolvedAt: 5 },
-      { ...item('i2'), status: 'read' as const },
-      { ...item('i3'), thread: null },
-    ]
-    assert.deepStrictEqual(ThreadBadges.of(rows), [])
+  it('leave out read rows and rows with no thread', () => {
+    assert.deepStrictEqual(ThreadBadges.of([group({ unread: false }), group({ thread: null })]), [])
   })
 })

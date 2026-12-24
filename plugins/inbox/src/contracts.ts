@@ -474,23 +474,32 @@ export const inboxThreadBadges = defineOperation({
 })
 
 export class ThreadBadges {
-  /** The badges of the unread rows given: a settled ask counts nowhere, a repeated one once, an approval also as waiting. */
+  /** The badges of the active groups given (`count` rows alike each): a repeated ask counts once, an approval also as waiting. */
   static readonly of = (
-    items: ReadonlyArray<
-      Omit<FoldableRow, 'createdAt'> & { readonly id: string; readonly kind: string; readonly status: string; readonly resolvedAt?: number | null | undefined }
-    >,
+    groups: ReadonlyArray<Omit<FoldableRow, 'createdAt'> & { readonly kind: string; readonly unread: boolean; readonly count: number }>,
   ): ReadonlyArray<ThreadBadge> => {
-    const threads = new Map<string, { folds: Set<string>; waits: Set<string>; readable: number }>()
-    for (const item of items) {
-      if (item.thread === null || item.status !== 'unread' || (item.resolvedAt ?? null) !== null) continue
-      const badge = threads.get(item.thread) ?? { folds: new Set<string>(), waits: new Set<string>(), readable: 0 }
-      threads.set(item.thread, badge)
-      const fold = RepeatedAsks.key(item) ?? item.id
-      badge.folds.add(fold)
-      if (item.kind === 'needsApproval') badge.waits.add(fold)
-      else badge.readable += 1
+    const threads = new Map<string, { asks: Set<string>; waitingAsks: Set<string>; unread: number; waiting: number; readable: number }>()
+    for (const group of groups) {
+      if (group.thread === null || !group.unread) continue
+      const badge = threads.get(group.thread) ?? { asks: new Set<string>(), waitingAsks: new Set<string>(), unread: 0, waiting: 0, readable: 0 }
+      threads.set(group.thread, badge)
+      const waits = group.kind === 'needsApproval'
+      const ask = RepeatedAsks.key(group)
+      if (ask === null) {
+        badge.unread += group.count
+        if (waits) badge.waiting += group.count
+      } else {
+        badge.asks.add(ask)
+        if (waits) badge.waitingAsks.add(ask)
+      }
+      if (!waits) badge.readable += group.count
     }
-    return Array.from(threads, ([thread, badge]) => ({ thread, unread: badge.folds.size, waiting: badge.waits.size, readable: badge.readable }))
+    return Array.from(threads, ([thread, badge]) => ({
+      thread,
+      unread: badge.unread + badge.asks.size,
+      waiting: badge.waiting + badge.waitingAsks.size,
+      readable: badge.readable,
+    }))
   }
 }
 

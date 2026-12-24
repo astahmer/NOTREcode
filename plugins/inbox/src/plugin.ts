@@ -1575,9 +1575,9 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           strength: 'default',
           run: () =>
             Effect.gen(function* () {
-              const snapshot = yield* store.snapshot(yield* filterFor({}))
+              const groups = yield* store.pendingGroups(yield* filterFor({}))
 
-              return { threads: ThreadBadges.of(yield* visible(snapshot.items)) }
+              return { threads: ThreadBadges.of(yield* visible(groups.filter(group => group.unread && group.thread !== null))) }
             }),
         }),
         contribute(inboxChanges).impl({
