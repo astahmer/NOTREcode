@@ -30,6 +30,8 @@ Owner's ask em3p4h8g. Counts are the live server's own totals for the clock hour
 - [x] An open Fleet panel read the full `host.metrics` of each worker every 5 s, and each one listed that worker's processes, which the panel does not draw: about 550 of 795 calls between 11:00 and 12:00 (795 less the 245 of this machine, an estimate). `host.status { worker }` now asks a worker for the light reading. An older worker is still asked for the full one, cut to the same fields: it would close its session on an ask it cannot decode. The gain is not measured live yet (ask em3p4h8g) ^r3wkh5rt
 - [x] A placed process started before a server restart, on a machine that is away since, was not listed at all until the machine was back. What was last seen running on each machine is now kept in `fleet/placed-processes.json` without its environment, listed as `unknown` until the machine answers, and dropped when a person forgets the machine (ask em3p4h8g) ^r3awy7hm
 - [x] The Running number could stay at 1 after the last turn ended: a turn that ended while the page read its row's state was wanted again under the key of the read that just ended, so no second read started. Browser rounds on a scratch server: stuck in round 1, 7 and 8 of three runs before, none of 30 after, gone in 351 ms (median) (ask em3p4h8g) ^r3stk5wd
+- [ ] Each `workstream.board` read asks `workspaces.forgeInspection` for every thread with built work, to find its landing line: 1,669 calls and 5,706 s waited from 22:00 to 23:00 on 2026-12-24, for 287 boards, against 4 calls and 7 s at 17 h. The board's median went from 0.16 to 11.9 s; other causes of that rise are not ruled out. Find the line without one `jj` inspection a thread (ask em3p4h8g) ^r3frg8bd
+- [ ] `runs.statusLines` counts every thread again each time a page reads it, beside the count `threads.countsWatch` already shares: 260 of 388 `threads.counts` calls, 44 of 78 s from 22:00 to 23:00 on 2026-12-24 (ask em3p4h8g) ^r3stc4nt
 - [ ] A process on another machine that ends by itself reaches the Processes badge and status line only within 30 s, since `processes.watch` follows this machine's mark (^r3prw2dk brought it). Let the worker tell the host when a process ends; the 2 s timer of the thread rows can then go too (ask em3p4h8g) ^r3bdg9wt
 - [ ] The `unknown` process status (word and dot in the Processes panel) has no desktop and phone screenshots (ask em3p4h8g) ^r3sht4vk
 - [ ] `personWaits` is read twice per sidebar count, in `bulkRuns` and in `attentionCount` (`plugins/agent-loop/src/thread-facts.ts`); cost not measured (ask em3p4h8g) ^r3pwt9sx
@@ -41,5 +43,20 @@ Owner's ask em3p4h8g. Counts are the live server's own totals for the clock hour
 
 Rules: prefer removing the caller over adding a cache; a cache needs its invalidation tested; a reused test pass needs
 identical inputs. Other threads own git and jj polling, the page's network, database statements and test selection.
+
+Live hour 22:00 to 23:00 on 2026-12-24, with a page open, against 17:00 to 18:00. Builds: 0e221955 then 6f57a7a2 from 22:37:56, both with slices 2 to 13. Agent turns 133 and 125; runs going at once 6.0 and 7.0.
+
+| Read | 17 h, calls | 22 h, calls | 17 h, a turn | 22 h, a turn |
+| --- | --- | --- | --- | --- |
+| `ui.contributions` (page use) | 1,302 | 1,518 | 9.8 | 12.1 |
+| `delegation.pageTurnChildren` (page use) | 304 | 1,335 | 2.3 | 10.7 |
+| `messages.list` | 55,928 | 31,828 | 421 | 255 |
+| `landing.queue` | 748 | 422 | 5.6 | 3.4 |
+| `fleet.hosts` | 687 | not in the top 200 by time | 5.2 | unknown, small |
+| `processes.list` | 939 | 902 | 7.1 | 7.2 |
+| `runs.list` | 16,791 | 28,652 | 126 | 229 |
+| `threads.counts` | 125 | 388 | 0.9 | 3.1 |
+
+What it shows: `fleet.hosts` left the top 200, `messages.list` and `landing.queue` fell, `processes.list` did not fall, and `runs.list` and `threads.counts` rose. The page was used differently (four times the subagent reads), so neither the falls nor the rises are the slices' alone. The same steps on both builds on a scratch server would tell. The hour's dearest repeated read is ^r3frg8bd.
 
 Resume here: ^r3knd6hq once its input is on main. Also turn `tracing.repeats` on for an hour on the live server (the orchestrator's call), then the rows by cost, each with its own before and after.
