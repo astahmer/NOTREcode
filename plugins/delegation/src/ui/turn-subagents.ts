@@ -501,6 +501,8 @@ const styles = {
     fontWeight: 'medium',
     '&[data-state="failed"]': { color: 'danger-ink' },
   }),
+  // How many rows stand under the heading (Buildkite's build sidebar): beside the word, lighter than it.
+  groupCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   // Under its heading, a group's first row needs no rule of its own.
   groupRows: css.class({ '& > li:first-child > [data-part="line"]': { borderTopWidth: 0 } }),
   // dshfiles' Live work row (subagent-preview-dock.tsx), one 32 px line per subagent: the row's press target, then its own ↗.
@@ -672,6 +674,8 @@ const styles = {
     whiteSpace: 'nowrap',
     color: 'fg-muted',
     '&:empty': { display: 'none' },
+    // What a subagent waits for is what the row is read for: it reads before the model.
+    '&[data-state="waiting"]': { color: 'fg' },
     '@container (inline-size < 32rem)': {
       gridArea: 'outcome',
       fontSize: 'xs',
@@ -1049,17 +1053,19 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
     )
 })
 
-/** A group's heading. A wait that ends by itself says so (the thread list's words): it is not a stuck subagent. */
-const headingOf = (group: { readonly state: Shown; readonly rows: ReadonlyArray<TurnChild> }): string =>
+/** What a group's heading adds to its word and count. A wait that ends by itself says so (the thread list's words): it is not a stuck subagent. */
+const headingNote = (group: { readonly state: Shown; readonly rows: ReadonlyArray<TurnChild> }): string =>
   group.state === 'waiting' && group.rows.every(row => row.resumesItself === true)
-    ? `${groupWord.waiting} · ${group.rows.length === 1 ? 'resumes by itself' : 'resume by themselves'}`
-    : groupWord[group.state]
+    ? ` · ${group.rows.length === 1 ? 'resumes by itself' : 'resume by themselves'}`
+    : ''
 
 /** A row's element type, named because a row draws its own subagents with itself. */
 type RowItem = Html.Element<typeof TurnSubagentsMessage.Type, never, Html.EventsOf<'li'>, HTMLLIElement, 'li'>
 
-const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
+const rowView = Def.fragment((h, model: Model, row: TurnChild, place: 'alone' | 'under-heading'): RowItem => {
   const outcome = outcomeOf(row)
+  // Its group's heading already says Waiting.
+  const words = place === 'under-heading' ? (row.waitingOn ?? outcome) : outcome
   const duration = SubagentLabels.elapsed(row, model.now)
   const key = childKey(row)
   const open = model.open.includes(key)
@@ -1098,7 +1104,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
                   .attr('data-state', shownOf(row))
                   .attr('data-tip', outcome)
                   .attr('data-tip-when', 'cut')
-                  .children(outcome),
+                  .children(words),
               ),
             modelView(h, row),
             h.span.class(styles.time).attr('data-part', 'duration').children(duration),
@@ -1156,7 +1162,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
                 .class(styles.list)
                 .attr('data-part', 'children')
                 .attr('aria-label', `${row.name}'s subagents`)
-                .children(...children.map(child => rowView(h, model, child))),
+                .children(...children.map(child => rowView(h, model, child, 'alone'))),
               bodyView(h, model, row, children.length),
             ),
   )
@@ -1194,7 +1200,7 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
     return h.ul
       .attr('id', listId)
       .class(styles.list)
-      .children(...turnOwn(model.rows).map(row => rowView(h, model, row)))
+      .children(...turnOwn(model.rows).map(row => rowView(h, model, row, 'alone')))
   return h.ul
     .attr('id', listId)
     .class(styles.list)
@@ -1205,11 +1211,19 @@ const listView = Def.fragment((h, model: Model, listId: string) => {
           .attr('data-part', 'group')
           .attr('data-state', group.state)
           .children(
-            h.p.class(styles.groupHeading).attr('id', `${listId}-${group.state}`).attr('data-state', group.state).children(headingOf(group)),
+            h.p
+              .class(styles.groupHeading)
+              .attr('id', `${listId}-${group.state}`)
+              .attr('data-state', group.state)
+              .children(
+                `${groupWord[group.state]} `,
+                h.span.class(styles.groupCount).attr('data-part', 'group-count').children(String(group.rows.length)),
+                headingNote(group),
+              ),
             h.ul
               .class(classes(styles.list, styles.groupRows))
               .attr('aria-labelledby', `${listId}-${group.state}`)
-              .children(...group.rows.map(row => rowView(h, model, row))),
+              .children(...group.rows.map(row => rowView(h, model, row, 'under-heading'))),
           ),
       ),
     )

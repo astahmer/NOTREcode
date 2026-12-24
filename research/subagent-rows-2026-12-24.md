@@ -32,5 +32,6 @@ Two rounds, two seats: Opus and GPT (Astra). The third seat, DeepSeek Flash, was
 
 The bar is 8, so it is not reached, and there is no third round: the owner decides. Opus would ship the references, GPT
 ours. Between the rounds the time moved to the right edge on a narrow list and a healthy wait got its sign. What round 2
-asked for and this change leaves out: a count beside each group heading (both seats), no "Waiting ·" on a row that stands
-under that heading, and more weight on the reason of a wait than on the model.
+asked for came after it, in a change of its own that no seat has scored: a count beside each group heading (Buildkite's
+sidebar), no "Waiting ·" on a row that stands under that heading, and the reason of a wait in the text's own colour while
+the model stays muted.
