@@ -4,7 +4,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { awaitEvent, runKind, runsPlugin, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { emptyFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { Effect, Schema } from 'effect'
-import { accountsAdd, accountsSelect, accountsWorking } from '../src/contracts.ts'
+import { TestClock } from 'effect/testing'
+import { accountsAdd, accountsSelect, accountsThread, accountsUseForThread, accountsWorking } from '../src/contracts.ts'
 import { accountsKernel, withEnv } from './harness.ts'
 
 /** A turn that parks until its thread's `done` event: a run still going, as a working thread's is. */
@@ -31,6 +32,21 @@ const cliTurnsPlugin = definePlugin({
       kind: 'agent.external.claude-code',
       description: 'Waits for the done event.',
       input: Schema.Struct({}),
+      output: WaitOutcome,
+      run: () => awaitEvent('done', { key: 'signal' }),
+    }),
+  ),
+})
+
+/** Claude Code's turns that say which account they run as. */
+const namedCliTurnsPlugin = definePlugin({
+  id: 'fixture-named-cli-turns',
+  version: '1.0.0',
+  setup: Effect.succeed(
+    runKind({
+      kind: 'agent.external.claude-code',
+      description: 'Waits for the done event.',
+      input: Schema.Struct({ agent: Schema.String, account: Schema.String }),
       output: WaitOutcome,
       run: () => awaitEvent('done', { key: 'signal' }),
     }),
@@ -106,6 +122,33 @@ describe('accounts.working', () => {
         yield* kernel.invoke(runsStart, { kind: 'agent.external.claude-code', input: {}, threadId, runId: `turn-${threadId}` })
 
       assert.deepStrictEqual(yield* kernel.invoke(accountsWorking, {}), [{ account: 'claude-a', threads: ['works'] }])
+    }),
+  )
+
+  // Seen 2026-12-24: a thread kept on a spent account by hand named that one everywhere while another account answered.
+  it.effect("names the account that stands in for a person's choice, until they choose again", () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [runsPlugin(), namedCliTurnsPlugin] })
+      yield* kernel.invoke(accountsAdd, { id: 'chosen', kind: 'claude' })
+      yield* kernel.invoke(accountsAdd, { id: 'other', kind: 'claude' })
+      const choose = kernel.invoke(accountsUseForThread, { thread: 'works', account: 'chosen' })
+      const thread = kernel.invoke(accountsThread, { thread: 'works' }).pipe(Effect.map(found => found.accounts))
+      const chosen = { kind: 'claude' as const, account: 'chosen', pinned: true }
+      yield* choose
+      assert.deepStrictEqual(yield* thread, [chosen], 'no turn yet')
+      yield* TestClock.adjust('1 minute')
+      yield* kernel.invoke(runsStart, {
+        kind: 'agent.external.claude-code',
+        input: { agent: 'claude-code', account: 'other' },
+        threadId: 'works',
+        runId: 'turn-works',
+      })
+
+      assert.deepStrictEqual(yield* thread, [{ ...chosen, standIn: 'other' }])
+      assert.deepStrictEqual(yield* kernel.invoke(accountsWorking, {}), [{ account: 'other', threads: ['works'] }])
+      yield* TestClock.adjust('1 minute')
+      yield* choose
+      assert.deepStrictEqual(yield* thread, [chosen], 'the last turn is older than the new choice')
     }),
   )
 
