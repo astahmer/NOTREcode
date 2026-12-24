@@ -8,7 +8,11 @@ import { TestBoot } from '../src/test-boot.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** A repository whose `goals` package recorded `rows`, with the nested manifest most of ours keep beside their tests. */
-const recorded = (rows: Readonly<Record<string, ReadonlyArray<string>>> | undefined, wholeSet: Readonly<Record<string, string>> = {}) =>
+const recorded = (
+  rows: Readonly<Record<string, ReadonlyArray<string>>> | undefined,
+  wholeSet: Readonly<Record<string, string>> = {},
+  later: Parameters<typeof TestBoot.make>[0]['later'] = {},
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
@@ -19,7 +23,7 @@ const recorded = (rows: Readonly<Record<string, ReadonlyArray<string>>> | undefi
     yield* fs.writeFileString(path.join(root, 'plugins/goals/package.json'), '{}')
     yield* fs.writeFileString(path.join(tests, 'package.json'), '{}')
     if (rows !== undefined) yield* fs.writeFileString(path.join(root, 'plugins/goals', TestBoot.recordFile), JSON.stringify(rows))
-    const boots = TestBoot.make({ root, wholeSet, testFile: () => path.join(tests, 'goals.test.ts') })
+    const boots = TestBoot.make({ root, wholeSet, later, testFile: () => path.join(tests, 'goals.test.ts') })
     // The setup file of this very run holds the seam: it gets it back when the case ends.
     yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -65,6 +69,18 @@ describe('the boot of a recorded test file', () => {
       assert.include(told, 'plans.list: plans')
       assert.include(told, 'node --run test:boot -- plugins/goals')
       assert.deepStrictEqual(boots.takeMisses(), [], 'told once')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('composes who takes part in what a recorded operation calls only once it lasts long enough', () =>
+    Effect.gen(function* () {
+      const later = { 'goals.get': { reaches: ['plans.list'], why: 'the timing decides' } }
+      const { boot, boots } = yield* recorded({ 'test/goals.test.ts': ['goals.get'] }, {}, later)
+      yield* boot(call('plans.list'))
+      assert.deepStrictEqual(
+        boots.takeMisses().filter(miss => miss.operation === 'plans.list'),
+        [],
+      )
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 
