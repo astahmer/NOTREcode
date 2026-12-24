@@ -6,6 +6,7 @@ import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { runsRecord } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Ref, Schema } from 'effect'
 import { scratch, session } from './harness.ts'
@@ -158,7 +159,16 @@ describe('a CLI turn that carries an agent', () => {
                 Ref.update(asked, all => [
                   ...all,
                   { ...(requiredAccount === undefined ? {} : { requiredAccount }), ...(warmAccount === undefined ? {} : { warmAccount }) },
-                ]).pipe(Effect.as({ account: 'spare', environment: {} })),
+                ]).pipe(
+                  Effect.as({
+                    account: 'spare',
+                    environment: {},
+                    pick:
+                      warmAccount === undefined
+                        ? { by: 'ranked' as const, strategy: 'priority', skipped: [{ account: 'work', reason: 'signed out: run its login' }] }
+                        : { by: 'warm' as const, strategy: null, skipped: [] },
+                  }),
+                ),
             }),
           ]),
         })
@@ -169,13 +179,24 @@ describe('a CLI turn that carries an agent', () => {
             const kept = { model: 'claude-code/claude-sonnet-4-5', account: 'spare', effort: null }
             for (const route of [null, kept]) {
               yield* Ref.set(asked, [])
+              const picks: Array<Schema.Json | undefined> = []
               const thread = yield* kernel.invoke(threadsCreate, { title: 'warm' })
               if (route !== null) yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: thread.id })
               for (const text of ['cache-call:2/0/40000', 'cache-call:2/40000/500']) {
                 yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] })
                 const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
                 assert.strictEqual(turn.state, 'completed')
+                const record = yield* kernel.invoke(runsRecord, { runId: turn.runId })
+                picks.push(record.entries.find(entry => entry.name === 'account-pick')?.data)
               }
+              assert.deepStrictEqual(
+                picks,
+                [
+                  { account: 'spare', from: null, by: 'ranked', strategy: 'priority', skipped: [{ account: 'work', reason: 'signed out: run its login' }] },
+                  { account: 'spare', from: 'spare', by: 'warm', strategy: null, skipped: [] },
+                ],
+                'each run keeps why it ran as its account',
+              )
               assert.deepStrictEqual(yield* Ref.get(asked), [{}, { warmAccount: 'spare' }], route === null ? 'no route' : 'an account nobody picked')
             }
           }),

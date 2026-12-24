@@ -40,6 +40,12 @@ export const warmStep = 'external-warm'
  */
 export const reportStep = 'external-report'
 
+/**
+ * Why the turn runs as its account (`AccountPick`), beside the account its thread's session ran as before (`from`). A
+ * `ranked` pick that left `from` without listing it as skipped is a thread whose cache had expired: nothing held it there.
+ */
+export const accountPickStep = 'account-pick'
+
 /** The account a dispatch leased, as an id: what its CLI spent belongs to it, whatever the resuming drive would lease. */
 const DispatchAccount = Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
 

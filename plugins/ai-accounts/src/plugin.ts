@@ -64,6 +64,7 @@ import {
   accountsRemove,
   accountsSelect,
   accountsStatus,
+  type Selection,
   type AccountView,
   localHost,
   NoAccountAvailable,
@@ -424,6 +425,21 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           ? Effect.map(accounts.ownsProfile(account), ownsHome => ({ account: account.id, environment: accounts.leaseEnvironmentOf(account), ownsHome }))
           : Effect.succeed({ account: account.id, environment: accounts.leaseEnvironmentOf(account), host })
 
+      /** The lease of a selected account, with why it was that one. `ineligible`: accounts dropped before the ranking, with their real reason. */
+      const leaseSelected = (selection: Selection, host: string, ineligible: ReadonlyArray<Skipped>): Effect.Effect<ExternalAccountLease> => {
+        const dropped = new Set(ineligible.map(entry => entry.account))
+        const skipped = [...ineligible, ...selection.skipped.filter(entry => !dropped.has(entry.account))]
+
+        return Effect.map(leaseFor(selection.account, host), lease => ({
+          ...lease,
+          pick: { by: selection.by, strategy: selection.by === 'ranked' ? selection.strategy : null, skipped },
+        }))
+      }
+
+      /** The lease a later step found, naming the accounts the steps before it could not use too. */
+      const afterSkipping = (lease: ExternalAccountLease, before: ReadonlyArray<Skipped>): ExternalAccountLease =>
+        lease.pick === undefined || before.length === 0 ? lease : { ...lease, pick: { ...lease.pick, skipped: [...before, ...lease.pick.skipped] } }
+
       /** One step of an agent's account set: the accounts tried together, `best` first or by the installation's strategy. */
       interface AccountTier {
         readonly only: ReadonlyArray<string>
@@ -483,6 +499,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           agent,
           message: `no ${kind} account can take a strict ${agent} turn: ${skipped.length === 0 ? 'there is none' : skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}`,
           hint: hintOf(),
+          skipped,
         }
         // Only a confirmed finite quota hold names a reset: every other refusal omits the field rather than sending null.
         return resetAt === null ? new ExternalAccountUnavailable(refused) : new ExternalAccountUnavailable({ ...refused, resetAt })
@@ -548,7 +565,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               })
               .pipe(
                 Effect.tap(selection => prepareLease(selection.account, host)),
-                Effect.flatMap(selection => leaseFor(selection.account, host)),
+                Effect.flatMap(selection => leaseSelected(selection, host, verdict.skipped)),
                 Effect.map((lease): StrictAnswer => ({ _tag: 'Lease', lease })),
                 Effect.catch(error =>
                   error._tag === 'NoAccountAvailable'
@@ -635,7 +652,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const host of hosts) {
             const answer = yield* strictAt(agent, kind, host, input)
-            if (answer._tag === 'Lease') return answer.lease
+            if (answer._tag === 'Lease') return afterSkipping(answer.lease, skipped)
             skipped.push(...answer.skipped)
             if (answer.resetAt !== null) holds.push(answer.resetAt)
             if (signInHint === undefined) signInHint = answer.signInHint
@@ -705,7 +722,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 }),
               ),
               Effect.tap(selection => prepareLease(selection.account, host)),
-              Effect.flatMap(selection => leaseFor(selection.account, host)),
+              Effect.flatMap(selection => leaseSelected(selection, host, [])),
               Effect.result,
             )
           const local = yield* leaseAt(localHost)
@@ -720,7 +737,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const host of hosts) {
             const attempt = yield* leaseAt(host)
-            if (attempt._tag === 'Success') return attempt.success
+            if (attempt._tag === 'Success') return afterSkipping(attempt.success, skipped)
             if (attempt.failure._tag === 'NoAccountAvailable') skipped.push(...attempt.failure.skipped)
           }
           return yield* new NoAccountAvailable({
@@ -750,6 +767,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                           : alternative === null
                             ? error.hint
                             : `${error.hint} ${alternative}`,
+                      skipped: error.skipped,
                     }),
                   ),
               ),
@@ -788,7 +806,15 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               Effect.map(Result.succeed),
               Effect.catchTag('ExternalAccountUnavailable', refusal => Effect.succeed(Result.fail(refusal))),
             )
-            if (answer._tag === 'Success') return answer.success
+            if (answer._tag === 'Success') {
+              const lease = afterSkipping(
+                answer.success,
+                refusals.flatMap(refusal => refusal.skipped ?? []),
+              )
+              // One account at a time has nothing to rank: the agent's own list is what ordered it.
+              const inListOrder = lease.pick?.by === 'ranked' && !tier.best
+              return inListOrder ? { ...lease, pick: { ...lease.pick, strategy: 'listed' } } : lease
+            }
             refusals.push(answer.failure)
           }
           const missing = named.filter(id => !stored.includes(id)).map(id => `${id} is no ${kind} account a turn can use here`)
@@ -831,7 +857,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               hint: 'Change the accounts this agent may use on its page (Agents), or run the turn with another agent.',
             })
 
-          return yield* leaseOne(agent, kind, input, input.strictQuota === true ? undefined : { only: [required], best: false })
+          const lease = yield* leaseOne(agent, kind, input, input.strictQuota === true ? undefined : { only: [required], best: false })
+
+          // The ranking saw this one account only: what it says about the others is not why the turn runs here.
+          return { ...lease, pick: { by: 'named' as const, strategy: null, skipped: [] } }
         }).pipe(
           Effect.catchTag('AccountStoreFailure', error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint }))),
         )
