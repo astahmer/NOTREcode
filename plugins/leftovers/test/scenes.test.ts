@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { uiContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { SceneIndex } from '@notrecode/ui-scenes/discovery'
 import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { leftoversList, leftoversPreview } from '../src/contracts.ts'
@@ -15,6 +16,8 @@ const kernelFor = (id: string) => {
 describe('the Leftovers panel scenes', () => {
   it('declares the entry states, a phone viewport and the populated tray', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/leftovers/ui/scenes.ts', scenes }]), [
+      'leftovers-cleanup-card',
+      'leftovers-cleanup-card-phone',
       'leftovers-empty',
       'leftovers-error',
       'leftovers-loading',
@@ -38,6 +41,18 @@ describe('the Leftovers panel scenes', () => {
       const receipt = yield* kernel.client.invoke(leftoversPreview, { action: 'remove', ids: ['workspace:t1'] })
       assert.strictEqual(receipt.token, 'scene-token')
       assert.deepStrictEqual(receipt.counts, { will: 1, blocked: 1, skipped: 0 })
+      assert.deepStrictEqual(kernel.refusedCalls(), [])
+    }),
+  )
+
+  it.effect('the Clean-up card scene decodes as ui.contextCards: four things go, the workspace with unlanded work stays', () =>
+    Effect.gen(function* () {
+      const kernel = kernelFor('leftovers-cleanup-card')
+      const cards = yield* kernel.client.invoke(uiContextCards, { threadId: 't1' })
+      assert.deepStrictEqual(
+        cards.map(card => [card.title, card.rows.map(row => row.value)]),
+        [['Clean-up', ['Turn off', 'Run', 'Stop', 'Delete', 'Keep']]],
+      )
       assert.deepStrictEqual(kernel.refusedCalls(), [])
     }),
   )

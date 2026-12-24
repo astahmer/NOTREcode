@@ -1,11 +1,17 @@
+import { ContextCards, uiContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import { Schema } from 'effect'
 import type { KindReport, Leftover } from '../src/contracts.ts'
+import { CleanupPlan } from '../src/plan.ts'
+import { threadCleanupCard } from '../src/ui-metadata.ts'
 
 /**
  * The Leftovers panel's scenes (`plugins/leftovers/src/ui/panel.ts`, owner round 84): the tray of abandoned copies as the
  * real component draws it — a table grouped by reason, a copy that holds work blocked until it is landed or abandoned, one
  * that still holds ignored files, one a session is using, a size nobody measured, the read still in flight, a read that
  * failed, and nothing left over. The fixture answers `leftovers.list`, the one call the panel makes on open.
+ * The Clean-up card beside a thread is drawn by the context column from `ui.contextCards`: its scenes answer with the
+ * card `ContextCards.view` makes from the planned rows, so they show the view the kernel would send.
  */
 
 const now = 1_766_000_000_000
@@ -150,6 +156,44 @@ const preview = {
   },
 }
 
+/** An archived thread's clean-up: a wake to turn off, a declared step, a server, a scratch folder, and a workspace that stays. */
+const planned = CleanupPlan.rowsOf(
+  [
+    leftover({ id: 'trigger:w1', kind: 'trigger', title: 'Check the deploy' }),
+    leftover({
+      id: 'owned:step/close-pr',
+      kind: 'owned',
+      title: 'Close the draft',
+      action: 'calls pr.close {"id":7}',
+      brief: 'Close a pull request: id 7',
+    }),
+    leftover({ id: 'process:web', kind: 'process', title: 'web server' }),
+    leftover({ id: 'owned:tmp//dev/notrecode/.tmp/shots', kind: 'owned', title: 'scratch folder', brief: 'scratch files' }),
+    leftover({
+      id: 'workspace:t1',
+      title: 'This thread’s workspace',
+      commits: 2,
+      removable: false,
+      blocker: 'Land its changes first.',
+    }),
+  ].map(row => ({ ...row, owner: { thread: 't1', by: { id: 'agent:builder', kind: 'agent' as const }, test: false, pid: null, since: now } })),
+)
+
+const cleanupCard = ContextCards.view({
+  now,
+  card: threadCleanupCard,
+  answer: { items: planned, plan: CleanupPlan.threadPlanOf({ items: planned, kinds: [], automatic: false, title: null }) },
+  threadId: 't1',
+})
+
+const cards = {
+  operation: 'ui.contextCards',
+  reply: {
+    ok: true,
+    output: Schema.decodeUnknownSync(Schema.Json)(Schema.encodeSync(uiContextCards.output)(cleanupCard === null ? [] : [cleanupCard])),
+  },
+} as const
+
 export default defineScenes({
   plugin: 'leftovers',
   scenes: [
@@ -183,5 +227,13 @@ export default defineScenes({
       viewport: 'desktop',
       fixtures: [{ operation: 'leftovers.list', reply: { ok: false as const, error: 'KernelClientError: the server restarted; read again' } }],
     },
+    {
+      id: 'leftovers-cleanup-card',
+      label: 'The Clean-up card of an archived thread: what goes, what stays and why',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [cards],
+    },
+    { id: 'leftovers-cleanup-card-phone', label: 'The same Clean-up card at 390 px', state: 'phone', viewport: 'phone', fixtures: [cards] },
   ],
 })

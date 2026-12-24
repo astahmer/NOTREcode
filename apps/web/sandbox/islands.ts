@@ -123,6 +123,32 @@ const panelBox = (element: Element, height: string): Element => {
   return box
 }
 
+/** A `ContextCard` has no component of its own: the shell's context column draws it from `ui.contextCards`, as it draws every card. */
+const drawContextColumn = ({ element, client, state }: SceneDraw) =>
+  Effect.gen(function* () {
+    const module = yield* loading(() => import('../src/web/views/context-column-component.ts'))
+    const phone = state === 'phone'
+    yield* mountIsland({
+      component: module.ContextColumn,
+      events: module.ContextColumnEvents,
+      props: {
+        panel: 'scene',
+        part: 'column',
+        threadId: sceneThread,
+        since: null,
+        open: true,
+        folds: {},
+        width: phone ? 390 : ContextColumnBounds.initial,
+        phone,
+        answering: false,
+        arrangement: { order: [], hidden: [] },
+      },
+      element,
+      layer: kernelLayer(client),
+      onEvent: () => {},
+    })
+  })
+
 /** The islands the viewer draws, by plugin: a plugin it does not draw yet has no entry, and its scenes say so. */
 const drawn = {
   health: {
@@ -312,9 +338,11 @@ const drawn = {
         })
       }),
   },
+  // The Leftovers panel, and the Clean-up card beside a thread for the `-cleanup-card` scenes (`plugins/leftovers/ui/scenes.ts`).
   leftovers: {
-    draw: ({ element, client, scene }: SceneDraw) =>
+    draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
+        if (scene.startsWith('leftovers-cleanup-card')) return yield* drawContextColumn({ element, client, scene, state })
         const module = yield* loading(() => import('@notrecode/leftovers/ui/panel'))
         yield* mountIsland({
           component: module.default.component,
@@ -490,33 +518,8 @@ const drawn = {
         })
       }),
   },
-  // The Goal card is a `ContextCard`: the shell's context column draws it from `ui.contextCards`, as it draws every card.
-  goals: {
-    draw: ({ element, client, state }: SceneDraw) =>
-      Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/context-column-component.ts'))
-        const phone = state === 'phone'
-        yield* mountIsland({
-          component: module.ContextColumn,
-          events: module.ContextColumnEvents,
-          props: {
-            panel: 'scene',
-            part: 'column',
-            threadId: sceneThread,
-            since: null,
-            open: true,
-            folds: {},
-            width: phone ? 390 : ContextColumnBounds.initial,
-            phone,
-            answering: false,
-            arrangement: { order: [], hidden: [] },
-          },
-          element,
-          layer: kernelLayer(client),
-          onEvent: () => {},
-        })
-      }),
-  },
+  // The Goal card is a `ContextCard`: the shell's context column draws it.
+  goals: { draw: drawContextColumn },
   processes: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {

@@ -23,7 +23,19 @@
             "reply": {
               "ok": true,
               "output": {
-                "title": "Fix the settings form validation"
+                "id": "t1",
+                "title": "Fix the settings form validation",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1796490000000,
+                "updatedAt": 1796490000000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
               }
             }
           }
@@ -63,7 +75,19 @@
             "reply": {
               "ok": true,
               "output": {
-                "title": "Fix the settings form validation"
+                "id": "t1",
+                "title": "Fix the settings form validation",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1796490000000,
+                "updatedAt": 1796490000000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
               }
             }
           }
@@ -110,7 +134,19 @@
             "reply": {
               "ok": true,
               "output": {
-                "title": "Fix the settings form validation"
+                "id": "t1",
+                "title": "Fix the settings form validation",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1796490000000,
+                "updatedAt": 1796490000000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
               }
             }
           }
@@ -157,7 +193,19 @@
             "reply": {
               "ok": true,
               "output": {
-                "title": "Fix the settings form validation"
+                "id": "t1",
+                "title": "Fix the settings form validation",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1796490000000,
+                "updatedAt": 1796490000000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
               }
             }
           }
@@ -7539,6 +7587,7 @@
               "output": {
                 "root": "/Users/me/dev/notrecode",
                 "trunk": "main",
+                "trunkCommit": "9c01e2f3a4b5d6e7f8091a2b3c4d5e6f708192a3",
                 "trunkSync": {
                   "remote": "main@origin",
                   "ahead": 0,
@@ -7612,6 +7661,7 @@
               "output": {
                 "root": "/Users/me/dev/notrecode",
                 "trunk": "main",
+                "trunkCommit": "9c01e2f3a4b5d6e7f8091a2b3c4d5e6f708192a3",
                 "trunkSync": {
                   "remote": "main@origin",
                   "ahead": 0,
@@ -7936,6 +7986,7 @@
               "output": {
                 "root": "/Users/me/dev/notrecode",
                 "trunk": "main",
+                "trunkCommit": "9c01e2f3a4b5d6e7f8091a2b3c4d5e6f708192a3",
                 "trunkSync": {
                   "remote": "main@origin",
                   "ahead": 0,
@@ -9665,7 +9716,9 @@
                     "implementedBy": "threads/store",
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "threads.create",
@@ -9674,7 +9727,9 @@
                     "implementedBy": "threads/store",
                     "contributions": 4,
                     "direct": false,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "runs.watch",
@@ -9683,7 +9738,9 @@
                     "implementedBy": "runs/events",
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "accounts.add",
@@ -9692,7 +9749,9 @@
                     "implementedBy": "ai-accounts/cli",
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "ghost.op",
@@ -9701,7 +9760,9 @@
                     "implementedBy": null,
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": "no implementation of ghost.op applies"
+                    "unresolved": "no implementation of ghost.op applies",
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "secrets.backend.get",
@@ -9711,6 +9772,7 @@
                     "contributions": 0,
                     "direct": false,
                     "unresolved": "no implementation of secrets.backend.get applies",
+                    "approval": false,
                     "seam": true
                   }
                 ]
@@ -9724,30 +9786,35 @@
               "output": {
                 "operationId": "threads.create",
                 "generation": 12,
+                "planHash": "5c1e90ab",
                 "direct": false,
                 "steps": [
                   {
                     "contribution": "members/admit-agent",
                     "plugin": "members",
                     "phase": "admit",
+                    "scope": "global",
                     "placedBy": ["unordered: verdicts combine as Deny > Ask > Defer > Allow"]
                   },
                   {
                     "contribution": "trace/timing",
                     "plugin": "trace",
                     "phase": "around",
+                    "scope": "global",
                     "placedBy": ["band:outer"]
                   },
                   {
                     "contribution": "threads/store",
                     "plugin": "threads",
                     "phase": "impl",
+                    "scope": "global",
                     "placedBy": ["winner"]
                   },
                   {
                     "contribution": "thread-titles/name-it",
                     "plugin": "thread-titles",
                     "phase": "finalize",
+                    "scope": "global",
                     "placedBy": ["band:default"]
                   }
                 ],
@@ -9791,7 +9858,9 @@
                     "implementedBy": "threads/store",
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "threads.create",
@@ -9800,7 +9869,9 @@
                     "implementedBy": "threads/store",
                     "contributions": 4,
                     "direct": false,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "runs.watch",
@@ -9809,7 +9880,9 @@
                     "implementedBy": "runs/events",
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "accounts.add",
@@ -9818,7 +9891,9 @@
                     "implementedBy": "ai-accounts/cli",
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": null
+                    "unresolved": null,
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "ghost.op",
@@ -9827,7 +9902,9 @@
                     "implementedBy": null,
                     "contributions": 1,
                     "direct": true,
-                    "unresolved": "no implementation of ghost.op applies"
+                    "unresolved": "no implementation of ghost.op applies",
+                    "approval": false,
+                    "seam": false
                   },
                   {
                     "id": "secrets.backend.get",
@@ -9837,6 +9914,7 @@
                     "contributions": 0,
                     "direct": false,
                     "unresolved": "no implementation of secrets.backend.get applies",
+                    "approval": false,
                     "seam": true
                   }
                 ]
@@ -9850,30 +9928,35 @@
               "output": {
                 "operationId": "threads.create",
                 "generation": 12,
+                "planHash": "5c1e90ab",
                 "direct": false,
                 "steps": [
                   {
                     "contribution": "members/admit-agent",
                     "plugin": "members",
                     "phase": "admit",
+                    "scope": "global",
                     "placedBy": ["unordered: verdicts combine as Deny > Ask > Defer > Allow"]
                   },
                   {
                     "contribution": "trace/timing",
                     "plugin": "trace",
                     "phase": "around",
+                    "scope": "global",
                     "placedBy": ["band:outer"]
                   },
                   {
                     "contribution": "threads/store",
                     "plugin": "threads",
                     "phase": "impl",
+                    "scope": "global",
                     "placedBy": ["winner"]
                   },
                   {
                     "contribution": "thread-titles/name-it",
                     "plugin": "thread-titles",
                     "phase": "finalize",
+                    "scope": "global",
                     "placedBy": ["band:default"]
                   }
                 ],
@@ -11880,9 +11963,14 @@
                     "weight": 4,
                     "paused": false,
                     "pausedUntil": null,
+                    "hours": null,
                     "note": "",
-                    "denied": null,
+                    "absence": null,
                     "landing": [],
+                    "usedOverSsh": {
+                      "at": 1796489640000,
+                      "what": "tests"
+                    },
                     "id": "linux-tower"
                   },
                   {
@@ -11902,10 +11990,51 @@
                     "weight": 1,
                     "paused": true,
                     "pausedUntil": 1796495400000,
+                    "hours": null,
                     "note": "Runs the release builds; never lands",
-                    "denied": null,
+                    "absence": null,
                     "landing": [],
+                    "usedOverSsh": null,
                     "id": "mac-mini"
+                  },
+                  {
+                    "name": "Family Mac",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796475600000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 8,
+                    "slots": 1,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": {
+                      "allowed": {
+                        "days": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+                        "from": "00:00",
+                        "to": "08:00",
+                        "timeZone": "Europe/Paris"
+                      },
+                      "open": false,
+                      "since": null,
+                      "changesAt": 1796511600000
+                    },
+                    "note": "",
+                    "absence": {
+                      "cause": "not-running",
+                      "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
+                      "next": "Start the worker on that machine:",
+                      "command": "notre worker join ws://100.64.0.1:7350 --id family-mac"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "family-mac"
                   },
                   {
                     "name": "WSL box",
@@ -11924,9 +12053,16 @@
                     "weight": 1,
                     "paused": false,
                     "pausedUntil": null,
+                    "hours": null,
                     "note": "Windows; at most one suite",
-                    "denied": null,
+                    "absence": {
+                      "cause": "never-joined",
+                      "sentence": "No worker has joined from this machine yet.",
+                      "next": "On this server, print the line to run there:",
+                      "command": "notre fleet enroll --worker-id wsl-box"
+                    },
                     "landing": [],
+                    "usedOverSsh": null,
                     "id": "wsl-box"
                   }
                 ]
@@ -11938,12 +12074,24 @@
             "reply": {
               "ok": true,
               "output": {
-                "title": "Shard the web system tests"
+                "id": "t1",
+                "title": "Shard the web system tests",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1796484600000,
+                "updatedAt": 1796484600000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
               }
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "host.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -11953,7 +12101,6 @@
                   "platform": "darwin",
                   "cores": 12
                 },
-                "at": 1796490000000,
                 "cpuPercent": 38,
                 "load": {
                   "one": 4.2,
@@ -11968,20 +12115,12 @@
                   "path": "/home",
                   "totalBytes": 1067299373056,
                   "availableBytes": 332859965440
-                },
-                "network": {
-                  "receivedPerSecond": 0,
-                  "sentPerSecond": 0
-                },
-                "history": [],
-                "notrecode": [],
-                "threads": [],
-                "unavailable": []
+                }
               }
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "host.status",
             "input": {
               "worker": "linux-tower"
             },
@@ -11993,7 +12132,6 @@
                   "platform": "linux",
                   "cores": 16
                 },
-                "at": 1796490000000,
                 "cpuPercent": 93,
                 "load": {
                   "one": 15.1,
@@ -12008,20 +12146,12 @@
                   "path": "/home",
                   "totalBytes": 2000381018112,
                   "availableBytes": 236223201280
-                },
-                "network": {
-                  "receivedPerSecond": 0,
-                  "sentPerSecond": 0
-                },
-                "history": [],
-                "notrecode": [],
-                "threads": [],
-                "unavailable": []
+                }
               }
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "host.status",
             "input": {
               "worker": "mac-mini"
             },
@@ -12033,7 +12163,6 @@
                   "platform": "darwin",
                   "cores": 10
                 },
-                "at": 1796490000000,
                 "cpuPercent": 7,
                 "load": {
                   "one": 0.8,
@@ -12048,15 +12177,7 @@
                   "path": "/home",
                   "totalBytes": 244813135872,
                   "availableBytes": 6442450944
-                },
-                "network": {
-                  "receivedPerSecond": 0,
-                  "sentPerSecond": 0
-                },
-                "history": [],
-                "notrecode": [],
-                "threads": [],
-                "unavailable": []
+                }
               }
             }
           }
@@ -12091,9 +12212,14 @@
                     "weight": 4,
                     "paused": false,
                     "pausedUntil": null,
+                    "hours": null,
                     "note": "",
-                    "denied": null,
+                    "absence": null,
                     "landing": [],
+                    "usedOverSsh": {
+                      "at": 1796489640000,
+                      "what": "tests"
+                    },
                     "id": "linux-tower"
                   },
                   {
@@ -12113,10 +12239,51 @@
                     "weight": 1,
                     "paused": true,
                     "pausedUntil": 1796495400000,
+                    "hours": null,
                     "note": "Runs the release builds; never lands",
-                    "denied": null,
+                    "absence": null,
                     "landing": [],
+                    "usedOverSsh": null,
                     "id": "mac-mini"
+                  },
+                  {
+                    "name": "Family Mac",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796475600000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 8,
+                    "slots": 1,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": {
+                      "allowed": {
+                        "days": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+                        "from": "00:00",
+                        "to": "08:00",
+                        "timeZone": "Europe/Paris"
+                      },
+                      "open": false,
+                      "since": null,
+                      "changesAt": 1796511600000
+                    },
+                    "note": "",
+                    "absence": {
+                      "cause": "not-running",
+                      "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
+                      "next": "Start the worker on that machine:",
+                      "command": "notre worker join ws://100.64.0.1:7350 --id family-mac"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "family-mac"
                   },
                   {
                     "name": "WSL box",
@@ -12135,9 +12302,16 @@
                     "weight": 1,
                     "paused": false,
                     "pausedUntil": null,
+                    "hours": null,
                     "note": "Windows; at most one suite",
-                    "denied": null,
+                    "absence": {
+                      "cause": "never-joined",
+                      "sentence": "No worker has joined from this machine yet.",
+                      "next": "On this server, print the line to run there:",
+                      "command": "notre fleet enroll --worker-id wsl-box"
+                    },
                     "landing": [],
+                    "usedOverSsh": null,
                     "id": "wsl-box"
                   }
                 ]
@@ -12149,12 +12323,24 @@
             "reply": {
               "ok": true,
               "output": {
-                "title": "Shard the web system tests"
+                "id": "t1",
+                "title": "Shard the web system tests",
+                "project": "/Users/me/dev/notrecode",
+                "createdBy": {
+                  "id": "local",
+                  "kind": "human",
+                  "installation": null
+                },
+                "createdAt": 1796484600000,
+                "updatedAt": 1796484600000,
+                "archivedAt": null,
+                "forkedFrom": null,
+                "importedFrom": null
               }
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "host.status",
             "input": {},
             "reply": {
               "ok": true,
@@ -12164,7 +12350,6 @@
                   "platform": "darwin",
                   "cores": 12
                 },
-                "at": 1796490000000,
                 "cpuPercent": 38,
                 "load": {
                   "one": 4.2,
@@ -12179,20 +12364,12 @@
                   "path": "/home",
                   "totalBytes": 1067299373056,
                   "availableBytes": 332859965440
-                },
-                "network": {
-                  "receivedPerSecond": 0,
-                  "sentPerSecond": 0
-                },
-                "history": [],
-                "notrecode": [],
-                "threads": [],
-                "unavailable": []
+                }
               }
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "host.status",
             "input": {
               "worker": "linux-tower"
             },
@@ -12204,7 +12381,6 @@
                   "platform": "linux",
                   "cores": 16
                 },
-                "at": 1796490000000,
                 "cpuPercent": 93,
                 "load": {
                   "one": 15.1,
@@ -12219,20 +12395,12 @@
                   "path": "/home",
                   "totalBytes": 2000381018112,
                   "availableBytes": 236223201280
-                },
-                "network": {
-                  "receivedPerSecond": 0,
-                  "sentPerSecond": 0
-                },
-                "history": [],
-                "notrecode": [],
-                "threads": [],
-                "unavailable": []
+                }
               }
             }
           },
           {
-            "operation": "host.metrics",
+            "operation": "host.status",
             "input": {
               "worker": "mac-mini"
             },
@@ -12244,7 +12412,6 @@
                   "platform": "darwin",
                   "cores": 10
                 },
-                "at": 1796490000000,
                 "cpuPercent": 7,
                 "load": {
                   "one": 0.8,
@@ -12259,15 +12426,7 @@
                   "path": "/home",
                   "totalBytes": 244813135872,
                   "availableBytes": 6442450944
-                },
-                "network": {
-                  "receivedPerSecond": 0,
-                  "sentPerSecond": 0
-                },
-                "history": [],
-                "notrecode": [],
-                "threads": [],
-                "unavailable": []
+                }
               }
             }
           }
@@ -14467,6 +14626,7 @@
                 "settings": [
                   {
                     "key": "inbox.email",
+                    "plugin": "inbox",
                     "value": {
                       "smtp": {
                         "host": "smtp.fastmail.com",
@@ -14481,7 +14641,38 @@
                       },
                       "mode": "digest",
                       "digestMinutes": 30
-                    }
+                    },
+                    "source": "installation",
+                    "default": null,
+                    "hasDefault": true,
+                    "modified": true,
+                    "layers": [
+                      {
+                        "source": "installation",
+                        "active": true,
+                        "value": {
+                          "smtp": {
+                            "host": "smtp.fastmail.com",
+                            "port": 587,
+                            "security": "starttls",
+                            "username": "notre@example.com",
+                            "password": "secret:SMTP_PASS"
+                          },
+                          "from": "NOTREcode <notre@example.com>",
+                          "recipients": {
+                            "lee": "lee@example.com"
+                          },
+                          "mode": "digest",
+                          "digestMinutes": 30
+                        },
+                        "location": "/Users/me/.notrecode/config.json"
+                      }
+                    ],
+                    "apply": "live",
+                    "scopes": ["installation"],
+                    "secret": true,
+                    "description": "The relay inbox mail goes through.",
+                    "note": null
                   }
                 ]
               }
@@ -14494,12 +14685,29 @@
               "output": {
                 "secrets": [
                   {
-                    "alias": "SMTP_PASS"
+                    "alias": "SMTP_PASS",
+                    "variable": "NOTRECODE_SECRET_SMTP_PASS",
+                    "state": "set",
+                    "store": "file",
+                    "scopes": ["global"],
+                    "uses": [],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
                   },
                   {
-                    "alias": "GITHUB_TOKEN"
+                    "alias": "GITHUB_TOKEN",
+                    "variable": "NOTRECODE_SECRET_GITHUB_TOKEN",
+                    "state": "set",
+                    "store": "file",
+                    "scopes": ["global"],
+                    "uses": [],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
                   }
-                ]
+                ],
+                "problems": []
               }
             }
           },
@@ -14551,6 +14759,7 @@
                 "settings": [
                   {
                     "key": "inbox.email",
+                    "plugin": "inbox",
                     "value": {
                       "smtp": {
                         "host": "smtp.fastmail.com",
@@ -14565,7 +14774,38 @@
                       },
                       "mode": "digest",
                       "digestMinutes": 30
-                    }
+                    },
+                    "source": "installation",
+                    "default": null,
+                    "hasDefault": true,
+                    "modified": true,
+                    "layers": [
+                      {
+                        "source": "installation",
+                        "active": true,
+                        "value": {
+                          "smtp": {
+                            "host": "smtp.fastmail.com",
+                            "port": 587,
+                            "security": "starttls",
+                            "username": "notre@example.com",
+                            "password": "secret:SMTP_PASS"
+                          },
+                          "from": "NOTREcode <notre@example.com>",
+                          "recipients": {
+                            "lee": "lee@example.com"
+                          },
+                          "mode": "digest",
+                          "digestMinutes": 30
+                        },
+                        "location": "/Users/me/.notrecode/config.json"
+                      }
+                    ],
+                    "apply": "live",
+                    "scopes": ["installation"],
+                    "secret": true,
+                    "description": "The relay inbox mail goes through.",
+                    "note": null
                   }
                 ]
               }
@@ -14578,12 +14818,29 @@
               "output": {
                 "secrets": [
                   {
-                    "alias": "SMTP_PASS"
+                    "alias": "SMTP_PASS",
+                    "variable": "NOTRECODE_SECRET_SMTP_PASS",
+                    "state": "set",
+                    "store": "file",
+                    "scopes": ["global"],
+                    "uses": [],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
                   },
                   {
-                    "alias": "GITHUB_TOKEN"
+                    "alias": "GITHUB_TOKEN",
+                    "variable": "NOTRECODE_SECRET_GITHUB_TOKEN",
+                    "state": "set",
+                    "store": "file",
+                    "scopes": ["global"],
+                    "uses": [],
+                    "createdAt": null,
+                    "updatedAt": null,
+                    "lastUsedAt": null
                   }
-                ]
+                ],
+                "problems": []
               }
             }
           },
@@ -14645,6 +14902,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": []
               }
             }
@@ -14725,6 +14983,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": [
                   {
                     "participant": "bea",
@@ -14855,6 +15114,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": [
                   {
                     "participant": "bea",
@@ -14985,6 +15245,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": [
                   {
                     "participant": "guest:inv_lee:*",
@@ -15110,6 +15371,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": [
                   {
                     "participant": "guest:inv_lee:*",
@@ -15235,6 +15497,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": [
                   {
                     "participant": "guest:inv_link:*",
@@ -15330,6 +15593,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": [
                   {
                     "participant": "guest:inv_link:*",
@@ -15425,6 +15689,7 @@
                 "createdBy": "local",
                 "rights": ["read", "comment", "queue", "steer", "approve", "manage"],
                 "enforced": true,
+                "mayShare": true,
                 "grants": [
                   {
                     "participant": "org:backend",
@@ -15984,6 +16249,282 @@
             "reply": {
               "ok": false,
               "error": "KernelClientError: the server restarted; read again"
+            }
+          }
+        ]
+      },
+      {
+        "id": "leftovers-cleanup-card",
+        "label": "The Clean-up card of an archived thread: what goes, what stays and why",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "leftovers.cleanup",
+                  "plugin": "leftovers",
+                  "title": "Clean-up",
+                  "icon": "trash",
+                  "needs": "4 to clean up · 1 keep",
+                  "summary": "4 to clean up · 1 keep",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [
+                    {
+                      "label": "When",
+                      "value": "After you confirm",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
+                      "label": "Started by",
+                      "value": "builder",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "label": "Check the deploy",
+                      "detail": "will not fire again",
+                      "value": "Turn off",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "Close the draft",
+                      "detail": "Close a pull request: id 7",
+                      "value": "Run",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "web server",
+                      "detail": null,
+                      "value": "Stop",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "scratch folder",
+                      "detail": "scratch files, gone for good",
+                      "value": "Delete",
+                      "tone": "danger",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "This thread’s workspace",
+                      "detail": "holds 2 unlanded changes",
+                      "value": "Keep",
+                      "tone": "warning",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    }
+                  ],
+                  "actions": [
+                    {
+                      "id": "review",
+                      "title": "Review clean-up",
+                      "icon": "trash",
+                      "command": "page.panel.open",
+                      "input": {
+                        "kind": "leftovers",
+                        "params": {
+                          "thread": "t1"
+                        }
+                      },
+                      "primary": true,
+                      "places": true,
+                      "quiet": false
+                    }
+                  ],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "leftovers-cleanup-card-phone",
+        "label": "The same Clean-up card at 390 px",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "ui.contextCards",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "leftovers.cleanup",
+                  "plugin": "leftovers",
+                  "title": "Clean-up",
+                  "icon": "trash",
+                  "needs": "4 to clean up · 1 keep",
+                  "summary": "4 to clean up · 1 keep",
+                  "delta": null,
+                  "deltaTip": null,
+                  "deltaShort": null,
+                  "facts": [
+                    {
+                      "label": "When",
+                      "value": "After you confirm",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    },
+                    {
+                      "label": "Started by",
+                      "value": "builder",
+                      "icon": null,
+                      "tip": null,
+                      "copy": null,
+                      "open": null
+                    }
+                  ],
+                  "rows": [
+                    {
+                      "label": "Check the deploy",
+                      "detail": "will not fire again",
+                      "value": "Turn off",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "Close the draft",
+                      "detail": "Close a pull request: id 7",
+                      "value": "Run",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "web server",
+                      "detail": null,
+                      "value": "Stop",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "scratch folder",
+                      "detail": "scratch files, gone for good",
+                      "value": "Delete",
+                      "tone": "danger",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    },
+                    {
+                      "label": "This thread’s workspace",
+                      "detail": "holds 2 unlanded changes",
+                      "value": "Keep",
+                      "tone": "warning",
+                      "wrap": true,
+                      "lead": true,
+                      "state": null,
+                      "since": null,
+                      "new": false,
+                      "divider": null,
+                      "avatar": null,
+                      "open": null,
+                      "links": []
+                    }
+                  ],
+                  "actions": [
+                    {
+                      "id": "review",
+                      "title": "Review clean-up",
+                      "icon": "trash",
+                      "command": "page.panel.open",
+                      "input": {
+                        "kind": "leftovers",
+                        "params": {
+                          "thread": "t1"
+                        }
+                      },
+                      "primary": true,
+                      "places": true,
+                      "quiet": false
+                    }
+                  ],
+                  "island": null,
+                  "strip": "always"
+                }
+              ]
             }
           }
         ]
@@ -18820,7 +19361,14 @@
             "reply": {
               "ok": true,
               "output": {
-                "active": null
+                "active": null,
+                "base": {
+                  "name": "notrecode",
+                  "file": "/Users/me/dev/notrecode/profiles/notrecode.json",
+                  "description": "What the build ships."
+                },
+                "chosen": false,
+                "profiles": []
               }
             }
           }
@@ -18837,7 +19385,14 @@
             "reply": {
               "ok": true,
               "output": {
-                "active": null
+                "active": null,
+                "base": {
+                  "name": "notrecode",
+                  "file": "/Users/me/dev/notrecode/profiles/notrecode.json",
+                  "description": "What the build ships."
+                },
+                "chosen": false,
+                "profiles": []
               }
             }
           }
@@ -18861,7 +19416,14 @@
             "reply": {
               "ok": true,
               "output": {
-                "active": null
+                "active": null,
+                "base": {
+                  "name": "notrecode",
+                  "file": "/Users/me/dev/notrecode/profiles/notrecode.json",
+                  "description": "What the build ships."
+                },
+                "chosen": false,
+                "profiles": []
               }
             }
           }
@@ -19001,7 +19563,14 @@
             "reply": {
               "ok": true,
               "output": {
-                "active": null
+                "active": null,
+                "base": {
+                  "name": "notrecode",
+                  "file": "/Users/me/dev/notrecode/profiles/notrecode.json",
+                  "description": "What the build ships."
+                },
+                "chosen": false,
+                "profiles": []
               }
             }
           }
@@ -19141,7 +19710,14 @@
             "reply": {
               "ok": true,
               "output": {
-                "active": null
+                "active": null,
+                "base": {
+                  "name": "notrecode",
+                  "file": "/Users/me/dev/notrecode/profiles/notrecode.json",
+                  "description": "What the build ships."
+                },
+                "chosen": false,
+                "profiles": []
               }
             }
           }
@@ -19422,6 +19998,7 @@
               "ok": true,
               "output": {
                 "entries": [],
+                "packs": [],
                 "sources": []
               }
             }
@@ -19579,6 +20156,7 @@
                     "updatedAt": null
                   }
                 ],
+                "packs": [],
                 "sources": []
               }
             }
@@ -19693,6 +20271,7 @@
                     "updatedAt": null
                   }
                 ],
+                "packs": [],
                 "sources": []
               }
             }
@@ -20896,11 +21475,31 @@
                 "profiles": [
                   {
                     "participant": "bea",
-                    "color": "green"
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Bea Rivers",
+                    "defaultName": "bea",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "green",
+                    "avatar": null,
+                    "initials": "BR",
+                    "updatedAt": 1796489400000,
+                    "handle": null
                   },
                   {
                     "participant": "cy",
-                    "color": "ink"
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Cy Park",
+                    "defaultName": "cy",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "ink",
+                    "avatar": null,
+                    "initials": "CP",
+                    "updatedAt": 1796489400000,
+                    "handle": null
                   }
                 ]
               }
@@ -20911,7 +21510,10 @@
             "reply": {
               "ok": true,
               "output": {
-                "where": true
+                "where": true,
+                "agents": "grouped",
+                "status": "visible",
+                "showIdle": true
               }
             }
           }
@@ -21039,11 +21641,31 @@
                 "profiles": [
                   {
                     "participant": "bea",
-                    "color": "green"
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Bea Rivers",
+                    "defaultName": "bea",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "green",
+                    "avatar": null,
+                    "initials": "BR",
+                    "updatedAt": 1796489400000,
+                    "handle": null
                   },
                   {
                     "participant": "cy",
-                    "color": "ink"
+                    "installation": null,
+                    "kind": "human",
+                    "name": "Cy Park",
+                    "defaultName": "cy",
+                    "source": "custom",
+                    "nickname": null,
+                    "color": "ink",
+                    "avatar": null,
+                    "initials": "CP",
+                    "updatedAt": 1796489400000,
+                    "handle": null
                   }
                 ]
               }
@@ -21054,7 +21676,10 @@
             "reply": {
               "ok": true,
               "output": {
-                "where": true
+                "where": true,
+                "agents": "grouped",
+                "status": "visible",
+                "showIdle": true
               }
             }
           }
@@ -21274,15 +21899,48 @@
                 "threads": [
                   {
                     "id": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
-                    "title": "Fix the flaky login test"
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "feacbe19-08f6-406e-b17e-1124f680b466",
-                    "title": "gq56 health hint width"
+                    "title": "gq56 health hint width",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
-                    "title": "dogfood d-web: what colour is the focus ring"
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   }
                 ],
                 "next": null,
@@ -21463,15 +22121,48 @@
                 "threads": [
                   {
                     "id": "0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830",
-                    "title": "Fix the flaky login test"
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "feacbe19-08f6-406e-b17e-1124f680b466",
-                    "title": "gq56 health hint width"
+                    "title": "gq56 health hint width",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "f10d4d36-c38d-4a53-a916-89fc1dea0f62",
-                    "title": "dogfood d-web: what colour is the focus ring"
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   }
                 ],
                 "next": null,
@@ -22919,7 +23610,9 @@
                     "lineHash": "",
                     "createdAt": 1766000000000
                   }
-                ]
+                ],
+                "canSend": true,
+                "canDiscuss": false
               }
             }
           }
@@ -23434,7 +24127,9 @@
                     "lineHash": "",
                     "createdAt": 1766000000000
                   }
-                ]
+                ],
+                "canSend": true,
+                "canDiscuss": false
               }
             }
           }
@@ -24570,19 +25265,63 @@
                 "threads": [
                   {
                     "id": "th-login",
-                    "title": "Fix the flaky login test"
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "th-dweb",
-                    "title": "dogfood d-web: what colour is the focus ring"
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "th-gq56",
-                    "title": "gq56 health hint width"
+                    "title": "gq56 health hint width",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "th-land",
-                    "title": "Land the round-28 integrated line"
+                    "title": "Land the round-28 integrated line",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   }
                 ],
                 "next": null,
@@ -24694,19 +25433,63 @@
                 "threads": [
                   {
                     "id": "th-login",
-                    "title": "Fix the flaky login test"
+                    "title": "Fix the flaky login test",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "th-dweb",
-                    "title": "dogfood d-web: what colour is the focus ring"
+                    "title": "dogfood d-web: what colour is the focus ring",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "th-gq56",
-                    "title": "gq56 health hint width"
+                    "title": "gq56 health hint width",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   },
                   {
                     "id": "th-land",
-                    "title": "Land the round-28 integrated line"
+                    "title": "Land the round-28 integrated line",
+                    "project": "/Users/me/dev/notrecode",
+                    "createdBy": {
+                      "id": "local",
+                      "kind": "human",
+                      "installation": null
+                    },
+                    "createdAt": 1796466000000,
+                    "updatedAt": 1796490000000,
+                    "archivedAt": null,
+                    "forkedFrom": null,
+                    "importedFrom": null
                   }
                 ],
                 "next": null,
@@ -25233,7 +26016,10 @@
               "output": {
                 "servers": [
                   {
-                    "name": "build-box"
+                    "name": "build-box",
+                    "url": "https://build-box.example.com",
+                    "status": "online",
+                    "lastSeenAt": 1797163200000
                   }
                 ]
               }
@@ -25247,7 +26033,13 @@
                 "projects": [
                   {
                     "path": "/Users/me/dev/notrecode",
-                    "name": "notrecode"
+                    "name": "notrecode",
+                    "addedAt": 1793707200000,
+                    "lastUsedAt": 1797163200000,
+                    "threads": 3,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
                   }
                 ]
               }
@@ -25258,7 +26050,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "project": "/Users/me/dev/notrecode"
+                "profile": "server",
+                "home": "/Users/me/.notrecode",
+                "project": "/Users/me/dev/notrecode",
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/Users/me/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["secret-stores"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1797076800000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           }
@@ -25277,7 +26095,10 @@
               "output": {
                 "servers": [
                   {
-                    "name": "build-box"
+                    "name": "build-box",
+                    "url": "https://build-box.example.com",
+                    "status": "online",
+                    "lastSeenAt": 1797163200000
                   }
                 ]
               }
@@ -25291,7 +26112,13 @@
                 "projects": [
                   {
                     "path": "/Users/me/dev/notrecode",
-                    "name": "notrecode"
+                    "name": "notrecode",
+                    "addedAt": 1793707200000,
+                    "lastUsedAt": 1797163200000,
+                    "threads": 3,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
                   }
                 ]
               }
@@ -25302,7 +26129,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "project": "/Users/me/dev/notrecode"
+                "profile": "server",
+                "home": "/Users/me/.notrecode",
+                "project": "/Users/me/dev/notrecode",
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/Users/me/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["secret-stores"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1797076800000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           }
@@ -25328,7 +26181,10 @@
               "output": {
                 "servers": [
                   {
-                    "name": "build-box"
+                    "name": "build-box",
+                    "url": "https://build-box.example.com",
+                    "status": "online",
+                    "lastSeenAt": 1797163200000
                   }
                 ]
               }
@@ -25342,7 +26198,13 @@
                 "projects": [
                   {
                     "path": "/Users/me/dev/notrecode",
-                    "name": "notrecode"
+                    "name": "notrecode",
+                    "addedAt": 1793707200000,
+                    "lastUsedAt": 1797163200000,
+                    "threads": 3,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
                   }
                 ]
               }
@@ -25353,7 +26215,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "project": "/Users/me/dev/notrecode"
+                "profile": "server",
+                "home": "/Users/me/.notrecode",
+                "project": "/Users/me/dev/notrecode",
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/Users/me/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["secret-stores"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1797076800000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           }
@@ -25431,7 +26319,10 @@
               "output": {
                 "servers": [
                   {
-                    "name": "build-box"
+                    "name": "build-box",
+                    "url": "https://build-box.example.com",
+                    "status": "online",
+                    "lastSeenAt": 1797163200000
                   }
                 ]
               }
@@ -25445,7 +26336,13 @@
                 "projects": [
                   {
                     "path": "/Users/me/dev/notrecode",
-                    "name": "notrecode"
+                    "name": "notrecode",
+                    "addedAt": 1793707200000,
+                    "lastUsedAt": 1797163200000,
+                    "threads": 3,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
                   }
                 ]
               }
@@ -25456,7 +26353,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "project": "/Users/me/dev/notrecode"
+                "profile": "server",
+                "home": "/Users/me/.notrecode",
+                "project": "/Users/me/dev/notrecode",
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/Users/me/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["secret-stores"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1797076800000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           }
@@ -25534,7 +26457,10 @@
               "output": {
                 "servers": [
                   {
-                    "name": "build-box"
+                    "name": "build-box",
+                    "url": "https://build-box.example.com",
+                    "status": "online",
+                    "lastSeenAt": 1797163200000
                   }
                 ]
               }
@@ -25548,7 +26474,13 @@
                 "projects": [
                   {
                     "path": "/Users/me/dev/notrecode",
-                    "name": "notrecode"
+                    "name": "notrecode",
+                    "addedAt": 1793707200000,
+                    "lastUsedAt": 1797163200000,
+                    "threads": 3,
+                    "position": null,
+                    "image": null,
+                    "imageSource": null
                   }
                 ]
               }
@@ -25559,7 +26491,33 @@
             "reply": {
               "ok": true,
               "output": {
-                "project": "/Users/me/dev/notrecode"
+                "profile": "server",
+                "home": "/Users/me/.notrecode",
+                "project": "/Users/me/dev/notrecode",
+                "participant": {
+                  "id": "local",
+                  "kind": "human"
+                },
+                "sqlite": "/Users/me/.notrecode/notrecode.sqlite",
+                "plugins": {
+                  "load": "watch",
+                  "sources": [],
+                  "builtin": ["secret-stores"]
+                },
+                "approvals": "ask",
+                "trust": null,
+                "bootMillis": 420,
+                "server": {
+                  "url": "http://127.0.0.1:7340",
+                  "wsUrl": "ws://127.0.0.1:7340"
+                },
+                "uptime": {
+                  "since": 1797076800000,
+                  "restarts": 0,
+                  "reloads": 0
+                },
+                "pendingRestart": [],
+                "hot": null
               }
             }
           }
@@ -27256,6 +28214,7 @@
                 "judgeCostMicros": 9800,
                 "verdict": "a",
                 "summary": "release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 100 % of 6 judged pairs [61 %, 100 %].",
+                "profileKept": "every side on codex-main · gpt-6.3 also reads the AGENTS.md of the Codex profile",
                 "contest": {
                   "id": "mxl9a7-2b8d",
                   "ranking": [
@@ -27456,7 +28415,9 @@
                 "evalMicros": 0,
                 "pairwiseMicros": 0,
                 "totalMicros": 0,
-                "refusals": []
+                "refusals": [],
+                "leftOut": ["notes-loads"],
+                "profileKept": "every side on codex-main · gpt-6.3 also reads the AGENTS.md of the Codex profile"
               }
             }
           }
@@ -27671,6 +28632,7 @@
                 "judgeCostMicros": 9800,
                 "verdict": "a",
                 "summary": "release-notes@3be07c1a wins: score +0.17 [+0.06, +0.27] over 6 pairs; A won 100 % of 6 judged pairs [61 %, 100 %].",
+                "profileKept": "every side on codex-main · gpt-6.3 also reads the AGENTS.md of the Codex profile",
                 "contest": {
                   "id": "mxl9a7-2b8d",
                   "ranking": [
@@ -27871,7 +28833,9 @@
                 "evalMicros": 0,
                 "pairwiseMicros": 0,
                 "totalMicros": 0,
-                "refusals": []
+                "refusals": [],
+                "leftOut": ["notes-loads"],
+                "profileKept": "every side on codex-main · gpt-6.3 also reads the AGENTS.md of the Codex profile"
               }
             }
           }
@@ -30092,6 +31056,19 @@
                 "note": null
               }
             }
+          },
+          {
+            "operation": "fs.download",
+            "reply": {
+              "ok": true,
+              "output": {
+                "url": "/plugins/tools-core/download/retry.ts?ticket=scene",
+                "name": "retry.ts",
+                "path": "/home/pat/notrecode-threads/t1/retry.ts",
+                "bytes": 646,
+                "expiresAt": 1796489700000
+              }
+            }
           }
         ]
       },
@@ -30299,6 +31276,19 @@
                 "comments": [],
                 "truncated": false,
                 "note": null
+              }
+            }
+          },
+          {
+            "operation": "fs.download",
+            "reply": {
+              "ok": true,
+              "output": {
+                "url": "/plugins/tools-core/download/retry.ts?ticket=scene",
+                "name": "retry.ts",
+                "path": "/home/pat/notrecode-threads/t1/retry.ts",
+                "bytes": 646,
+                "expiresAt": 1796489700000
               }
             }
           }
@@ -31736,6 +32726,38 @@
                     ]
                   },
                   {
+                    "id": "command-line",
+                    "title": "Command line",
+                    "group": "Display",
+                    "source": "import { CommandLines } from '@notrecode/web-plugin/command-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/command-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "inline",
+                        "label": "One line",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "block",
+                        "label": "Folded, with its copy button",
+                        "states": ["default", "open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "described",
+                        "label": "Headed by what it does",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -31788,6 +32810,62 @@
                     ]
                   },
                   {
+                    "id": "identity",
+                    "title": "Identity tile",
+                    "group": "Display",
+                    "source": "import { Identity, Meta } from '@notrecode/web-plugin/identity'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": [
+                      "@notrecode/web-plugin/identity",
+                      "@notrecode/web-plugin/agent-tile",
+                      "@notrecode/web-plugin/agent-glyphs",
+                      "@notrecode/web-plugin/profile-pictures",
+                      "@notrecode/web-plugin/view-tint"
+                    ],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "people-and-agents",
+                        "label": "A person is round, an agent square",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "agent-tiles",
+                        "label": "Agent tiles: a letter or its glyph, 20 or 28 px",
+                        "states": ["size", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "picture",
+                        "label": "A person's picture, before their name and over their initial",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "view-tones",
+                        "label": "The tone a plugin or a view wears",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "directory-marks",
+                        "label": "The Agents directory's own marks",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "meta-line",
+                        "label": "A meta line and its one separator",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "markdown",
                     "title": "Markdown",
                     "group": "Display",
@@ -31819,7 +32897,7 @@
                     "group": "Display",
                     "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "covers": ["@notrecode/web-plugin/meter-bar", "@effect/ui-kit#Meter", "@effect/ui-kit#Progress"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -31834,6 +32912,12 @@
                       {
                         "id": "auto",
                         "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "health",
+                        "label": "Health: green while there is room",
                         "states": ["variant"],
                         "code": ""
                       },
@@ -31886,6 +32970,58 @@
                     ]
                   },
                   {
+                    "id": "reference-chip",
+                    "title": "Reference chip",
+                    "group": "Display",
+                    "source": "import { refCardChip } from '@notrecode/web-plugin/ref-card-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/reference-chip", "@notrecode/web-plugin/ref-card-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "states",
+                        "label": "In a sentence: at rest, pending, gone",
+                        "states": ["default", "loading", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "long",
+                        "label": "A long name cuts at 240 px",
+                        "states": ["long"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Rest on it for its card",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "sandboxed-page",
+                    "title": "Sandboxed page",
+                    "group": "Display",
+                    "source": "import { FitFrame, sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/sandboxed-page"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "fitted",
+                        "label": "As tall as its page",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "status-dot",
                     "title": "Status dot",
                     "group": "Display",
@@ -31901,6 +33037,72 @@
                         "id": "tones",
                         "label": "Every tone",
                         "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "step-trail",
+                    "title": "Step trail",
+                    "group": "Display",
+                    "source": "import { stepTrail } from '@notrecode/web-plugin/step-trail'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/step-trail"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "plan",
+                        "label": "A plan, its second step running",
+                        "states": ["default", "loading"],
+                        "code": ""
+                      },
+                      {
+                        "id": "glyphs",
+                        "label": "Every outcome",
+                        "states": ["variant", "error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ask-card",
+                    "title": "Ask card",
+                    "group": "Feedback",
+                    "source": "import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/ask-card"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "choices",
+                        "label": "A question with a recommended choice",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hint-actions",
+                    "title": "Hint actions",
+                    "group": "Feedback",
+                    "source": "import { HintActions } from '@notrecode/web-plugin/hint-actions'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/hint-actions"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open-setting",
+                        "label": "A step only a person can finish: it opens the setting",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -31933,6 +33135,26 @@
                         "id": "busy",
                         "label": "Running its step",
                         "states": ["loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "retry-button",
+                    "title": "Retry button",
+                    "group": "Feedback",
+                    "source": "import { retryButton } from '@notrecode/web-plugin/retry-button'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/retry-button"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "failed-view",
+                        "label": "A view whose code could not load",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -32011,6 +33233,26 @@
                         "id": "empty",
                         "label": "Optional, empty",
                         "states": ["empty"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "input",
+                    "title": "Input",
+                    "group": "Forms",
+                    "source": "import { Input } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Input"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "text",
+                        "label": "Text",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -32126,6 +33368,26 @@
                     ]
                   },
                   {
+                    "id": "setting-controls",
+                    "title": "Setting controls",
+                    "group": "Forms",
+                    "source": "import { shapeControl } from '@notrecode/web-plugin/settings-form/controls'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/settings-form/controls"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "object",
+                        "label": "An object: switch, choice, number, text and list",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -32153,6 +33415,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "collapsible",
+                    "title": "Collapsible",
+                    "group": "Layout",
+                    "source": "import { Collapsible } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Collapsible"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "toggle",
+                        "label": "Press to open",
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -32236,6 +33518,26 @@
                     ]
                   },
                   {
+                    "id": "list-keys",
+                    "title": "List keys",
+                    "group": "Layout",
+                    "source": "import { NavigateListRows } from '@notrecode/web-plugin/list-keys'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/list-keys", "@notrecode/web-plugin/keyboard-list", "@effect/ui-kit#ListNavigation"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "rows",
+                        "label": "Tab in, then use the arrow keys",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "panel",
                     "title": "Panel parts",
                     "group": "Layout",
@@ -32298,6 +33600,50 @@
                     ]
                   },
                   {
+                    "id": "parts",
+                    "title": "View primitives",
+                    "group": "Layout",
+                    "source": "import { Ui } from '@notrecode/web-plugin/parts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/parts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "badges",
+                        "label": "Badges",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Card",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "fields",
+                        "label": "Fields: text, disabled, refused, several lines",
+                        "states": ["default", "disabled", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "rows",
+                        "label": "List rows and a key cap",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "states",
+                        "label": "Empty, failed, loading",
+                        "states": ["empty", "error", "loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "column-handle",
                     "title": "Width handle",
                     "group": "Layout",
@@ -32323,7 +33669,7 @@
                     "group": "Navigation",
                     "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "covers": ["@notrecode/web-plugin/card-tabs", "@effect/ui-kit#Tabs"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -32487,9 +33833,9 @@
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
-                    "source": "import { Menu } from '@effect/ui-kit'",
+                    "source": "import { Menu } from '@notrecode/web-plugin/menu'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
+                    "covers": ["@notrecode/web-plugin/menu", "@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -34573,6 +35919,38 @@
                     ]
                   },
                   {
+                    "id": "command-line",
+                    "title": "Command line",
+                    "group": "Display",
+                    "source": "import { CommandLines } from '@notrecode/web-plugin/command-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/command-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "inline",
+                        "label": "One line",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "block",
+                        "label": "Folded, with its copy button",
+                        "states": ["default", "open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "described",
+                        "label": "Headed by what it does",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -34625,6 +36003,62 @@
                     ]
                   },
                   {
+                    "id": "identity",
+                    "title": "Identity tile",
+                    "group": "Display",
+                    "source": "import { Identity, Meta } from '@notrecode/web-plugin/identity'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": [
+                      "@notrecode/web-plugin/identity",
+                      "@notrecode/web-plugin/agent-tile",
+                      "@notrecode/web-plugin/agent-glyphs",
+                      "@notrecode/web-plugin/profile-pictures",
+                      "@notrecode/web-plugin/view-tint"
+                    ],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "people-and-agents",
+                        "label": "A person is round, an agent square",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "agent-tiles",
+                        "label": "Agent tiles: a letter or its glyph, 20 or 28 px",
+                        "states": ["size", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "picture",
+                        "label": "A person's picture, before their name and over their initial",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "view-tones",
+                        "label": "The tone a plugin or a view wears",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "directory-marks",
+                        "label": "The Agents directory's own marks",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "meta-line",
+                        "label": "A meta line and its one separator",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "markdown",
                     "title": "Markdown",
                     "group": "Display",
@@ -34656,7 +36090,7 @@
                     "group": "Display",
                     "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "covers": ["@notrecode/web-plugin/meter-bar", "@effect/ui-kit#Meter", "@effect/ui-kit#Progress"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -34671,6 +36105,12 @@
                       {
                         "id": "auto",
                         "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "health",
+                        "label": "Health: green while there is room",
                         "states": ["variant"],
                         "code": ""
                       },
@@ -34723,6 +36163,58 @@
                     ]
                   },
                   {
+                    "id": "reference-chip",
+                    "title": "Reference chip",
+                    "group": "Display",
+                    "source": "import { refCardChip } from '@notrecode/web-plugin/ref-card-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/reference-chip", "@notrecode/web-plugin/ref-card-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "states",
+                        "label": "In a sentence: at rest, pending, gone",
+                        "states": ["default", "loading", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "long",
+                        "label": "A long name cuts at 240 px",
+                        "states": ["long"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Rest on it for its card",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "sandboxed-page",
+                    "title": "Sandboxed page",
+                    "group": "Display",
+                    "source": "import { FitFrame, sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/sandboxed-page"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "fitted",
+                        "label": "As tall as its page",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "status-dot",
                     "title": "Status dot",
                     "group": "Display",
@@ -34738,6 +36230,72 @@
                         "id": "tones",
                         "label": "Every tone",
                         "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "step-trail",
+                    "title": "Step trail",
+                    "group": "Display",
+                    "source": "import { stepTrail } from '@notrecode/web-plugin/step-trail'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/step-trail"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "plan",
+                        "label": "A plan, its second step running",
+                        "states": ["default", "loading"],
+                        "code": ""
+                      },
+                      {
+                        "id": "glyphs",
+                        "label": "Every outcome",
+                        "states": ["variant", "error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ask-card",
+                    "title": "Ask card",
+                    "group": "Feedback",
+                    "source": "import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/ask-card"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "choices",
+                        "label": "A question with a recommended choice",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hint-actions",
+                    "title": "Hint actions",
+                    "group": "Feedback",
+                    "source": "import { HintActions } from '@notrecode/web-plugin/hint-actions'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/hint-actions"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open-setting",
+                        "label": "A step only a person can finish: it opens the setting",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -34770,6 +36328,26 @@
                         "id": "busy",
                         "label": "Running its step",
                         "states": ["loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "retry-button",
+                    "title": "Retry button",
+                    "group": "Feedback",
+                    "source": "import { retryButton } from '@notrecode/web-plugin/retry-button'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/retry-button"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "failed-view",
+                        "label": "A view whose code could not load",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -34848,6 +36426,26 @@
                         "id": "empty",
                         "label": "Optional, empty",
                         "states": ["empty"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "input",
+                    "title": "Input",
+                    "group": "Forms",
+                    "source": "import { Input } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Input"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "text",
+                        "label": "Text",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -34963,6 +36561,26 @@
                     ]
                   },
                   {
+                    "id": "setting-controls",
+                    "title": "Setting controls",
+                    "group": "Forms",
+                    "source": "import { shapeControl } from '@notrecode/web-plugin/settings-form/controls'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/settings-form/controls"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "object",
+                        "label": "An object: switch, choice, number, text and list",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -34990,6 +36608,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "collapsible",
+                    "title": "Collapsible",
+                    "group": "Layout",
+                    "source": "import { Collapsible } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Collapsible"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "toggle",
+                        "label": "Press to open",
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -35073,6 +36711,26 @@
                     ]
                   },
                   {
+                    "id": "list-keys",
+                    "title": "List keys",
+                    "group": "Layout",
+                    "source": "import { NavigateListRows } from '@notrecode/web-plugin/list-keys'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/list-keys", "@notrecode/web-plugin/keyboard-list", "@effect/ui-kit#ListNavigation"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "rows",
+                        "label": "Tab in, then use the arrow keys",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "panel",
                     "title": "Panel parts",
                     "group": "Layout",
@@ -35135,6 +36793,50 @@
                     ]
                   },
                   {
+                    "id": "parts",
+                    "title": "View primitives",
+                    "group": "Layout",
+                    "source": "import { Ui } from '@notrecode/web-plugin/parts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/parts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "badges",
+                        "label": "Badges",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Card",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "fields",
+                        "label": "Fields: text, disabled, refused, several lines",
+                        "states": ["default", "disabled", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "rows",
+                        "label": "List rows and a key cap",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "states",
+                        "label": "Empty, failed, loading",
+                        "states": ["empty", "error", "loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "column-handle",
                     "title": "Width handle",
                     "group": "Layout",
@@ -35160,7 +36862,7 @@
                     "group": "Navigation",
                     "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "covers": ["@notrecode/web-plugin/card-tabs", "@effect/ui-kit#Tabs"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -35324,9 +37026,9 @@
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
-                    "source": "import { Menu } from '@effect/ui-kit'",
+                    "source": "import { Menu } from '@notrecode/web-plugin/menu'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
+                    "covers": ["@notrecode/web-plugin/menu", "@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -37387,6 +39089,38 @@
                     ]
                   },
                   {
+                    "id": "command-line",
+                    "title": "Command line",
+                    "group": "Display",
+                    "source": "import { CommandLines } from '@notrecode/web-plugin/command-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/command-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "inline",
+                        "label": "One line",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "block",
+                        "label": "Folded, with its copy button",
+                        "states": ["default", "open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "described",
+                        "label": "Headed by what it does",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -37439,6 +39173,62 @@
                     ]
                   },
                   {
+                    "id": "identity",
+                    "title": "Identity tile",
+                    "group": "Display",
+                    "source": "import { Identity, Meta } from '@notrecode/web-plugin/identity'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": [
+                      "@notrecode/web-plugin/identity",
+                      "@notrecode/web-plugin/agent-tile",
+                      "@notrecode/web-plugin/agent-glyphs",
+                      "@notrecode/web-plugin/profile-pictures",
+                      "@notrecode/web-plugin/view-tint"
+                    ],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "people-and-agents",
+                        "label": "A person is round, an agent square",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "agent-tiles",
+                        "label": "Agent tiles: a letter or its glyph, 20 or 28 px",
+                        "states": ["size", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "picture",
+                        "label": "A person's picture, before their name and over their initial",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "view-tones",
+                        "label": "The tone a plugin or a view wears",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "directory-marks",
+                        "label": "The Agents directory's own marks",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "meta-line",
+                        "label": "A meta line and its one separator",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "markdown",
                     "title": "Markdown",
                     "group": "Display",
@@ -37470,7 +39260,7 @@
                     "group": "Display",
                     "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "covers": ["@notrecode/web-plugin/meter-bar", "@effect/ui-kit#Meter", "@effect/ui-kit#Progress"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -37485,6 +39275,12 @@
                       {
                         "id": "auto",
                         "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "health",
+                        "label": "Health: green while there is room",
                         "states": ["variant"],
                         "code": ""
                       },
@@ -37537,6 +39333,58 @@
                     ]
                   },
                   {
+                    "id": "reference-chip",
+                    "title": "Reference chip",
+                    "group": "Display",
+                    "source": "import { refCardChip } from '@notrecode/web-plugin/ref-card-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/reference-chip", "@notrecode/web-plugin/ref-card-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "states",
+                        "label": "In a sentence: at rest, pending, gone",
+                        "states": ["default", "loading", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "long",
+                        "label": "A long name cuts at 240 px",
+                        "states": ["long"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Rest on it for its card",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "sandboxed-page",
+                    "title": "Sandboxed page",
+                    "group": "Display",
+                    "source": "import { FitFrame, sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/sandboxed-page"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "fitted",
+                        "label": "As tall as its page",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "status-dot",
                     "title": "Status dot",
                     "group": "Display",
@@ -37552,6 +39400,72 @@
                         "id": "tones",
                         "label": "Every tone",
                         "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "step-trail",
+                    "title": "Step trail",
+                    "group": "Display",
+                    "source": "import { stepTrail } from '@notrecode/web-plugin/step-trail'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/step-trail"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "plan",
+                        "label": "A plan, its second step running",
+                        "states": ["default", "loading"],
+                        "code": ""
+                      },
+                      {
+                        "id": "glyphs",
+                        "label": "Every outcome",
+                        "states": ["variant", "error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ask-card",
+                    "title": "Ask card",
+                    "group": "Feedback",
+                    "source": "import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/ask-card"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "choices",
+                        "label": "A question with a recommended choice",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hint-actions",
+                    "title": "Hint actions",
+                    "group": "Feedback",
+                    "source": "import { HintActions } from '@notrecode/web-plugin/hint-actions'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/hint-actions"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open-setting",
+                        "label": "A step only a person can finish: it opens the setting",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -37584,6 +39498,26 @@
                         "id": "busy",
                         "label": "Running its step",
                         "states": ["loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "retry-button",
+                    "title": "Retry button",
+                    "group": "Feedback",
+                    "source": "import { retryButton } from '@notrecode/web-plugin/retry-button'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/retry-button"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "failed-view",
+                        "label": "A view whose code could not load",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -37662,6 +39596,26 @@
                         "id": "empty",
                         "label": "Optional, empty",
                         "states": ["empty"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "input",
+                    "title": "Input",
+                    "group": "Forms",
+                    "source": "import { Input } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Input"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "text",
+                        "label": "Text",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -37777,6 +39731,26 @@
                     ]
                   },
                   {
+                    "id": "setting-controls",
+                    "title": "Setting controls",
+                    "group": "Forms",
+                    "source": "import { shapeControl } from '@notrecode/web-plugin/settings-form/controls'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/settings-form/controls"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "object",
+                        "label": "An object: switch, choice, number, text and list",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -37804,6 +39778,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "collapsible",
+                    "title": "Collapsible",
+                    "group": "Layout",
+                    "source": "import { Collapsible } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Collapsible"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "toggle",
+                        "label": "Press to open",
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -37887,6 +39881,26 @@
                     ]
                   },
                   {
+                    "id": "list-keys",
+                    "title": "List keys",
+                    "group": "Layout",
+                    "source": "import { NavigateListRows } from '@notrecode/web-plugin/list-keys'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/list-keys", "@notrecode/web-plugin/keyboard-list", "@effect/ui-kit#ListNavigation"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "rows",
+                        "label": "Tab in, then use the arrow keys",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "panel",
                     "title": "Panel parts",
                     "group": "Layout",
@@ -37949,6 +39963,50 @@
                     ]
                   },
                   {
+                    "id": "parts",
+                    "title": "View primitives",
+                    "group": "Layout",
+                    "source": "import { Ui } from '@notrecode/web-plugin/parts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/parts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "badges",
+                        "label": "Badges",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Card",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "fields",
+                        "label": "Fields: text, disabled, refused, several lines",
+                        "states": ["default", "disabled", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "rows",
+                        "label": "List rows and a key cap",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "states",
+                        "label": "Empty, failed, loading",
+                        "states": ["empty", "error", "loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "column-handle",
                     "title": "Width handle",
                     "group": "Layout",
@@ -37974,7 +40032,7 @@
                     "group": "Navigation",
                     "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "covers": ["@notrecode/web-plugin/card-tabs", "@effect/ui-kit#Tabs"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -38138,9 +40196,9 @@
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
-                    "source": "import { Menu } from '@effect/ui-kit'",
+                    "source": "import { Menu } from '@notrecode/web-plugin/menu'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
+                    "covers": ["@notrecode/web-plugin/menu", "@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -41385,6 +43443,38 @@
                     ]
                   },
                   {
+                    "id": "command-line",
+                    "title": "Command line",
+                    "group": "Display",
+                    "source": "import { CommandLines } from '@notrecode/web-plugin/command-line'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/command-line"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "inline",
+                        "label": "One line",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "block",
+                        "label": "Folded, with its copy button",
+                        "states": ["default", "open"],
+                        "code": ""
+                      },
+                      {
+                        "id": "described",
+                        "label": "Headed by what it does",
+                        "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "count-badge",
                     "title": "Count badge",
                     "group": "Display",
@@ -41437,6 +43527,62 @@
                     ]
                   },
                   {
+                    "id": "identity",
+                    "title": "Identity tile",
+                    "group": "Display",
+                    "source": "import { Identity, Meta } from '@notrecode/web-plugin/identity'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": [
+                      "@notrecode/web-plugin/identity",
+                      "@notrecode/web-plugin/agent-tile",
+                      "@notrecode/web-plugin/agent-glyphs",
+                      "@notrecode/web-plugin/profile-pictures",
+                      "@notrecode/web-plugin/view-tint"
+                    ],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "people-and-agents",
+                        "label": "A person is round, an agent square",
+                        "states": ["default", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "agent-tiles",
+                        "label": "Agent tiles: a letter or its glyph, 20 or 28 px",
+                        "states": ["size", "variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "picture",
+                        "label": "A person's picture, before their name and over their initial",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "view-tones",
+                        "label": "The tone a plugin or a view wears",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "directory-marks",
+                        "label": "The Agents directory's own marks",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "meta-line",
+                        "label": "A meta line and its one separator",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "markdown",
                     "title": "Markdown",
                     "group": "Display",
@@ -41468,7 +43614,7 @@
                     "group": "Display",
                     "source": "import { meterBar } from '@notrecode/web-plugin/meter-bar'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/meter-bar"],
+                    "covers": ["@notrecode/web-plugin/meter-bar", "@effect/ui-kit#Meter", "@effect/ui-kit#Progress"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -41483,6 +43629,12 @@
                       {
                         "id": "auto",
                         "label": "Auto: warning from 80%, danger at 100%",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "health",
+                        "label": "Health: green while there is room",
                         "states": ["variant"],
                         "code": ""
                       },
@@ -41535,6 +43687,58 @@
                     ]
                   },
                   {
+                    "id": "reference-chip",
+                    "title": "Reference chip",
+                    "group": "Display",
+                    "source": "import { refCardChip } from '@notrecode/web-plugin/ref-card-chip'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/reference-chip", "@notrecode/web-plugin/ref-card-chip"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "states",
+                        "label": "In a sentence: at rest, pending, gone",
+                        "states": ["default", "loading", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "long",
+                        "label": "A long name cuts at 240 px",
+                        "states": ["long"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Rest on it for its card",
+                        "states": ["open"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "sandboxed-page",
+                    "title": "Sandboxed page",
+                    "group": "Display",
+                    "source": "import { FitFrame, sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/sandboxed-page"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "fitted",
+                        "label": "As tall as its page",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "status-dot",
                     "title": "Status dot",
                     "group": "Display",
@@ -41550,6 +43754,72 @@
                         "id": "tones",
                         "label": "Every tone",
                         "states": ["variant"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "step-trail",
+                    "title": "Step trail",
+                    "group": "Display",
+                    "source": "import { stepTrail } from '@notrecode/web-plugin/step-trail'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/step-trail"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "plan",
+                        "label": "A plan, its second step running",
+                        "states": ["default", "loading"],
+                        "code": ""
+                      },
+                      {
+                        "id": "glyphs",
+                        "label": "Every outcome",
+                        "states": ["variant", "error"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ask-card",
+                    "title": "Ask card",
+                    "group": "Feedback",
+                    "source": "import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/ask-card"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "choices",
+                        "label": "A question with a recommended choice",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "hint-actions",
+                    "title": "Hint actions",
+                    "group": "Feedback",
+                    "source": "import { HintActions } from '@notrecode/web-plugin/hint-actions'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/hint-actions"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "open-setting",
+                        "label": "A step only a person can finish: it opens the setting",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -41582,6 +43852,26 @@
                         "id": "busy",
                         "label": "Running its step",
                         "states": ["loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "retry-button",
+                    "title": "Retry button",
+                    "group": "Feedback",
+                    "source": "import { retryButton } from '@notrecode/web-plugin/retry-button'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/retry-button"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "failed-view",
+                        "label": "A view whose code could not load",
+                        "states": ["error"],
                         "code": ""
                       }
                     ]
@@ -41660,6 +43950,26 @@
                         "id": "empty",
                         "label": "Optional, empty",
                         "states": ["empty"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "input",
+                    "title": "Input",
+                    "group": "Forms",
+                    "source": "import { Input } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Input"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "text",
+                        "label": "Text",
+                        "states": ["default"],
                         "code": ""
                       }
                     ]
@@ -41775,6 +44085,26 @@
                     ]
                   },
                   {
+                    "id": "setting-controls",
+                    "title": "Setting controls",
+                    "group": "Forms",
+                    "source": "import { shapeControl } from '@notrecode/web-plugin/settings-form/controls'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/settings-form/controls"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "object",
+                        "label": "An object: switch, choice, number, text and list",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "switch",
                     "title": "Switch",
                     "group": "Forms",
@@ -41802,6 +44132,26 @@
                         "id": "disabled",
                         "label": "Disabled",
                         "states": ["disabled"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "collapsible",
+                    "title": "Collapsible",
+                    "group": "Layout",
+                    "source": "import { Collapsible } from '@effect/ui-kit'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@effect/ui-kit#Collapsible"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "toggle",
+                        "label": "Press to open",
+                        "states": ["default", "open"],
                         "code": ""
                       }
                     ]
@@ -41879,6 +44229,26 @@
                       {
                         "id": "handle",
                         "label": "A row with a grip",
+                        "states": ["default"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
+                    "id": "list-keys",
+                    "title": "List keys",
+                    "group": "Layout",
+                    "source": "import { NavigateListRows } from '@notrecode/web-plugin/list-keys'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/list-keys", "@notrecode/web-plugin/keyboard-list", "@effect/ui-kit#ListNavigation"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "rows",
+                        "label": "Tab in, then use the arrow keys",
                         "states": ["default"],
                         "code": ""
                       }
@@ -41978,6 +44348,50 @@
                     ]
                   },
                   {
+                    "id": "parts",
+                    "title": "View primitives",
+                    "group": "Layout",
+                    "source": "import { Ui } from '@notrecode/web-plugin/parts'",
+                    "declaredBy": "@notrecode/web-plugin/kit-entries",
+                    "covers": ["@notrecode/web-plugin/parts"],
+                    "description": "",
+                    "keywords": [],
+                    "props": [],
+                    "usage": "",
+                    "examples": [
+                      {
+                        "id": "badges",
+                        "label": "Badges",
+                        "states": ["variant"],
+                        "code": ""
+                      },
+                      {
+                        "id": "card",
+                        "label": "Card",
+                        "states": ["default"],
+                        "code": ""
+                      },
+                      {
+                        "id": "fields",
+                        "label": "Fields: text, disabled, refused, several lines",
+                        "states": ["default", "disabled", "error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "rows",
+                        "label": "List rows and a key cap",
+                        "states": ["default", "selected"],
+                        "code": ""
+                      },
+                      {
+                        "id": "states",
+                        "label": "Empty, failed, loading",
+                        "states": ["empty", "error", "loading"],
+                        "code": ""
+                      }
+                    ]
+                  },
+                  {
                     "id": "column-handle",
                     "title": "Width handle",
                     "group": "Layout",
@@ -42003,7 +44417,7 @@
                     "group": "Navigation",
                     "source": "import { cardTabs } from '@notrecode/web-plugin/card-tabs'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@notrecode/web-plugin/card-tabs"],
+                    "covers": ["@notrecode/web-plugin/card-tabs", "@effect/ui-kit#Tabs"],
                     "description": "",
                     "keywords": [],
                     "props": [],
@@ -42167,9 +44581,9 @@
                     "id": "menu",
                     "title": "Menu",
                     "group": "Overlays",
-                    "source": "import { Menu } from '@effect/ui-kit'",
+                    "source": "import { Menu } from '@notrecode/web-plugin/menu'",
                     "declaredBy": "@notrecode/web-plugin/kit-entries",
-                    "covers": ["@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
+                    "covers": ["@notrecode/web-plugin/menu", "@effect/ui-kit#Menu", "@effect/ui-kit#MenuTrigger"],
                     "description": "",
                     "keywords": [],
                     "props": [],

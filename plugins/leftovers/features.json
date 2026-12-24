@@ -211,6 +211,11 @@
         }
       ],
       "evidence": {
+        "web": {
+          "scenes": ["leftovers-cleanup-card", "leftovers-cleanup-card-phone"],
+          "screenshots": ["plugins/leftovers/artifacts/cleanup-card-desktop.png", "plugins/leftovers/artifacts/cleanup-card-phone.png"],
+          "recordings": []
+        },
         "cli": {
           "scenes": [],
           "screenshots": [],
