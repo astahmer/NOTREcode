@@ -1,0 +1,67 @@
+# Reads of a long thread
+
+The longest threads hold 60,000 to 70,000 messages. A reader that asks for all of them works on a new thread and is slow a
+year later, so `messages.list` answers at most 500 at a time and every reader of more than one page goes through
+`MessagePages` (`@notrecode/threads/message-pages`): `upTo` names its bound, `each` and `whole` say why they need the thread.
+
+```sh
+node verification/bench/thread-reads/reads.ts [--messages 60000]
+```
+
+## Numbers
+
+60,000 messages, the same script on both revisions, 2026-12-24. The first four rows ran once per revision on emi (a shared
+fleet host, 5 repeats); the last two ran three times per revision, alternating, on an Apple M4.
+
+| read                                        | before, median ms  | after, median ms   | messages answered |
+| ------------------------------------------- | ------------------ | ------------------ | ----------------- |
+| `messages.watch` without `tail` or `cursor` | 903.73             | 6.09               | 60,000 → 50       |
+| the same, characters answered               | 32,985,577         | 29,035             |                   |
+| `threads.diff` with a fork of half          | 1,712.88           | 785.66             | 50                |
+| `threads.export`                            | 1,089.37           | 762.10             | 60,000            |
+| one page of 50, 500 repeats                 | 0.21 / 0.22 / 0.30 | 0.34 / 0.22 / 0.28 | 50                |
+| a filter that nothing matches               | 25.2 / 22.3 / 26.8 | 25.6 / 23.8 / 39.1 | 0                 |
+
+The one page shows no difference beyond the noise of the runs. The export still reads the whole thread; why it got faster
+was not looked into. The messages of the script are short (one in eight carries 2 KB), so real threads cost more.
+
+## Who reads a thread, and how much
+
+Read in the source on 2026-12-24. Calls are from the owner's server over about 24 hours, where known: 2.38 million
+`messages.list` calls in all. "Whole" on 60,000 messages is 120 pages.
+
+| reader                                                                                                    | reads                                                 | calls                               | verdict                                                     |
+| --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------- |
+| `messages.watch` (web, `threads tail`, triggers)                                                          | was the whole thread without `tail`                   | 523 opens                           | changed: the newest 50; a resume comes in pages of 500      |
+| `threads.diff`                                                                                            | was both threads whole                                | unknown                             | changed: page by page, the common prefix and one page each  |
+| headless answer (`notre -p`)                                                                              | was the oldest 500, so no answer past them            | one per command                     | fixed: the newest 500                                       |
+| tool time in Thread statistics                                                                            | was the whole thread                                  | unknown                             | changed: the messages of the runs asked for, by their index |
+| the subagent lists (delegation)                                                                           | the turn's messages, newest first with a ceiling      | about 190,000 before `368364027915` | bounded; skipped for a thread without CLI subagents         |
+| closed cards (notreui)                                                                                    | only messages that hold a card                        | 1,918                               | needed; the store filters them                              |
+| the prompt of NOTREcode's own agent                                                                       | whole once per process, then only what is new         | 1,440                               | needed                                                      |
+| the prompt of a Claude or Codex turn                                                                      | what came after its last session; whole for a new one | unknown                             | needed                                                      |
+| the search index of sessions                                                                              | whole, for each thread that changed                   | unknown                             | needed today; an index that appends would not               |
+| handoff brief, `threads.export`, ACP session load                                                         | whole                                                 | when a person asks                  | needed                                                      |
+| `threads.fork`                                                                                            | up to the cut; whole without one                      | when a person asks                  | needed                                                      |
+| `threads tail --once --cursor`                                                                            | everything after the cursor                           | when a person asks                  | needed                                                      |
+| a guest's access: files and authors of a thread                                                           | from the start until found, with a page ceiling       | per new file, person                | bounded, remembered once found                              |
+| last own message, last plan, newest CLI marker                                                            | newest first until found, no ceiling                  | per turn                            | ends near the end in practice; the warning names a long one |
+| last model (own agent, `threads.model`)                                                                   | only messages with a model change                     | per turn                            | bounded in messages, not in rows looked at, see below       |
+| catch-up, comments, advisor, artifacts, checkpoints, queue, replay index, digest, a shared thread's reply | newest pages with a ceiling                           | catch-up 1,181                      | bounded                                                     |
+| `threads.turns`                                                                                           | every row of the thread, no message bodies            | per opened thread                   | needed, one light statement                                 |
+| the SDK's chat client                                                                                     | what came after the prompt it sent                    | per turn                            | one turn bounds it; its loop is listed in the tree rule     |
+| every other caller                                                                                        | one page, at most 500                                 |                                     | bounded by `messages.list`                                  |
+
+A filter by `extension` that matches nothing still looks at every row of the thread (last row of the numbers). The script's
+short messages in warm memory flatter it: on a real thread of 72,193 messages with 6 marks the same walk took 13.7 s cold and
+0.3 to 0.5 s warm (measured by another thread on the owner's file, not by this script). It is recorded as `^dbrdft3q` in
+[database-speed](../../../plans/work/database-speed.md).
+
+## What keeps it so
+
+1. The store refuses a read without a positive limit, and `messages.list` refuses more than 500.
+2. The `thread-reads` tree rule refuses a loop over `messages.list` outside `MessagePages`, and SQL on the messages table
+   outside the threads plugin. It does not see a loop whose read sits in a function declared outside it.
+3. `plugins/threads/test/bounded-reads.test.ts` reads the query plan of the message statements on a long thread.
+4. A caller that walks more than `threads.longReadRows` messages (5,000) without a bound or a reason is named in the server
+   log and on a span, `messages long read`, with the work that asked.

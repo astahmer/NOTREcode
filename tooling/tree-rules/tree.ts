@@ -20,6 +20,7 @@ import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { serveOwner } from './rules/serve-owner.ts'
 import { setupLoops } from './rules/setup-loops.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
+import { threadReads } from './rules/thread-reads.ts'
 import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
 
@@ -59,6 +60,7 @@ const rules: ReadonlyArray<TreeRule> = [
   nodeImports,
   oneHighlighter,
   shellPolls,
+  threadReads,
   watchTail,
 ]
 

@@ -3,6 +3,7 @@ import type { TreeRule } from '../rule.ts'
 import { diskFloor, watchTail } from '../rules/calls.ts'
 import { oneHighlighter } from '../rules/highlighter.ts'
 import { conflictMarkers, jjSpawns, shellPolls, shellSleeps } from '../rules/scripts.ts'
+import { threadReads } from '../rules/thread-reads.ts'
 
 const flags = (rule: TreeRule<ReadonlyArray<string>>, path: string, text: string) => rule.scan({ path, text }) !== undefined
 
@@ -73,6 +74,39 @@ describe('messages.watch in a view', () => {
     assert.isTrue(flags(watchTail, 'plugins/a/src/ui/b.ts', 'client.stream(messagesWatch, { thread })'))
     assert.isTrue(flags(watchTail, 'plugins/a/src/ui/b.ts', 'client.stream(\n  messagesWatch,\n  { thread },\n)'))
     assert.isFalse(flags(watchTail, 'plugins/a/src/ui/b.ts', 'client.stream(messagesWatch, { thread, tail: 50 })'))
+  })
+})
+
+describe('reading a thread', () => {
+  const path = 'plugins/a/src/b.ts'
+  const read = 'yield* kernel.invoke(messagesList, { thread, cursor })'
+
+  it('refuses each way to walk messages.list by hand', () => {
+    for (const loop of [
+      `function* f() { while (true) { const page = ${read} } }`,
+      `function* f() { do { const page = ${read} } while (cursor !== null) }`,
+      `function* f() { for (let page = 0; page < 20; page++) { const page = ${read} } }`,
+      `function* f() { while (true) { yield* kernel.invokeEncoded('messages.list', { thread, cursor }) } }`,
+      `const all = Stream.paginate(0, cursor => kernel.invoke(messagesList, { thread, cursor }))`,
+    ])
+      assert.isTrue(flags(threadReads, path, loop), loop)
+  })
+
+  it('passes one page, a page of each thread, the shared reader and the operation id', () => {
+    for (const text of [
+      `function* f() { ${read} }`,
+      `function* f() { for (const thread of threads) { ${read} } }`,
+      `const all = MessagePages.whole(input => kernel.invoke(messagesList, input), { query: { thread }, why: 'an export' })`,
+      `while (at !== undefined) { if (at.name === messagesList.id) return at }`,
+    ])
+      assert.isFalse(flags(threadReads, path, text), text)
+  })
+
+  it('leaves the messages table to the threads plugin', () => {
+    const query = 'sql`SELECT id FROM messages WHERE thread_id = ${thread}`'
+    assert.isTrue(flags(threadReads, path, query))
+    assert.isFalse(flags(threadReads, 'plugins/threads/src/store.ts', query))
+    assert.isFalse(flags(threadReads, path, 'sql`SELECT id FROM messages_seen`'))
   })
 })
 

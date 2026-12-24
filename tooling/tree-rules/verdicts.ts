@@ -23,6 +23,7 @@ import { conflictMarkers, jjSpawns, shellPolls } from './rules/scripts.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
 import { setupLoops } from './rules/setup-loops.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
+import { threadReads } from './rules/thread-reads.ts'
 import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
 import { TreeRules } from './tree.ts'
@@ -76,6 +77,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [nodeImports, 5000],
   [oneHighlighter, 3000],
   [shellPolls, 10],
+  [threadReads, 3000],
   [watchTail, 200],
 ]
 
@@ -253,6 +255,11 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
     shellPolls,
     'every sleep in a shell script is listed with what makes it cheap',
     'wait for a signal, or in one process that starts nothing for each look (watch_state in tooling/test-remote/host.sh); else count it in shellSleeps with its reason',
+  ),
+  lineVerdict(
+    threadReads,
+    'a thread is read page by page through MessagePages alone, and only the threads plugin queries its table',
+    'use MessagePages.upTo with a bound, or MessagePages.each/whole with the reason every message is needed (@notrecode/threads/message-pages)',
   ),
   lineVerdict(watchTail, 'every messages.watch a view opens asks for a tail', 'pass a tail, the number of messages the view shows'),
   lineVerdict(oneHighlighter, 'shiki is imported by highlight.ts alone', 'draw code through Highlight from @notrecode/web-plugin/highlight'),
