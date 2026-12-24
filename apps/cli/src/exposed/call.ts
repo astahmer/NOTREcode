@@ -245,9 +245,8 @@ const ownerTarget = Effect.fn('call owner target')(function* (options: {
   readonly input: InputObject
 }) {
   if (options.target._tag !== 'Local' || !ownedCall({ route: options.exposed.cli?.server, input: options.input })) return options.target
-  // `requireOrigin` answers the live `notre serve` of this home, or refuses with the command that starts one: here that
-  // refusal is simply "no owner", and the local queue takes the call instead.
-  const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
+  // No live `notre serve` is no owner, and the local queue takes the call. One that stays busy fails the call instead.
+  const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => module.served.liveHere))
 
   return Option.match(live, {
     onNone: (): CallTarget => options.target,

@@ -8,8 +8,9 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { layerStaticTokens } from '@notrecode/transport'
-import { Deferred, Effect, Option, Queue, Redacted, Schema, Sink, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Option, Queue, Redacted, Schema, Sink, Stream } from 'effect'
 import { FetchHttpClient, HttpClientRequest, HttpClientResponse, HttpEffect } from 'effect/http'
+import { TestClock } from 'effect/testing'
 import { serve } from '../src/cli/mcp.ts'
 import { type ForwardedCaller, forwardedCallerHeader, type ForwardPost, forwardStdio } from '../src/forward.ts'
 import { makeHttpApp, mcpPlugin } from '../src/index.ts'
@@ -191,6 +192,24 @@ describe('notre mcp serve forwarding to the running serve', () => {
         assert.deepStrictEqual(statuses, [])
       }),
     ).pipe(Effect.provide(services())),
+  )
+
+  it.effect('starts at once beside a serve too busy to answer, and leaves the wait to each message', () =>
+    Effect.gen(function* () {
+      const prepare = serve.prepare
+      if (prepare === undefined) return assert.fail('the command decides where it runs in prepare')
+      const silent = { write: () => Effect.void, line: () => Effect.void, status: () => Effect.void, diagnostic: () => Effect.void }
+      const preparing = yield* prepare({ args: {}, flags: {}, usage: 'notre mcp serve' }).pipe(
+        Effect.provideService(LiveServe, { connection: Effect.never, held: Effect.succeed(false) }),
+        Effect.provideService(Output, silent),
+        Effect.scoped,
+        Effect.forkChild,
+      )
+      yield* TestClock.adjust('3 seconds')
+      const prepared = yield* Fiber.join(preparing)
+      assert.strictEqual(prepared.boot, 'none')
+      assert.propertyVal(prepared.value, 'connection', undefined)
+    }).pipe(Effect.provide(services())),
   )
 
   it.live('a child older than a restarted serve reopens its session there and runs the call on the new kernel', () =>

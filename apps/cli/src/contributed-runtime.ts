@@ -197,13 +197,19 @@ export const runWhileOff = (options: {
 
 /**
  * This home's running `notre serve` and its owner token, for a `prepare` deciding whether that server does the command's
- * work. Only the address the serve recorded and that answers `/health` counts: the configured `server.host:server.port`
+ * work. Only the address a live serve recorded counts, busy or not: the configured `server.host:server.port`
  * may be another installation's. Its record, not config.json, also says how it booted: the host it bound (`notre serve
  * --host` overrides the configured one, and decides whether the owner's token holds there) and whether it is a `--safe`
  * recovery boot.
  */
 const liveServe = Effect.fn('live serve')(function* () {
-  const target = yield* thinServerTarget({}).pipe(Effect.orElseSucceed(() => Option.none()))
+  // `timeout`: a live serve stayed busy past `server.busyWaitMs`. That stops the command; any other refusal is no serve.
+  const target = yield* thinServerTarget({}).pipe(
+    Effect.catchIf(
+      error => error.code !== 'timeout',
+      () => Effect.succeed(Option.none()),
+    ),
+  )
   const live = Option.filter(target, found => found.addressFrom === 'recorded')
   if (Option.isNone(live)) return Option.none<ServeConnection>()
   const disk = yield* Effect.option(Effect.flatMap(projectPath, project => diskConfig({ project })))

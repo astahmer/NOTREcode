@@ -121,12 +121,15 @@ export const serve = defineCliCommand({
   prepare: () =>
     Effect.gen(function* () {
       const live = yield* LiveServe
-      const found = yield* live.connection
-      const answer = Option.isSome(found) ? yield* mcpAnswer(found.value) : ('silent' as const)
       const forwarding = (connection: ServeConnection | undefined): CliPreparation<Forwarding | undefined> => ({
         boot: 'none',
-        value: { connection, reconnect: live.connection },
+        value: { connection, reconnect: live.connection.pipe(Effect.orElseSucceed(() => Option.none())) },
       })
+      // A client expects its server at once: a busy serve is waited for on each message instead (`forwardStdio`).
+      const asked = yield* live.connection.pipe(Effect.timeoutOption('3 seconds'))
+      if (Option.isNone(asked)) return forwarding(undefined)
+      const found = asked.value
+      const answer = Option.isSome(found) ? yield* mcpAnswer(found.value) : ('silent' as const)
       if (Option.isSome(found) && answer === 'serves') return forwarding(found.value)
       if (answer === 'refuses' && Option.isSome(found))
         return yield* failure(

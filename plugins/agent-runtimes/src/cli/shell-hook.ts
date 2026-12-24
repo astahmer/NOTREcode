@@ -1,6 +1,6 @@
 import { Caller, defineCliCommand, LiveServe, Output, readInput, type CliPreparation, type ServeConnection } from '@notrecode/cli-plugin'
 import { shellGuard } from '@notrecode/tools-core/contracts'
-import { Effect, Option, Redacted, Schema } from 'effect'
+import { Effect, Option, Redacted, Result, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { runShellHook } from '../shell-hook.ts'
 
@@ -18,6 +18,9 @@ class GuardUnreachable extends Schema.TaggedError<GuardUnreachable>()('GuardUnre
   message: Schema.String,
   hint: Schema.String,
 }) {}
+
+/** What `prepare` found: the running serve, the refusal of one that stayed busy, or nothing (this process's kernel answers). */
+type HookServe = { readonly _tag: 'Serve'; readonly connection: ServeConnection } | { readonly _tag: 'Busy'; readonly error: GuardUnreachable } | undefined
 
 /**
  * One `shell.guard` call on the home's running `notre serve`, so every hook of every launched session claims from the one
@@ -57,15 +60,24 @@ export const guardOnServe = (connection: ServeConnection) => (input: typeof shel
  * launched runs for each Bash call (`McpGatewayServer.shellHook`). It reads the hook's JSON on stdin and asks
  * `shell.guard`, so the session's own shell meets the guards `shell.run` meets; a refusal prints the deny both CLIs read.
  * While a `notre serve` answers for this home the call goes there and nothing boots here; without one, this process's
- * kernel answers alone, so the local-main guard holds and spawn limits count only this call.
+ * kernel answers alone, so the local-main guard holds and spawn limits count only this call. A serve that stays busy
+ * past `server.busyWaitMs` denies the call: both CLIs run the command when a hook fails without an answer.
  */
 export const shellHookCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({}),
   prepare: () =>
     Effect.gen(function* () {
-      const found = yield* (yield* LiveServe).connection
-      const preparation: CliPreparation<ServeConnection | undefined> = Option.isSome(found) ? { boot: 'none', value: found.value } : { value: undefined }
+      const found = yield* Effect.result((yield* LiveServe).connection)
+      if (Result.isFailure(found)) {
+        const { message, hint } = found.failure
+        const busy: CliPreparation<HookServe> = { boot: 'none', value: { _tag: 'Busy', error: new GuardUnreachable({ message, hint }) } }
+
+        return busy
+      }
+      const preparation: CliPreparation<HookServe> = Option.isSome(found.success)
+        ? { boot: 'none', value: { _tag: 'Serve', connection: found.success.value } }
+        : { value: undefined }
 
       return preparation
     }),
@@ -78,7 +90,10 @@ export const shellHookCommand = defineCliCommand({
           ? yield* Effect.flatMap(Caller, caller =>
               runShellHook(stdin, { guard: input => caller.invoke(shellGuard, input), explain: error => ({ message: error.message, hint: error.hint }) }),
             )
-          : yield* runShellHook(stdin, { guard: guardOnServe(prepared), explain: error => ({ message: error.message, hint: error.hint }) })
+          : yield* runShellHook(stdin, {
+              guard: prepared._tag === 'Busy' ? () => Effect.fail(prepared.error) : guardOnServe(prepared.connection),
+              explain: error => ({ message: error.message, hint: error.hint }),
+            })
       if (answer.printed !== undefined) yield* out.line(answer.printed)
     }).pipe(Effect.withSpan('agent-runtimes shell-hook')),
 })

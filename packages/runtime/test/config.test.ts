@@ -77,7 +77,8 @@ describe('config merge', () => {
       const dirs = yield* scratch
       const explicit = yield* loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
       assert.deepInclude(explicit, { home: dirs.home, project: dirs.project, dataDir: `${dirs.home}/data`, sqlite: `${dirs.home}/data/notrecode.sqlite` })
-      // `server.restartReadyMs` says how long `notre serve --restart` waits for the next server: 2 minutes by default.
+      // `server.restartReadyMs` says how long `notre serve --restart` waits for the next server, `server.busyWaitMs` how
+      // long a command waits for a busy one: 2 minutes each by default.
       assert.deepStrictEqual(explicit.server, {
         host: '127.0.0.1',
         port: 7340,
@@ -86,6 +87,7 @@ describe('config merge', () => {
         expose: ['@default'],
         joinWindowMs: 30,
         restartReadyMs: 120_000,
+        busyWaitMs: 120_000,
       })
       assert.deepStrictEqual(explicit.participant, { id: 'local', kind: 'human' }, 'the default identity of local calls')
       assert.deepStrictEqual([explicit.plugins.load, explicit.approvals.mode], ['watch', 'ask'])

@@ -202,6 +202,11 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     description: 'How long `notre serve` waits for the next server of a takeover before it reports that the old one keeps serving, in milliseconds.',
     default: 120_000,
   },
+  {
+    path: ['server', 'busyWaitMs'],
+    description: 'How long a command waits for a `notre serve` that is too busy to answer before it stops with an error, in milliseconds.',
+    default: 120_000,
+  },
   { path: ['dataDir'], description: 'Where data lives, relative to the installation home.', default: 'data' },
   { path: ['sqlite'], description: 'The SQLite file, relative to dataDir.', default: 'notrecode.sqlite' },
   {

@@ -306,8 +306,8 @@ const routeOf = Effect.fn('ops route')(function* (options: { readonly operationI
     options.operationId === 'agent.run' ||
     (contract?.kind !== 'query' && ownedCall({ route: yield* declaredRoute(options.operationId), input: options.input }))
   ) {
-    // No live serve is no owner: the call runs here, as it always did.
-    const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => Effect.option(module.served.requireOrigin)))
+    // No live serve is no owner: the call runs here. One that stays busy fails the call instead.
+    const live = yield* Effect.promise(() => import('../served.ts')).pipe(Effect.flatMap(module => module.served.liveHere))
     return Option.getOrUndefined(Option.map(live, url => ({ _tag: 'Remote' as const, url })))
   }
   if (contract?.kind === 'query') {

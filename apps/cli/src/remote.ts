@@ -74,16 +74,13 @@ export const serverTarget = (options: {
 
 /**
  * The address this home's running `notre serve` recorded at `<home>/servers/served.json`, or `None` when it recorded none,
- * its pid is gone or its `/health` is silent — the check `served` already makes. The read carries its own platform layer
- * (`NodeServices`): the record is a file on the host that runs `notre serve`, and one caller has no platform to lend — a
+ * its pid is gone or its port is closed — the check `served` already makes. A busy server is waited for, and one that stays
+ * silent fails the call (`server.busyWaitMs`). The read carries its own platform layer (`NodeServices`): the record is a file on the host that runs `notre serve`, and one caller has no platform to lend — a
  * contributed command's server service (`ServerShape.invoke`) must require no service at all. The import is on demand,
  * like the SDK client's below, so a command that never asks where a server listens loads nothing extra.
  */
-const recordedOrigin = (home: string): Effect.Effect<Option.Option<string>> =>
-  Effect.promise(() => import('@effect/platform-node/NodeServices')).pipe(
-    Effect.flatMap(node => served.liveOrigin(home).pipe(Effect.provide(node.layer))),
-    Effect.orElseSucceed((): Option.Option<string> => Option.none()),
-  )
+const recordedOrigin = (home: string): Effect.Effect<Option.Option<string>, CliFailure> =>
+  Effect.promise(() => import('@effect/platform-node/NodeServices')).pipe(Effect.flatMap(node => served.liveOrigin(home).pipe(Effect.provide(node.layer))))
 
 /** The address and the token for one target, from a configuration and a secret store the caller already holds. */
 const targetFrom = Effect.fn('target from')(function* (options: {
@@ -143,8 +140,8 @@ const targetFrom = Effect.fn('target from')(function* (options: {
   }
   // A `notre serve --port 0` binds a port nobody could have configured, and records it in `<home>/servers/served.json`:
   // that record is this home's real address, and the configured one reaches whatever else listens there (on a shared
-  // host, another installation's server). `liveOrigin` also refuses a record whose pid died or whose `/health` is
-  // silent, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
+  // host, another installation's server). `liveOrigin` also refuses a record whose pid died or whose port
+  // is closed, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
   const token = yield* options.secrets.resolve(first.token)
   const recorded = options.url === undefined ? yield* recordedOrigin(config.home) : Option.none<string>()
 

@@ -1,7 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
+import { bufferedOutput, Output } from '@notrecode/cli-plugin'
 import { Host } from '@notrecode/host'
-import { Deferred, Effect, Fiber, FileSystem, Logger, Option, Path, Ref, Schema, type Scope } from 'effect'
+import { makeNodeHttpServer } from '@notrecode/transport'
+import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Option, Path, Ref, Schema, type Scope } from 'effect'
+import { HttpServer, HttpServerResponse } from 'effect/http'
+import { thinServerTarget } from '../src/remote.ts'
 import { ServedAddress, served } from '../src/served.ts'
 
 /**
@@ -13,7 +18,7 @@ import { ServedAddress, served } from '../src/served.ts'
  */
 
 /** A case over real files and the real host, with the layers a `notre` command runs on. */
-const live = (name: string, test: () => Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope>, timeout: number) =>
+const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 const scratch = Effect.gen(function* () {
@@ -169,6 +174,118 @@ describe('the address file a `notre serve` records', () => {
             'the record on the path is still the successor\u2019s when the old server is done stopping',
           )
         }).pipe(Effect.provideService(FileSystem.FileSystem, watchedRecord(shared)))
+      }),
+    10_000,
+  )
+})
+
+/** A listener nobody reads from: the kernel accepts, as it does for a server whose main thread is held. */
+const silentServer = Effect.gen(function* () {
+  const { address } = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
+  if (address._tag !== 'InetAddressV4') return yield* Effect.die(new Error(`expected an IPv4 bound address, got ${address._tag}`))
+
+  return `http://127.0.0.1:${String(address.port)}`
+})
+
+/** A home whose commands wait `busyWaitMs` for a busy server, with the environment and the output one of them runs on. */
+const impatientHome = Effect.fn(function* (busyWaitMs: number) {
+  const { fs, path, home } = yield* scratch
+  const project = path.join(home, '..', 'project')
+  yield* fs.makeDirectory(project, { recursive: true })
+  yield* fs.makeDirectory(path.join(home, 'secrets'), { recursive: true })
+  yield* fs.writeFileString(path.join(home, 'secrets', 'SERVER_OWNER'), 'owner-token\n', { mode: 0o600 })
+  const tokens = [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }]
+  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { busyWaitMs, tokens } }))
+  const env = { HOME: home, NOTRECODE_HOME: home, NOTRECODE_PROJECT: project }
+
+  return { home, environment: ConfigProvider.layer(ConfigProvider.fromEnv({ env })) }
+})
+
+describe('how long a command waits for a busy `notre serve`', () => {
+  live(
+    'it says on stderr that it waits, then stops with the next step instead of doing the work itself',
+    () =>
+      Effect.gen(function* () {
+        const { home, environment } = yield* impatientHome(1_000)
+        const output = yield* bufferedOutput
+        const url = yield* silentServer
+        yield* served.record({ home, url })
+        // The read every command that would otherwise boot its own program makes.
+        const stopped = yield* thinServerTarget({}).pipe(Effect.provide(Layer.merge(environment, output.layer)), Effect.flip)
+        assert.strictEqual(stopped.code, 'timeout')
+        assert.include(stopped.message, url)
+        assert.include(stopped.hint, 'Try again, or run `notre serve --restart`')
+        assert.strictEqual(yield* output.stdout, '', 'a `--json` reader sees nothing of the wait')
+        assert.lengthOf((yield* output.stderr).trim().split('\n'), 1)
+        assert.include(yield* output.stderr, `${url} is busy`)
+      }),
+    // One second for the first `/health`, one for the connection at most, then the limit.
+    10_000,
+  )
+
+  live(
+    'it goes on as soon as the server answers',
+    () =>
+      Effect.gen(function* () {
+        const { home, environment } = yield* impatientHome(8_000)
+        const output = yield* bufferedOutput
+        const free = yield* Deferred.make<void>()
+        const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+        yield* server.serve(Effect.as(Deferred.await(free), HttpServerResponse.empty({ status: 200 })))
+        const url = HttpServer.formatAddress(server.address)
+        yield* served.record({ home, url })
+        // The server frees up once the command has said that it waits.
+        const said = Layer.effect(
+          Output,
+          Effect.map(Output, out => ({ ...out, status: (text?: string) => Effect.andThen(out.status(text), Deferred.succeed(free, undefined)) })),
+        ).pipe(Layer.provide(output.layer))
+        assert.deepStrictEqual(yield* served.liveOrigin(home).pipe(Effect.provide(Layer.merge(environment, said))), Option.some(url))
+        assert.include(yield* output.stderr, 'is busy')
+      }),
+    // The line comes at half the limit, four seconds in.
+    15_000,
+  )
+})
+
+describe('whether the recorded `notre serve` is alive', () => {
+  live(
+    'a server that accepts the connection but does not answer in time is alive, and not yet serving',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* scratch
+        const url = yield* silentServer
+        yield* served.record({ home, url })
+        const found = yield* served.liveServer(home)
+        assert.isTrue(Option.isSome(found), 'a busy server is still this home’s server')
+        assert.isFalse(Option.getOrThrow(found).answered)
+        assert.isTrue(Option.isNone(yield* served.servingServer(home)), 'a restart keeps waiting until the next server answers')
+      }),
+    // Two reads, each waiting out the one second `/health` gets.
+    10_000,
+  )
+
+  live(
+    'a closed port is no server, even while the recorded pid lives',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* scratch
+        const url = yield* Effect.scoped(silentServer)
+        yield* served.record({ home, url })
+        assert.isTrue(Option.isNone(yield* served.liveServer(home)))
+      }),
+    10_000,
+  )
+
+  live(
+    'a dead pid is no server, even when something listens on its port',
+    () =>
+      Effect.gen(function* () {
+        const { fs, home, recordFile } = yield* scratch
+        yield* served.record({ home, url: yield* silentServer })
+        const mine = decode(yield* fs.readFileString(recordFile))
+        // Above the highest pid Linux and macOS hand out, so no process has it.
+        yield* fs.writeFileString(recordFile, JSON.stringify({ ...mine, pid: 2_147_483_646 }))
+        assert.isTrue(Option.isNone(yield* served.liveServer(home)))
       }),
     10_000,
   )

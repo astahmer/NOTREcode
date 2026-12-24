@@ -13,7 +13,7 @@ import { setupLink } from '../setup-link.ts'
  * With none running it starts `notre serve` and announces the setup link instead of the plain login link.
  */
 export const setupWeb = Effect.fn('setup web open')(function* (options: { readonly port: number | undefined }) {
-  const live = yield* Effect.option(served.requireOrigin)
+  const live = yield* served.liveHere
   if (Option.isNone(live))
     return yield* Effect.flatMap(
       Effect.promise(() => import('./serve.ts')),

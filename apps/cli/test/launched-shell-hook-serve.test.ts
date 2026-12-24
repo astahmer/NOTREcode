@@ -5,7 +5,7 @@ import { McpGatewayServers } from '@notrecode/agent-runtimes'
 import { guardOnServe, shellHookCommand } from '@notrecode/agent-runtimes/cli/shell-hook'
 import { httpMount } from '@notrecode/agent-runtimes/http-mount'
 import { runShellHook } from '@notrecode/agent-runtimes/shell-hook'
-import { LiveServe, Output } from '@notrecode/cli-plugin'
+import { bufferedOutput, Caller, type CallerShape, Confirm, failure, LiveServe, Output, Server } from '@notrecode/cli-plugin'
 import { Host } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -15,7 +15,7 @@ import { processesPlugin } from '@notrecode/processes'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { shellGuard } from '@notrecode/tools-core/contracts'
 import { layerStaticTokens, makeNodeHttpServer, makeTransportApp } from '@notrecode/transport'
-import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Redacted, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Redacted, Ref, Schema, Stdio, Stream } from 'effect'
 import { FetchHttpClient, HttpEffect, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -72,6 +72,16 @@ const ClaudeBash = Schema.fromJsonString(
 
 const Deny = Schema.fromJsonString(Schema.Struct({ hookSpecificOutput: Schema.Struct({ permissionDecisionReason: Schema.String }) }))
 
+const uncalled = Effect.die(new Error('a busy serve leaves no kernel to call'))
+const noKernel: CallerShape = {
+  remote: false,
+  invoke: () => uncalled,
+  invokeTyped: () => uncalled,
+  invokeEncoded: () => uncalled,
+  stream: () => Stream.fromEffect(uncalled),
+  streamEncoded: () => Stream.fromEffect(uncalled),
+}
+
 describe("a launched session's Bash hook while a notre serve runs", () => {
   it.live('boots nothing of its own while a serve answers, and one only when none does', () =>
     Effect.gen(function* () {
@@ -89,9 +99,41 @@ describe("a launched session's Bash hook while a notre serve runs", () => {
 
       const served = yield* prepared(Option.some(connection))
       assert.strictEqual(served.boot, 'none')
-      assert.strictEqual(served.value, connection)
+      assert.deepStrictEqual(served.value, { _tag: 'Serve', connection })
       const alone = yield* prepared(Option.none())
       assert.notStrictEqual(alone.boot, 'none')
+    }),
+  )
+
+  it.live('denies the command when the serve stays busy: a hook that fails without an answer lets it run', () =>
+    Effect.gen(function* () {
+      const { prepare, run } = shellHookCommand
+      if (prepare === undefined) return assert.fail('the hook decides where it runs in prepare')
+      const output = yield* bufferedOutput
+      const input = { args: {}, flags: {}, usage: 'notre agent-runtimes shell-hook' }
+      const busy = failure('`notre serve` did not answer for 2m', 'Try again.', 'timeout')
+      const stdin = Schema.encodeSync(ClaudeBash)({
+        session_id: 's',
+        hook_event_name: 'PreToolUse',
+        tool_name: 'Bash',
+        tool_use_id: 'busy-1',
+        tool_input: { command: 'jj bookmark set main' },
+      })
+      yield* Effect.gen(function* () {
+        const prepared = yield* prepare(input)
+        assert.strictEqual(prepared.boot, 'none', 'no second program beside a busy serve')
+        yield* run({ ...input, prepared: prepared.value })
+      }).pipe(
+        Effect.provideService(LiveServe, { connection: Effect.fail(busy), held: Effect.succeed(true) }),
+        Effect.provideService(Caller, noKernel),
+        Effect.provideService(Confirm, () => uncalled),
+        Effect.provideService(Server, { invoke: () => uncalled }),
+        Effect.provide(Layer.mergeAll(output.layer, Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(stdin)) }))),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      )
+      const denied = Schema.decodeUnknownSync(Deny)((yield* output.stdout).trim())
+      assert.include(denied.hookSpecificOutput.permissionDecisionReason, 'did not answer for 2m. Try again.')
     }),
   )
 

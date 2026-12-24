@@ -51,12 +51,14 @@ export interface ServeConnection {
 /**
  * This home's running `notre serve`, as a command sees it before anything boots: a command whose work belongs to that
  * server (`notre mcp serve` forwarding to it) asks here and boots nothing of its own when one answers. `None` when no
- * serve recorded an address that still answers, or when its token sits in a store only a booted runtime reaches.
+ * serve recorded an address that still answers, or when its token sits in a store only a booted runtime reaches. A busy
+ * serve is waited for (`server.busyWaitMs`) and fails with code `timeout` when it stays silent: a command passes that on
+ * and never boots beside it.
  */
 export class LiveServe extends Context.Service<
   LiveServe,
   {
-    readonly connection: Effect.Effect<Option.Option<ServeConnection>>
+    readonly connection: Effect.Effect<Option.Option<ServeConnection>, CliFailure>
     /**
      * Whether a live `notre serve` holds this home's lock, answering or not: a serve restarting hands its lock over
      * before the new one answers, and a command that would boot a kernel beside it must wait for it instead.

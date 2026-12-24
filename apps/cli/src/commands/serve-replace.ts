@@ -35,7 +35,7 @@ const nextServer = Effect.fn('serve replace ready')(function* (options: {
   readonly previousPid: number
   readonly nextPid: number | undefined
 }) {
-  const live = yield* served.liveServer(options.home)
+  const live = yield* served.servingServer(options.home)
 
   const next = options.nextPid
   if (Option.isSome(live) && (next === undefined ? live.value.pid !== options.previousPid : live.value.pid === next)) return live.value

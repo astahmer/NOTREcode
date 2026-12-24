@@ -356,6 +356,11 @@ export const InstallationConfigFile = Schema.Struct({
        * in milliseconds. Default 120 000 (2 minutes); raise it on a host whose boot is slow.
        */
       restartReadyMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
+      /**
+       * How long a command waits for a `notre serve` that accepts its connection but does not answer, in milliseconds,
+       * before it stops with an error. Default 120 000 (2 minutes). An operation the server runs has no limit from it.
+       */
+      busyWaitMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
     }),
   ),
   /** `ALIAS → VARIABLE`. The key's `u` flag lets the pattern reach the JSON Schema, so a form keeps the value type. */
@@ -405,6 +410,8 @@ export const NotrecodeConfig = Schema.Struct({
     probationMs: Schema.optionalKey(Schema.Int),
     /** `notre serve --restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
     restartReadyMs: Schema.Int,
+    /** How long a command waits for a busy `notre serve` to answer (`server.busyWaitMs`), 120 000 by default. */
+    busyWaitMs: Schema.Int,
   }),
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
@@ -469,6 +476,7 @@ const serverSettings = (file: InstallationConfigFile['server']): NotrecodeConfig
     expose: file?.expose ?? [defaultExposure],
     joinWindowMs: file?.joinWindowMs ?? 30,
     restartReadyMs: file?.restartReadyMs ?? 2 * 60_000,
+    busyWaitMs: file?.busyWaitMs ?? 2 * 60_000,
   }
   if (file?.maxFrameBytes !== undefined) server.maxFrameBytes = file.maxFrameBytes
   if (file?.maxInFlight !== undefined) server.maxInFlight = file.maxInFlight

@@ -118,6 +118,8 @@ export const runtimeSettings: RuntimeSettingTable = {
   'server.expose': live,
   // Read by `notre serve --restart` on each run, so a longer boot wait applies to the next restart.
   'server.restartReadyMs': live,
+  // Read by each command that meets a busy `notre serve`.
+  'server.busyWaitMs': live,
   dataDir: {
     apply: 'restart',
     restart: {
