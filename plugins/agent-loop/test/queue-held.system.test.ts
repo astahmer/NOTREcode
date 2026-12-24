@@ -207,6 +207,8 @@ describe('web: the queue says why it waits after a failed turn', () => {
             const tonight = new Date(WallClock.currentTimeMillis())
             tonight.setHours(23, 40, 0, 0)
             refill.at = tonight.getTime()
+            // The page's language, not the one of the machine that runs the test: a French one writes 23:40.
+            const clock = tonight.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
             yield* Effect.promise(() => page.reload())
             yield* seeText(page, '#run-wait', 'It runs on its own at that reset.')
             yield* seeGone(page, '#run-failure')
@@ -215,18 +217,13 @@ describe('web: the queue says why it waits after a failed turn', () => {
             yield* seeText(page, '[data-part="queue-hold"]', viewport.touch === true ? 'until' : 'usage limit')
             assert.isFalse(yield* holdCut(page), 'the time and the reason both read, on a phone too')
             // No account has room before the refill: the row says that Send now waits as well, and until when.
-            yield* seeText(
-              page,
-              '[data-part="queue-send-waits"]',
-              `Send now also waits until ${tonight.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-            )
+            yield* seeText(page, '[data-part="queue-send-waits"]', `Send now also waits until ${clock}`)
             const note = yield* Effect.promise(() => page.locator('[data-part="queue-send-waits"]').boundingBox())
             assert.isNotNull(note, 'the note is on the row')
             assert.isAtMost(note.height, 32, 'the note reads on one line')
             if (viewport.touch === true) yield* thumbReaches(page)
             // Nothing works while the limit refills: the countdown card holds the only Stop.
             yield* seeGone(page, '[data-part="working-items"]')
-            const clock = tonight.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
             if (tonight.getTime() - WallClock.currentTimeMillis() >= 60 * 60 * 1000) yield* seeText(page, '#run-wait-line', clock)
             yield* paths.shoot(page, `queue-held/${viewport.name}-02-refill.png`)
 
