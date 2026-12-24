@@ -111,6 +111,12 @@ export const migrations: ReadonlyArray<Migration> = [
       `CREATE INDEX trigger_fires_retry ON trigger_fires (trigger_id, dedup_key) WHERE dedup_key IS NOT NULL AND outcome IN ('failed', 'skipped')`,
     ),
   },
+  {
+    // A server start looks for the fires a stop interrupted; without this it read every fire ever kept to find none or a few.
+    // migration-guard-allow: it reads the fires table once, as each server start did before it, and holds only the fires going on
+    id: '007-trigger-fires-going',
+    run: statements(`CREATE INDEX trigger_fires_going ON trigger_fires (id) WHERE outcome = 'firing'`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
