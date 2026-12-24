@@ -67,6 +67,52 @@ describe('detached gates', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live("a follower notes when the gate starts and ends its repair of generated files, once each, and not an earlier gate's", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const root = yield* scratch
+      const folder = path.join(root, 'gates')
+      const base = LaneGate.attachBase(folder, '1797887482-777-1-5')
+      const bash = (script: string) => spawner.string(ChildProcess.make('bash', ['-c', script], { stdin: 'ignore' }))
+      const lines = Effect.map(bash(`cat ${base}.out`), text => text.split('\n').filter(line => line !== ''))
+      const until = (word: string) => bash(`n=0; until grep -q '${word}' ${base}.out || [ $n -ge 200 ]; do sleep 0.05; n=$((n+1)); done`)
+      yield* fs.makeDirectory(folder)
+      // Left by the gate before this one, whose repair is none of this gate's.
+      yield* bash(`cd '${folder}'; printf '900\\ttriaged\\n' >phases.tsv; : >derived-regen.log; touch -t 202001010000 derived-regen.log`)
+      // It prints on after each note, so a line of its own that overwrote the follower's would show.
+      const command = `bash -c 'cd "${folder}"; for step in one two three; do while [ ! -f "${root}/$step" ]; do sleep 0.02; done; echo $step; done'`
+      yield* bash(LaneGate.launch(base, command))
+      const follow = Effect.scoped(
+        Effect.flatMap(
+          spawner.spawn(ChildProcess.make('bash', ['-c', LaneGate.watch(base)], { stdin: 'ignore', stdout: 'ignore' })),
+          handle => handle.exitCode,
+        ),
+      )
+      const first = yield* Effect.forkChild(follow, { startImmediately: true })
+      yield* fs.writeFileString(path.join(root, 'one'), '')
+      yield* until('one')
+      yield* bash(`cd '${folder}'; rm derived-regen.log; printf '1000\\ttriaged\\n' >phases.tsv; : >derived-regen.log`)
+      yield* until('started')
+      yield* fs.writeFileString(path.join(root, 'two'), '')
+      yield* until('two')
+      yield* Fiber.interrupt(first)
+      const second = yield* Effect.forkChild(follow, { startImmediately: true })
+      yield* bash(`printf '1034\\tgates-end\\n' >>'${folder}/phases.tsv'`)
+      yield* until('ended')
+      yield* fs.writeFileString(path.join(root, 'three'), '')
+      yield* Fiber.join(second)
+      assert.deepStrictEqual(yield* lines, [
+        'one',
+        'DERIVED_REPAIR started 1000 (generated files)',
+        'two',
+        'DERIVED_REPAIR ended 1000 1034 (generated files, 34s)',
+        'three',
+      ])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('the in-process gates keep the contract', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

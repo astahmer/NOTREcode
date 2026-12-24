@@ -18,6 +18,7 @@ const FleetBudgets = Schema.Struct({
   maxSelected: budgetPart('Seconds one gate may run before the lander lands what it has (LANDQ_MAX_SELECTED, `gate_seconds` in landq.conf, default 600).'),
   grace: budgetPart('Seconds the lander gets to land what it has after a gate overran its deadline (LANDQ_GRACE, default 60).'),
   verdictGrace: budgetPart('Seconds more, after the grace, a gate whose steps have all ended gets to print its verdict (LANDQ_VERDICT_GRACE, default 180).'),
+  repairLimit: budgetPart('Seconds a gate may repair generated files before its budget ends it (LANDQ_REPAIR_LIMIT, default 600).'),
   poll: budgetPart('Seconds between two checks of a running gate (default 30).'),
   batch: budgetPart('Most lines one batch carries (LANDQ_BATCH; default every queued line).'),
   batchSeconds: budgetPart('Predicted seconds one batch’s lines may take together (LANDQ_BATCH_SECONDS, default 900).'),
@@ -188,6 +189,7 @@ export interface QueueConfig {
     readonly heavySelected: number
     readonly grace: number
     readonly verdictGrace: number
+    readonly repairLimit: number
     readonly poll: number
     readonly batch: number
     /** Predicted seconds one batch's lines may take together (`LANDQ_BATCH_SECONDS`, 900); lines over it go alone. */
@@ -325,6 +327,7 @@ export const configEnvironmentNames = [
   'LANDQ_REGATE_AFFINITY',
   'LANDQ_REPO',
   'LANDQ_REQUIRE_PUSH',
+  'LANDQ_REPAIR_LIMIT',
   'LANDQ_RETAKE_MAIN',
   'LANDQ_SELF_UPDATE',
   'LANDQ_SELF_UPDATE_EVERY',
@@ -631,6 +634,7 @@ export class QueueConfigRules {
         heavySelected: budget('heavySelected', 'LANDQ_HEAVY_SELECTED', 1000),
         grace: budget('grace', 'LANDQ_GRACE', 60),
         verdictGrace: budget('verdictGrace', 'LANDQ_VERDICT_GRACE', 180),
+        repairLimit: budget('repairLimit', 'LANDQ_REPAIR_LIMIT', 600),
         poll: budget('poll', 'LANDQ_POLL', 30),
         // Every queued line by default (owner, 2026-12-20): the gate-time budget cuts a batch, and a red one bisects.
         batch: Option.getOrElse(budgetValue('batch'), () =>

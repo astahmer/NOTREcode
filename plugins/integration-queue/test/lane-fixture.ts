@@ -17,7 +17,7 @@ import type { LaneCandidates } from '../src/lane-candidates.ts'
  * while the lane waits (`IdleTime`), so the limits are the size production uses.
  */
 export const consumer = '4242'
-export const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 180, tickMillis: 30_000 }
+export const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 180, repairSeconds: 600, tickMillis: 30_000 }
 
 /**
  * The origin, the lander's clone and the consumer's own repository as an earlier landing left it (`fleet-push.test.ts` has
@@ -49,6 +49,7 @@ export const fixture = Effect.gen(function* () {
   const lander = path.join(root, 'lander')
   const queue = path.join(root, 'q')
   const gates = path.join(root, 'gates')
+  const gateLogs = path.join(root, 'gate-logs')
   yield* fs.makeDirectory(path.join(queue, 'consumer.lock'), { recursive: true })
   yield* fs.makeDirectory(path.join(queue, 'probe'), { recursive: true })
   yield* fs.makeDirectory(gates, { recursive: true })
@@ -56,7 +57,7 @@ export const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(queue, 'probe', 'host-a'), '0|ok\n')
   yield* fs.writeFileString(
     path.join(queue, 'probe', 'host-a.env'),
-    `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\nLANDER_KNOWN_REDS=${path.join(root, 'known-reds.txt')}\n`,
+    `LANDER_CLONE=${lander}\nLANDER_GATES=${gates}\nLANDER_GATE_LOGS=${gateLogs}\nLANDER_GATES_FILE=${path.join(root, 'gates.jsonl')}\nLANDER_KNOWN_REDS=${path.join(root, 'known-reds.txt')}\n`,
   )
   let script: (gate: ProgramGate) => Effect.Effect<number, unknown> = () => Effect.succeed(0)
   let running = 0
@@ -81,6 +82,8 @@ export const fixture = Effect.gen(function* () {
         readonly replaced: string
         readonly localNames: string
       }
+      /** The lander never answers a script that holds this text. */
+      readonly unanswered?: string
       readonly spareFailed?: (why: string) => Effect.Effect<void>
       /** Runs where the lane copies its gate's records to the fleet: after its push, before the row that records it. */
       readonly records?: Effect.Effect<void>
@@ -115,6 +118,7 @@ export const fixture = Effect.gen(function* () {
         run: remote => Effect.sync(() => sent.push(remote) > 0),
         read: remote =>
           Effect.gen(function* () {
+            if (options.unanswered !== undefined && remote.includes(options.unanswered)) return yield* Effect.never
             const handle = yield* spawner.spawn(ChildProcess.make('bash', ['-c', remote], { stdin: 'ignore' }))
             const out = yield* Stream.mkString(Stream.decodeText(handle.stdout))
             yield* handle.exitCode
@@ -172,6 +176,7 @@ export const fixture = Effect.gen(function* () {
     root,
     queue,
     gates,
+    gateLogs,
     git,
     origin,
     lander,

@@ -3,7 +3,8 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { candidateOutcome, type LaneCandidate, type LaneCandidates, StackText } from './lane-candidates.ts'
 import { LanderKnownReds } from './lander-known-reds.ts'
 import { LanderTestLog } from './lander-test-log.ts'
-import { HookRules } from './landing-detach.ts'
+import { GateOutput } from './gate-output.ts'
+import { HookRules, readWithin } from './landing-detach.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
 import type { WithdrawWord } from './contracts.ts'
 import type { HostLedger, LedgerRow } from './landing-ledger.ts'
@@ -65,6 +66,11 @@ interface LaneLimits {
    * and host_retry may still rerun tests in that window, so it is bounded; a lander still silent after it is killed.
    */
   readonly verdictSeconds: number
+  /**
+   * `LANDQ_REPAIR_LIMIT`: seconds a gate may repair generated files, its checks after the repair included. The budget kill
+   * waits for that long, and once the repair is done the gate gets the grace and the verdict wait again.
+   */
+  readonly repairSeconds: number
   /** How often the gate's end is noticed (the shell's `sleep 1`). */
   readonly tickMillis?: number
 }
@@ -327,6 +333,25 @@ for n in system tests; do [ -f "$n.cmd" ] && stopped "$n" || continue; printf '\
     return `${named(uncleared, 'red, not cleared')}${named(unfinished, 'did not finish')}`
   }
 
+  /** Seconds the lander gets to copy a gate's logs, and the lane to hear of it, before the gate is stopped without them. */
+  static readonly keepLogsSeconds = 20
+  static readonly keepLogsAnswerSeconds = 30
+
+  /**
+   * The lander script that copies the files of a gate about to be stopped to a `-host` folder of its gate logs, as
+   * `keep_gate_logs` in land-git.sh does, and prints that folder; nothing when it could not. The gate's own copy starts
+   * only at the first signal of the stop and ends at the second, and the next gate empties the folder (2026-12-24, seq
+   * 3723: no log left). The copy runs in its own process group, killed when it takes too long.
+   */
+  static keepLogs(input: { readonly gates: string; readonly gateLogs: string; readonly branches: ReadonlyArray<string>; readonly seconds?: number }) {
+    const quote = LaneGate.quote
+    const looks = (input.seconds ?? LaneGate.keepLogsSeconds) * 10
+    const line = (input.branches[0] ?? 'gate').replaceAll('/', '-')
+    const members = input.branches.map(quote).join(' ')
+
+    return `set -m; G=${quote(input.gates)}; L=${quote(input.gateLogs)}; [ -n "$L" ] && [ -d "$G" ] || exit 1; a=$L/$(date +%Y%m%d-%H%M%S)-${quote(line)}-host; ( mkdir -p "$a/shards"; cp -p "$G"/*.* "$a/"; cp -p "$G"/shards/* "$a/shards/"; printf '%s\\n' ${members} >"$a/members" ) >/dev/null 2>&1 </dev/null & c=$!; n=0; while kill -0 "$c" 2>/dev/null && [ $n -lt ${String(looks)} ]; do sleep 0.1; n=$((n+1)); done; kill -KILL -- "-$c" 2>/dev/null && exit 1; [ -f "$a/members" ] && ls "$a" | grep -qvxE 'members|shards' && echo "$a"`
+  }
+
   /** The budget kill's reason: the step it ran out of time at, that every step had ended with no verdict, or that the steps were unreadable. */
   static over(input: { readonly budget: number; readonly running: string; readonly verdictSeconds: number }) {
     const steps = input.running.replace(/,\s*$/u, '')
@@ -348,8 +373,7 @@ for n in system tests; do [ -f "$n.cmd" ] && stopped "$n" || continue; printf '\
    * the last 120 verdicts were host failures of that kind).
    */
   static finishedGates(output: string) {
-    return output.split('\n').filter(line => line.startsWith('BATCH_FAILED') || /^GATE_(?:RECORD|DONE) /u.test(line) || /^UNSTACKED \S+ red /u.test(line))
-      .length
+    return output.split('\n').filter(line => GateOutput.finishesGate(line)).length
   }
 
   /**
@@ -370,19 +394,21 @@ for n in system tests; do [ -f "$n.cmd" ] && stopped "$n" || continue; printf '\
    * runs `nohup`, so a pid written at the fork could name a gate that `owned` does not know yet. The follower then read a
    * starting gate as gone (`ssh 254`, requeued), and a stop did nothing and left it running (2026-12-23).
    *
+   * The output is appended to, because the follower adds lines of its own (`GateOutput.repairLook`).
+   *
    * A gate that dies before that, or has not started after `looks` looks 50 ms apart, is killed with its group and the
    * launch exits `neverStarted`, so nothing starts later unowned.
    */
   static launch(base: string, command: string, looks = 400) {
-    return `set -m; b=${base}; mkdir -p "$(dirname "$b")" && rm -f "$b.rc" "$b.rc.tmp" "$b.pid" "$b.withdrawn" && { nohup bash -c 'echo $$ >"$1.pid"; bash -c "$2" & c=$!; trap "kill $c 2>/dev/null" TERM; wait $c; echo $? >"$1.rc.tmp"; mv "$1.rc.tmp" "$1.rc"' landq-gate "$b" ${LaneGate.quote(command)} >"$b.out" 2>&1 </dev/null & g=$! n=0; while [ ! -s "$b.pid" ] && kill -0 "$g" 2>/dev/null && [ $n -lt ${String(looks)} ]; do sleep 0.05; n=$((n+1)); done; [ -s "$b.pid" ] || { kill -KILL -- "-$g" 2>/dev/null; rm -f "$b.pid"; false; }; } || exit ${String(LaneGate.neverStarted)}`
+    return `set -m; b=${base}; mkdir -p "$(dirname "$b")" && rm -f "$b.rc" "$b.rc.tmp" "$b.pid" "$b.withdrawn" && { [ ! -f "$b.out" ] || rm "$b.out"; } && { nohup bash -c 'echo $$ >"$1.pid"; bash -c "$2" & c=$!; trap "kill $c 2>/dev/null" TERM; wait $c; echo $? >"$1.rc.tmp"; mv "$1.rc.tmp" "$1.rc"' landq-gate "$b" ${LaneGate.quote(command)} >>"$b.out" 2>&1 </dev/null & g=$! n=0; while [ ! -s "$b.pid" ] && kill -0 "$g" 2>/dev/null && [ $n -lt ${String(looks)} ]; do sleep 0.05; n=$((n+1)); done; [ -s "$b.pid" ] || { kill -KILL -- "-$g" 2>/dev/null; rm -f "$b.pid"; false; }; } || exit ${String(LaneGate.neverStarted)}`
   }
 
   /**
    * Follows a detached gate's output until it ends and exits with the gate's code; 254 when the lander says the gate is
-   * gone (no pid file, or its process died without an exit code).
+   * gone (no pid file, or its process died without an exit code). It also notes the repair of generated files in that output.
    */
   static watch(base: string) {
-    return `${LaneGate.owned(base)}; [ -n "$p" ] || [ -f "$b.rc" ] || exit 254; tail -n +1 -f "$b.out" 2>/dev/null & t=$!; while [ ! -f "$b.rc" ] && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do sleep 0.5; done; kill $t 2>/dev/null; wait $t 2>/dev/null; [ -f "$b.rc" ] && exit "$(cat "$b.rc")"; exit ${String(LaneGate.gone)}`
+    return `${LaneGate.owned(base)}; [ -n "$p" ] || [ -f "$b.rc" ] || exit 254; ${GateOutput.repairLook}; tail -n +1 -f "$b.out" 2>/dev/null & t=$!; while [ ! -f "$b.rc" ] && [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do repair_look; sleep 0.5; done; repair_look; kill $t 2>/dev/null; wait $t 2>/dev/null; [ -f "$b.rc" ] && exit "$(cat "$b.rc")"; exit ${String(LaneGate.gone)}`
   }
 
   /** The detached gate's whole output, once it ended: what the follow streamed may miss the last lines. */
@@ -596,6 +622,18 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
   const stack = input.stack === undefined || input.stack.lines === 0 ? undefined : input.stack
   const closeCandidate = (pushed: ReadonlyArray<string>) => (stack === undefined ? Effect.void : stack.candidates.close(input.lane, pushed))
 
+  /** The logs of a gate about to be stopped, copied on the lander; the stop goes on whatever comes of it. */
+  const keepLogs = Effect.fn('landing lane keep logs')(function* (gates: string, branches: ReadonlyArray<string>) {
+    const script = inBash(LaneGate.keepLogs({ gates, gateLogs: yield* henv('LANDER_GATE_LOGS'), branches }))
+    const kept = yield* readWithin({ seconds: LaneGate.keepLogsAnswerSeconds, effect: input.read(script) })
+    const folder = Option.getOrElse(kept, () => '')
+    yield* appendLog(
+      folder === ''
+        ? `WARNING lane ${String(input.lane)}: the logs of the gate stopped on ${host.name} were not copied${Option.isNone(kept) ? ` within ${String(LaneGate.keepLogsAnswerSeconds)} s` : ''}`
+        : `=== lane ${String(input.lane)}: the logs of the gate stopped on ${host.name} are in ${folder}`,
+    )
+  })
+
   const attachBase = (token: string) => Effect.map(henv('LANDER_GATES'), gates => LaneGate.attachBase(gates, token))
 
   /** The lines of a batch withdrawn so far; a ledger that cannot be read names none, and the next look asks again. */
@@ -777,7 +815,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
       if (launched !== 0) {
         const after = LaneGate.afterLaunch(yield* probe(token))
         if (after === 'stop-at-next-contact') yield* stopLater(base)
-        if (after !== 'follow') return { code: launched, over: '', reds: '', dropped: false }
+        if (after !== 'follow') return { code: launched, over: '', reds: '', dropped: false, unwanted: false }
         yield* appendLog(`=== lane ${String(input.lane)}: launch on ${host.name} exited ${String(launched)} after gate ${token} started; following it`)
       }
     }
@@ -810,6 +848,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
         let finished = 0
         let deadlineAt = 0
         let told = ''
+        // The repair of generated files the gate is in, by its start on the lander, and since when this lane sees it.
+        let repair = { started: 0, since: 0 }
+        let repaired = 0
         // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- a poll: each tick reads the gate's state after the previous one
         while (true) {
           yield* Effect.interruptible(Effect.sleep(Duration.millis(limits.tickMillis ?? 1000)))
@@ -819,7 +860,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             const full = `${out}.full`
             if (ended.value !== 255 && (yield* detached.collect(base, full)) === 0) yield* fs.rename(full, out).pipe(Effect.ignore)
             yield* fs.remove(full, { force: true }).pipe(Effect.ignore)
-            return { code: ended.value, over: '', reds: '', dropped: false }
+            return { code: ended.value, over: '', reds: '', dropped: false, unwanted: false }
           }
           // Refused, split or withdrawn: what this gate would prove can never be pushed, so it ends now, not at its verdict.
           // A lease that was taken over ended the other lane's gate for this consumer only: the new owner follows both.
@@ -829,22 +870,48 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             if (Option.isSome(StackText.base(output))) {
               if (!(yield* detached.stopAndClear([base]))) yield* stopLater(base)
               yield* Fiber.interrupt(follower)
-              return { code: 143, over: '', reds: '', dropped: true }
+              return { code: 143, over: '', reds: '', dropped: true, unwanted: false }
             }
           }
           const now = yield* seconds
           if (now - polled < limits.pollSeconds) continue
           polled = now
+          const withdrawn = yield* withdrawnOf(lines)
+          // Every line of it is on hold, so nothing it proves may be pushed: it ends now and the lane is free. A `LANDED`
+          // line means its push may have begun: then it goes on to its end. Only its own processes are stopped: one that
+          // still waits for the lander's lock does not hold it.
+          if (
+            withdrawn.filter(({ word }) => word === 'hold').length === lines.length &&
+            Array.isReadonlyArrayEmpty(LandedOutput.shas(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))) &&
+            (yield* input.pusher.owns())
+          ) {
+            yield* keepLogs(
+              gates,
+              lines.map(line => line.branch),
+            )
+            // It ended while its logs were copied: its verdict is there, and is read as any other.
+            if (Option.isSome(yield* Ref.get(done))) continue
+            if (!(yield* detached.stopAndClear([base]))) yield* stopLater(base)
+            yield* Fiber.interrupt(follower)
+            return { code: 143, over: '', reds: '', dropped: false, unwanted: true }
+          }
           // Only a batch gates again; a lander that did not take the names is told at the next look.
-          const withdrawn = lines.length > 1 ? yield* withdrawnOf(lines) : []
-          const names = withdrawn.map(({ word, branch }) => `${word} ${branch}`).join('\n')
+          const names = (lines.length > 1 ? withdrawn : []).map(({ word, branch }) => `${word} ${branch}`).join('\n')
           if (names !== told && (yield* input.run(inBash(LaneGate.withdraw(base, withdrawn))))) told = names
           // A gate that finished after the deadline (a batch split by an untriaged red) starts its halves on a fresh budget.
-          const count = LaneGate.finishedGates(yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => '')))
+          const output = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
+          const count = LaneGate.finishedGates(output)
           if (count > finished) {
             finished = count
             gateStarted = now
             deadlineAt = 0
+          }
+          const fix = GateOutput.repair(output)
+          const repairing = Option.isSome(fix) && Option.isNone(fix.value.ended)
+          if (repairing && fix.value.started !== repair.started) repair = { started: fix.value.started, since: now }
+          if (Option.isSome(fix) && !repairing && fix.value.started !== repaired) {
+            repaired = fix.value.started
+            if (deadlineAt !== 0) deadlineAt = Math.max(deadlineAt, now + limits.graceSeconds)
           }
           if (now - gateStarted <= budget || Option.isSome(yield* Ref.get(done))) continue
           if (deadlineAt === 0) {
@@ -853,16 +920,22 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             continue
           }
           if (now < deadlineAt && Option.isNone(yield* Ref.get(done))) continue
-          const running = yield* input.read(LaneGate.runningSteps(gates))
+          // Its checks after the repair write step files again: while it repairs, the repair is the step.
+          if (repairing && now - repair.since < limits.repairSeconds) continue
+          const running = repairing ? `repair of generated files ${String(now - repair.since)}s` : yield* input.read(LaneGate.runningSteps(gates))
           if (running === LaneGate.stepsEnded && now < deadlineAt + limits.verdictSeconds && Option.isNone(yield* Ref.get(done))) continue
           const over = LaneGate.over({ budget, running, verdictSeconds: limits.verdictSeconds })
           const reds = LaneGate.redsOf(
             yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS'), tree: yield* henv('LANDER_WT') })),
           )
+          yield* keepLogs(
+            gates,
+            lines.map(line => line.branch),
+          )
           yield* input.run(inBash(LaneGate.stopHolder))
           if (!(yield* detached.stop(base))) yield* stopLater(base)
           yield* Fiber.interrupt(follower)
-          return { code: 143, over, reds, dropped: false }
+          return { code: 143, over, reds, dropped: false, unwanted: false }
         }
       }),
     )
@@ -1003,6 +1076,13 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
             yield* appendLog(`=== re-attached gate ${token} on ${host.name}: its lines were already recorded; nothing recorded again`)
             break
           }
+        }
+        // No failure of the host or the line: the ledger ends each of them as cancelled, whatever is appended here.
+        if (ran.unwanted) {
+          yield* closeCandidate([])
+          yield* appendLog(`=== lane ${String(input.lane)}: gate ${token} stopped on ${host.name}: every line of it was withdrawn`)
+          yield* each(lines, line => ledger.append(line.seq, line.branch, 'queued', 'its gate was stopped'))
+          break
         }
         // Without what it stood on this gate proves nothing, and one that ran out of time on top of the other lane's lines
         // is not blamed on its own: gated again on main.

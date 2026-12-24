@@ -218,6 +218,122 @@ describe('fleet lane decisions', () => {
     ),
   )
 
+  describe('a gate that repairs generated files past its budget', () => {
+    const at = limits.budget - 60
+    const say = (gate: ProgramGate, text: string) => gate.print(`DERIVED_REPAIR ${text}`)
+
+    // 2026-12-24, seq 3723: every step had ended, the repair writes no step file, and the gate was stopped 158 s into its checks.
+    it.live('is left to finish it, and its verdict is pushed', () =>
+      live(
+        Effect.gen(function* () {
+          const t = yield* fixture
+          yield* t.repositories
+          yield* t.gate(gate =>
+            Effect.gen(function* () {
+              yield* t.step('typecheck', 0)
+              yield* t.step('tests', 0)
+              yield* gate.wait(at)
+              yield* say(gate, 'started 1000 (generated files)')
+              // Its checks after the repair start a step again.
+              yield* gate.wait(200)
+              yield* t.step('lint')
+              yield* gate.wait(300)
+              yield* t.step('lint', 0)
+              yield* say(gate, 'ended 1000 1500 (generated files, 500s)')
+              yield* gate.wait(limits.graceSeconds + 60)
+
+              return yield* scripts.green(t)(gate)
+            }),
+          )
+          yield* (yield* t.lane()).land('selected', [{ seq: 23, branch: 'l-r' }])
+          assert.deepStrictEqual(yield* t.events(23), [`pushed (git batch of 1) ${yield* t.main} gate 1m`])
+        }),
+      ),
+    )
+
+    it.live('is stopped once the repair is over its own limit, and the reason names the repair', () =>
+      live(
+        Effect.gen(function* () {
+          const { lane, gate, step, events, running } = yield* fixture
+          yield* gate(gate =>
+            Effect.gen(function* () {
+              yield* step('tests', 0)
+              yield* gate.wait(at)
+              yield* say(gate, 'started 1000 (generated files)')
+
+              return yield* forever(gate)
+            }),
+          )
+          const took = yield* elapsed((yield* lane()).land('selected', [{ seq: 24, branch: 'l-s' }]))
+          const [failed = ''] = yield* events(24)
+          assert.match(failed, /^host-failed gate over its 600 s budget, ran out of time at step repair of generated files 6\d\ds, after landing what it had$/u)
+          assert.strictEqual(yield* running, 0)
+          assert.isAtLeast(took, at + limits.repairSeconds)
+          assert.isBelow(took, at + limits.repairSeconds + 3 * limits.pollSeconds)
+        }),
+      ),
+    )
+  })
+
+  describe('the logs of a gate stopped over its budget', () => {
+    it.live('are copied before the stop: the next gate empties its folder', () =>
+      live(
+        Effect.gen(function* () {
+          const { fs, path, root, gates, gateLogs, lane, gate, step } = yield* fixture
+          yield* gate(gate =>
+            Effect.gen(function* () {
+              yield* step('tests', 1, redLog)
+              yield* fs.makeDirectory(path.join(gates, 'shards'))
+              yield* fs.writeFileString(path.join(gates, 'shards', 'one.log'), 'shard\n')
+
+              return yield* forever(gate)
+            }).pipe(Effect.onInterrupt(() => Effect.ignore(fs.remove(gates, { recursive: true })))),
+          )
+          yield* (yield* lane()).land('selected', [
+            { seq: 25, branch: 'fix/l-t' },
+            { seq: 26, branch: 'l-u' },
+          ])
+          assert.isFalse(yield* fs.exists(gates), 'the gate was stopped')
+          const [name = ''] = yield* fs.readDirectory(gateLogs)
+          assert.match(name, /^\d{8}-\d{6}-fix-l-t-host$/u)
+          const kept = (file: string) => fs.readFileString(path.join(gateLogs, name, file))
+          assert.strictEqual(yield* kept('tests.log'), redLog)
+          assert.strictEqual(yield* kept('shards/one.log'), 'shard\n')
+          assert.strictEqual(yield* kept('members'), 'fix/l-t\nl-u\n')
+          assert.include(
+            yield* fs.readFileString(path.join(root, 'land-queue.log')),
+            `=== lane 1: the logs of the gate stopped on host-a are in ${path.join(gateLogs, name)}\n`,
+          )
+        }),
+      ),
+    )
+
+    for (const { name, block, options, said } of [
+      { name: 'cannot be copied', block: true, options: {}, said: 'were not copied' },
+      {
+        name: 'are not copied in time',
+        block: false,
+        options: { unanswered: '-host' },
+        said: `were not copied within ${String(LaneGate.keepLogsAnswerSeconds)} s`,
+      },
+    ])
+      it.live(`do not hold the stop when they ${name}`, () =>
+        live(
+          Effect.gen(function* () {
+            const { fs, path, root, gateLogs, lane, gate, step, events, running, sent } = yield* fixture
+            if (block) yield* fs.writeFileString(gateLogs, 'a file where the folder belongs\n')
+            yield* gate(gate => Effect.andThen(step('tests'), forever(gate)))
+            const took = yield* elapsed((yield* lane(options)).land('selected', [{ seq: 27, branch: 'l-v' }]))
+            assert.include(yield* fs.readFileString(path.join(root, 'land-queue.log')), `WARNING lane 1: the logs of the gate stopped on host-a ${said}\n`)
+            assert.strictEqual(yield* running, 0, 'the gate still runs')
+            assert.isTrue(sent.some(remote => remote.includes('/tmp/land-git.lock/pid')))
+            assert.match((yield* events(27))[0] ?? '', /ran out of time at step tests/u)
+            assert.isBelow(took, limits.budget + limits.graceSeconds + 3 * limits.pollSeconds + LaneGate.keepLogsAnswerSeconds)
+          }),
+        ),
+      )
+  })
+
   it.live('a batch that fails after its deadline splits: its bisection gates get a fresh budget instead of the kill', () =>
     live(
       Effect.gen(function* () {
@@ -279,6 +395,8 @@ describe('fleet lane decisions', () => {
       '@@landq-reds step system',
       ...redLog.split('\n').filter(line => /^ FAIL |Failed Tests| Test Files /u.test(line)),
     ].join('\n')
+  /** The answer of that script: the copy of the gate's logs is asked after it. */
+  const redsAnswered = (answers: ReadonlyArray<string>) => answers.findLast(answer => answer.startsWith('@@landq-reds main'))
   const knownReds = (rows: ReadonlyArray<string>) => `${['main abc 2026-12-18 05:00:00', ...rows].join('\n')}\n`
   const refusedFor = (red: string, against: string) =>
     `red before its 600 s budget ran out: system ${red} (${red.includes('a.system') ? '+1 more, ' : ''}gate-logs/system.log on host-a; ${against})`
@@ -290,7 +408,7 @@ describe('fleet lane decisions', () => {
         yield* t.gate(scripts.redSlow(t))
         yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
         assert.deepStrictEqual(yield* t.events(6), [`refused ${refusedFor('p/a.system.test.ts > a > b', 'not checked against main')}`])
-        assert.strictEqual(t.answers.at(-1), redAnswer({}).trim())
+        assert.strictEqual(redsAnswered(t.answers), redAnswer({}).trim())
       }),
     ),
   )
@@ -307,7 +425,7 @@ describe('fleet lane decisions', () => {
         yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
         const against = 'main rerun still running, its result goes to known reds'
         assert.deepStrictEqual(yield* t.events(6), [`refused ${refusedFor('p/c.system.test.ts > c', against)}`])
-        assert.strictEqual(t.answers.at(-1), redAnswer({ main: 'abc', rerun: 'running', known }).trim())
+        assert.strictEqual(redsAnswered(t.answers), redAnswer({ main: 'abc', rerun: 'running', known }).trim())
       }),
     ),
   )
@@ -489,6 +607,102 @@ describe('fleet lane decisions', () => {
       }),
     ),
   )
+
+  describe('a gate whose lines are all withdrawn', () => {
+    const withdrawing = (t: Fixture, words: ReadonlyArray<'hold' | 'replaced'>, then: (gate: ProgramGate) => Effect.Effect<number, unknown>) =>
+      Effect.gen(function* () {
+        yield* t.repositories
+        const batch = words.map((_, index) => ({ seq: index + 1, branch: `l-${String(index + 1)}` }))
+        yield* Effect.forEach(batch, line => t.ledger.append(line.seq, line.branch, 'running', 'on host-a (lane 1)'))
+        yield* t.gate(gate =>
+          Effect.gen(function* () {
+            yield* t.step('tests', undefined, 'half a run\n')
+            yield* Effect.forEach(batch, (line, index) => t.ledger.cancel(line.branch, 'ada', words[index]).pipe(Effect.orDie))
+
+            return yield* then(gate)
+          }),
+        )
+
+        return yield* elapsed((yield* t.lane()).land('selected', batch))
+      })
+
+    for (const count of [1, 2])
+      it.live(`as hold is stopped at the next look, its logs kept and the host not blamed: ${String(count)} line(s)`, () =>
+        live(
+          Effect.gen(function* () {
+            const t = yield* fixture
+            const { fs, path } = t
+            const took = yield* withdrawing(
+              t,
+              Array.makeBy(count, () => 'hold' as const),
+              forever,
+            )
+            assert.isAtMost(took, 3 * limits.pollSeconds)
+            assert.strictEqual(yield* t.running, 0, 'the gate still runs')
+            assert.deepStrictEqual(
+              (yield* t.ledger.latest).map(row => `${row.state} ${row.detail}`),
+              Array.makeBy(count, () => 'cancelled withdrawn (hold) by ada while it ran (queued: its gate was stopped)'),
+            )
+            const [kept = ''] = yield* fs.readDirectory(t.gateLogs)
+            assert.strictEqual(yield* fs.readFileString(path.join(t.gateLogs, kept, 'tests.log')), 'half a run\n')
+            assert.isFalse(yield* fs.exists(path.join(t.queue, 'down', 'host-a')))
+            assert.isTrue(yield* fs.exists(path.join(t.queue, 'probe', 'host-a')))
+            assert.isFalse(
+              t.sent.some(remote => remote.includes('/tmp/land-git.lock/pid')),
+              'the lock of the lander may be of another gate',
+            )
+          }),
+        ),
+      )
+
+    for (const { name, words, states } of [
+      { name: 'its line is replaced: green, it still lands', words: ['replaced'] as const, states: ['pushed'] },
+      { name: 'one line of it is still wanted', words: ['hold', 'replaced'] as const, states: ['cancelled', 'cancelled'] },
+    ])
+      it.live(`goes on to its end when ${name}`, () =>
+        live(
+          Effect.gen(function* () {
+            const t = yield* fixture
+            let ended = false
+            yield* withdrawing(t, words, gate =>
+              Effect.gen(function* () {
+                yield* gate.wait(limits.pollSeconds * 5)
+                ended = true
+                const sha = yield* t.commit('main', 'line')
+                yield* gate.print(`LANDED ${gate.token} ${sha}`)
+                yield* Effect.forEach(gate.branches, branch => gate.print(`VERDICT agent-imp-${branch} READY (git batch) ${sha} gate 2m`))
+
+                return 0
+              }),
+            )
+            assert.isTrue(ended, 'the gate was stopped')
+            assert.deepStrictEqual(
+              (yield* t.ledger.latest).map(row => row.state),
+              states,
+            )
+          }),
+        ),
+      )
+
+    it.live('is never stopped once it printed a commit to push', () =>
+      live(
+        Effect.gen(function* () {
+          const t = yield* fixture
+          let ended = false
+          yield* withdrawing(t, ['hold'], gate =>
+            Effect.gen(function* () {
+              yield* gate.print(`LANDED ${gate.token} ${yield* t.commit('main', 'line')}`)
+              yield* gate.wait(limits.pollSeconds * 5)
+              ended = true
+
+              return 0
+            }),
+          )
+          assert.isTrue(ended, 'the gate was stopped')
+        }),
+      ),
+    )
+  })
 
   for (const word of ['hold', 'replaced'] as const)
     it.live(`a green batch with a line withdrawn as ${word} pushes ${word === 'hold' ? 'nothing of it and requeues the others' : 'every line'}`, () =>

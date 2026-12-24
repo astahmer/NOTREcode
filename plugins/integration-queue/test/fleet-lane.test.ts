@@ -16,7 +16,7 @@ import { gitRunner, readyRepositories } from './ready-repositories.ts'
  * can end a real gate on this machine; only the read-only step listing runs, against the scratch gates folder.
  */
 const consumer = '4242'
-const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 0, tickMillis: 20 }
+const limits = { budget: 600, pollSeconds: 30, graceSeconds: 60, verdictSeconds: 0, repairSeconds: 600, tickMillis: 20 }
 
 /**
  * Each case runs its gate as a real detached process, because what it proves is about processes: a launch, a drop, a stop,

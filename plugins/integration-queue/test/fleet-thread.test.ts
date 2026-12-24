@@ -414,7 +414,7 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
         yield* w.verdict(2, 't-t1aaaaaa', 'running', 'batch of 1 on cachyos (lane 2)')
         const answered = yield* cancel(kernel, gating.id)
         assert.strictEqual(answered.status, 'running')
-        assert.match(answered.note ?? '', /withdrawn while the fleet gates seq 2: that gate is not stopped/u)
+        assert.match(answered.note ?? '', /withdrawn while the fleet gates seq 2: that gate is stopped when no other line is in it/u)
 
         // (i) A second entry of the same thread waits behind the gating line instead of rewriting it.
         yield* w.verdict(2, 't-t1aaaaaa', 'pushed', '(git batch of 1) 8f3a2c1d gate 3m12s')

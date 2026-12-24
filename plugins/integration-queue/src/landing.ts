@@ -525,8 +525,8 @@ const cancelledAlready = (bookmark: string, detail: string) =>
 
 /**
  * Drops a file line under the queue lock; a line only the ledger holds is cancelled there (`landq.sh cancel`), and one whose
- * gate runs is withdrawn: that gate goes on, no later one takes the line, and a green one lands it only when `withdraw` says
- * `replaced`. A refused
+ * gate runs is withdrawn: no later gate takes the line, and a green one lands it only when `withdraw` says `replaced`;
+ * otherwise a gate with no other line in it is stopped. A refused
  * line is discarded instead (2026-12-22): one `cancelled` record naming who let it go is appended, so nothing is deleted
  * — the refusal stays in the history, `landing.requeue` queues the line again and the branch is left alone — and the
  * state stays one every reader of the ledger already knows (`landq.sh` reads `cancelled` as it reads `cancel`'s).

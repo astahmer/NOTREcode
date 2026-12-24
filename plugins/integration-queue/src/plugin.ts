@@ -1066,7 +1066,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           if (cancelled._tag === 'Withdrawn')
             return yield* noteWait(
               entry,
-              `withdrawn while the fleet gates seq ${String(seq)}: that gate is not stopped, a green one does not land it unless its push already began, no later gate takes it, and the entry settles with the verdict`,
+              `withdrawn while the fleet gates seq ${String(seq)}: that gate is stopped when no other line is in it, a green one does not land it unless its push already began, no later gate takes it, and the entry settles with the verdict`,
             )
           const settled = yield* settleFromVerdict(kernel, { ...line, entry, seq })
           if (isSettled(settled.status)) return settled

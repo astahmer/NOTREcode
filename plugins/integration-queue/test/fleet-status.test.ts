@@ -23,7 +23,7 @@ const fixture = (live: ReadonlySet<string>) =>
       directory,
       landers: 'm1 cachyos local',
       lanes: 2,
-      limits: { heartbeatStaleSeconds: 300, maxSelectedSeconds: 900 },
+      limits: { heartbeatStaleSeconds: 300, maxSelectedSeconds: 900, repairSeconds: 600 },
       probes: { localHost: 'queue', alive: (host, pid) => Effect.succeed(live.has(`${host}:${pid}`)) },
     })
     const write = (file: string, text: string) => fs.writeFileString(path.join(directory, file), text)
@@ -87,6 +87,29 @@ describe('fleet status', () => {
         assert.isTrue(yield* status.alive(yield* status.owner))
         assert.strictEqual((yield* status.unlock())._tag, 'Alive')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('says that a gate repairs generated files, for how long and until when, then how long it took (2026-12-24: 3723 read as stuck)', () =>
+    Effect.gen(function* () {
+      const { status, write } = yield* fixture(new Set())
+      const started = now - 700
+      yield* write('lane1', `m1\t${String(started)}\t1:a\n`)
+      const lane = (output: string) =>
+        Effect.gen(function* () {
+          yield* write(`.out.lane1.${String(started)}123`, output)
+
+          return (yield* status.text(false)).split('\n').find(line => line.startsWith('lane 1:'))
+        })
+      const open = `DERIVED_REPAIR started ${String(now - 158)} (generated files)\n`
+      const ended = `DERIVED_REPAIR ended ${String(now - 158)} ${String(now - 10)} (generated files, 148s)\n`
+      assert.strictEqual(yield* lane('gate starts\n'), 'lane 1: m1 (700s) 1:a')
+      assert.strictEqual(yield* lane(open), 'lane 1: m1 (700s) 1:a — repairs generated files (158s of 600s)')
+      assert.strictEqual(yield* lane(open + ended), 'lane 1: m1 (700s) 1:a — generated files repaired in 148s')
+      // The next gate of a split batch has repaired nothing, also when the end is noted after the gate's own last line.
+      const next = yield* lane(`${open}BATCH_FAILED gate=tests x; bisecting 2 into 1+1\n${ended}`)
+      assert.match(next ?? '', /bisecting/u)
+      assert.notMatch(next ?? '', /generated files/u)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
   it('names every red step of a split batch and its first finding, never a question mark (2026-12-24: two lint findings read as `new reds ?`)', () => {

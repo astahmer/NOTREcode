@@ -328,7 +328,7 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
     )
   })
 
-  /** Cancel a queued entry by sequence or branch; a running one is withdrawn: its gate goes on, and no later one takes it. */
+  /** Cancel a queued entry by sequence or branch; a running one is withdrawn: no later gate takes it, and on `hold` the lane stops the one that runs. */
   const cancel = Effect.fn('landing ledger cancel')(function* (key: string, by: string, word: WithdrawWord = 'hold') {
     const found = Array.findFirst(yield* latest, row => (String(row.seq) === key || row.branch === key) && open.has(row.state))
     if (Option.isNone(found)) return { _tag: 'NotQueued', key } satisfies CancelResult

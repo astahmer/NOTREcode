@@ -937,7 +937,8 @@ export const landingReorder = defineOperation({
 })
 
 /**
- * Why a running line is withdrawn (lead, 2026-12-24). `hold`: it is wrong or unproven, so a green gate must not push it.
+ * Why a running line is withdrawn (lead, 2026-12-24). `hold`: it is wrong or unproven, so a green gate must not push it,
+ * and a gate with no other line in it is stopped.
  * `replaced`: a corrected version is queued, so it may still land when its gate is green.
  */
 export const withdrawWords = ['hold', 'replaced'] as const
@@ -947,7 +948,7 @@ export const landingDrop = defineOperation({
   id: 'landing.drop',
   kind: 'mutation',
   description:
-    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: its gate finishes, no later gate takes it, and a green gate lands it only when `withdraw` is `replaced`. Runs only when the user asked.',
+    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: no later gate takes it, a green gate lands it only when `withdraw` is `replaced`, and otherwise a gate with no other line in it is stopped, unless its push may have begun. Runs only when the user asked.',
   input: Schema.Struct({
     ...onQueue,
     bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to drop, by its bookmark.' }),

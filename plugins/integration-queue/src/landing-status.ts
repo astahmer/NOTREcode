@@ -1,5 +1,6 @@
 import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { FleetVersionRules } from './fleet-versions.ts'
+import { GateOutput } from './gate-output.ts'
 import { LedgerFormat, type LedgerRow } from './landing-ledger.ts'
 
 /**
@@ -26,6 +27,7 @@ interface OwnerProbes {
 interface StatusLimits {
   readonly heartbeatStaleSeconds: number
   readonly maxSelectedSeconds: number
+  readonly repairSeconds: number
 }
 
 export interface StatusInput {
@@ -135,15 +137,27 @@ export class LandingStatusView {
       })
   }
 
-  /** `lane <n>: idle` or `lane <n>: <lander> (<elapsed>s) <seq:branch…>`, and the splits when its batch went red. */
-  static lane(input: { readonly n: number; readonly text: string; readonly now: number; readonly output: string }) {
+  /** Whether the running gate repairs generated files, so nobody reads it as stuck, or how long that took. */
+  static repair(input: { readonly output: string; readonly now: number; readonly repairSeconds: number }) {
+    return Option.match(GateOutput.repair(input.output), {
+      onNone: () => '',
+      onSome: ({ started, ended }) =>
+        Option.match(ended, {
+          onNone: () => ` — repairs generated files (${String(Math.max(0, input.now - started))}s of ${String(input.repairSeconds)}s)`,
+          onSome: end => ` — generated files repaired in ${String(end - started)}s`,
+        }),
+    })
+  }
+
+  /** `lane <n>: idle` or `lane <n>: <lander> (<elapsed>s) <seq:branch…>`, the splits when its batch went red, and its repair. */
+  static lane(input: { readonly n: number; readonly text: string; readonly now: number; readonly output: string; readonly repairSeconds: number }) {
     const lane = LandingStatusView.laneOf(input.text)
     if (lane.idle) return `lane ${String(input.n)}: idle`
     const elapsed = /^\d+$/u.test(lane.start) ? input.now - Number(lane.start) : 0
     const reds = LandingStatusView.splits(input.output)
     const split = reds.length === 0 ? '' : ` — red ${String(reds.length)}x, bisecting (${reds.join(', then ')}), gate ${String(reds.length + 1)}`
 
-    return `lane ${String(input.n)}: ${lane.lander} (${String(elapsed)}s) ${lane.seqs}${split}`
+    return `lane ${String(input.n)}: ${lane.lander} (${String(elapsed)}s) ${lane.seqs}${split}${LandingStatusView.repair(input)}`
   }
 }
 
@@ -216,7 +230,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       const text = yield* read(`lane${String(n)}`)
       if (Option.isNone(text)) continue
       const output = yield* laneOutput(n, LandingStatusView.laneOf(text.value).start)
-      lanes.push(LandingStatusView.lane({ n, text: text.value, now, output }))
+      lanes.push(LandingStatusView.lane({ n, text: text.value, now, output, repairSeconds: input.limits.repairSeconds }))
     }
 
     const versions = Option.getOrElse(yield* read(FleetVersionRules.file), () => '')

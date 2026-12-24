@@ -298,7 +298,7 @@ export const program = Effect.gen(function* () {
     }
     if (result._tag === 'Withdrawn') {
       yield* Console.log(
-        `WITHDRAWN ${String(result.row.seq)} ${result.row.branch} (${result.word}): the gate that runs is not stopped${result.word === 'hold' ? ', and does not land it unless its push already began' : ' and still lands it when green'}; no later gate takes it`,
+        `WITHDRAWN ${String(result.row.seq)} ${result.row.branch} (${result.word}): the gate that runs ${result.word === 'hold' ? 'is stopped when no other line is in it, and does not land it unless its push already began' : 'is not stopped and still lands it when green'}; no later gate takes it`,
       )
       return
     }

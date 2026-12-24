@@ -23,11 +23,12 @@ verdict or sat in its own wait.
    (tab-separated). An entry's state is its last event: `queued`, `running`, `pushed`, `refused` (with the lander's
    reason), `host-failed` (requeued, at most twice; a timeout halves a batch and refuses a lone line at once),
    `cancelled`. Re-enqueueing a queued or running branch returns its
-   seq. `cancel` on a running entry leaves a `note` row, `withdrawn (<word>) by <who>`: the gate that runs goes on, a red
+   seq. `cancel` on a running entry leaves a `note` row, `withdrawn (<word>) by <who>`: a red
    batch is gated again without the line, nothing requeues it, and it ends `cancelled`, not `refused`. With `replaced` (a
    corrected version is queued) a green gate still lands it. With `hold`, also the default (it is wrong or unproven), a
    green gate pushes nothing that has the line in it, and the rest of the batch is gated again; only a push that already
-   began when the hold came still lands it. A second `cancel` with the other word corrects the first.
+   began when the hold came still lands it. A gate whose lines are all on `hold` is stopped at the lane's next look (30 s),
+   after a copy of its logs, unless it already printed a commit to push. A second `cancel` with the other word corrects the first.
    Queue its corrected version under another branch name.
 2. **One consumer, a heartbeat, budgets.** `consumer.lock/owner` holds `<pid> <host> <start epoch> landq run` and
    `consumer.lock/heartbeat` is rewritten every 60 s beside the landing. The lock is taken over at once when its pid is
@@ -74,7 +75,7 @@ verdict or sat in its own wait.
    leaves the verified commit in its clone as branch `_lander` and prints `LANDED <token> <sha>` with one `READY`
    verdict per line. The consumer fetches that sha from `<lander>:dev/notrecode` into `$LANDQ_DIR/git`, checks it is a
    fast-forward of `origin/main`, then `git push origin <sha>:main` (no force). A sleeping or stale lander has nothing
-   to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + grace + verdict wait + 2 min, read by nothing); output
+   to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + grace + verdict wait + 2 min, read by nothing; a gate that repairs generated files may run longer); output
    whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
    it. Main moving under the gate also re-gates instead of forcing.
 5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the

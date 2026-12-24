@@ -173,7 +173,7 @@ export class ConsumerLockStatus {
       directory: config.directory,
       landers: config.landers.join(' '),
       lanes: config.limits.lanes,
-      limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected },
+      limits: { heartbeatStaleSeconds: config.limits.heartbeatStale, maxSelectedSeconds: config.limits.maxSelected, repairSeconds: config.limits.repairLimit },
       probes: {
         localHost: hostname,
         alive: (host, pid) =>
@@ -818,6 +818,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             pollSeconds: config.limits.poll,
             graceSeconds: config.limits.grace,
             verdictSeconds: config.limits.verdictGrace,
+            repairSeconds: config.limits.repairLimit,
           },
           refill: config.testRefill,
           run: script => Effect.map(remote(lander, script), answer => answer.ok),
