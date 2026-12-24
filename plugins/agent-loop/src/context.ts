@@ -3,14 +3,15 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { processState } from '@notrecode/kernel/process-state'
 import { followable, instructionsResolve } from '@notrecode/instructions/contracts'
 import type { ModelMessage } from '@notrecode/models/contracts'
-import { type Message, messagesList, PromptRead, threadsSearch } from '@notrecode/threads/contracts'
+import { runsList } from '@notrecode/runs/contracts'
+import { type Message, messagesList, PromptRead, threadsGet, threadsSearch } from '@notrecode/threads/contracts'
 import { historyHint } from '@notrecode/threads/history-hint'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Option } from 'effect'
 import type { AgentContext } from './context-contracts.ts'
-import type { AgentMode } from './contracts.ts'
+import { type AgentMode, turnRunKind } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { type ForkOrigin, ForkOrigins } from './fork-origin.ts'
 import { toolNameOf } from './tool-name.ts'
@@ -123,6 +124,23 @@ export const newestOfCliThread = Effect.fn('newest of cli thread')(function* (th
   const messages = page.messages.toReversed()
 
   return cliContextOf(messages) === undefined ? undefined : messages
+})
+
+/**
+ * Where to look for the tools this thread loaded (`tools.search`, or a catalog tool called by name): only this loop's own
+ * turns load any. A thread a CLI answers can hold tens of thousands of messages, and when no turn of this loop ever ran
+ * on it, its newest ones answer. A fork or an import brings another thread's messages without its runs: read whole.
+ */
+export const messagesThatLoadTools = Effect.fn('messages that load tools')(function* (threadId: string) {
+  const newest = yield* newestOfCliThread(threadId)
+  if (newest === undefined || !(yield* registered(runsList.id))) return yield* threadMessages(threadId)
+  const kernel = yield* Kernel
+  const thread = yield* kernel.invoke(threadsGet, { thread: threadId })
+  if (thread.forkedFrom !== null || thread.importedFrom !== null) return yield* threadMessages(threadId)
+  // Runs that cannot be read say nothing about the thread, so it is read whole then.
+  const own = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId, limit: 1 }).pipe(Effect.option)
+
+  return Option.isSome(own) && own.value.length === 0 ? newest : yield* threadMessages(threadId)
 })
 
 /**

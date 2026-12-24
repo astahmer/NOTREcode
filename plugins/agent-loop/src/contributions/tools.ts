@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { Effect, Option } from 'effect'
 import { type AgentToolset, agentTools } from '../contracts.ts'
-import { threadMessages } from '../context.ts'
+import { messagesThatLoadTools } from '../context.ts'
 import { DeferredTools } from '../deferred.ts'
 import { AgentPresets } from '../presets.ts'
 import { ThreadSettings } from '../thread-settings.ts'
@@ -25,7 +25,7 @@ export const toolsDomain: ContributionDomain = {
             const preset = threadId === undefined ? undefined : yield* AgentPresets.presetFor(threadId)
             const named = yield* settings.agent(input.agent ?? (overrides === undefined ? undefined : Option.getOrUndefined(overrides.agent)))
             const agent = overrides === undefined ? named : AgentPresets.withPreset(ThreadSettings.agentFor(named, overrides), preset)
-            const messages = threadId === undefined ? [] : yield* threadMessages(threadId)
+            const messages = threadId === undefined ? [] : yield* messagesThatLoadTools(threadId)
             const resolved = yield* DeferredTools.resolve(agent, messages)
 
             const toolset: AgentToolset = {

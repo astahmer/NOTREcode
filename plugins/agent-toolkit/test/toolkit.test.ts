@@ -1,8 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, Exit, type Scope } from 'effect'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { Effect, Exit, Ref, type Scope } from 'effect'
 import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
 import { toolkitDescribe } from '../src/index.ts'
 
@@ -72,6 +74,43 @@ describe('toolkit.describe', () => {
           assert.isNotNull(report.memory)
           assert.deepInclude(report.context, { agent: 'default', model })
           assert.isAbove(report.context?.sections.find(section => section.section === 'tools')?.tokens ?? 0, 0)
+        }),
+      )
+    }),
+  )
+
+  live('a thread a CLI answers is described from its newest messages, not its history', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const rows = yield* Ref.make(0)
+      const counter = definePlugin({
+        id: 'fixture-row-counter',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(messagesList).around({
+            name: 'row-counter',
+            band: 'innermost',
+            wrap: next => input => Effect.tap(next(input), page => Ref.update(rows, count => count + page.messages.length)),
+          }),
+        ]),
+      })
+      yield* session(
+        options(dirs, { plugins: [counter] }),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread
+          yield* Effect.forEach(
+            Array.from({ length: 80 }, (_, index) => `mirrored ${index}`),
+            text => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }),
+          )
+          const step = { runId: 'cli-run', step: 1, promptThrough: 81, context: { tokens: 50_000, window: 200_000 } }
+          yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Extension', kind: 'agent.step', data: step }] })
+          yield* Ref.set(rows, 0)
+
+          const report = yield* kernel.invoke(toolkitDescribe, { threadId })
+          assert.isAtMost(yield* Ref.get(rows), 40, 'its tools and its next turn each read one page of 20')
+          assert.deepInclude(report.context, { window: 200_000, estimatedTokens: 50_000 })
+          assert.isTrue(report.tools.some(tool => tool.name === 'fs_read'))
         }),
       )
     }),
