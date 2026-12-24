@@ -6,14 +6,17 @@ import { Effect, Schema, Stream } from 'effect'
 
 /**
  * How tall the composer's field is, as the person dragged its top edge (owner 2026-12-17: a long prompt hid the
- * conversation and nothing made the field shorter). The drag sets the field's height, as VS Code's panel sash does: a
- * longer draft scrolls inside it. A ceiling alone left a short draft where it was, so the handle seemed dead, and a
- * drag down on it kept a one-line ceiling. Kept per browser, as the context column's width is, and applied to every
- * composer of the page through one CSS variable. Double-click (or Home) goes back to the field that grows with its draft.
+ * conversation and nothing made the field shorter). The dragged height is the least the field keeps, and it still grows
+ * with a longer draft up to its usual ceiling (owner 2026-12-24: one drag had stopped the growing for good). A drag that
+ * cuts a long draft off is a ceiling for that draft only: kept, it would hold every later draft on a line or two. Kept
+ * per browser, as the context column's width is, and applied to every composer of the page through CSS variables.
+ * Double-click (or Home) goes back to the field that only follows its draft.
  */
 
-/** The custom property the field's `minHeight` and `maxHeight` read; unset, the field grows with its draft. */
-const composerHeightVariable = '--notre-composer-height'
+/** The least height the field's `minHeight` and `maxHeight` read; unset, one line. */
+const leastVariable = '--notre-composer-height'
+/** The ceiling of a drag in progress, and of a draft it cut off; unset, the field's usual one. */
+const ceilingVariable = '--notre-composer-ceiling'
 
 const store = deviceStore('notrecode.composer.height', Schema.NullOr(Schema.Number), null)
 
@@ -27,16 +30,18 @@ const clamp = (input: { readonly height: number; readonly view: number }): numbe
 /** A step of the keyboard's arrows: about a line and a half. */
 const keyStep = 24
 
-const apply = (height: number | null) => {
+const apply = (variable: string, height: number | null) => {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  if (height === null) root.style.removeProperty(composerHeightVariable)
-  else root.style.setProperty(composerHeightVariable, `${String(height)}px`)
+  if (height === null) root.style.removeProperty(variable)
+  else root.style.setProperty(variable, `${String(height)}px`)
 }
 
+const cutsOff = (field: HTMLElement) => field.scrollHeight > field.clientHeight
+
 /**
- * The handle on the composer card's top edge, where its focus ring is: it applies the kept ceiling as it mounts, then follows a drag on the window until
- * the pointer is released, the arrow keys and Home. Dragging up raises the ceiling, down lowers it.
+ * The handle on the composer card's top edge, where its focus ring is: it applies the kept height as it mounts, then follows a drag on the window until
+ * the pointer is released, the arrow keys and Home.
  */
 const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle: HTMLElement) =>
   Stream.callback<never>(() =>
@@ -44,12 +49,31 @@ const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle:
       const field = () => handle.parentElement?.querySelector<HTMLElement>('[data-part="composer-editor"]') ?? null
       const view = () => handle.closest<HTMLElement>('[data-part="thread-stage"]')?.getBoundingClientRect().height ?? globalThis.innerHeight
       const kept = store.read()
-      apply(kept === null ? null : clamp({ height: kept, view: view() }))
+      apply(leastVariable, kept === null ? null : clamp({ height: kept, view: view() }))
+      // The draft fits again (sent, emptied, cut down): the next one grows as usual.
+      const fits = new ResizeObserver(() => {
+        const shown = field()
+        if (shown === null || cutsOff(shown)) return
+        fits.disconnect()
+        apply(ceilingVariable, null)
+      })
       const set = (height: number | null) => {
         const next = height === null ? null : clamp({ height, view: view() })
-        apply(next)
+        fits.disconnect()
+        apply(leastVariable, next)
+        apply(ceilingVariable, next)
         handle.setAttribute('aria-valuenow', String(next ?? Math.round(field()?.getBoundingClientRect().height ?? 0)))
         return next
+      }
+      /** The height is chosen: a draft it cuts off keeps it as its ceiling, any other as the least height from now on. */
+      const settle = (height: number | null) => {
+        const shown = field()
+        const cut = height !== null && shown !== null && cutsOff(shown)
+        const least = cut ? null : height
+        apply(leastVariable, least)
+        if (cut) fits.observe(shown)
+        else apply(ceilingVariable, null)
+        store.write(least)
       }
       const onDown = (down: PointerEvent) => {
         const start = field()?.getBoundingClientRect().height
@@ -62,12 +86,12 @@ const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle:
         const onUp = () => {
           globalThis.removeEventListener('pointermove', onMove)
           globalThis.removeEventListener('pointerup', onUp)
-          if (last !== null) store.write(last)
+          if (last !== null) settle(last)
         }
         globalThis.addEventListener('pointermove', onMove)
         globalThis.addEventListener('pointerup', onUp)
       }
-      const onReset = () => store.write(set(null))
+      const onReset = () => settle(set(null))
       const onKey = (key: KeyboardEvent) => {
         if (key.key === 'Home') {
           key.preventDefault()
@@ -78,7 +102,7 @@ const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle:
         const now = field()?.getBoundingClientRect().height
         if (now === undefined) return
         key.preventDefault()
-        store.write(set(now + (key.key === 'ArrowUp' ? keyStep : -keyStep)))
+        settle(set(now + (key.key === 'ArrowUp' ? keyStep : -keyStep)))
       }
       yield* Effect.acquireRelease(
         Effect.sync(() => {
@@ -89,6 +113,8 @@ const ResizeComposer = Mount.makeStream('ResizeComposer', { args: {} }, (handle:
         }),
         () =>
           Effect.sync(() => {
+            fits.disconnect()
+            apply(ceilingVariable, null)
             handle.removeEventListener('pointerdown', onDown)
             handle.removeEventListener('dblclick', onReset)
             handle.removeEventListener('keydown', onKey)
