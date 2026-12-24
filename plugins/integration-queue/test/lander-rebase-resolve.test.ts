@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { callLander } from './call-program.ts'
-import { readyFolder, withoutMaintenance } from './ready-folder.ts'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 
 /**
  * A lander rebase that stops on routine conflicts resolves them exactly as land-line does (one-landing-path P16, the

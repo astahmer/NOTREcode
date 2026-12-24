@@ -19,7 +19,7 @@ import { type IntegrationEntry, type IntegrationQueueOptions, integrationsCancel
 import { integrationQueuePlugin } from '../src/index.ts'
 import { ThreadLanding } from '../src/landing-thread.ts'
 import { makeEntryStore } from '../src/store.ts'
-import { readyFolder, withoutMaintenance } from './ready-folder.ts'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 
 /**
  * R5a: a thread of the fleet's own repository lands through the fleet ledger, and settles from the verdict the ledger

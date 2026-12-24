@@ -9,6 +9,7 @@ import { threadsPlugin } from '@notrecode/threads'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin } from '@notrecode/workspace'
 import { human } from '@notrecode/kernel-test/invocation'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SecureRandom, Signature } from 'effect/crypto'
@@ -88,19 +89,30 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>) =>
 
 export const asThread = (thread: string): Invocation => human('alice', { scope: { thread }, correlationId: `corr-${thread}` })
 
+const copyRepository = readyFolder(
+  root =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const jj = yield* executable('jj')
+      yield* run(root, jj, ['git', 'init'])
+      yield* withoutMaintenance(path.join(root, '.git', 'config'))
+      yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
+      yield* run(root, jj, ['describe', '-m', 'base'])
+      yield* run(root, jj, ['bookmark', 'create', 'main', '-r', '@'])
+      yield* run(root, jj, ['new'])
+    }),
+  { onFirstUse: true },
+)
+
 /** A project repository with a `main` bookmark and an empty working-copy change on top of it (jj, like an agent's project). */
 export const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
   const jj = yield* executable('jj')
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-repo-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
-  yield* run(root, jj, ['git', 'init'])
-  yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
-  yield* run(root, jj, ['describe', '-m', 'base'])
-  yield* run(root, jj, ['bookmark', 'create', 'main', '-r', '@'])
-  yield* run(root, jj, ['new'])
+  yield* copyRepository(root)
 
   return {
     root,

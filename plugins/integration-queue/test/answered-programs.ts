@@ -1,7 +1,7 @@
+import { withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Effect, FileSystem, Hash, Path, Record, Sink, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { withoutMaintenance } from './ready-folder.ts'
 
 /**
  * git, jj, the shell and Node answered from memory, for a test of what this plugin decides from their answers (AGENTS.md,
