@@ -591,8 +591,8 @@ export const EmailSettingsNoDeps = Definition.make({
         model.failed !== null &&
           model.failed.length > 0 &&
           h.section.attr('aria-labelledby', 'email-failed-title').children(
-            h.h3.attr('id', 'email-failed-title').class(styles.heading).children('Mail the relay refused'),
-            h.p.class(settingsNote).children('These were not delivered and are not retried: the relay said no for good.'),
+            h.h3.attr('id', 'email-failed-title').class(styles.heading).children('Mail that may not have arrived'),
+            h.p.class(settingsNote).children('None of these is sent again: the relay refused it for good, or never confirmed it.'),
             h.ul
               .attr('id', 'email-failed')
               .class(styles.failed)

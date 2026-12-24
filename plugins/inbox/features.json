@@ -342,6 +342,21 @@
         {
           "kind": "unit",
           "file": "plugins/inbox/test/email.test.ts",
+          "test": "a mail whose sender died is shown as unconfirmed and not sent again; one still being sent is left alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a mail the relay took without confirming it is shown as unconfirmed, not sent every minute"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
+          "test": "a server that stops before it handed a mail over puts it back for the next one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/email.test.ts",
           "test": "a relay that refuses the login keeps every mail queued, stops the pass, says why, and sends once it takes it"
         },
         {

@@ -27,7 +27,7 @@ describe('the email outbox after an upgrade from M46', () => {
         VALUES ('alice', 'evt-1', 'fixture.access', 'blocking', 'web.access-request', 'req-1', NULL, 'K7Q2', 'A browser asks to sign in', 'queued', 5)`
 
       const applied = yield* migrate({ plugin: 'email', migrations })
-      assert.deepStrictEqual(applied, ['003-email-outbox-m51'])
+      assert.deepStrictEqual(applied, ['003-email-outbox-m51', '004-email-outbox-sending-until'])
 
       const outbox = makeEmailOutbox({ sql })
       const queued = yield* outbox.inState('queued')
@@ -36,7 +36,15 @@ describe('the email outbox after an upgrade from M46', () => {
         [['evt-1', null, null, null]],
       )
 
-      yield* outbox.settle({ participant: 'alice', installation: null, eventKeys: ['evt-1'], state: 'failed', reason: '550 mailbox unavailable', at: 10 })
+      yield* outbox.settle({
+        participant: 'alice',
+        installation: null,
+        eventKeys: ['evt-1'],
+        from: ['queued'],
+        state: 'failed',
+        reason: '550 mailbox unavailable',
+        at: 10,
+      })
       const failed = yield* outbox.failedFor({ participant: 'alice', installation: null }, 20)
       assert.deepStrictEqual(
         failed.map(entry => [entry.eventKey, entry.reason, entry.settledAt]),

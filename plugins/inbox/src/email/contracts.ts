@@ -73,7 +73,7 @@ export const emailTest = defineOperation({
   callsOthersById: true,
 })
 
-/** One mail the relay refused for good: it is not retried, and stays listed until the outbox forgets settled rows. */
+/** One mail the relay refused for good, or never confirmed (`reason` says which): it is not retried, and stays listed until the outbox forgets settled rows. */
 const FailedMail = Schema.Struct({
   title: Schema.String,
   kind: Schema.String,
@@ -96,7 +96,7 @@ export const emailStatus = defineOperation({
   id: 'inbox.email.status',
   kind: 'query',
   description:
-    'The calling person’s email delivery: the address mail goes to (null without an entry in inbox.email.recipients), how mail is sent (each or digest), the most recent mails the relay refused for good with what it answered, and whether the relay refuses the server settings (the login or the sender), which holds everyone’s mail until they change. Read-only.',
+    'The calling person’s email delivery: the address mail goes to (null without an entry in inbox.email.recipients), how mail is sent (each or digest), the most recent mails the relay refused for good or never confirmed, each with the reason, and whether the relay refuses the server settings (the login or the sender), which holds everyone’s mail until they change. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     address: Schema.NullOr(Schema.String),

@@ -168,6 +168,8 @@ export class Smtp {
     readonly now: Date
     readonly messageId: string
     readonly timeout?: Duration.Input | undefined
+    /** Runs right before the message itself is written: from here on, a failure without a reply code may be a mail the relay took. */
+    readonly onHandOver?: Effect.Effect<void> | undefined
   }): Effect.Effect<void, SmtpFailure> =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -248,6 +250,7 @@ export class Smtp {
         yield* command('rcpt-to', `RCPT TO:<${to}>`, [250, 251])
         yield* command('data', 'DATA', [354])
         const rendered = Smtp.render({ ...message, date: input.now, messageId: input.messageId })
+        yield* input.onHandOver ?? Effect.void
         yield* command('data', `${rendered}\r\n.`, [250])
         yield* command('quit', 'QUIT', [221]).pipe(Effect.ignore)
       }),

@@ -8,7 +8,7 @@ import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Cause, Clock, Effect, Exit, Option, Ref, Result, type Redacted, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { makeEmailOutbox, migrations, type OutboxEntry } from './store.ts'
+import { makeEmailOutbox, migrations, type OutboxEntry, type OutboxState } from './store.ts'
 import { Smtp, type SmtpConnect, SmtpFailure, type SmtpMessage, type SmtpSecurity, type SmtpVerdict } from './smtp.ts'
 import {
   EmailAddressMissing,
@@ -233,7 +233,7 @@ export const emailPlugin = (options: EmailOptions) =>
             }),
         )
 
-      const send = (to: string, content: Pick<SmtpMessage, 'subject' | 'text'>) =>
+      const send = (to: string, content: Pick<SmtpMessage, 'subject' | 'text'>, onHandOver?: Effect.Effect<void>) =>
         Effect.gen(function* () {
           const password = options.password === undefined ? undefined : yield* options.password
           const now = yield* Clock.currentTimeMillis
@@ -243,6 +243,7 @@ export const emailPlugin = (options: EmailOptions) =>
             message: { from: options.from, to, ...content },
             now: new Date(now),
             messageId: `${WallClock.randomId()}@notrecode`,
+            onHandOver,
           })
         })
 
@@ -267,45 +268,87 @@ export const emailPlugin = (options: EmailOptions) =>
        * dropped connection); left queued and the pass stopped when the relay refuses the server settings (a 5xx at AUTH
        * or MAIL FROM): every other mail would get the same answer, and marking them failed would lose them to a typo in
        * a password. Taken as an `Exit`, so a send that dies (a connector bug, a password lookup that throws) is this one
-       * mail's problem, retried like a refusal for now, and the pass goes on to everyone else's mail.
+       * mail's problem, retried like a refusal for now, and the pass goes on to everyone else's mail. Once the message
+       * was handed over, a failure without the relay's answer (`unheard`) is neither: the relay may have taken the mail, so it is
+       * marked uncertain, shown to the person and not sent again.
        */
       const settleSent = (input: {
         readonly who: MailIdentity
         readonly eventKeys: ReadonlyArray<string>
         readonly sent: Exit.Exit<void, unknown>
+        readonly handedOver: boolean
         readonly at: number
       }): Effect.Effect<'go' | 'stop', unknown> =>
         Effect.gen(function* () {
+          // `uncertain` too: another loop marks a claim that lapsed while this one was frozen, and this one knows better.
+          const settle = (state: OutboxState, reason?: string) =>
+            outbox.settle({ ...input.who, eventKeys: input.eventKeys, from: ['sending', 'uncertain'], state, reason, at: input.at })
           if (Exit.isSuccess(input.sent)) {
             yield* Ref.set(relay, null)
-            yield* outbox.settle({ ...input.who, eventKeys: input.eventKeys, state: 'sent', at: input.at })
+            yield* settle('sent')
             return 'go'
           }
           const failure = Cause.findErrorOption(input.sent.cause)
           const reason = refusalOf(Option.isSome(failure) ? failure.value : Cause.squash(input.sent.cause))
           const verdict = Option.isSome(failure) ? verdictOf(failure.value) : 'later'
           if (verdict === 'relay') {
+            yield* settle('queued')
             yield* relayRefused(reason, input.at)
             return 'stop'
           }
           if (verdict === 'mail') {
-            yield* outbox.settle({ ...input.who, eventKeys: input.eventKeys, state: 'failed', reason, at: input.at })
+            yield* settle('failed', reason)
             yield* Effect.logWarning('email: the relay refused a mail for good; it is marked failed and not retried', {
               participant: input.who.participant,
               reason,
             })
             return 'go'
           }
+          const answered = Option.isSome(failure) && failure.value instanceof SmtpFailure && failure.value.code !== undefined
+          if (input.handedOver && !answered) {
+            yield* settle('uncertain', `the relay never confirmed this mail (${reason}); it may have arrived and is not sent again`)
+            yield* Effect.logWarning('email: the relay never confirmed a mail; it is marked uncertain and not sent again', {
+              participant: input.who.participant,
+              reason,
+            })
+            return 'go'
+          }
+          yield* settle('queued')
           yield* Effect.logWarning('email: a mail was not sent; the next pass retries', { participant: input.who.participant, reason })
 
           return 'go'
         })
 
-      /** One pass: release or drop what quiet hours held, then send what is due. Never two passes at once. */
+      /**
+       * Claims the rows, sends one mail for those it got, and records the outcome. The claim is what keeps two loops over
+       * one outbox (a second server, a plugin generation still finishing) from mailing twice. Only the send itself can be
+       * interrupted, so a server that stops puts back a mail it had not handed over yet.
+       */
+      const submit = (input: {
+        readonly who: MailIdentity
+        readonly to: string
+        readonly entries: ReadonlyArray<OutboxEntry>
+        readonly content: (entries: ReadonlyArray<OutboxEntry>) => Pick<SmtpMessage, 'subject' | 'text'>
+      }) =>
+        Effect.uninterruptibleMask(restore =>
+          Effect.gen(function* () {
+            const at = yield* Clock.currentTimeMillis
+            const claimed = yield* outbox.claim({ ...input.who, eventKeys: input.entries.map(entry => entry.eventKey), at })
+            const mine = input.entries.filter(entry => claimed.has(entry.eventKey))
+            if (mine.length === 0) return 'go'
+            const handedOver = yield* Ref.make(false)
+            const sent = yield* Effect.exit(restore(send(input.to, input.content(mine), Ref.set(handedOver, true))))
+
+            return yield* settleSent({ who: input.who, eventKeys: mine.map(entry => entry.eventKey), sent, handedOver: yield* Ref.get(handedOver), at })
+          }),
+        )
+
+      /** One pass: release or drop what quiet hours held, then send what is due. Never two passes of this loop at once. */
       const flush = lock.withPermits(1)(
         Effect.gen(function* () {
           const kernel = yield* handle.ready
           const now = yield* Clock.currentTimeMillis
+          yield* outbox.settleLapsed(now)
           for (const entry of yield* outbox.inState('held')) {
             const decision = yield* reask(entry).pipe(Effect.provideService(Kernel, kernel))
             if (decision?.decision === 'suppress' && decision.reason === 'quiet-hours') continue
@@ -313,6 +356,7 @@ export const emailPlugin = (options: EmailOptions) =>
               participant: entry.participant,
               installation: entry.installation,
               eventKeys: [entry.eventKey],
+              from: ['held'],
               state: decision?.decision === 'deliver' ? 'queued' : 'dropped',
               at: now,
             })
@@ -322,7 +366,7 @@ export const emailPlugin = (options: EmailOptions) =>
             Effect.gen(function* () {
               const who = { participant: entry.participant, installation: entry.installation }
               const allowed = yield* readable({ who, thread: entry.thread, invocation: outboxInvocation }).pipe(Effect.provideService(Kernel, kernel))
-              if (!allowed) yield* outbox.settle({ ...who, eventKeys: [entry.eventKey], state: 'dropped', at: now })
+              if (!allowed) yield* outbox.settle({ ...who, eventKeys: [entry.eventKey], from: ['queued'], state: 'dropped', at: now })
 
               return allowed
             }),
@@ -338,22 +382,19 @@ export const emailPlugin = (options: EmailOptions) =>
             if (first === undefined) continue
             const who = { participant: first.participant, installation: first.installation }
             const to = addressOf(options, who)
-            const keys = entries.map(entry => entry.eventKey)
             if (to === undefined) {
-              yield* outbox.settle({ ...who, eventKeys: keys, state: 'dropped', at: now })
+              yield* outbox.settle({ ...who, eventKeys: entries.map(entry => entry.eventKey), from: ['queued'], state: 'dropped', at: now })
               continue
             }
             if (options.mode === 'digest') {
               const oldest = Math.min(...entries.map(entry => entry.createdAt))
               if (oldest + options.digestMillis > now) continue
-              const sent = yield* Effect.exit(send(to, EmailText.digest(entries, options.link)))
-              stopped = (yield* settleSent({ who, eventKeys: keys, sent, at: now })) === 'stop'
+              stopped = (yield* submit({ who, to, entries, content: claimed => EmailText.digest(claimed, options.link) })) === 'stop'
               continue
             }
             for (const entry of entries) {
               if (stopped) break
-              const sent = yield* Effect.exit(send(to, EmailText.one(entry, options.link)))
-              stopped = (yield* settleSent({ who, eventKeys: [entry.eventKey], sent, at: now })) === 'stop'
+              stopped = (yield* submit({ who, to, entries: [entry], content: () => EmailText.one(entry, options.link) })) === 'stop'
             }
           }
           yield* outbox.prune(now)

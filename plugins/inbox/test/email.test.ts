@@ -9,9 +9,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsPlugin } from '@notrecode/runs'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { NotificationKinds, notifyPublish, notifyRoute, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import { migrate } from '@notrecode/storage'
 import { threadsPlugin } from '@notrecode/threads'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Effect, Layer, Queue, Redacted, Schedule, Schema, type Scope } from 'effect'
+import { Deferred, Effect, Layer, Queue, Redacted, Schedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Socket } from 'effect/socket'
 import { routedDeliveryPolicy } from '../src/delivery-policy.ts'
@@ -20,7 +21,7 @@ import { EmailText, emailPlugin } from '../src/email/plugin.ts'
 import { nodeSmtpConnect } from '../src/email/node.ts'
 import { emailSetAddress, emailStatus, emailTest } from '../src/email/contracts.ts'
 import { Smtp, type SmtpConnect } from '../src/email/smtp.ts'
-import { makeEmailOutbox, type OutboxState } from '../src/email/store.ts'
+import { makeEmailOutbox, migrations, type OutboxState } from '../src/email/store.ts'
 import { entries as exposureEntries } from '../src/exposures.ts'
 import { makeInboxPlugin } from '../src/index.ts'
 import { alice, aliceRef, createThread, database } from './harness.ts'
@@ -161,6 +162,8 @@ const setup = (input: {
   readonly people?: ReadonlyArray<string>
   /** The connector the plugin dials the relay with; the Node one unless a test breaks it on purpose. */
   readonly connect?: SmtpConnect
+  /** The relay of another server over the same database; one of its own unless given. */
+  readonly relay?: Effect.Success<typeof makeSmtpStub>
   /** How long one caller waits between two test mails; none here unless a test is about the limit. */
   readonly testEveryMillis?: number
   /** People of other installations the router names too, and the addresses the owner gave for some of them. */
@@ -168,7 +171,7 @@ const setup = (input: {
   readonly federatedRecipients?: Readonly<Record<string, Readonly<Record<string, string>>>>
 }) =>
   Effect.gen(function* () {
-    const relay = yield* makeSmtpStub
+    const relay = input.relay ?? (yield* makeSmtpStub)
     const outbox = makeEmailOutbox({ sql: yield* SqlClient.SqlClient })
     const passes = yield* Queue.unbounded<void>()
     const router: Parameters<typeof fakeRouter>[0] = {
@@ -665,6 +668,112 @@ describe('email identity is a participant and an installation (PR #82 review)', 
         assert.deepStrictEqual(fixture.writes, [
           { op: 'set', key: `inbox.email.federatedRecipients.${installationB}.alice`, value: 'alice@b.test', by: 'alice', granted: false },
         ])
+      }),
+    ),
+  )
+
+  // A second server, or a plugin generation still finishing, read the same queued row and mailed it too.
+  for (const starts of ['plugin generation', 'server'] as const)
+    it.live(`a mail being sent while a new ${starts} starts is mailed once`, () =>
+      live(
+        Effect.gen(function* () {
+          const dialled = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+          // Only the first dial waits: a second loop that sends the same mail gets through at once.
+          const slowFirst: SmtpConnect = options =>
+            Effect.gen(function* () {
+              if (yield* Deferred.succeed(dialled, undefined)) yield* Deferred.await(release)
+
+              return yield* nodeSmtpConnect(options)
+            })
+          const first = yield* setup({ mode: 'each', email: 'deliver', connect: slowFirst })
+          yield* Effect.forkScoped(first.publish(accessEvent('e1')))
+          yield* Deferred.await(dialled)
+          // The first loop is held in its send, so these passes are the other loop's.
+          if (starts === 'server') yield* (yield* setup({ mode: 'each', email: 'deliver', relay: first.relay })).passed(2)
+          else yield* Effect.andThen(first.kernel.refresh(), first.passed(2))
+          assert.lengthOf(first.relay.received, 0, `the new ${starts} leaves the mail to its sender`)
+          yield* Deferred.succeed(release, undefined)
+          yield* first.relay.next
+          yield* first.rowsIn('sent', 1)
+          yield* first.passed(2)
+          assert.lengthOf(first.relay.received, 1)
+        }),
+      ),
+    )
+
+  it.live('a mail whose sender died is shown as unconfirmed and not sent again; one still being sent is left alone', () =>
+    live(
+      Effect.gen(function* () {
+        const outbox = makeEmailOutbox({ sql: yield* SqlClient.SqlClient })
+        yield* migrate({ plugin: 'email', migrations })
+        const who = { participant: 'alice', installation: null }
+        const queue = (eventKey: string) =>
+          outbox.add({
+            ...who,
+            eventKey,
+            kind: kind.id,
+            severity: 'blocking',
+            subject: { kind: 'web.access-request', id: eventKey },
+            thread: null,
+            label: null,
+            title: eventKey,
+            state: 'queued',
+            at: 1,
+          })
+        yield* queue('died')
+        yield* queue('sending')
+        // What a server killed in the middle of a send leaves behind, and what one that is still sending holds.
+        yield* outbox.claim({ ...who, eventKeys: ['died'], at: 1 })
+        yield* outbox.claim({ ...who, eventKeys: ['sending'], at: 8_000_000_000_000 })
+
+        const fixture = yield* setup({ mode: 'each', email: 'deliver' })
+        yield* fixture.rowsIn('uncertain', 1)
+        yield* fixture.passed(2)
+        assert.strictEqual(fixture.relay.attempts.sessions, 0)
+        yield* fixture.rowsIn('sending', 1)
+        const { failed } = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.deepStrictEqual(
+          failed.map(mail => mail.title),
+          ['died'],
+        )
+        assert.include(failed[0]?.reason, 'may have arrived')
+      }),
+    ),
+  )
+
+  it.live('a mail the relay took without confirming it is shown as unconfirmed, not sent every minute', () =>
+    live(
+      Effect.gen(function* () {
+        const fixture = yield* setup({ mode: 'each', email: 'deliver' })
+        fixture.relay.refuse.hangUpAfterData = true
+        yield* fixture.publish(accessEvent('e1'))
+        yield* fixture.relay.next
+        yield* fixture.rowsIn('uncertain', 1)
+        yield* fixture.passed(2)
+        assert.lengthOf(fixture.relay.received, 1)
+        const { failed } = yield* fixture.kernel.invoke(emailStatus, {}).pipe(withInvocation(alice))
+        assert.include(failed[0]?.reason, 'may have arrived')
+      }),
+    ),
+  )
+
+  it.live('a server that stops before it handed a mail over puts it back for the next one', () =>
+    live(
+      Effect.gen(function* () {
+        const outbox = makeEmailOutbox({ sql: yield* SqlClient.SqlClient })
+        const dialled = yield* Deferred.make<void>()
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            // Held first, so the outbox's own loop sends it, not the publish.
+            const fixture = yield* setup({ mode: 'each', email: 'quiet', connect: () => Effect.andThen(Deferred.succeed(dialled, undefined), Effect.never) })
+            yield* fixture.publish(accessEvent('e1'))
+            yield* fixture.rowsIn('held', 1)
+            fixture.router.email = 'deliver'
+            yield* Deferred.await(dialled)
+          }),
+        )
+        assert.lengthOf(yield* outbox.inState('queued'), 1)
       }),
     ),
   )

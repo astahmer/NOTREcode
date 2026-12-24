@@ -19,6 +19,8 @@ interface RelayRefusal {
   auth?: string | undefined
   /** The reply MAIL FROM gets instead of `250`, e.g. `550 5.7.1 sender not allowed`: the configured sender is refused. */
   mail?: string | undefined
+  /** The relay takes the message, then closes the connection instead of answering: the client cannot know it was taken. */
+  hangUpAfterData?: boolean | undefined
 }
 
 const decoder = new TextDecoder()
@@ -71,6 +73,7 @@ export const makeSmtpStub: Effect.Effect<
               const mail = { from, to, user, data }
               received.push(mail)
               yield* Queue.offer(arrivals, mail)
+              if (refuse.hangUpAfterData === true) return
               yield* say('250 2.0.0 queued')
               continue
             }

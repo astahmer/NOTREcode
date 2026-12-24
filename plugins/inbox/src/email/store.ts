@@ -5,8 +5,10 @@ import { SqlClient } from 'effect/sql'
 
 /**
  * The email outbox: one row per person per notification event, which is also what keeps a re-published event from
- * mailing twice. A row is `held` while the person's quiet hours hold it, `queued` once the router lets it through, and
- * `sent` or `dropped` after, or `failed` with the relay's answer when it refused the mail for good (a 5xx). Only what a mail may carry is kept: the kind, the title and the subject's label, plus the
+ * mailing twice. A row is `held` while the person's quiet hours hold it, `queued` once the router lets it through,
+ * `sending` while one loop hands it to the relay, and `sent` or `dropped` after, or `failed` with the relay's answer
+ * when it refused the mail for good (a 5xx). It is `uncertain` when nobody heard whether the relay took it: such a mail
+ * may have arrived, so it is shown and never sent again. Only what a mail may carry is kept: the kind, the title and the subject's label, plus the
  * subject reference the router is asked about again; never the event's body, payload or actions.
  */
 export const migrations: ReadonlyArray<Migration> = [
@@ -50,9 +52,15 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(Effect.all([sql`ALTER TABLE email_outbox ADD COLUMN installation TEXT`, sql`ALTER TABLE email_outbox ADD COLUMN reason TEXT`])),
     ),
   },
+  {
+    // When a `sending` row's claim ends: several loops share this table (a second server, a plugin generation still
+    // finishing), so a mail is claimed before it is sent. Additive: no older row is `sending`.
+    id: '004-email-outbox-sending-until',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE email_outbox ADD COLUMN sending_until INTEGER`)),
+  },
 ]
 
-export const OutboxState = Schema.Literals(['held', 'queued', 'sent', 'dropped', 'failed'])
+export const OutboxState = Schema.Literals(['held', 'queued', 'sending', 'sent', 'dropped', 'failed', 'uncertain'])
 export type OutboxState = typeof OutboxState.Type
 
 const Row = Schema.Struct({
@@ -72,6 +80,7 @@ const Row = Schema.Struct({
   settled_at: Schema.NullOr(Schema.Number),
 })
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodeKeys = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ event_key: Schema.String })))
 
 export interface OutboxEntry {
   readonly participant: string
@@ -90,7 +99,7 @@ export interface OutboxEntry {
   readonly label: string | null
   readonly title: string
   readonly state: OutboxState
-  /** The relay's answer for a `failed` row; null otherwise. */
+  /** The relay's answer for a `failed` row, what went unheard for an `uncertain` one; null otherwise. */
   readonly reason: string | null
   readonly createdAt: number
   readonly settledAt: number | null
@@ -128,6 +137,11 @@ const columns = 'participant, event_key, kind, severity, subject_kind, subject_i
 /** Settled rows are kept this long so a late re-publish of the same event still finds its row and sends nothing. */
 const keepSettledMillis = 30 * 86_400_000
 
+/** How long a claim lasts: past the two minutes one submission may take, so only a sender that died or froze lets it lapse. */
+const sendingLeaseMillis = 5 * 60_000
+
+const senderGone = 'NOTREcode stopped before it heard whether the relay took this mail; it may have arrived and is not sent again'
+
 export const makeEmailOutbox = (input: { readonly sql: SqlClient.SqlClient }) => {
   const { sql } = input
   const atomically = <A, E>(effect: Effect.Effect<A, E>) => transaction(effect).pipe(Effect.provideService(SqlClient.SqlClient, sql))
@@ -151,21 +165,45 @@ export const makeEmailOutbox = (input: { readonly sql: SqlClient.SqlClient }) =>
         Effect.map(decodeRows(rows), decoded => decoded.map(toEntry)),
       ),
     /**
-     * One person's mails the relay refused for good, newest first: what Settings › Notifications › Email lists. The
+     * One person's mails the relay refused for good or may not have taken, newest first: what Settings › Notifications › Email lists. The
      * person is an id and an installation (null for this one), so `alice` from installation B never reads the refusals of
      * the `alice` who lives here.
      */
     failedFor: (who: { readonly participant: string; readonly installation: string | null }, limit: number) =>
       Effect.flatMap(
-        sql`SELECT ${sql.literal(columns)} FROM email_outbox WHERE participant = ${who.participant} AND installation IS ${who.installation} AND state = 'failed'
+        sql`SELECT ${sql.literal(columns)} FROM email_outbox WHERE participant = ${who.participant} AND installation IS ${who.installation} AND state IN ('failed', 'uncertain')
           ORDER BY settled_at DESC, created_at DESC LIMIT ${limit}`,
         rows => Effect.map(decodeRows(rows), decoded => decoded.map(toEntry)),
       ),
-    /** Settles rows by the keys `inState` read them with, for one person: their id and installation together. */
+    /**
+     * Takes one person's queued rows for sending and answers the keys this caller got: a row another loop took, sent or
+     * dropped since it was read is not among them, so no mail goes out twice.
+     */
+    claim: (input: { readonly participant: string; readonly installation: string | null; readonly eventKeys: ReadonlyArray<string>; readonly at: number }) =>
+      atomically(
+        Effect.flatMap(
+          sql`UPDATE email_outbox SET state = 'sending', sending_until = ${input.at + sendingLeaseMillis}
+            WHERE participant = ${input.participant} AND installation IS ${input.installation} AND state = 'queued' AND ${sql.in('event_key', input.eventKeys)}
+            RETURNING event_key`,
+          rows => Effect.map(decodeKeys(rows), decoded => new Set(decoded.map(row => row.event_key))),
+        ),
+      ),
+    /** Marks the mails whose sender never came back: sending them again could mail twice, so the person is told instead. */
+    settleLapsed: (now: number) =>
+      atomically(
+        Effect.asVoid(
+          sql`UPDATE email_outbox SET state = 'uncertain', settled_at = ${now}, reason = ${senderGone} WHERE state = 'sending' AND sending_until < ${now}`,
+        ),
+      ),
+    /**
+     * Settles rows by the keys `inState` read them with, for one person: their id and installation together. Only rows
+     * still in one of the `from` states change, so a loop that read a row before another one sent it cannot put it back.
+     */
     settle: (input: {
       readonly participant: string
       readonly installation: string | null
       readonly eventKeys: ReadonlyArray<string>
+      readonly from: ReadonlyArray<OutboxState>
       readonly state: OutboxState
       readonly at: number
       readonly reason?: string | undefined
@@ -175,10 +213,12 @@ export const makeEmailOutbox = (input: { readonly sql: SqlClient.SqlClient }) =>
         : atomically(
             Effect.asVoid(
               sql`UPDATE email_outbox SET state = ${input.state}, settled_at = ${input.at}, reason = ${input.reason ?? null}
-                WHERE participant = ${input.participant} AND installation IS ${input.installation} AND ${sql.in('event_key', input.eventKeys)}`,
+                WHERE participant = ${input.participant} AND installation IS ${input.installation} AND ${sql.in('state', input.from)} AND ${sql.in('event_key', input.eventKeys)}`,
             ),
           ),
     prune: (now: number) =>
-      atomically(Effect.asVoid(sql`DELETE FROM email_outbox WHERE state IN ('sent', 'dropped', 'failed') AND settled_at < ${now - keepSettledMillis}`)),
+      atomically(
+        Effect.asVoid(sql`DELETE FROM email_outbox WHERE state IN ('sent', 'dropped', 'failed', 'uncertain') AND settled_at < ${now - keepSettledMillis}`),
+      ),
   }
 }

@@ -114,7 +114,7 @@ export const entries: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         'address {address|default:none: add yours under Settings › Notifications › Email}\tmode {mode}',
-        { each: 'failed', empty: 'no mail refused', lines: ['{at|time}\t{title}\t{reason}'] },
+        { each: 'failed', empty: 'no mail refused or unconfirmed', lines: ['{at|time}\t{title}\t{reason}'] },
       ],
     },
   },
