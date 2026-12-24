@@ -7,6 +7,7 @@ import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import type { TurnRef } from '@notrecode/web-plugin/turn-list'
 import { turnList } from '@notrecode/web-plugin/turn-list'
 import { Effect } from 'effect'
+import type { ThreadUsage } from '../src/usage-contracts.ts'
 import { LoadTiming, LoadTurns, LoadUsage, MeterReadings, ThreadMeterMessage, ThreadMeterNoDeps } from '../src/ui/thread-meter.ts'
 
 /**
@@ -25,19 +26,26 @@ const usage = {
   cachedInputTokens: 2_897_202_208,
   cacheWriteTokens: 103_976_176,
   outputTokens: 3_879_465,
+  tokensPerSecond: 78.4,
 }
 
-const loaded = (overrides: Partial<typeof usage> = {}) => ThreadMeterMessage.Loaded({ thread: 't1', usage: { ...usage, ...overrides } })
+const loaded = (overrides: Partial<ThreadUsage> = {}) => ThreadMeterMessage.Loaded({ thread: 't1', usage: { ...usage, ...overrides } })
 
 describe('the thread meter on the composer’s meter line', () => {
   it.effect('reads turns and steps, then tokens, cache hit and cost, as dshfiles’ two pills', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadMeterNoDeps, {})
       s.expectHas(LoadUsage.make()).resolve(LoadUsage, loaded())
-      s.expect(Locator.attr('data-meter', 'stats')).toHaveText('298 turns · 5327 steps')
+      s.expect(Locator.attr('data-meter', 'stats')).toHaveText('298 turns · 5327 steps · 78 tok/s')
       s.expect(Locator.attr('data-meter', 'tokens')).toHaveText('3005M tok · Cache hit 97.14% · ≈$1,177')
     }),
   )
+
+  it('leaves the speed out when the last turn was not measured, and never rounds a slow one to 0', () => {
+    const texts = (tokensPerSecond: number | null) => MeterReadings.stats({ ...usage, tokensPerSecond }).map(segment => segment.text)
+    assert.deepStrictEqual(texts(null), ['298 turns', '5327 steps'])
+    assert.deepStrictEqual(texts(0.4), ['298 turns', '5327 steps', '0.4 tok/s'])
+  })
 
   it.effect('opens Thread statistics, reads the timing then, and drops what nothing measured', () =>
     Effect.gen(function* () {

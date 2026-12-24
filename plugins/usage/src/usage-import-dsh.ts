@@ -188,6 +188,8 @@ export const readDshUsage = (input: { readonly path: string }) =>
             )
       const provider = providerOf(request.provider)
       const promptTokens = promptTokensOf(request, provider)
+      const durationMs = request.ended_at !== null && request.ended_at >= request.started_at ? request.ended_at - request.started_at : null
+      const ttftMs = request.ttft_ms !== null && request.ttft_ms >= 0 ? request.ttft_ms : null
       const entry: UsageEntry = {
         provider,
         model: `${provider}/${request.model}`,
@@ -204,8 +206,10 @@ export const readDshUsage = (input: { readonly path: string }) =>
         measured: rate !== undefined,
         purpose: purposeOf(request.purpose),
         outcome: outcomeOf(request.status),
-        durationMs: request.ended_at !== null && request.ended_at >= request.started_at ? request.ended_at - request.started_at : null,
-        ttftMs: request.ttft_ms !== null && request.ttft_ms >= 0 ? request.ttft_ms : null,
+        durationMs,
+        ttftMs,
+        // DSH logs one request per row, so no tool ran inside its time.
+        ...(durationMs === null ? {} : { outputMs: durationMs }),
         reason: request.status === 'ok' ? request.stop_reason : (request.error_code ?? request.stop_reason),
         at: request.started_at,
       }
