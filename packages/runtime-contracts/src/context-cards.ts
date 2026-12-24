@@ -532,10 +532,16 @@ const defaultCardTimeoutMillis = 5_000
 
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
-  options: { readonly threadId: string; readonly since: number | null; readonly timeoutMillis?: number | undefined },
+  options: {
+    readonly threadId: string
+    readonly since: number | null
+    readonly timeoutMillis?: number | undefined
+    readonly cards?: ReadonlyArray<string> | undefined
+  },
 ): Effect.Effect<ReadonlyArray<ContextCardView>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
+    Effect.map(cards => (options.cards === undefined ? cards : cards.filter(card => options.cards?.includes(`${card.plugin}.${card.id}`)))),
     Effect.flatMap(cards => Clock.currentTimeMillis.pipe(Effect.map(now => ({ cards, now })))),
     Effect.flatMap(({ cards, now }) =>
       Effect.forEach(
@@ -612,13 +618,18 @@ export const uiContextCards = defineOperation({
   callsOthersById: true,
   exposure: ['ui'],
   description:
-    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. `timeoutMillis` (default 5000) is how long one card's query may take before the card is left out, so one slow plugin never holds the column. Read-only.",
+    "The cards of a thread's context column (`ContextCard` in `ui.contributions`) that have something to say now: each card's query read for the thread, the ones that need you first (with why), then by rank, each with its one-line summary, what changed since you last read the thread, its rows and its actions. The web column, the phone's status strip and the TUI show these. `timeoutMillis` (default 5000) is how long one card's query may take before the card comes back marked `unread`, so one slow plugin never holds the column; `cards` reads only the cards named, which is how a page asks again for the late ones. Read-only.",
   input: Schema.Struct({
     threadId: Schema.NonEmptyString.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
     since: Schema.optionalKey(
       Schema.Number.annotate({ description: 'Epoch ms the viewer last read the thread (`threads.seen` `at`): what each card counts as new. Omit for none.' }),
     ),
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    cards: Schema.optionalKey(
+      Schema.Array(Schema.NonEmptyString).annotate({
+        description: 'Card ids to read (`workspace.changes`), as an earlier answer names them. Omit for every card.',
+      }),
+    ),
   }),
   output: Schema.Array(ContextCardView),
 })

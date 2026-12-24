@@ -615,6 +615,17 @@ describe('reading the context cards', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('reads only the cards named, so a page asks again for the late ones alone', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo, hanging])
+      const read = yield* kernel.invoke(uiContextCards, { threadId: 't9', cards: ['demo.where'] })
+      assert.deepStrictEqual(
+        read.map(card => card.id),
+        ['demo.where'],
+      )
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('drops a card whose query dies instead of failing the whole column', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([uiHostPlugin(), demo, crashing])
