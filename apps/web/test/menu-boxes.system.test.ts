@@ -372,20 +372,39 @@ const composerKeepsItsShape = (page: Page, thread: string) =>
     yield* fill(page, '#message-draft', 'short')
     const height = Effect.map(boxOf(page, '[data-part="composer-editor"]'), box => box.height)
     const short = yield* height
-    const edge = yield* boxOf(page, '[data-part="composer-resize"]')
-    const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2]
-    yield* Effect.promise(async () => {
-      await page.mouse.move(x, y)
-      await page.mouse.down()
-      await page.mouse.move(x, y - 100)
-      await page.mouse.up()
-    })
-    assert.strictEqual(yield* height, short + 100, 'a short draft takes the dragged height')
+    const lines = (count: number) => Array.from({ length: count }, (_, index) => `line ${index + 1}`).join('\n')
+    yield* fill(page, '#message-draft', lines(80))
+    const tallest = yield* height
+    assert.isAbove(tallest, short, 'the field grows with its draft')
+    yield* fill(page, '#message-draft', 'short')
+    assert.strictEqual(yield* height, short, 'and shrinks with it')
+    const drag = (by: number) =>
+      Effect.gen(function* () {
+        const edge = yield* boxOf(page, '[data-part="composer-resize"]')
+        const [x, y] = [edge.x + edge.width / 2, edge.y + edge.height / 2]
+        yield* Effect.promise(async () => {
+          await page.mouse.move(x, y)
+          await page.mouse.down()
+          await page.mouse.move(x, y - by)
+          await page.mouse.up()
+        })
+      })
+    yield* drag(40)
+    assert.strictEqual(yield* height, short + 40, 'a short draft takes the dragged height')
+    // The dragged height is the least it keeps: it still grows with a longer draft (owner, 2026-12-24).
+    yield* fill(page, '#message-draft', lines(80))
+    assert.strictEqual(yield* height, tallest, 'a longer draft grows the dragged field up to its usual ceiling')
+    yield* drag(-60)
+    assert.strictEqual(yield* height, tallest - 60, 'a drag down makes a long draft shorter')
+    yield* fill(page, '#message-draft', '')
+    yield* fill(page, '#message-draft', lines(80))
+    assert.strictEqual(yield* height, tallest, 'for that draft only: the next one grows again')
+    yield* fill(page, '#message-draft', 'short')
     yield* Effect.promise(() => page.locator('[data-part="composer-resize"]').dblclick())
     assert.strictEqual(yield* height, short, 'a double-click gives the height back to the draft')
 
     // A long draft comes back scrolled where it was after another thread and back (owner, 2026-12-18).
-    yield* fill(page, '#message-draft', Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n'))
+    yield* fill(page, '#message-draft', lines(80))
     const scrolled = yield* Effect.promise(() =>
       page.locator('#message-draft').evaluate(field => {
         field.scrollTop = Math.floor((field.scrollHeight - field.clientHeight) / 2)
