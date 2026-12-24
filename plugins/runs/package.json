@@ -49,6 +49,7 @@
     "id": "runs",
     "extends": [
       "./continued-elsewhere",
+      "./run-control",
       "./run-states",
       "./web/run-control-part"
     ],
