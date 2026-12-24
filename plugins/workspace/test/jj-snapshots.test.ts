@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, Fiber, FileSystem, Layer, Path } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Tracer } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { TestClock } from 'effect/testing'
 import { makeJj } from '../src/jj.ts'
 import { makeJjSnapshots } from '../src/jj-snapshots.ts'
 import { executable, initRepo, jjEnvironment, services } from './harness.ts'
@@ -61,6 +62,33 @@ describe('reads of one folder share its recording', () => {
 
       yield* folder.read()
       assert.strictEqual(folder.state.recordings, 3, 'an idle folder records again for the next read')
+    }),
+  )
+
+  it.effect('a read that waited for another one says for how long, and a read that found the folder idle says nothing', () =>
+    Effect.gen(function* () {
+      const spans: Array<Tracer.Span> = []
+      const tracer = Tracer.make({
+        span: options => {
+          const span = new Tracer.NativeSpan(options)
+          spans.push(span)
+          return span
+        },
+      })
+      const folder = yield* fakeFolder
+      const first = yield* Effect.forkChild(Effect.withTracer(folder.read(), tracer))
+      yield* Deferred.await(folder.started)
+      const later = yield* Effect.forkChild(Effect.withTracer(folder.read(), tracer), { startImmediately: true })
+      yield* TestClock.adjust('6 seconds')
+      yield* Deferred.succeed(folder.gate, undefined)
+      yield* Fiber.join(first)
+      yield* Fiber.join(later)
+
+      const reads = spans.filter(span => span.name === 'jj recorded read')
+      assert.deepStrictEqual(
+        reads.map(span => span.attributes.get('waited.ms')),
+        [undefined, 6_000],
+      )
     }),
   )
 
