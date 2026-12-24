@@ -8,7 +8,8 @@ import { TimeoutRules } from './landing-verdicts.ts'
  * Dispatch, batch composition (integration-queue-step2 S8a): the next batch a lane takes, decision for decision as
  * `landq.sh next_batch_filtered`. The FIFO prefix of queued lines (held excuses aside), at most `batch` lines, never a
  * line a lane is gating or one related to it (one is an ancestor of the other), never one whose files meet the running
- * batch's (second lane); a heavy line ends the prefix before it and is a batch of one when it heads the queue. Heavy:
+ * batch's (second lane), unless it can gate on top of that batch and nothing else can go; a heavy line ends the prefix
+ * before it and is a batch of one when it heads the queue. Heavy:
  * an earlier gate ran it full or selected more than `heavySelected` files, or its own diff trips the toolchain rule or
  * changes more than `heavyChanged` files. A line that timed out is never heavy for it: its batch is cut to the cap the
  * timeout left (`TimeoutRules`, half the batch it timed out in), and it stays selected. Facts a lander's clone answers
@@ -220,6 +221,32 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     return Option.exists(answer, text => text.trim() === 'related')
   })
 
+  /**
+   * The first of `branches` that merges with every line of `onTopOf` without a conflict, from that lander's clone, and the
+   * ones before it that conflict, each with the line it conflicts with. A conflict still prints the merged
+   * tree; a branch the clone lacks exits 1 as well but prints none, and like a host that did not answer it says nothing.
+   */
+  const mergesOnTop = Effect.fn('landing lanes merges on top')(function* (host: string, branches: ReadonlyArray<string>, onTopOf: ReadonlyArray<string>) {
+    const dir = yield* clone(host)
+    if (Option.isNone(dir)) return { fits: Option.none<string>(), clashes: [] }
+    const refs = (names: ReadonlyArray<string>) => names.map(name => quoted(`origin/${name}`)).join(' ')
+    const answer = yield* input.transport.run(
+      host,
+      `cd ${quoted(dir.value)} && for b in ${refs(branches)}; do for a in ${refs(onTopOf)}; do t=$(git merge-tree --write-tree "$a" "$b" 2>/dev/null) || { [ -z "$t" ] || echo "clash $b $a"; continue 2; }; done; echo "fits $b"; break; done`,
+    )
+    const said = Option.match(answer, { onNone: () => Array.empty<string>(), onSome: text => text.split('\n') })
+
+    return {
+      fits: Array.findFirst(branches, branch => said.includes(`fits origin/${branch}`)),
+      clashes: Array.flatMap(branches, branch =>
+        Array.map(
+          Array.filter(onTopOf, other => said.includes(`clash origin/${branch} origin/${other}`)),
+          other => ({ branch, other }),
+        ),
+      ),
+    }
+  })
+
   /** `full_lane`: every picked line's changed count and toolchain flag, asked of the first healthy clone. */
   const fullLane = Effect.fnUntraced(function* (first: Option.Option<string>, branches: ReadonlyArray<string>) {
     for (const host of candidates(first)) {
@@ -263,13 +290,21 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     return new Set<string>()
   })
 
-  /** `next_batch_filtered`: the batch text (`alone <why>` / `selected`, then `<seq>:<branch>` lines). */
+  /**
+   * `next_batch_filtered`: the batch text (`alone <why>` / `selected`, then `<seq>:<branch>` lines), and after them one
+   * `clash <branch> <other>` line per queued line that conflicts with a line of the batch it would gate on top of.
+   */
   const next = Effect.fn('landing lanes next')(function* (options: {
     readonly queued: ReadonlyArray<string>
     readonly lander: Option.Option<string>
     readonly exclude: Option.Option<string>
     /** The excluded files themselves, kept in memory instead of an `exclude` file (`fleet.state: storage`). */
     readonly excludeFiles?: Option.Option<ReadonlyArray<string>> | undefined
+    /**
+     * The running batch's branches, when the picked lines will gate on top of it: with no line that shares nothing, one
+     * that shares files with it and merges with each of them is taken, alone.
+     */
+    readonly onTopOf?: ReadonlyArray<string> | undefined
     readonly filesHost: Option.Option<string>
   }) {
     let readHost = options.filesHost
@@ -288,6 +323,8 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
     const excluded = Option.isSome(named) ? new Set(Array.filter(named.value, line => line !== '')) : undefined
     const busy = Option.isSome(readHost) ? yield* running() : []
     let picked: Array<string> = []
+    const sharing: Array<string> = []
+    let clashes = ''
     let seen = 0
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- FIFO: the scan stops at the batch size, so later lines are never asked about
     scan: for (const line of options.queued) {
@@ -304,12 +341,22 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
         if (Option.isNone(options.filesHost)) break
         const files = yield* lineFiles(options.filesHost.value, branch)
         if (Option.isNone(files)) continue
-        if (excluded.size > 0 && Array.some(files.value.split('\n'), file => excluded.has(file))) continue
+        if (excluded.size > 0 && Array.some(files.value.split('\n'), file => excluded.has(file))) {
+          sharing.push(line)
+          continue
+        }
       }
       picked.push(line)
       if (picked.length >= settings.batch) break
     }
-    if (Array.isReadonlyArrayEmpty(picked)) return ''
+    if (Array.isReadonlyArrayEmpty(picked) && options.onTopOf !== undefined && Option.isSome(options.filesHost) && !Array.isReadonlyArrayEmpty(sharing)) {
+      const names = sharing.map(line => line.slice(line.indexOf(':') + 1))
+      const merged = yield* mergesOnTop(options.filesHost.value, names, options.onTopOf)
+      const fits = Option.getOrUndefined(merged.fits)
+      if (fits !== undefined) picked = sharing.filter(line => line.endsWith(`:${fits}`)).slice(0, 1)
+      clashes = merged.clashes.map(clash => `clash ${clash.branch} ${clash.other}\n`).join('')
+    }
+    if (Array.isReadonlyArrayEmpty(picked)) return clashes === '' ? '' : `selected\n${clashes}`
     const rows = LedgerFormat.rows(Option.getOrElse(yield* read(path.join(input.directory, 'ledger.tsv')), () => ''))
     picked = LaneRules.splitCapped(picked, rows)
     const records = Option.getOrElse(yield* read(path.join(input.directory, 'gates.jsonl')), () => '')
@@ -338,12 +385,14 @@ export const makeLandingLanes = Effect.fnUntraced(function* (input: {
       seconds.set(branch, GateFitRules.price(fit, changed.get(branch)?.changed ?? 0, LaneRules.gateSeconds(records, branch)))
     }
 
-    return LaneRules.batch(picked, heavy, {
+    const batch = LaneRules.batch(picked, heavy, {
       seconds,
       fallbackSeconds: GateFitRules.price(GateFitRules.nothing(), 0),
       capSeconds: settings.batchSeconds,
       sharedSeconds: fit.samples >= 5 ? Math.max(0, Math.round(fit.intercept)) : 0,
     })
+
+    return `${batch}${clashes}`
   })
 
   return { next, running, lineFiles, landed }

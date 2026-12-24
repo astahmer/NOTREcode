@@ -123,6 +123,7 @@ describe('the fleet queue state in plugin storage (R3b-3)', () => {
             yield* Effect.forEach(lines, line => ledger.append(line.seq, line.branch, 'pushed', 'abc'), { discard: true })
           }).pipe(Effect.orDie),
         syncTo: () => Effect.void,
+        stackable: () => Effect.succeed(false),
         lineFiles: (_host, branch) => Effect.succeed(Option.some(`${branch}.ts`)),
         probeBad: () => Effect.succeed(false),
         ownerAlive: () => Effect.succeed(false),

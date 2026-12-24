@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { LaneRules, makeLandingLanes } from '../src/landing-lanes.ts'
 import { LedgerFormat } from '../src/landing-ledger.ts'
 import { TestClock } from 'effect/testing'
@@ -26,6 +28,8 @@ const fixture = (answers: {
   files?: Record<string, string>
   landers?: ReadonlyArray<string>
   landed?: string
+  /** A real clone; the merges on top of a batch then run there. */
+  clone?: string
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -34,7 +38,7 @@ const fixture = (answers: {
     yield* fs.makeDirectory(path.join(directory, 'probe'))
     yield* fs.makeDirectory(path.join(directory, 'down'))
     yield* fs.writeFileString(path.join(directory, 'probe', 'host-a'), '1|ok\n')
-    yield* fs.writeFileString(path.join(directory, 'probe', 'host-a.env'), 'LANDER_CLONE=/clone\n')
+    yield* fs.writeFileString(path.join(directory, 'probe', 'host-a.env'), `LANDER_CLONE=${answers.clone ?? '/clone'}\n`)
     yield* fs.writeFileString(path.join(directory, 'probe', 'local'), '1|ok\n')
     const asked: Array<string> = []
     const lanes = yield* makeLandingLanes({
@@ -42,8 +46,15 @@ const fixture = (answers: {
       landers: answers.landers ?? ['host-a'],
       settings,
       transport: {
-        run: (host, command) =>
-          Effect.sync(() => {
+        run: (host, command) => {
+          if (answers.clone !== undefined && command.includes('merge-tree'))
+            return captureProcess({ command: 'sh', args: ['-c', command], timeout: '30 seconds', maxBytes: 4096 }).pipe(
+              Effect.map(ran => Option.some(ran.stdout)),
+              Effect.orDie,
+              Effect.provide(NodeServices.layer),
+            )
+
+          return Effect.sync(() => {
             asked.push(host)
             if (command.includes('merge-base'))
               return Option.some((answers.related ?? []).some(pair => pair.split(' ').every(b => command.includes(`origin/'${b}'`))) ? 'related' : '')
@@ -51,7 +62,8 @@ const fixture = (answers: {
             if (command.includes('merge-tree')) return Option.some(answers.landed ?? '')
             const branch = /origin\/main\.\.\.origin\/'([^']+)'/u.exec(command)?.[1] ?? ''
             return Option.fromNullishOr(answers.files?.[branch])
-          }),
+          })
+        },
       },
     })
     const write = (file: string, text: string) => fs.writeFileString(path.join(directory, file), text)
@@ -59,7 +71,7 @@ const fixture = (answers: {
     return { lanes, write, asked, directory, path }
   })
 
-const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
+const run = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const none = Option.none<string>()
@@ -153,6 +165,56 @@ describe('fleet lanes', () => {
           filesHost: Option.some('host-a'),
         })
         assert.strictEqual(text, 'selected\n2:b\n')
+      }),
+    ),
+  )
+
+  /** `under` is the running batch; `clash` edits its line, `fits` another line of the same file, `free` another file. */
+  const shared = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const clone = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-lanes-clone-' })
+    const git = (...args: ReadonlyArray<string>) =>
+      captureProcess({
+        command: 'git',
+        args: ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        cwd: clone,
+        timeout: '30 seconds',
+        maxBytes: 4096,
+      }).pipe(Effect.flatMap(ran => (ran.exitCode === 0 ? Effect.void : Effect.die(new Error(ran.stderr)))))
+    const list = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
+    const commit = Effect.fnUntraced(function* (branch: string, file: string, text: string) {
+      if (branch !== 'main') yield* git('checkout', '-q', '-B', branch, 'refs/remotes/origin/main')
+      yield* fs.writeFileString(path.join(clone, file), text)
+      yield* git('add', '.')
+      yield* git('commit', '-qm', branch)
+      yield* git('update-ref', `refs/remotes/origin/${branch}`, 'HEAD')
+    })
+    const edited = (line: string, text: string) => `${list.map(one => (one === line ? text : one)).join('\n')}\n`
+    yield* git('init', '-q', '-b', 'main')
+    yield* commit('main', 'list.md', edited('', ''))
+    yield* commit('under', 'list.md', edited('one', 'under'))
+    yield* commit('clash', 'list.md', edited('one', 'clash'))
+    yield* commit('fits', 'list.md', edited('nine', 'fits'))
+    yield* commit('fits-too', 'list.md', edited('five', 'fits'))
+    yield* commit('free', 'free.md', 'free\n')
+    const { lanes, asked } = yield* fixture({ clone, files: { clash: 'list.md', fits: 'list.md', 'fits-too': 'list.md', free: 'free.md' } })
+    const next = (queued: ReadonlyArray<string>, onTopOf?: ReadonlyArray<string>) =>
+      lanes.next({ queued, lander: none, exclude: none, excludeFiles: Option.some(['list.md']), onTopOf, filesHost: Option.some('host-a') })
+
+    return { next, asked }
+  })
+
+  it.live('a lane that gates on top of the running batch takes one line that shares files with it and merges with it', () =>
+    run(
+      Effect.gen(function* () {
+        const { next } = yield* shared
+        assert.strictEqual(yield* next(['1:clash', '2:fits', '3:fits-too'], ['under']), 'selected\n2:fits\nclash clash under\n')
+        assert.strictEqual(yield* next(['1:fits', '2:free'], ['under']), 'selected\n2:free\n', 'a line that shares nothing goes first, alone')
+        assert.strictEqual(yield* next(['1:fits'], ['under', 'clash']), 'selected\n1:fits\n')
+        assert.strictEqual(yield* next(['1:clash'], ['fits', 'under']), 'selected\nclash clash under\n', 'it must merge with every line of the batch')
+        assert.strictEqual(yield* next(['1:fits']), '', 'on main it waits as before')
+        assert.strictEqual(yield* next(['1:fits'], ['gone']), '', 'a branch the clone does not have')
       }),
     ),
   )

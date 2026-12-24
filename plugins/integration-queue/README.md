@@ -280,6 +280,9 @@ once that batch is pushed, and it pushes without a second gate. Its row says so:
 
 - Only on a batch that stands on main itself, has its commit staged and holds at most `LANDQ_STACK_LINES` lines
   (`limits.stackLines`, 2 by default, 0 turns it off; read when the consumer starts). Urgent lines gate on main.
+- A line that shares files with the other batch normally waits for it. On top of that batch it need not: when no line that
+  shares nothing is queued, the first one that merges with each of the batch's lines without a conflict is taken, alone.
+  A line that conflicts keeps waiting and its row names the other line: `…; merge conflict with <branch>`.
 - The commit goes from one lander to the other as `refs/landq/stack`, through the consumer's own clone.
 - Green first: it waits until the other batch is pushed or not. The push is still fast-forward only, and only when main is
   the commit it gated on; anything else on main means another gate.

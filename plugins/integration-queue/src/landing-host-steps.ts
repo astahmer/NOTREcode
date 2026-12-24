@@ -1045,6 +1045,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
             lander,
             exclude: Option.flatMap(exclude, value => (value.files === undefined ? Option.some(value.file) : Option.none())),
             excludeFiles: Option.flatMap(exclude, value => Option.fromNullishOr(value.files)),
+            onTopOf: Option.getOrUndefined(exclude)?.onTopOf,
             filesHost: Option.map(exclude, value => value.host),
           })
         }).pipe(Effect.orElseSucceed(() => '')),
@@ -1054,6 +1055,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     chooseSecond,
     lane,
     syncTo,
+    stackable: lane => Effect.map(candidates.under(lane, config.limits.stackLines), Option.isSome),
     lineFiles: (host, branch) => local(lanes.lineFiles(host, branch).pipe(Effect.orElseSucceed(() => Option.none<string>()))),
     probeBad,
     ownerAlive: () => local(Effect.flatMap(status.owner, status.alive)).pipe(Effect.orElseSucceed(() => false)),

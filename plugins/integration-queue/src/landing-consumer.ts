@@ -26,11 +26,20 @@ interface BatchLine {
 type GateMode = 'selected' | 'alone'
 
 export interface ConsumerPorts {
-  /** `next_batch_filtered`: the batch text, `alone <why>` / `selected` then `<seq>:<branch>` lines; empty for none. */
+  /**
+   * `next_batch_filtered`: the batch text, `alone <why>` / `selected` then `<seq>:<branch>` lines; empty for none. With
+   * `onTopOf`, a `clash <branch> <other>` line for each queued line that conflicts with a line of the running batch.
+   */
   readonly next: (
     lander: Option.Option<string>,
     /** `files`: the shared list itself, when it was kept in memory instead of `file` (`fleet.state: storage`). */
-    exclude: Option.Option<{ readonly file: string; readonly host: string; readonly files?: ReadonlyArray<string> | undefined }>,
+    exclude: Option.Option<{
+      readonly file: string
+      readonly host: string
+      readonly files?: ReadonlyArray<string> | undefined
+      /** The running batch's branches when the picked lines can gate on top of it: one that shares files with it may go. */
+      readonly onTopOf?: ReadonlyArray<string> | undefined
+    }>,
   ) => Effect.Effect<string>
   /** `queued_lines`: the queued lines in order, held excuses aside, as `<seq>:<branch>`. */
   readonly queued: Effect.Effect<ReadonlyArray<string>>
@@ -50,6 +59,8 @@ export interface ConsumerPorts {
   readonly lane: (lane: number, lander: string, mode: GateMode, lines: ReadonlyArray<BatchLine>) => Effect.Effect<void>
   /** `sync_state_to`: a failover lander starts from the mirror. */
   readonly syncTo: (lander: string) => Effect.Effect<void>
+  /** A lane that starts now would gate on top of another lane's batch (`lane-candidates.ts`). */
+  readonly stackable: (lane: number) => Effect.Effect<boolean>
   /** `line_files`: the files a line changes, from that lander's clone; none when it cannot say. */
   readonly lineFiles: (host: string, branch: string) => Effect.Effect<Option.Option<string>>
   /** `probe_bad`: the host's last probe said it cannot land. */
@@ -169,13 +180,31 @@ class ConsumerRules {
     return lines.map(line => `${String(line.seq)}:${line.branch}`)
   }
 
-  /** The waiting note for a line whose changed files (one per line) meet the running lanes': the first shared file and how many more. */
-  static sharedNote(shared: ReadonlySet<string>, files: string, lanes: ReadonlyArray<number>) {
+  /** The `clash <branch> <other>` lines of a batch text: the line of the running batch each queued branch conflicts with. */
+  static clashes(text: string): ReadonlyMap<string, string> {
+    return new Map(
+      Array.flatMap(text.split('\n'), line => {
+        const [word, branch, other] = line.split(' ')
+
+        return word === 'clash' && branch !== undefined && other !== undefined ? [[branch, other] as const] : []
+      }),
+    )
+  }
+
+  /**
+   * The waiting note for a line whose changed files (one per line) meet the running lanes': the first shared file and how
+   * many more, and the line of that batch it conflicts with, when it was tried on top of it.
+   */
+  static sharedNote(shared: ReadonlySet<string>, files: string, lanes: ReadonlyArray<number>, clash?: string) {
     const met = Array.filter(files.split('\n'), name => name !== '' && shared.has(name))
     const more = met.length > 1 ? ` and ${String(met.length - 1)} more` : ''
     const held = lanes.length === 1 ? `lane ${String(lanes[0])}` : `lanes ${lanes.join(', ')}`
 
-    return Array.head(met).pipe(Option.map(name => `waits for ${held}: shares ${name}${more} with ${lanes.length === 1 ? 'its batch' : 'their batches'}`))
+    const conflict = clash === undefined ? '' : `; merge conflict with ${clash}`
+
+    return Array.head(met).pipe(
+      Option.map(name => `waits for ${held}: shares ${name}${more} with ${lanes.length === 1 ? 'its batch' : 'their batches'}${conflict}`),
+    )
   }
 }
 
@@ -372,6 +401,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     readonly shared: string
     readonly taken: ReadonlyArray<BatchLine>
     readonly lanes: ReadonlyArray<number>
+    readonly clashes: ReadonlyMap<string, string>
   }) {
     const shared = new Set(Array.filter(options.shared.split('\n'), name => name !== ''))
     const taken = new Set(Array.map(options.taken, line => line.seq))
@@ -383,7 +413,7 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one cached files read per passed line, in queue order
     for (const line of passed) {
       const files = yield* ports.lineFiles(options.host, line.branch)
-      const note = Option.flatMap(files, text => ConsumerRules.sharedNote(shared, text, options.lanes))
+      const note = Option.flatMap(files, text => ConsumerRules.sharedNote(shared, text, options.lanes, options.clashes.get(line.branch)))
       if (Option.isNone(note) || latest.find(row => row.seq === line.seq)?.detail === note.value) continue
       yield* ledger.append(line.seq, line.branch, 'queued', note.value).pipe(Effect.ignore)
     }
@@ -559,9 +589,23 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
           const shared = Option.getOrElse(held.files, () => [])
           if (Option.isSome(held.files) && !Array.isReadonlyArrayEmpty(shared)) {
             if (!board.stored) yield* write('lanes.files', `${shared.join('\n')}\n`)
-            const exclude = { file: file('lanes.files'), host, files: board.stored ? shared : undefined }
-            const batch = ConsumerRules.batch(yield* ports.next(lastLander, Option.some(exclude)))
-            yield* noteShared({ host, shared: shared.join('\n'), taken: [...lines, ...batch.lines], lanes: running.map(entry => entry.n) })
+            // On top of one batch only: with two lanes running, the other one's files still keep a line out.
+            const onTop = running.length === 1 && (yield* ports.stackable(free.value))
+            const exclude = {
+              file: file('lanes.files'),
+              host,
+              files: board.stored ? shared : undefined,
+              onTopOf: onTop ? lines.map(line => line.branch) : undefined,
+            }
+            const text = yield* ports.next(lastLander, Option.some(exclude))
+            const batch = ConsumerRules.batch(text)
+            yield* noteShared({
+              host,
+              shared: shared.join('\n'),
+              taken: [...lines, ...batch.lines],
+              lanes: running.map(entry => entry.n),
+              clashes: ConsumerRules.clashes(text),
+            })
             if (!Array.isReadonlyArrayEmpty(batch.lines)) {
               const lane = free.value
               yield* events(batch.lines, 'running', `batch of ${String(batch.lines.length)} on ${host} (lane ${String(lane)}) mode=${batch.mode}${batch.heavy}`)
