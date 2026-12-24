@@ -274,9 +274,11 @@ export const artifactsReveal = defineOperation({
 export const artifactsOpen = defineOperation({
   id: 'artifacts.open',
   kind: 'query',
-  description: 'Read the bytes a read handle from artifacts.get grants, while it is valid.',
-  input: Schema.Struct({ id: Schema.String, token: Schema.String }),
-  output: Schema.Struct({ artifact: Artifact, bytes: Schema.Uint8Array }),
+  description:
+    'Read the bytes a read handle from artifacts.get grants, while it is valid. `size: "preview"` answers a large still picture as a smaller copy (at most 1440 px a side); anything else, and a server that cannot resize, answers the stored bytes.',
+  input: Schema.Struct({ id: Schema.String, token: Schema.String, size: Schema.optionalKey(Schema.Literals(['preview'])) }),
+  /** `mediaType`: what `bytes` are, which for a preview may differ from the stored file's own type. */
+  output: Schema.Struct({ artifact: Artifact, bytes: Schema.Uint8Array, mediaType: Schema.String }),
   error: Schema.Union([ArtifactNotFound, ArtifactHandleInvalid, ArtifactStorageFailure]),
 })
 

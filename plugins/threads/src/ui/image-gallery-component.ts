@@ -7,7 +7,7 @@ import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
 import { ImageAction, inlineImageMenu } from './image-menu-component.ts'
-import { ImageZoom, PannedFields, ToggledFields, Zoom, ZoomedFields, type ZoomGesture, ZoomImage } from './image-zoom.ts'
+import { GalleryKeys, ImageZoom, PannedFields, ToggledFields, Zoom, ZoomedFields, type ZoomGesture, ZoomImage } from './image-zoom.ts'
 
 /**
  * DSH's image gallery: a thread's images at full size, one at a time, opened from a thumbnail in a sent message or an
@@ -27,7 +27,15 @@ import { ImageZoom, PannedFields, ToggledFields, Zoom, ZoomedFields, type ZoomGe
  */
 const Place = Schema.Struct({ number: Schema.Number, of: Schema.Number })
 
-const Image = Schema.Struct({ uri: Schema.String, name: Schema.String, src: Schema.String, place: Schema.NullOr(Place) })
+const Image = Schema.Struct({
+  uri: Schema.String,
+  name: Schema.String,
+  /** What the viewer draws: the whole picture once it is read, its preview until then, `''` while neither is. */
+  src: Schema.String,
+  /** What the strip draws: the preview, never the whole picture. */
+  thumb: Schema.String,
+  place: Schema.NullOr(Place),
+})
 
 const numbered = (image: typeof Image.Type) => (image.place === null ? image.name : `Image ${image.place.number}, ${image.name}`)
 
@@ -245,22 +253,22 @@ export const ImageGallery = GalleryDef.make({
         Settled: () => undefined,
       },
       view: (dialog: AlertDialogParts) =>
-        h.div.attr('data-part', 'image-gallery').children(
-          dialog.portal(h.dialog)?.children(
-            dialog.backdrop(h.div.class(styles.backdrop)),
-            dialog.viewport(h.div.class(styles.viewport)).children(
-              dialog
-                .popup(h.div.class(styles.popup))
-                .on('keydown', ({ key }) =>
-                  key === 'ArrowLeft' ? GalleryMessage.Stepped({ delta: -1 }) : key === 'ArrowRight' ? GalleryMessage.Stepped({ delta: 1 }) : undefined,
-                )
-                .children(
+        h.div
+          .attr('data-part', 'image-gallery')
+          .onMount(GalleryKeys({}).pipe(Mount.map(({ delta }) => GalleryMessage.Stepped({ delta }))))
+          .children(
+            dialog.portal(h.dialog)?.children(
+              dialog.backdrop(h.div.class(styles.backdrop)),
+              dialog.viewport(h.div.class(styles.viewport)).children(
+                dialog.popup(h.div.class(styles.popup)).children(
                   dialog.title(h.h2.class(srOnly)).children(current?.name ?? 'Image'),
                   current === undefined
                     ? []
                     : current.src === ''
                       ? h.div.class(styles.pending).attr('aria-busy', 'true').attr('data-gallery-image', current.uri).children('Reading the image…')
                       : h.div
+                          // A stage per picture: the one before is never left on screen under the next one's name.
+                          .key(`stage:${current.uri}`)
                           .class(styles.stage)
                           .attr('data-part', 'gallery-stage')
                           .attr('data-gallery-zoom', String(Math.round(zoom.scale * 100)))
@@ -350,14 +358,14 @@ export const ImageGallery = GalleryDef.make({
                                 .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: image.uri, x, y }), { preventDefault: true })
                                 .children(
                                   h.span.class(styles.thumbFrame).children(
-                                    image.src === ''
+                                    image.thumb === ''
                                       ? h.span.class(styles.thumbEmpty)
                                       : h.img
                                           .class(styles.thumbImage)
-                                          .attr('src', image.src)
+                                          .attr('src', image.thumb)
                                           .attr('alt', '')
                                           .attr('aria-hidden', 'true')
-                                          .on('error', GalleryMessage.BrokeImage({ uri: image.uri, src: image.src })),
+                                          .on('error', GalleryMessage.BrokeImage({ uri: image.uri, src: image.thumb })),
                                     image.place !== null &&
                                       h.span
                                         .class(styles.thumbNumber)
@@ -371,16 +379,16 @@ export const ImageGallery = GalleryDef.make({
                       ]
                     : []),
                 ),
+              ),
+              // In the dialog, after its viewport: the modal makes everything outside it inert (owner round 12).
+              menu !== null &&
+                inlineImageMenu(h, {
+                  ...menu,
+                  pick: action => GalleryMessage.PickedMenu({ action }),
+                  close: GalleryMessage.ClosedMenu(),
+                }),
             ),
-            // In the dialog, after its viewport: the modal makes everything outside it inert (owner round 12).
-            menu !== null &&
-              inlineImageMenu(h, {
-                ...menu,
-                pick: action => GalleryMessage.PickedMenu({ action }),
-                close: GalleryMessage.ClosedMenu(),
-              }),
           ),
-        ),
     })
   },
 })

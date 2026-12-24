@@ -63,7 +63,8 @@ export const readFiles = Effect.fn('files read')(function* (client: KernelClient
  * (a sent attachment, a copy of a file an agent's message names) is its read handle's HTTP address on the server that
  * stores it (`viewer.artifactBase`), so the browser fetches and caches the bytes like any image, from any machine; only a
  * page with no HTTP route to the server (the relay) gets the bytes as data, as the server's small thumbnail or whole. A
- * path a message names is read through `fs.readImage` in the thread's workspace, which refuses one outside it.
+ * path a message names is read through `fs.readImage` in the thread's workspace, which refuses one outside it. Either way
+ * `thumbnail` is the server's smaller copy of a large picture and `full` the file itself.
  */
 /** A picture a message names by path that this page may not have read for it: why, and what to do instead. */
 class PathImageUnread extends Schema.TaggedError<PathImageUnread>()('PathImageUnread', { message: Schema.String, hint: Schema.String }) {}
@@ -97,20 +98,55 @@ export class ImageHandles {
   }
 }
 
+/**
+ * Each stored picture's address as this page first read it. An artifact id is the digest of its bytes, so the address
+ * the browser has already fetched stays the right one after its handle expires: a thread opened again, or the whole
+ * picture after its preview, asks the server for nothing it has answered. `fresh` replaces one the browser had dropped.
+ */
+const addresses = new Map<string, string>()
+
+/** The browser fetches a picture the reader is likely to look at next, behind everything the page draws now; ends once it has. */
+export const fetchAhead = (src: string) =>
+  Effect.callback<void>(resume => {
+    const image = new Image()
+    const settled = () => resume(Effect.void)
+    image.addEventListener('load', settled, { once: true })
+    image.addEventListener('error', settled, { once: true })
+    image.fetchPriority = 'low'
+    image.src = src
+  })
+
 export const loadImage = Effect.fn('image load')(function* (
   client: KernelClient['Service'],
-  input: { readonly uri: string; readonly threadId: string; readonly size: 'thumbnail' | 'full'; readonly seq?: number },
+  input: {
+    readonly uri: string
+    readonly threadId: string
+    readonly size: 'thumbnail' | 'full'
+    readonly seq?: number
+    /** The address read before no longer answers: read another. */
+    readonly fresh?: boolean
+  },
 ): Effect.fn.Return<string, unknown> {
   if (input.uri.startsWith('artifact:')) {
     const id = input.uri.slice('artifact:'.length)
     const base = viewer.artifactBase
-    if (base !== null) return `${base}${(yield* attachmentReads.of().get(client, { id })).handle.path}`
+    if (base !== null) {
+      const key = `${base}|${id}`
+      const known = input.fresh === true ? undefined : addresses.get(key)
+      const address = known ?? `${base}${(yield* attachmentReads.of().get(client, { id })).handle.path}`
+      addresses.set(key, address)
+      return input.size === 'thumbnail' ? `${address}&size=preview` : address
+    }
     const found = yield* attachmentReads.of().get(client, { id, include: input.size === 'thumbnail' ? 'thumbnail' : 'base64' })
     return found.base64 === null ? '' : `data:${found.thumbnail?.mediaType ?? found.artifact.mediaType};base64,${found.base64}`
   }
   const read = attachmentReads
     .of()
-    .readImage(client, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
+    .readImage(client, {
+      path: input.uri,
+      ...(input.threadId === '' ? {} : { thread: input.threadId }),
+      ...(input.size === 'thumbnail' ? { size: 'preview' as const } : {}),
+    })
     .pipe(
       Effect.map(image => `data:${image.mediaType};base64,${image.base64}`),
       Effect.mapError(error => pathReadFailure(error, input.uri)),

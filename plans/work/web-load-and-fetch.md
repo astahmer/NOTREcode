@@ -239,6 +239,11 @@ The owner asked not to file these upstream; they stay here as notes.
 3. effect-ui has no element → component / definition-site link in dev builds (owner round 15 item 9,
    2026-12-04).
 
+## Pictures (owner, 2026-12-24)
+
+Reading ahead, small copies and addresses kept per page are in ([plans/09](../09-decisions.md)). What is left is in the
+[Worklist](open-work-2026-12-07.md) (`^pctw8rk3`, `^shtkeys4`).
+
 ## Not slices
 
 1. Effect's `Schema.js` pulling crypto and net code (finding 3): an upstream note, not filed (above).

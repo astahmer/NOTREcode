@@ -52,7 +52,7 @@ import {
 } from './contracts.ts'
 import { makeHandles } from './handles.ts'
 import { imageSizeOf } from './image-size.ts'
-import { makeThumbnails } from './thumbnails.ts'
+import { makeThumbnails, previewCopy, thumbnailCopy } from './thumbnails.ts'
 import { storeLossNotice } from './store-loss.ts'
 import { Pictures } from '@notrecode/leftovers/pictures'
 import { type MediaDraft, MediaIndex, type MediaMessage } from './media.ts'
@@ -61,7 +61,7 @@ import { ArtifactLocalSource, makeLocalSource, makeUploads } from './local-sourc
 import { maxResolvedBytes, modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
 import { Reveal } from '@notrecode/tools-core/reveal'
-import { FsFailure, fsGlob } from '@notrecode/tools-core/contracts'
+import { FsFailure, fsGlob, fsReadImage } from '@notrecode/tools-core/contracts'
 import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
@@ -433,7 +433,8 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
           ),
         )
 
-      const thumbnails = makeThumbnails()
+      const thumbnails = makeThumbnails(thumbnailCopy)
+      const previews = makeThumbnails(previewCopy)
 
       const lookup = (id: string) => Effect.flatMap(entries.get(id), found => (found === undefined ? Effect.fail(notFound(id)) : Effect.succeed(found)))
 
@@ -779,12 +780,12 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               const handle = yield* handleFor(artifact)
               const include = input.include ?? 'none'
               if (include === 'none') return { artifact, handle, text: null, truncated: false, base64: null, thumbnail: null }
-              const bytes = yield* readBytes(artifact)
-              if (include === 'base64') return { artifact, handle, text: null, truncated: false, base64: Base64.encode(bytes), thumbnail: null }
               if (include === 'thumbnail') {
-                const small = yield* thumbnails.of({ artifact, bytes })
+                const small = yield* thumbnails.of({ artifact, read: readBytes(artifact) })
                 return { artifact, handle, text: null, truncated: false, base64: Base64.encode(small.bytes), thumbnail: small.facts }
               }
+              const bytes = yield* readBytes(artifact)
+              if (include === 'base64') return { artifact, handle, text: null, truncated: false, base64: Base64.encode(bytes), thumbnail: null }
 
               const text = isTextual(artifact.mediaType) ? new TextDecoder().decode(bytes) : null
               const max = input.maxChars ?? settings.maxInlineTextChars
@@ -944,11 +945,42 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 })
               const artifact = yield* lookup(input.id)
 
-              return { artifact, bytes: yield* readBytes(artifact) }
+              // A GIF may move, and a small still of it would not: it is sent whole.
+              if (input.size === 'preview' && artifact.mediaType.startsWith('image/') && artifact.mediaType !== 'image/gif') {
+                const small = yield* previews.of({ artifact, read: readBytes(artifact) })
+                return { artifact, bytes: small.bytes, mediaType: small.facts.mediaType }
+              }
+
+              return { artifact, bytes: yield* readBytes(artifact), mediaType: artifact.mediaType }
             }),
         }),
         ...threadsAttachments({ put: input => invoke(artifactsPut, input) }).map(whenLoaded),
         ...copiesNamedMedia.map(whenLoaded),
+        // The file tools carry no image library: a page that asks for a preview of a workspace picture gets it from here.
+        whenLoaded(
+          contribute(fsReadImage).around({
+            name: 'small-preview',
+            wrap: next => input =>
+              Effect.flatMap(next(input), image => {
+                if (input.size !== 'preview' || image.mediaType === 'image/gif' || image.bytes <= previewCopy.asStoredBytes) return Effect.succeed(image)
+                return Effect.fromResult(Base64.decode(image.base64)).pipe(
+                  // Kept under the digest of the file, so a page opened again, or a stored copy of it, resizes nothing.
+                  Effect.flatMap(bytes =>
+                    Effect.flatMap(digest.digestHex(Digest.sha256, bytes), hex =>
+                      previews.of({ artifact: { id: `sha256:${hex}`, mediaType: image.mediaType }, read: Effect.succeed(bytes) }),
+                    ),
+                  ),
+                  Effect.map(small =>
+                    small.facts.mediaType === 'image/webp'
+                      ? { path: image.path, mediaType: 'image/webp' as const, bytes: small.bytes.byteLength, base64: Base64.encode(small.bytes) }
+                      : image,
+                  ),
+                  // A picture this server cannot resize is drawn whole.
+                  Effect.orElseSucceed(() => image),
+                )
+              }),
+          }),
+        ),
         // Run records hold their prompt texts: a pruned run releases them, a forked run holds its source's too.
         whenLoaded(
           contribute(runsPrune).around({

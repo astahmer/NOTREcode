@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { AuthorName, Item, SteerStatus, SteerWait } from '@notrecode/threads/timeline'
-import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
+import { NearView, ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { CopiedMessages } from '@notrecode/web-plugin/copied-message'
 import { CodeHighlight } from '@notrecode/web-plugin/markdown'
@@ -701,6 +701,8 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
         items: [named('The picker now has two panes ([screenshot](shots/picker.png)).')],
         thumbs: { 'shots/picker.png': 'data:image/png;base64,iVBORw0KGgo=' },
       })
+      // Coming within a screen of the reader is what has it read ahead.
+      s.mounted(NearView, true).emitted(TimelineEvents.NearedImage({ uri: 'shots/picker.png', near: true }))
       s.expect(ref('shots/picker.png')).toHaveText('screenshot')
       s.expect(ref('shots/picker.png')).toHaveAttribute('aria-label', 'Open picker.png')
       // Focus (or a hover) names the image: the thread view reads one it has not read yet.
@@ -725,6 +727,7 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
         thumbs: { '/etc/shot.png': '' },
         unreadable: { '/etc/shot.png': '/etc/shot.png is outside the workspace' },
       })
+      s.expectMount(NearView({}))
       s.expect(ref('/etc/shot.png')).toHaveText('/etc/shot.png')
       // Broken before anyone hovers it: the link reads as one, its glyph a crossed-out picture.
       s.expect(ref('/etc/shot.png')).toHaveAttribute('data-broken', '')
@@ -785,6 +788,7 @@ describe('a picture an answer shows in place', () => {
         items: [shown({ text: 'Before: [screenshot](shots/before.png).', media: { 'shots/before.png': copy } })],
         thumbs: { [copy]: served },
       })
+      s.expectMount(NearView({}))
       s.focus(Locator.attr('data-image-ref', 'shots/before.png')).emitted(TimelineEvents.PreviewedImage({ uri: copy }))
       s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m10-0-1', reason: 'trigger-focus' }))
       s.expect(Locator.inside(Locator.attr('data-image-preview', copy), Locator.attr('alt', 'before.png'))).toHaveAttribute('src', served)
@@ -853,6 +857,7 @@ describe('a picture an answer shows in place', () => {
         ],
         thumbs: { [copy]: served },
       })
+      s.expectMount(NearView({}))
       s.expect(Locator.attr('data-image-ref', 'image.png')).toBeAbsent()
       s.expect(Locator.attr('data-image-ref', 'shots/before.png')).toHaveCount(1)
     }),

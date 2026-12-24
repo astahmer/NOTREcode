@@ -972,6 +972,75 @@ describe('thread view attachments', () => {
     assert.strictEqual(Object.values(loaded.model.thumbs)[0], dot.dataUrl)
   })
 
+  it('the pictures near the reader are fetched ahead, two at a time, and so are the ones beside the open one', () => {
+    const uris = Array.from({ length: 12 }, (_, at) => `artifact:sha256:${String(at).padStart(64, '0')}`)
+    const messages = [
+      ...uris.map((uri, at): ThreadMessage => ({
+        ...message(at + 1),
+        parts: [{ _tag: 'AttachmentRef', uri, mediaType: 'image/png', name: `${at}.png`, size: 900_000 }],
+      })),
+      { ...message(13), parts: [{ _tag: 'Text' as const, text: 'shots/a.png shots/b.png shots/c.png' }] },
+      { ...message(14), author: { id: 'scout', kind: 'agent' as const, installation: null }, parts: [{ _tag: 'Text' as const, text: 'saved agent/d.png' }] },
+    ]
+    const address = (uri: string) => `http://127.0.0.1:1/artifacts/${uri}?token=1.a&size=preview`
+    const uriAt = (at: number) => uris[at] ?? ''
+    const fetches = (step: ReturnType<typeof send>) =>
+      step.commands.flatMap(command => {
+        const args = command.name === 'FetchAhead' ? argsOf(command) : undefined
+        return typeof args === 'object' && args !== null && 'uri' in args ? [args.uri] : []
+      })
+    let model = ThreadViewPart.update(threadViewInitial('t1', 'x'), received({ _tag: 'Snapshot', thread: 't1', messages, cursor: 14 })).model
+    for (const uri of uris) {
+      const step = send(model, { _tag: 'LoadedThumb', uri, dataUrl: address(uri) })
+      model = step.model
+      assert.deepStrictEqual(fetches(step), [], 'a picture nobody is near is not fetched')
+    }
+    const near = (at: number, is = true) => {
+      const step = send(model, { _tag: 'NearedImage', uri: uriAt(at), near: is })
+      model = step.model
+      return fetches(step)
+    }
+    assert.deepStrictEqual([near(8), near(9), near(10), near(11)], [[uriAt(8)], [uriAt(9)], [], []], 'two at a time')
+    assert.deepStrictEqual(near(11, false), [], 'one that leaves before its turn')
+    const settled = (at: number) => {
+      const step = send(model, { _tag: 'FetchedAhead', uri: uriAt(at) })
+      model = step.model
+      return fetches(step)
+    }
+    assert.deepStrictEqual([settled(8), settled(9)], [[uriAt(10)], []], 'gives its turn away, and one that stayed takes it')
+    assert.deepStrictEqual([near(8, false), near(8)], [[], []], 'a picture is fetched ahead once')
+
+    assert.deepStrictEqual(send(model, { _tag: 'NearedImage', uri: 'agent/d.png', near: true }).commands, [], 'an agent’s path waits for its copy')
+    // A path is read the same way, unless the reader pointed at it first.
+    const path = send(model, { _tag: 'NearedImage', uri: 'shots/a.png', near: true })
+    assert.deepInclude(argsOf(path.commands.find(command => command.name === 'LoadThumb')), { uri: 'shots/a.png' })
+    const waiting = send(path.model, { _tag: 'NearedImage', uri: 'shots/b.png', near: true })
+    assert.deepStrictEqual(waiting.commands, [], 'both places are taken')
+    const hovered = send(waiting.model, { _tag: 'PreviewedImage', uri: 'shots/b.png' })
+    assert.deepInclude(argsOf(hovered.commands.find(command => command.name === 'LoadThumb')), { uri: 'shots/b.png' }, 'the reader does not wait for a place')
+    const refused = send(hovered.model, { _tag: 'UnreadableImage', uri: 'shots/a.png', reason: 'gone' })
+    const freed = send(refused.model, { _tag: 'NearedImage', uri: 'shots/c.png', near: true })
+    assert.deepInclude(argsOf(freed.commands.find(command => command.name === 'LoadThumb')), { uri: 'shots/c.png' }, 'a refused one frees its place')
+
+    const opened = send(model, { _tag: 'OpenedImage', uri: uriAt(5) })
+    const reads = opened.commands.filter(command => command.name === 'LoadFull').map(command => argsOf(command))
+    assert.deepStrictEqual(
+      reads,
+      [
+        { uri: uriAt(5), threadId: model.threadId, after: '' },
+        { uri: uriAt(6), threadId: model.threadId, after: 'ahead' },
+        { uri: uriAt(4), threadId: model.threadId, after: 'ahead' },
+      ],
+      'the open picture first, then its neighbours',
+    )
+    const failed = send(opened.model, { _tag: 'LoadedFull', uri: uriAt(6), dataUrl: '', after: 'ahead' })
+    assert.strictEqual(failed.model.error, model.error, 'nobody asked for it yet, so its failure is not said')
+    const stepped = send(failed.model, { _tag: 'SteppedImage', delta: 1 })
+    assert.deepInclude(argsOf(stepped.commands.find(command => command.name === 'LoadFull')), { uri: uriAt(6), after: '' })
+    assert.strictEqual(send(stepped.model, { _tag: 'SteppedImage', delta: Number.MAX_SAFE_INTEGER }).model.gallery, uriAt(11))
+    assert.strictEqual(send(stepped.model, { _tag: 'SteppedImage', delta: Number.MIN_SAFE_INTEGER }).model.gallery, uriAt(0))
+  })
+
   it('a thumbnail is the small copy: the gallery and Copy read the stored image whole, once', () => {
     const uri = `artifact:sha256:${'b'.repeat(64)}`
     const withImage: ThreadMessage = { ...message(1), parts: [{ _tag: 'AttachmentRef', uri, mediaType: 'image/png', name: 'shot.png', size: 900_000 }] }

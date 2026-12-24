@@ -38,7 +38,6 @@
     "apps/web/test/file-reveal.system.test.ts": 2,
     "apps/web/test/harnesses.system.test.ts": 2,
     "apps/web/test/hmr.system.test.ts": 1,
-    "apps/web/test/image-gallery.system.test.ts": 1,
     "apps/web/test/inbox-design.system.test.ts": 1,
     "apps/web/test/inbox-evidence-keys.system.test.ts": 1,
     "apps/web/test/inputs-keep-focus.system.test.ts": 1,

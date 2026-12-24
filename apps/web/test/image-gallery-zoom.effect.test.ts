@@ -3,8 +3,9 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { ComposerEditor, defineComposerEditor } from '@notrecode/threads/web/composer-editor'
 import { ImageGallery } from '@notrecode/threads/web/image-gallery-component'
-import { ImageZoom, ZoomImage, type ZoomGesture } from '@notrecode/threads/web/image-zoom'
+import { attachGalleryKeys, GalleryKeys, ImageZoom, ZoomImage, type ZoomGesture } from '@notrecode/threads/web/image-zoom'
 
 /**
  * Any image in a thread opens the gallery, and the gallery zooms for real: ⌘/Ctrl + wheel (a trackpad's pinch) and a
@@ -14,9 +15,17 @@ import { ImageZoom, ZoomImage, type ZoomGesture } from '@notrecode/threads/web/i
 
 const box = { width: 800, height: 600 }
 
+/** What the page draws for an open viewer, as far as the keys can tell. */
+const openViewer = () => {
+  const viewer = document.createElement('div')
+  viewer.dataset.part = 'image-gallery'
+  document.body.append(viewer)
+  return viewer
+}
+
 const images = [
-  { uri: 'artifact:a', name: 'a.png', src: 'data:image/png;base64,AAAA', place: { number: 1, of: 2 } },
-  { uri: 'artifact:b', name: 'b.png', src: 'data:image/png;base64,BBBB', place: { number: 2, of: 2 } },
+  { uri: 'artifact:a', name: 'a.png', src: 'data:image/png;base64,AAAA', thumb: 'data:image/png;base64,AAAA', place: { number: 1, of: 2 } },
+  { uri: 'artifact:b', name: 'b.png', src: 'data:image/png;base64,BBBB', thumb: 'data:image/png;base64,BBBB', place: { number: 2, of: 2 } },
 ]
 
 const stage = Locator.attr('data-part', 'gallery-stage')
@@ -26,6 +35,7 @@ describe('the image gallery’s zoom', () => {
   it.effect('opens fitted, zooms around the pointer, pans by a drag, and goes back to fit', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ImageGallery, { images, index: 0, menu: null })
+      s.expectMount(GalleryKeys({}))
       s.expectMount(ZoomImage({ uri: 'artifact:a' }))
       s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 1 of 2 · a.png')
       s.expect(stage).toHaveAttribute('data-gallery-zoom', '100')
@@ -66,7 +76,6 @@ describe('the image gallery’s zoom', () => {
     Effect.sync(() => {
       document.body.innerHTML =
         '<dialog><div data-part="image-gallery" id="frame"><div id="stage"><img id="shot" src="data:image/png;base64,AAAA"></div></div></dialog>'
-      const frame = document.getElementById('frame') ?? document.body
       const stage = document.getElementById('stage') ?? document.body
       const picture = document.getElementById('shot') ?? document.body
       // happy-dom computes no layout: the box, and the picture's own pixels, are the test's.
@@ -133,9 +142,9 @@ describe('the image gallery’s zoom', () => {
       mouse('dblclick', 500, 350)
       assert.deepStrictEqual(heard, [{ _tag: 'Toggled', cx: 400, cy: 300, actual: 2, box: { width: 800, height: 600 } }])
 
-      // The keys go to the dialog the picture sits in, so they work wherever its focus is.
+      // The keys are read on the window, so they work wherever the focus is.
       heard.length = 0
-      const key = (pressed: string) => frame.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true, cancelable: true }))
+      const key = (pressed: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: pressed, bubbles: true, cancelable: true }))
       key('+')
       key('-')
       key('0')
@@ -150,6 +159,81 @@ describe('the image gallery’s zoom', () => {
       detach()
       key('+')
       assert.strictEqual(heard.length, 3)
+    }),
+  )
+
+  it.effect('←, →, Home and End step the pictures wherever the focus is, and leave a menu and a shortcut alone', () =>
+    Effect.sync(() => {
+      document.body.innerHTML = '<textarea id="field"></textarea><div role="menu"><button id="row"></button></div>'
+      const viewer = openViewer()
+      const field = document.getElementById('field') ?? document.body
+      const row = document.getElementById('row') ?? document.body
+      const outside: Array<string> = []
+      field.addEventListener('keydown', event => outside.push(event.key))
+      const heard: Array<number> = []
+      const detach = attachGalleryKeys(viewer, delta => heard.push(delta))
+      const press = (target: HTMLElement, key: string, init: KeyboardEventInit = {}) =>
+        target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+      press(row, 'ArrowLeft')
+      press(field, 'ArrowLeft', { altKey: true })
+      press(document.body, 'ArrowLeft')
+      press(field, 'ArrowLeft')
+      press(field, 'ArrowRight')
+      press(field, 'Home')
+      press(field, 'End')
+      assert.deepStrictEqual(heard, [-1, -1, 1, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER])
+      assert.deepStrictEqual(outside, ['ArrowLeft'], 'the field under the viewer hears the shortcut only')
+      detach()
+      viewer.remove()
+      press(field, 'End')
+      assert.strictEqual(heard.length, 5)
+      assert.deepStrictEqual(outside, ['ArrowLeft', 'End'], 'with no viewer open the keys are the field’s again')
+    }),
+  )
+
+  // Measured 2026-12-25: the listening started 4 to 20 ms after the picture was drawn, and 22 of 24 keys pressed then were lost.
+  it.effect('a key pressed once the viewer is drawn, before it listens, still steps, and only in that viewer', () =>
+    Effect.sync(() => {
+      document.body.innerHTML = '<textarea id="field"></textarea>'
+      const field = document.getElementById('field') ?? document.body
+      const press = (key: string) => field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      press('ArrowRight')
+      const left = openViewer()
+      press('End')
+      left.remove()
+      const viewer = openViewer()
+      press('ArrowRight')
+      press('ArrowLeft')
+      const heard: Array<number> = []
+      const detach = attachGalleryKeys(viewer, delta => heard.push(delta))
+      assert.deepStrictEqual(heard, [1, -1])
+      detach()
+      viewer.remove()
+    }),
+  )
+
+  it.effect('a picture’s name beside the caret keeps ← and → only while no viewer is open over the message field', () =>
+    Effect.sync(() => {
+      defineComposerEditor()
+      const field = document.createElement(ComposerEditor.tag)
+      assert.instanceOf(field, ComposerEditor)
+      // The field is on the page, and listens, before a viewer opens over it.
+      document.body.replaceChildren(field)
+      field.imageTokens = ['@Image1']
+      field.value = '@Image1 and this'
+      field.focus()
+      field.setSelectionRange(0, 0)
+      const heard: Array<number> = []
+      const viewer = openViewer()
+      const detach = attachGalleryKeys(viewer, delta => heard.push(delta))
+      const right = () => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+      right()
+      assert.deepStrictEqual(heard, [1])
+      assert.isNull(field.querySelector('[data-picked]'), 'the draft under the viewer is left alone')
+      detach()
+      viewer.remove()
+      right()
+      assert.isNotNull(field.querySelector('[data-picked]'))
     }),
   )
 })
