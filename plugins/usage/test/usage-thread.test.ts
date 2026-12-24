@@ -240,6 +240,7 @@ const messagesListStub = defineOperation({
     limit: Schema.optionalKey(Schema.Number),
     view: Schema.optionalKey(Schema.String),
     cursor: Schema.optionalKey(Schema.Number),
+    correlationId: Schema.optionalKey(Schema.String),
   }),
   output: Schema.Json,
 })
@@ -251,14 +252,14 @@ const threadMessages = (runId: string) =>
     setup: Effect.succeed([
       contribute(messagesListStub).impl({
         name: 'stub',
-        run: () =>
+        run: input =>
           Effect.succeed({
             messages: [
               { correlationId: runId, at: 1_000, parts: [{ _tag: 'ToolCall', callId: 'c1' }] },
               { correlationId: runId, at: 5_000, parts: [{ _tag: 'ToolResult', callId: 'c1' }] },
               { correlationId: 'other-run', at: 1_000, parts: [{ _tag: 'ToolCall', callId: 'c2' }] },
               { correlationId: 'other-run', at: 9_000, parts: [{ _tag: 'ToolResult', callId: 'c2' }] },
-            ],
+            ].filter(message => input.correlationId === undefined || message.correlationId === input.correlationId),
             next: null,
           }),
       }),

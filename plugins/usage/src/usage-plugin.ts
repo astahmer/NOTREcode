@@ -6,6 +6,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
+import type { messagesList } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -76,7 +78,6 @@ const decodeRunRows = Schema.decodeUnknownEffect(
 const MessagePage = Schema.Struct({
   messages: Schema.Array(
     Schema.Struct({
-      correlationId: Schema.String,
       at: Schema.Number,
       parts: Schema.Array(Schema.Struct({ _tag: Schema.String, callId: Schema.optionalKey(Schema.String) })),
     }),
@@ -84,9 +85,6 @@ const MessagePage = Schema.Struct({
   next: Schema.NullOr(Schema.Number),
 })
 const decodeMessagePage = Schema.decodeUnknownEffect(MessagePage)
-
-/** Pages of a thread one timing read walks at most: 40 pages of 500 messages. */
-const messagePages = 40
 
 /**
  * Tool time of external CLI turns: their CLI journals no tool step, but posts each call and its result as messages under
@@ -97,25 +95,20 @@ const externalToolMs = Effect.fn('usage external tool time')(function* (kernel: 
   if (runIds.size === 0) return 0
   const calls = new Map<string, number>()
   let total = 0
-  let cursor: number | null = null
-  // Pages follow one another: each read needs the previous page's cursor.
-  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
-  for (let page = 0; page < messagePages; page++) {
-    const read: typeof MessagePage.Type = yield* kernel
-      .invokeEncoded('messages.list', cursor === null ? { thread: threadId, limit: 500, view: 'text' } : { thread: threadId, limit: 500, view: 'text', cursor })
-      .pipe(Effect.flatMap(decodeMessagePage))
-    for (const message of read.messages) {
-      if (!runIds.has(message.correlationId)) continue
-      for (const part of message.parts) {
-        if (part.callId === undefined) continue
-        if (part._tag === 'ToolCall') calls.set(part.callId, message.at)
-        const started = part._tag === 'ToolResult' ? calls.get(part.callId) : undefined
-        if (started !== undefined && message.at >= started) total += message.at - started
-      }
+  const read = (input: typeof messagesList.input.Type) => kernel.invokeEncoded('messages.list', input).pipe(Effect.flatMap(decodeMessagePage))
+  // Each turn's messages by its run id, which is indexed: the thread's other messages are never read.
+  const turns = yield* Effect.forEach(
+    runIds,
+    runId => MessagePages.whole(read, { query: { thread: threadId, view: 'text', correlationId: runId }, why: 'the tool calls of one turn' }),
+    { concurrency: 4 },
+  )
+  for (const message of turns.flat())
+    for (const part of message.parts) {
+      if (part.callId === undefined) continue
+      if (part._tag === 'ToolCall') calls.set(part.callId, message.at)
+      const started = part._tag === 'ToolResult' ? calls.get(part.callId) : undefined
+      if (started !== undefined && message.at >= started) total += message.at - started
     }
-    if (read.next === null) break
-    cursor = read.next
-  }
 
   return total
 })
