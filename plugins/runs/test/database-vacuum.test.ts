@@ -200,4 +200,40 @@ describe('runs.compactDatabase', () => {
       assert.deepInclude(yield* kernel.invoke(runsCompactDatabase, {}), { incremental: false, compacted: false })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
+
+  it.live('refuses before it takes a backup when the disk has no room for the second copy, and names the room it needs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const backups: Array<true> = []
+      const counting = definePlugin({
+        id: 'fixture-counted-backup',
+        version: '1.0.0',
+        operations: [recentBackup],
+        setup: Effect.succeed([
+          contribute(recentBackup).impl({
+            name: 'counted',
+            run: () =>
+              Effect.sync(() => {
+                backups.push(true)
+
+                return { archive: 'backup.tar.gz', createdAt: 0, taken: true }
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* bootKernel({ db: dirs.db, plugins: [counting] })
+      yield* freePages(dirs.db)
+      yield* Effect.gen(function* () {
+        const real = Option.getOrThrow(yield* makeDatabaseVacuum())
+        const bytes = yield* real.databaseBytes
+        const vacuum = { ...real, freeDiskBytes: Effect.succeed(bytes) }
+        const operations = yield* makeVacuumOperations({ vacuum: Option.some(vacuum), requireBackup: true })
+        const refused = yield* Effect.flip(operations.compact({ confirm: true }))
+        assert.include(refused.message, `only ${bytes} bytes are free beside the ${bytes}-byte database; the rewrite needs ${2 * bytes}`)
+        assert.include(refused.hint, `Free at least ${Math.ceil(bytes / 1024 ** 2)} MiB`)
+        assert.isEmpty(backups)
+        assert.strictEqual(yield* real.databaseBytes, bytes, 'the file is untouched')
+      }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(SqlitePlatform.node({ filename: dirs.db })), Effect.scoped)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 })
