@@ -7,7 +7,8 @@ import { hostAbsence } from '../src/host-absence.ts'
  * The Fleet panel (`plugins/fleet/src/ui/hosts-panel.ts`): no machine joined yet, the roster still being read, a server
  * that hosts no coordinator, and this machine above four hosts — one busy on a thread, one a person paused and
  * annotated, one outside its allowed hours, one named before it ever joined — each connected one with its own CPU, memory, load, disk and slot meters,
- * on a desktop and on a phone.
+ * on a desktop and on a phone; and a fleet that is all away, one machine outside its hours beside
+ * one that does not answer, each with its cause and, where a person can do something, its next step.
  */
 
 const at = 1_796_490_000_000
@@ -39,6 +40,28 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
   ...over,
 })
 
+/** Lent for the night only: away by day as asked, which must not read like a machine that stopped answering. */
+const familyMac = host({
+  id: 'family-mac',
+  name: 'Family Mac',
+  connected: false,
+  status: 'offline',
+  lastSeenAt: at - 4 * 60 * minute,
+  platform: 'darwin',
+  arch: 'arm64',
+  cpus: 8,
+  slots: 1,
+  freeDiskBytes: null,
+  freeMemoryBytes: null,
+  hours: {
+    allowed: { days: HostHours.days, from: '00:00', to: '08:00', timeZone: 'Europe/Paris' },
+    open: false,
+    since: null,
+    changesAt: at + 6 * 60 * minute,
+  },
+  absence: hostAbsence({ id: 'family-mac', lastSeenAt: at - 4 * 60 * minute, refused: null, mayRejoin: true, url: 'ws://100.64.0.1:7350' }),
+})
+
 const roster: ReadonlyArray<FleetHost> = [
   host({
     id: 'linux-tower',
@@ -61,26 +84,7 @@ const roster: ReadonlyArray<FleetHost> = [
     pausedUntil: at + 90 * minute,
     note: 'Runs the release builds; never lands',
   }),
-  host({
-    id: 'family-mac',
-    name: 'Family Mac',
-    connected: false,
-    status: 'offline',
-    lastSeenAt: at - 4 * 60 * minute,
-    platform: 'darwin',
-    arch: 'arm64',
-    cpus: 8,
-    slots: 1,
-    freeDiskBytes: null,
-    freeMemoryBytes: null,
-    hours: {
-      allowed: { days: HostHours.days, from: '00:00', to: '08:00', timeZone: 'Europe/Paris' },
-      open: false,
-      since: null,
-      changesAt: at + 6 * 60 * minute,
-    },
-    absence: hostAbsence({ id: 'family-mac', lastSeenAt: at - 4 * 60 * minute, refused: null, mayRejoin: true, url: 'ws://100.64.0.1:7350' }),
-  }),
+  familyMac,
   host({
     id: 'wsl-box',
     name: 'WSL box',
@@ -96,6 +100,31 @@ const roster: ReadonlyArray<FleetHost> = [
     note: 'Windows; at most one suite',
     absence: hostAbsence({ id: 'wsl-box', lastSeenAt: 0, refused: null, mayRejoin: false, url: 'ws://100.64.0.1:7350' }),
   }),
+]
+
+const away = (over: Partial<FleetHost> & Pick<FleetHost, 'id' | 'name' | 'lastSeenAt'>, refused: 'signed-out' | 'worker-outdated' | null): FleetHost =>
+  host({
+    connected: false,
+    status: 'offline',
+    slots: 2,
+    freeDiskBytes: null,
+    freeMemoryBytes: null,
+    absence: hostAbsence({
+      id: over.id,
+      lastSeenAt: over.lastSeenAt,
+      refused: refused === null ? null : { cause: refused },
+      mayRejoin: true,
+      url: 'ws://100.64.0.1:7350',
+    }),
+    ...over,
+  })
+
+/** Nobody connected: a worker that stopped, one outside its hours, one refused for its version and one whose sign-in ran out. */
+const offlineRoster: ReadonlyArray<FleetHost> = [
+  away({ id: 'linux-tower', name: 'Linux tower', lastSeenAt: at - 25 * minute }, null),
+  familyMac,
+  away({ id: 'mac-mini', name: 'Mac mini', platform: 'darwin', arch: 'arm64', cpus: 10, lastSeenAt: at - 26 * 60 * minute }, 'worker-outdated'),
+  away({ id: 'build-box', name: 'Build box', cpus: 8, lastSeenAt: at - 3 * 24 * 60 * minute }, 'signed-out'),
 ]
 
 const hosts = (list: ReadonlyArray<FleetHost>) => ({ operation: 'fleet.hosts', reply: { ok: true as const, output: { hosts: list } } })
@@ -200,6 +229,20 @@ export default defineScenes({
       state: 'populated',
       viewport: 'desktop',
       fixtures: [hosts(roster), thread, ...readings],
+    },
+    {
+      id: 'fleet-hosts-offline',
+      label: 'Every other machine away: one that does not answer, one outside its hours, and two that need a person',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [hosts(offlineRoster), ...readings.slice(0, 1)],
+    },
+    {
+      id: 'fleet-hosts-offline-phone',
+      label: 'The same away machines on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [hosts(offlineRoster), ...readings.slice(0, 1)],
     },
     { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), thread, ...readings] },
   ],

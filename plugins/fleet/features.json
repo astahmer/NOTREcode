@@ -146,7 +146,15 @@
       "operations": ["fleet.enroll"],
       "evidence": {
         "web": {
-          "scenes": ["fleet-hosts-populated", "fleet-hosts-phone", "fleet-hosts-empty", "fleet-hosts-loading", "fleet-hosts-error"],
+          "scenes": [
+            "fleet-hosts-populated",
+            "fleet-hosts-phone",
+            "fleet-hosts-offline",
+            "fleet-hosts-offline-phone",
+            "fleet-hosts-empty",
+            "fleet-hosts-loading",
+            "fleet-hosts-error"
+          ],
           "screenshots": [
             "plugins/fleet/artifacts/fleet-desktop-01-hosts.png",
             "plugins/fleet/artifacts/fleet-phone-01-hosts.png",
@@ -171,6 +179,11 @@
           "kind": "scene",
           "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
           "test": "renames, weighs, pauses, resumes and annotates the open host through fleet.hostSet, then reads the roster again"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "tells a machine that does not answer from one outside its hours by its words, its color and its button"
         },
         {
           "kind": "scene",

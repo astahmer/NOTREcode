@@ -82,7 +82,7 @@ describe('fleet: declared as islands', () => {
   })
 
   it('declares every entry state, and the populated roster decodes as fleet.hosts', () => {
-    assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), ['empty', 'error', 'loading', 'phone', 'populated'])
+    assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), ['empty', 'error', 'loading', 'phone', 'phone', 'populated', 'populated'])
     assert.deepStrictEqual(
       roster.map(entry => entry.status),
       ['busy', 'paused', 'offline', 'offline'],
@@ -166,7 +166,7 @@ describe('fleet: the Fleet panel', () => {
         .resolve(LoadTitles, untitled)
         .resolve(LoadReadings, unread)
         .expect(inHost('wsl-box', Locator.attr('data-fleet-status')))
-        .toHaveText('Offline')
+        .toHaveText('Offline · no answer')
         .expect(inHost('wsl-box', Locator.attr('data-fleet-ssh-use')))
         .toHaveText(/^Used over ssh for tests · 5 ?m/)
         .expect(inHost('mac-mini', Locator.attr('data-fleet-ssh-use')))
@@ -178,7 +178,7 @@ describe('fleet: the Fleet panel', () => {
   it.effect('says why each absent host is offline, with its age once and a command to copy', () =>
     Effect.gen(function* () {
       const cases: ReadonlyArray<{ readonly absence: HostAbsence; readonly badge: string; readonly command: string }> = [
-        { absence: away('wsl-box', { mayRejoin: true }), badge: 'Offline', command: 'notre worker join ws://100.64.0.1:7350 --id wsl-box' },
+        { absence: away('wsl-box', { mayRejoin: true }), badge: 'Offline · no answer', command: 'notre worker join ws://100.64.0.1:7350 --id wsl-box' },
         { absence: away('wsl-box', {}), badge: 'Needs enrolling', command: 'notre fleet enroll --worker-id wsl-box' },
         { absence: away('wsl-box', { refused: 'signed-out', mayRejoin: true }), badge: 'Needs enrolling', command: 'notre fleet enroll --worker-id wsl-box' },
         { absence: away('wsl-box', { refused: 'worker-outdated', mayRejoin: true }), badge: 'Needs an update', command: 'notre upgrade' },
@@ -414,6 +414,34 @@ describe('fleet: the Fleet panel', () => {
         .toBeAbsent()
         .click(Locator.attr('data-fleet-quick-resume', 'mac-mini'))
         .resolve(SetHost.make({ input: { host: 'mac-mini', resume: true } }), HostsMessage.Changed())
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+        .expectNone()
+    }),
+  )
+
+  it.effect('tells a machine that does not answer from one outside its hours by its words, its color and its button', () =>
+    Effect.gen(function* () {
+      const gone = [...roster, ...roster.filter(entry => entry.id === 'family-mac').map(entry => ({ ...entry, id: 'gone-mac', name: 'Gone Mac', hours: null }))]
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: gone, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .expect(inHost('gone-mac', Locator.attr('data-fleet-status')))
+        .toHaveText('Offline · no answer')
+        .expect(inHost('gone-mac', Locator.attr('data-fleet-status')))
+        .toHaveAttribute('data-tone', 'danger')
+        .expect(Locator.attr('data-fleet-quick-reconnect', 'gone-mac'))
+        .toExist()
+        .expect(inHost('family-mac', Locator.attr('data-fleet-status')))
+        .toHaveText('Outside its hours')
+        .expect(inHost('family-mac', Locator.attr('data-fleet-status')))
+        .toHaveAttribute('data-tone', 'muted')
+        // It gets no work now, so a Pause on its row would change nothing; the opened row still has it.
+        .expect(Locator.attr('data-fleet-quick-pause', 'family-mac'))
+        .toBeAbsent()
+        .click(toggle('family-mac'))
+        .expect(Locator.attr('data-fleet-controls', 'family-mac'))
+        .toExist()
         .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
         .expectNone()
     }),

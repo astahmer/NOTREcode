@@ -367,7 +367,7 @@ const countdown = (until: number, now: number) => {
 const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(bytes < 10 * 1024 ** 3 ? 1 : 0)} GB`
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
-type Tone = 'success' | 'accent' | 'warning' | 'muted'
+type Tone = 'success' | 'accent' | 'warning' | 'danger' | 'muted'
 
 /** What a row's status dot and status line say. */
 interface HostStatus {
@@ -381,7 +381,8 @@ const absentLabels = {
   'server-outdated': { tone: 'warning', label: 'Server needs an update' },
   'signed-out': { tone: 'warning', label: 'Needs enrolling' },
   'never-joined': { tone: 'muted', label: 'Not set up' },
-  'not-running': { tone: 'muted', label: 'Offline' },
+  // It should be up and does not answer: said in words and in red, so it never reads like a machine that is away as asked.
+  'not-running': { tone: 'danger', label: 'Offline · no answer' },
 } as const satisfies { readonly [Cause in HostAbsence['cause']]: HostStatus }
 
 /** The words a row's status dot and status line say. */
@@ -403,7 +404,7 @@ const statusOf = (host: FleetHost, now: number): HostStatus => {
 
 /** Paused, or outside its hours with nothing a person must fix first. */
 const awayOnPurpose = (host: FleetHost) =>
-  host.paused || (host.hours?.open === false && (host.absence === null || absentLabels[host.absence.cause].tone === 'muted'))
+  host.paused || (host.hours?.open === false && (host.absence === null || absentLabels[host.absence.cause].tone !== 'warning'))
 
 /** What the host is and has, in one line: platform, cores, slots, free disk and memory it last reported. */
 const resourcesOf = (host: FleetHost) =>
@@ -436,10 +437,14 @@ const detailOf = (host: FleetHost, titles: HostsModel['titles'], now: number): H
 const workOf = (host: FleetHost, titles: HostsModel['titles']) => host.threads.map(id => titles[id] || id.slice(0, 8)).join(', ')
 const sshUseOf = (use: NonNullable<FleetHost['usedOverSsh']>, now: number) => `${SshUses.words(use)} · ${ago(use.at, now)}`
 
-/** The row's one button: the next step for a machine that needs a person, Pause or Resume for one that does not. */
-const nextStepOf = (host: FleetHost): 'resume' | 'pause' | 'set-up' | 'update' | 'reconnect' => {
+/**
+ * The row's one button: the next step for a machine that needs a person, Pause or Resume for one that does not.
+ * Outside its hours a machine gets no work anyway, so its row has none; the opened row still pauses it.
+ */
+const nextStepOf = (host: FleetHost): 'resume' | 'pause' | 'set-up' | 'update' | 'reconnect' | null => {
   if (host.paused) return 'resume'
-  if (host.absence === null || awayOnPurpose(host)) return 'pause'
+  if (awayOnPurpose(host)) return null
+  if (host.absence === null) return 'pause'
   if (host.absence.cause === 'never-joined' || host.absence.cause === 'signed-out') return 'set-up'
   return host.absence.cause === 'not-running' ? 'reconnect' : 'update'
 }
@@ -515,7 +520,7 @@ const styles = {
   titleRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minWidth: 0 }),
   add: css.class({ flexShrink: 0 }),
   title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', lineHeight: 'snug' }),
-  count: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  count: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   list: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -542,6 +547,8 @@ const styles = {
   }),
   // A phone or a narrow pane sets Pause and Resume beside the name, above the meters: beside the meters they squeeze five columns into a third.
   quick: css.class({
+    gridColumn: '2',
+    gridRow: '1',
     justifySelf: 'end',
     minWidth: '5rem',
     marginBlock: 1,
@@ -552,7 +559,10 @@ const styles = {
   // A table row on a wide screen, Beszel's: the host, its status, then its meters in the same columns on every row; a phone stacks them.
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: '10px minmax(0, 14rem) minmax(0, 8.5rem) minmax(0, 1fr)',
+    // Under the action too, so the hover reaches the end of the row; the padding keeps the text out of the action's column.
+    gridColumn: '1 / -1',
+    gridRow: '1',
+    gridTemplateColumns: '10px minmax(0, 12.5rem) minmax(0, 8rem) minmax(0, 1fr)',
     alignItems: 'start',
     columnGap: 1.25,
     rowGap: 0.25,
@@ -560,19 +570,21 @@ const styles = {
     width: '100%',
     minHeight: '44px',
     paddingBlock: 1,
-    paddingInline: 2,
+    paddingLeft: 2,
+    $raw: { paddingRight: 'calc(6rem + 16px)' },
     borderWidth: 0,
     backgroundColor: 'transparent',
     color: 'inherit',
     fontFamily: 'sans',
-    fontSize: 'sm',
+    fontSize: 'base',
     // This machine's row is a plain element and the others are buttons: without it only the first inherits the page's line height.
     lineHeight: 'snug',
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
-    phone: { gridTemplateColumns: '10px minmax(0, 1fr)' },
+    phone: { gridTemplateColumns: '10px minmax(0, 1fr)', $raw: { paddingRight: '16px' } },
     paneTable: { gridTemplateColumns: '10px minmax(0, 1fr)' },
+    paneNarrow: { $raw: { paddingRight: '16px' } },
   }),
   rowStatic: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent' } }),
   // A phone's name line is as tall as the Pause beside it; the dot stays on its middle.
@@ -588,6 +600,7 @@ const styles = {
     success: css.class({ backgroundColor: 'success' }),
     accent: css.class({ backgroundColor: 'accent' }),
     warning: css.class({ backgroundColor: 'warning' }),
+    danger: css.class({ backgroundColor: 'danger' }),
     muted: css.class({ backgroundColor: 'fg-subtle' }),
   } satisfies Record<Tone, string>,
   // A ring, not a filled dot: nothing runs on a machine that was never set up.
@@ -604,7 +617,14 @@ const styles = {
   name: css.class({ minWidth: 0, fontWeight: 'semibold', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
   chevron: css.class(glyph, { flexShrink: 0, color: 'fg-muted', maskImage: chevronIcon }),
   chevronOpen: css.class({ transform: 'rotate(90deg)' }),
-  detail: css.class({ color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
+  // Two lines before it is cut: the column is narrow on a wide pane, where the meters take the room.
+  detail: css.class({
+    color: 'fg-muted',
+    fontSize: 'base',
+    overflow: 'hidden',
+    overflowWrap: 'anywhere',
+    $raw: { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: '2' },
+  }),
   // The status in words over when it was last seen, in the same place on every row: Tailscale's Machines list.
   state: css.class({
     display: 'flex',
@@ -612,7 +632,7 @@ const styles = {
     rowGap: 0.25,
     columnGap: 1,
     minWidth: 0,
-    fontSize: 'sm',
+    fontSize: 'base',
     phone: { gridColumn: '2 / -1', flexDirection: 'row', flexWrap: 'wrap' },
     paneTable: { gridColumn: '2 / -1', flexDirection: 'row', flexWrap: 'wrap' },
   }),
@@ -620,20 +640,22 @@ const styles = {
     success: css.class({ color: 'success-ink' }),
     accent: css.class({ color: 'accent-ink' }),
     warning: css.class({ color: 'warning-ink' }),
+    danger: css.class({ color: 'danger-ink' }),
     muted: css.class({ color: 'fg' }),
   } satisfies Record<Tone, string>,
-  meta: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  usage: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  meta: css.class({ color: 'fg-muted', fontSize: 'base', overflowWrap: 'anywhere' }),
+  usage: css.class({ margin: 0, color: 'fg-muted', fontSize: 'base' }),
   usageCode: css.class({ ...mono, color: 'fg', whiteSpace: 'nowrap' }),
   meters: css.class({
     display: 'grid',
-    gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+    // The slots are a short count: the four resources get the width it does not need.
+    gridTemplateColumns: 'repeat(4, minmax(0, 1fr)) minmax(0, 2.75rem)',
     maxWidth: '48rem',
-    columnGap: 1.5,
+    columnGap: 1.25,
     rowGap: 1,
     '@container (inline-size < 32rem)': { columnGap: 1 },
-    phone: { gridColumn: '2 / -1' },
-    paneTable: { gridColumn: '2 / -1' },
+    phone: { gridColumn: '2 / -1', marginTop: 0.75 },
+    paneTable: { gridColumn: '2 / -1', marginTop: 0.75 },
     paneNarrow: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' },
   }),
   // With no reading there is nothing to stack under the name; the table keeps its columns.
@@ -642,12 +664,12 @@ const styles = {
   meterCell: css.class({ display: 'grid', rowGap: 0.5, minWidth: 0 }),
   // A phone or a pane too tight for the table labels each meter in its cell instead: the meters fold under the host's name.
   columnsRow: css.class({ minHeight: 'auto', paddingBlock: 0.75, phone: { display: 'none' }, paneTable: { display: 'none' } }),
-  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'sm', phone: { display: 'block' }, paneTable: { display: 'block' } }),
-  columnsHost: css.class({ color: 'fg-muted', fontSize: 'sm' }),
-  meterLabel: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'base', phone: { display: 'block' }, paneTable: { display: 'block' } }),
+  columnsHost: css.class({ color: 'fg-muted', fontSize: 'base' }),
+  meterLabel: css.class({ color: 'fg-muted', fontSize: 'base' }),
   meterValue: css.class({
     color: 'fg',
-    fontSize: 'sm',
+    fontSize: 'base',
     fontVariantNumeric: 'tabular-nums',
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -660,7 +682,7 @@ const styles = {
     flexDirection: 'column',
     gap: 0.5,
     minWidth: 0,
-    fontSize: 'sm',
+    fontSize: 'base',
     color: 'fg',
   }),
   controls: css.class({
@@ -1221,6 +1243,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
     /** The row's button. Set up, Update and Reconnect open the command that does it; nothing runs on the machine from here. */
     const nextStep = (host: FleetHost) => {
       const step = nextStepOf(host)
+      if (step === null) return []
       const joining = model.join?.machine === host.id
       const asked = {
         resume: HostsMessage.Resumed({ host: host.id }),
@@ -1230,13 +1253,15 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
         reconnect: HostsMessage.Toggled({ host: host.id }),
       }[step]
       const label = { resume: 'Resume', pause: 'Pause', 'set-up': 'Set up', update: 'Update', reconnect: 'Reconnect' }[step]
-      return h.button
-        .attr('type', 'button')
-        .attr('aria-label', `${label} ${host.name === '' ? host.id : host.name}`)
-        .attr(`data-fleet-quick-${step}`, host.id)
-        .on('click', asked)
-        .class(`${buttonClasses.secondarySm} ${styles.quick}`)
-        .children(label)
+      return [
+        h.button
+          .attr('type', 'button')
+          .attr('aria-label', `${label} ${host.name === '' ? host.id : host.name}`)
+          .attr(`data-fleet-quick-${step}`, host.id)
+          .on('click', asked)
+          .class(`${buttonClasses.secondarySm} ${styles.quick}`)
+          .children(label),
+      ]
     }
 
     const hostRow = (host: FleetHost) => {
@@ -1271,7 +1296,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 ...(detail.text === '' ? [] : [h.span.attr(detail.mark, '').class(styles.detail).children(detail.text)]),
               ),
               h.span.class(styles.state).children(
-                h.span.attr('data-fleet-status', '').class(styles.statusTone[status.tone]).children(status.label),
+                h.span.attr('data-fleet-status', '').attr('data-tone', status.tone).class(styles.statusTone[status.tone]).children(status.label),
                 kept !== undefined && stale
                   ? h.span
                       .attr('data-fleet-stale', '')
@@ -1289,7 +1314,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 stale,
               ),
             ),
-          nextStep(host),
+          ...nextStep(host),
           ...(model.join?.machine === host.id ? [joinSection(model.join, true)] : []),
           ...(open ? [controls(host)] : []),
         )

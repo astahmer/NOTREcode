@@ -12251,6 +12251,352 @@
         ]
       },
       {
+        "id": "fleet-hosts-offline",
+        "label": "Every other machine away: one that does not answer, one outside its hours, and two that need a person",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fleet.hosts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "name": "Linux tower",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796488500000,
+                    "platform": "linux",
+                    "arch": "x64",
+                    "cpus": 16,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": {
+                      "cause": "not-running",
+                      "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
+                      "next": "Start the worker on that machine:",
+                      "command": "notre worker join ws://100.64.0.1:7350 --id linux-tower"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "linux-tower"
+                  },
+                  {
+                    "name": "Family Mac",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796475600000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 8,
+                    "slots": 1,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": {
+                      "allowed": {
+                        "days": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+                        "from": "00:00",
+                        "to": "08:00",
+                        "timeZone": "Europe/Paris"
+                      },
+                      "open": false,
+                      "since": null,
+                      "changesAt": 1796511600000
+                    },
+                    "note": "",
+                    "absence": {
+                      "cause": "not-running",
+                      "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
+                      "next": "Start the worker on that machine:",
+                      "command": "notre worker join ws://100.64.0.1:7350 --id family-mac"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "family-mac"
+                  },
+                  {
+                    "name": "Mac mini",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796396400000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 10,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": {
+                      "cause": "worker-outdated",
+                      "sentence": "Its NOTREcode is too old for this server, so its worker was refused.",
+                      "next": "Update NOTREcode on that machine, then start its worker again:",
+                      "command": "notre upgrade"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "mac-mini"
+                  },
+                  {
+                    "name": "Build box",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796230800000,
+                    "platform": "linux",
+                    "arch": "x64",
+                    "cpus": 8,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": {
+                      "cause": "signed-out",
+                      "sentence": "The NOTREcode worker there is no longer allowed to join: its sign-in was refused or ran out.",
+                      "next": "On this server, print a new line to run there:",
+                      "command": "notre fleet enroll --worker-id build-box"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "build-box"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {},
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "studio",
+                  "platform": "darwin",
+                  "cores": 12
+                },
+                "cpuPercent": 38,
+                "load": {
+                  "one": 4.2,
+                  "five": 4.2,
+                  "fifteen": 4.2
+                },
+                "memory": {
+                  "totalBytes": 38654705664,
+                  "usedBytes": 23622320128
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 332859965440
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "fleet-hosts-offline-phone",
+        "label": "The same away machines on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "fleet.hosts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "name": "Linux tower",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796488500000,
+                    "platform": "linux",
+                    "arch": "x64",
+                    "cpus": 16,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": {
+                      "cause": "not-running",
+                      "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
+                      "next": "Start the worker on that machine:",
+                      "command": "notre worker join ws://100.64.0.1:7350 --id linux-tower"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "linux-tower"
+                  },
+                  {
+                    "name": "Family Mac",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796475600000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 8,
+                    "slots": 1,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": {
+                      "allowed": {
+                        "days": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"],
+                        "from": "00:00",
+                        "to": "08:00",
+                        "timeZone": "Europe/Paris"
+                      },
+                      "open": false,
+                      "since": null,
+                      "changesAt": 1796511600000
+                    },
+                    "note": "",
+                    "absence": {
+                      "cause": "not-running",
+                      "sentence": "The NOTREcode worker is not running there, or the machine is off or cannot reach this server.",
+                      "next": "Start the worker on that machine:",
+                      "command": "notre worker join ws://100.64.0.1:7350 --id family-mac"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "family-mac"
+                  },
+                  {
+                    "name": "Mac mini",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796396400000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 10,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": {
+                      "cause": "worker-outdated",
+                      "sentence": "Its NOTREcode is too old for this server, so its worker was refused.",
+                      "next": "Update NOTREcode on that machine, then start its worker again:",
+                      "command": "notre upgrade"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "mac-mini"
+                  },
+                  {
+                    "name": "Build box",
+                    "connected": false,
+                    "status": "offline",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796230800000,
+                    "platform": "linux",
+                    "arch": "x64",
+                    "cpus": 8,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": {
+                      "cause": "signed-out",
+                      "sentence": "The NOTREcode worker there is no longer allowed to join: its sign-in was refused or ran out.",
+                      "next": "On this server, print a new line to run there:",
+                      "command": "notre fleet enroll --worker-id build-box"
+                    },
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "build-box"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {},
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "studio",
+                  "platform": "darwin",
+                  "cores": 12
+                },
+                "cpuPercent": 38,
+                "load": {
+                  "one": 4.2,
+                  "five": 4.2,
+                  "fifteen": 4.2
+                },
+                "memory": {
+                  "totalBytes": 38654705664,
+                  "usedBytes": 23622320128
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 332859965440
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "fleet-hosts-phone",
         "label": "The same hosts on a phone",
         "state": "phone",
