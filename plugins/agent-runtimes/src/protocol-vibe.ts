@@ -207,12 +207,25 @@ const providerStatus = (failure: { readonly message: string; readonly status_cod
   return null
 }
 
+/** The body Mistral's gateway answers while it has lost its routes: every address is a 404 then, whatever the model. */
+const decodeLostRoute = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.Literal('no Route matched with those values') }))
+
+/**
+ * Whether a 404 is the gateway having no routes for a moment (seen for up to two minutes on 2026-12-22, work item g5t9m2xw)
+ * rather than an unknown model: that one is answered by the API behind the gateway, in other words.
+ */
+const lostItsRoutes = (failure: { readonly message: string; readonly status_code?: Schema.Json | null }) => {
+  const declared = httpStatus(failure.status_code)
+
+  return (declared === null || declared === 404) && embeddedObjects(failure.message).some(value => Option.isSome(decodeLostRoute(value)))
+}
+
 /** A page where a response belonged: the gateway's own body, which says nothing about what the turn already did. */
 const looksLikeHtml = (text: string) => /<!doctype\s+html|<html[\s>]/i.test(text)
 
 /**
- * The one failure text a 5xx earns: bounded (no body, no HTML, no token), stable, and honest about the retry — the report
- * proves the provider failed, not that the turn failed before its effects.
+ * The one failure text a provider that is away earns (a 5xx, or a gateway without routes): bounded (no body, no HTML, no
+ * token), stable, and honest about the retry — the report proves the provider failed, not that the turn failed before its effects.
  */
 const vibeGatewayFailure = (status: number) =>
   `Vibe provider temporarily unavailable (HTTP ${status}); retry the turn once the provider answers, and check any effects it already ran.`
@@ -248,7 +261,8 @@ const vibeReport = (json: Schema.Json): ReadonlyArray<ExternalEvent> => {
   const failure = exported.error ?? null
   if (failure !== null && failure.message !== '') {
     const status = providerStatus(failure)
-    if (status !== null && status >= 500) events.push({ _tag: 'Failure', message: vibeGatewayFailure(status) })
+    if (lostItsRoutes(failure)) events.push({ _tag: 'Failure', message: vibeGatewayFailure(404) })
+    else if (status !== null && status >= 500) events.push({ _tag: 'Failure', message: vibeGatewayFailure(status) })
     else if (status === null && looksLikeHtml(failure.message)) events.push({ _tag: 'Failure', message: vibeMalformedGateway })
     // Auth, quota and every ordinary failure keep the CLI's own text: none of them is a transient provider.
     else events.push({ _tag: 'Failure', message: short(failure.message, 2_000) })
