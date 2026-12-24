@@ -630,6 +630,11 @@ export const ThreadViewModel = Schema.Struct({
   /** The rows come from an event log that is gone (`readAgain`): they stay drawn until the newest page replaces them. */
   stale: Schema.Boolean,
   /**
+   * The reader follows the newest message (`thread-panel-part.ts` `Scrolled`); false while they read further up. Their
+   * rows then stay whatever a new connection says of the thread: the text on screen is never taken away.
+   */
+  following: Schema.Boolean,
+  /**
    * The newest seq this tab drew of this thread before it opened it: the page kept from the last mount
    * (`RecentThread`), which `messages.watch` resumes from so a reopen asks only for what came after it. `0` on a thread
    * the page holds nothing of, which opens on the newest page instead.
@@ -2979,12 +2984,23 @@ const withTurns = (step: ThreadViewStep): ThreadViewStep => {
   }
 }
 
+/**
+ * Whether the newest page read after the event log began again still belongs to the rows drawn. A thread restored from a
+ * backup ends before them, or holds another message in the place of one of them.
+ */
+const sameThread = (model: ThreadViewModel, page: ReadonlyArray<ThreadMessage>): boolean => {
+  const drawn = new Map(model.messages.map(item => [item.seq, item.id]))
+  return newestIn(page) >= newestSeq(model) && page.every(item => (drawn.get(item.seq) ?? item.id) === item.id)
+}
+
 const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
   const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
   const queued = personLanded(model, arrived) ? model.queued + 1 : model.queued
   if (model.stale) {
     // What the new log holds is unknown until its newest page arrives: a message alone would join rows that may be gone.
     if (event._tag === 'Delta') return only({ ...model, queued })
+    // The server restarted: the thread is the same one, so a reader further up keeps the rows they are reading.
+    if (!model.following && sameThread(model, event.messages)) return receivedMessages({ ...model, stale: false }, event)
     const read = receivedMessages({ ...model, stale: false, messages: [], earlier: null, later: null, latest: 0, trimmed: false }, event)
     return model.later === null ? read : { ...read, commands: [...read.commands, LandOnNewest.make({ scroller: scopedId('thread-scroll') })] }
   }
@@ -3006,6 +3022,9 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   // is the newest page again.
   const pageStart = event._tag === 'Snapshot' ? event.earlier : undefined
   const reaches = pageStart === undefined || pageStart === null || model.messages.some(item => item.seq >= pageStart - 1)
+  // The page starts past the rows of a reader further up: theirs stay, and the messages in between are read when they come
+  // back down (`later`). Only a reader at the newest message is shown the new page.
+  if (!reaches && !model.following && model.messages.length > 0) return receivedMessages({ ...model, later: newestSeq(model), trimmed: true }, event)
   const kept = reaches ? model.messages : model.messages.filter(item => item.seq >= pageStart)
   // A resumed watch (a redialed socket) pages from its cursor, so its `earlier` says nothing of the pages before the
   // cached rows: while those rows stay the oldest loaded, the page before them is still theirs to read.
@@ -4624,6 +4643,7 @@ const emptyModel: ThreadViewModel = {
   latest: 0,
   trimmed: false,
   stale: false,
+  following: true,
   since: 0,
   find: { open: false, query: '', kinds: [...FindInThread.defaultKinds], opens: 0, index: -1, matches: [], truncated: false, loading: false },
   replay: false,

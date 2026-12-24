@@ -580,9 +580,9 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     SavedTurnScope: (): ThreadPanelStep => ({ model, commands: [] }),
     Scrolled: (message): ThreadPanelStep => {
       if (message.threadId !== model.threadView.threadId) return { model, commands: [] }
-      const next = { ...model, reading: message.place }
+      const next = { ...model, reading: message.place, threadView: { ...model.threadView, following: isFollowing(message.place) } }
       return isFollowing(message.place) && !isFollowing(model.reading)
-        ? threadViewStepped(next, ThreadViewPart.update(model.threadView, ThreadViewMessage.ReachedNewest()))
+        ? threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.ReachedNewest()))
         : { model: next, commands: [] }
     },
     OpenedPanel: (message): ThreadPanelStep => ({

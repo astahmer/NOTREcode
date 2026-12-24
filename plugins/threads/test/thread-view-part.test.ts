@@ -548,6 +548,41 @@ describe('thread view messages', () => {
     assert.isNull(send({ ...shown, agentFrom: null }, ThreadViewMessage.RestartedAgentEvents({ cursor: 0 })).model.agentFrom)
   })
 
+  it('a reader further up keeps their rows when the newest page no longer reaches them, and reads the rest coming down', () => {
+    const seqs = (model: ThreadViewModel) => model.messages.map(item => item.seq)
+    const page = received({ _tag: 'Snapshot', thread: 't1', messages: [message(90), message(91)], cursor: 91, earlier: 90 })
+    const shown = { ...threadViewInitial('t1', 'Fix login'), messages: [message(4), message(5)], earlier: 4, latest: 5 }
+
+    const reading = send({ ...shown, following: false }, page).model
+    assert.deepStrictEqual(seqs(reading), [4, 5])
+    assert.deepInclude(reading, { earlier: 4, later: 5, latest: 91 })
+    // A message sent meanwhile only says how far the thread goes: drawn under row 5 it would hide the ones in between.
+    const more = send(reading, received({ _tag: 'Delta', cursor: 92, message: message(92) })).model
+    assert.deepStrictEqual(seqs(more), [4, 5])
+    assert.strictEqual(more.latest, 92)
+
+    assert.deepStrictEqual(seqs(send(shown, page).model), [90, 91], 'a reader at the newest message is shown the new page')
+  })
+
+  it('a restart of the server leaves a reader further up their rows, unless the thread is not the one drawn', () => {
+    const seqs = (model: ThreadViewModel) => model.messages.map(item => item.seq)
+    const shown = { ...threadViewInitial('t1', 'Fix login'), messages: [message(4), message(5)], earlier: 4, latest: 5, agentFrom: 900, following: false }
+    const again = send(shown, ThreadViewMessage.RestartedAgentEvents({ cursor: 0 })).model
+    const answered = (messages: ReadonlyArray<ReturnType<typeof message>>, earlier: number | null) =>
+      send(again, received({ _tag: 'Snapshot', thread: 't1', messages, cursor: messages.at(-1)?.seq ?? 0, earlier })).model
+
+    const same = answered([message(5), message(6)], 5)
+    assert.deepStrictEqual(seqs(same), [4, 5, 6])
+    assert.deepInclude(same, { stale: false, earlier: 4, later: null })
+    const far = answered([message(90), message(91)], 90)
+    assert.deepStrictEqual(seqs(far), [4, 5])
+    assert.deepInclude(far, { stale: false, later: 5, latest: 91 })
+
+    // Restored from a backup: the thread ends before the rows drawn, or says something else where one of them was.
+    assert.deepStrictEqual(seqs(answered([message(1), message(2)], null)), [1, 2])
+    assert.deepStrictEqual(seqs(answered([{ ...message(5), id: 'other' }, message(6)], 5)), [5, 6])
+  })
+
   it('a warm turn can finish before its start reply or opening snapshot arrives without restoring Working', () => {
     const sent = send({ ...threadViewInitial('t1', 'Landing'), draft: 'wait for verdict' }, { _tag: 'Submitted' }).model
     const started = send(sent, { _tag: 'ReceivedAgentEvent', event: { _tag: 'StepStarted', threadId: 't1', runId: 'r1', step: 1 } }).model
