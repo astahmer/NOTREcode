@@ -1,12 +1,13 @@
 import { HtmlFiles } from '@effect/ui/html'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { Effect, Schema, Semaphore } from 'effect'
+import { Effect, Schema } from 'effect'
 import { Intent, type KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import { attachmentLimit } from './attachment-limit.ts'
 import type { Pending } from './attachments.ts'
+import { EarlyUploads, partChars, sendParts, wire, wireBytes } from './early-uploads.ts'
 
 /**
  * Loaded on first use (reading a picked, dropped or pasted file, or a thumbnail to draw), so the shell's chunk carries
@@ -20,7 +21,8 @@ type AttachmentRefPart = Extract<MessagePart, { readonly _tag: 'AttachmentRef' }
 
 /**
  * Reads files into pending attachments; files over the limit are reported by name instead, and so is each one whose read
- * fails: a dropped folder arrives as a `File` with no bytes behind it, and the files dropped with it still attach.
+ * fails: a dropped folder arrives as a `File` with no bytes behind it, and the files dropped with it still attach. The
+ * bytes of each file start for the server at once (`EarlyUploads`).
  */
 export const readFiles = Effect.fn('files read')(function* (client: KernelClient['Service'], files: ReadonlyArray<globalThis.File>) {
   const limit = yield* attachmentLimit(
@@ -41,8 +43,13 @@ export const readFiles = Effect.fn('files read')(function* (client: KernelClient
     ),
   )
 
+  const items = yield* Effect.forEach(
+    read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
+    item => Effect.map(EarlyUploads.start(client, item), upload => (upload === undefined ? item : { ...item, upload })),
+  )
+
   return {
-    items: read.flatMap(entry => (entry._tag === 'Read' ? [entry.item] : [])),
+    items,
     tooLarge,
     limit,
     unreadable: read.flatMap(entry => (entry._tag === 'Unreadable' ? [entry.name] : [])),
@@ -132,34 +139,20 @@ export const checkImages = Effect.fn('images check')(function* (
   return checked.images.flatMap(image => (image.problem === null ? [] : [{ uri: image.path, reason: describeError(image.problem) }]))
 })
 
-/**
- * The most of one file a request carries, in bytes; a larger file goes in parts. One long frame holds back the pings
- * behind it, and a ping unanswered for 10 s drops the connection: at this size an uplink of about 1.5 Mbit/s keeps up.
- */
-export const partBytes = 1024 * 1024
-/** The same in base64 characters. Whole groups of four, so each part decodes on its own. */
-const partChars = Math.floor(partBytes / 3) * 4
-
 /** What `artifacts.put` accepts as a media type; a browser may name a type with parameters, or none. */
 const plainMediaType = /^[\w.+-]+\/[\w.+-]+$/u
 
-/** Sends a file's bytes in parts, one after another, and answers the upload `artifacts.put` then stores. */
-const sendParts = Effect.fn('attachment parts send')(function* (
-  client: KernelClient['Service'],
-  input: { readonly base64: string; readonly options: { readonly correlationId: string } | undefined },
-) {
-  const upload = Intent.fresh()
-  for (let from = 0; from < input.base64.length; from += partChars)
-    yield* attachmentReads.of().putPart(client, { upload, offset: (from / 4) * 3, base64: input.base64.slice(from, from + partChars) }, input.options)
-
-  return upload
-})
+/** The server let go of an upload it held: it restarted, or the page slept past the two minutes an upload waits. */
+const isForgotten = (error: unknown) =>
+  typeof error === 'object' && error !== null && '_tag' in error && error._tag === 'ArtifactRejected' && 'reason' in error && error.reason === 'invalid-source'
 
 /**
- * Stores each pending file in its own request, or in parts when it is large, pinned to the thread like `messages.send`
- * attachments, and returns the parts that reference them: no frame grows with the files, whatever their size. Files go
- * side by side, so nine pictures take about as long as the slowest and not the sum, while the bytes on the wire at once
- * stay within one part's (`partBytes`). A file in parts goes alone: the server holds all of its bytes until it is stored.
+ * Stores each pending file, pinned to the thread like `messages.send` attachments, and returns the parts that reference
+ * them. A file whose bytes went ahead while the message was written (`EarlyUploads`) takes one small request; any other
+ * goes now, in its own request or in parts when it is large, so no frame grows with the files, whatever their size. Files
+ * go side by side, so nine pictures take about as long as the slowest and not the sum, while the bytes on the wire at once
+ * stay within one part's (`partBytes`). The files the server already holds are stored first: that frees the room a large
+ * one needs.
  */
 export const uploadAttachments = Effect.fn('attachments upload')(function* (
   client: KernelClient['Service'],
@@ -167,28 +160,36 @@ export const uploadAttachments = Effect.fn('attachments upload')(function* (
 ) {
   const options = input.correlationId === '' ? undefined : { correlationId: input.correlationId }
   const kept = { thread: input.threadId, pinned: true }
-  const wire = yield* Semaphore.make(partBytes)
-  const store = (file: Pending) => {
-    const base64 = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1)
-    const bytes = Math.max(1, Math.min(partBytes, Math.ceil((base64.length * 3) / 4)))
-    if (base64.length <= partChars)
-      return wire.withPermits(bytes)(attachmentReads.of().put(client, { ...kept, name: file.name, base64: file.dataUrl }, options))
+  const storeUpload = (file: Pending, upload: string) => {
     const mediaType = file.mediaType.split(';')[0] ?? ''
     const named = { ...kept, name: file.name, ...(plainMediaType.test(mediaType) ? { mediaType } : {}) }
-    return wire.withPermits(bytes)(
-      sendParts(client, { base64, options }).pipe(Effect.flatMap(upload => attachmentReads.of().put(client, { ...named, upload }, options))),
-    )
+    return attachmentReads.of().put(client, { ...named, upload }, options)
   }
+  const storeHeld = Effect.fnUntraced(function* (file: Pending) {
+    if (file.upload === undefined || !(yield* EarlyUploads.take(file.upload))) return undefined
+    return yield* storeUpload(file, file.upload).pipe(Effect.catchIf(isForgotten, () => Effect.succeed(undefined)))
+  })
+  const storeWhole = Effect.fnUntraced(function* (file: Pending) {
+    const base64 = file.dataUrl.slice(file.dataUrl.indexOf(',') + 1)
+    if (base64.length <= partChars)
+      return yield* wire.withPermits(wireBytes(base64.length))(attachmentReads.of().put(client, { ...kept, name: file.name, base64: file.dataUrl }, options))
+    const upload = Intent.fresh()
+    yield* sendParts(client, { upload, base64, options })
+    return yield* storeUpload(file, upload)
+  })
+  const early = yield* Effect.forEach(input.files, storeHeld, { concurrency: 'unbounded' })
   return yield* Effect.forEach(
     input.files,
-    file =>
-      store(file).pipe(
+    (file, index) => {
+      const stored = early[index]
+      return (stored === undefined ? storeWhole(file) : Effect.succeed(stored)).pipe(
         Effect.map((artifact): AttachmentRefPart => {
           const ref = { _tag: 'AttachmentRef' as const, uri: artifact.uri, mediaType: artifact.mediaType, size: artifact.size }
           const named = artifact.name === null ? ref : { ...ref, name: artifact.name }
           return file.imageRef === undefined ? named : { ...named, imageRef: file.imageRef }
         }),
-      ),
+      )
+    },
     { concurrency: 'unbounded' },
   )
 })
