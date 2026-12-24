@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { composerValue, desktop, phone, platform, scriptedTurns, servedSession, shootInto, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
+import { desktop, phone, platform, scriptedTurns, servedSession, shootInto, type Viewport, waitStep } from '@notrecode/web-plugin/testing'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schema } from 'effect'
 
@@ -17,8 +17,25 @@ const field = '#message-draft'
 const connected = (page: Page) =>
   waitStep({ page, step: 'a connected page', locator: page.locator('#connection[data-status="connected"]'), state: 'attached', timeout: 60_000 })
 
-/** The field of `page` holds `text`; a miss names what it held instead. */
-const holds = (page: Page, text: string, step: string) =>
+/** What a page shows of the draft: its field, the thread the binder follows, the text agreed with the server, its errors. */
+const shown = (page: Page, errors: ReadonlyArray<string>) =>
+  Effect.promise(async () => {
+    const state = await page.evaluate(selector => {
+      const found = document.querySelector(selector)
+      return {
+        field: found !== null && 'value' in found ? String(found.value) : null,
+        fields: document.querySelectorAll('[data-part="composer-editor"]').length,
+        shared: found?.getAttribute('data-shared') ?? null,
+        binders: [...document.querySelectorAll('[data-part="composer-cursors"]')].map(binder => binder.getAttribute('data-thread')),
+        connection: document.querySelector('#connection')?.getAttribute('data-status') ?? null,
+        agreed: localStorage.getItem('notrecode.kept-drafts'),
+      }
+    }, field)
+    return JSON.stringify({ ...state, errors: errors.slice(-5) })
+  })
+
+/** The field of `page` holds `text`; a miss carries what `explain` read, so it names the side that lost the words. */
+const holds = (page: Page, text: string, step: string, explain: Effect.Effect<string>) =>
   Effect.promise(() =>
     page
       .waitForFunction(
@@ -29,11 +46,14 @@ const holds = (page: Page, text: string, step: string) =>
         [field, text] as const,
         { timeout: 30_000 },
       )
-      .then(() => undefined)
-      .catch(async () => {
-        const held = await composerValue(page.locator(field))
-        throw new Error(`${step}: expected ${JSON.stringify(text)}, the page held ${JSON.stringify(held)}`)
-      }),
+      .then(
+        () => true,
+        () => false,
+      ),
+  ).pipe(
+    Effect.flatMap(isHeld =>
+      isHeld ? Effect.void : Effect.flatMap(explain, found => Effect.die(new Error(`${step}: expected ${JSON.stringify(text)}\n${found}`))),
+    ),
   )
 
 describe('web: an unsent draft follows its person to another device', () => {
@@ -54,9 +74,15 @@ describe('web: an unsent draft follows its person to another device', () => {
           const shoot = shootInto({ directory: path.resolve(import.meta.dirname, '..', 'artifacts') })
           const thread = Schema.decodeUnknownSync(CreatedThread)(yield* call('owner', 'threads.create', { title: 'Release notes' })).id
 
+          const errors: Record<string, Array<string>> = {}
           const openThread = (viewport: Viewport) =>
             Effect.gen(function* () {
               const page = yield* open(viewport, `Sam ${viewport.name}`)
+              const heard: Array<string> = []
+              errors[viewport.name] = heard
+              page.on('console', line => {
+                if (line.type() === 'error' || line.type() === 'warning') heard.push(line.text())
+              })
               const link = yield* loginLink('owner')
               yield* Effect.promise(() => page.goto(link))
               yield* connected(page)
@@ -72,7 +98,13 @@ describe('web: an unsent draft follows its person to another device', () => {
           yield* Effect.promise(() => laptop.keyboard.type('Freeze the branch at 18:00'))
 
           const mobile = yield* openThread(phone)
-          yield* holds(mobile, 'Freeze the branch at 18:00', 'the thread opened on the phone')
+          const explain = Effect.gen(function* () {
+            const server = yield* call('owner', 'drafts.kept', { thread })
+            const [onLaptop, onPhone] = [yield* shown(laptop, errors[desktop.name] ?? []), yield* shown(mobile, errors[phone.name] ?? [])]
+
+            return `server: ${server}\ndesktop: ${onLaptop}\nphone: ${onPhone}`
+          })
+          yield* holds(mobile, 'Freeze the branch at 18:00', 'the thread opened on the phone', explain)
           yield* shoot(mobile, 'kept-draft-phone-01-opened.png')
           const sideways = yield* Effect.promise(() =>
             mobile.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth })),
@@ -80,13 +112,22 @@ describe('web: an unsent draft follows its person to another device', () => {
           assert.strictEqual(sideways.scroll, sideways.client, 'the phone page does not scroll sideways')
 
           yield* Effect.promise(() => mobile.locator(field).tap())
-          yield* Effect.promise(() => mobile.keyboard.press('End'))
+          // End scrolls the page on macOS and moves no caret there: the text goes on where the tap landed.
+          yield* Effect.promise(() =>
+            mobile
+              .locator(field)
+              .evaluate((element: HTMLElement & { value: string; setSelectionRange: (start: number, end: number) => void }) =>
+                element.setSelectionRange(element.value.length, element.value.length),
+              ),
+          )
           yield* Effect.promise(() => mobile.keyboard.type(', then tag it'))
-          yield* holds(laptop, 'Freeze the branch at 18:00, then tag it', 'the phone’s edit on the desktop')
+          yield* holds(laptop, 'Freeze the branch at 18:00, then tag it', 'the phone’s edit on the desktop', explain)
           yield* shoot(laptop, 'kept-draft-desktop-02-joined.png')
 
           yield* Effect.promise(() => laptop.getByRole('button', { name: 'Send', exact: true }).click())
-          yield* Effect.all([holds(laptop, '', 'the desktop after the send'), holds(mobile, '', 'the phone after the send')], { concurrency: 'unbounded' })
+          yield* Effect.all([holds(laptop, '', 'the desktop after the send', explain), holds(mobile, '', 'the phone after the send', explain)], {
+            concurrency: 'unbounded',
+          })
           assert.deepStrictEqual(pageErrors, [], 'no page errors on either device')
         }).pipe(Effect.scoped),
       // A real `notre serve` and two Chromium contexts.
