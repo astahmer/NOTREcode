@@ -331,7 +331,7 @@ export const detached = Effect.fn('detached tests')(function* (asked: ReadonlyAr
 
     return yield* exec({
       binary: 'ssh',
-      args: sshArgs(worker.sshTarget, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`, wasOff ? 2 : 10),
+      args: sshArgs(worker.sshTarget, `${place}; ${settings}; ${install} && exec bash "$R/${scriptName}" ${args.join(' ')}`, wasOff ? 2 : 10, args[0]),
       stdin: concat(script, input ?? new Uint8Array(0)),
       onChunk,
     }).pipe(

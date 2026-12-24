@@ -4,15 +4,17 @@ The owner wants a fleet run to feel like a local one: first output under 1 s, an
 This bench measures both on the real hosts, and what the shared ssh connection saves per call.
 
 ```sh
-node verification/bench/fleet-command/run.ts [--file <unit test>] [--runs 3] [--seconds 60] [--local]
+node verification/bench/fleet-command/run.ts [--file <unit test>] [--runs 3] [--seconds 60] [--waits] [--local]
 ```
 
-| series         | what it runs                                                                     |
-| -------------- | -------------------------------------------------------------------------------- |
-| `connect-new`  | `ssh <host> true` on a connection of its own, per host                           |
-| `connect-kept` | the same on the connection the queue's client keeps for ten idle minutes         |
-| `fleet`        | `test:remote -- run unit --fresh <file>`, with the phases the client reports     |
-| `local`        | the same file in Vitest here, only with `--local`, because it loads this machine |
+| series         | what it runs                                                                            |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `connect-new`  | `ssh <host> true` on a connection of its own, per host                                  |
+| `connect-kept` | the same on the connection the queue's client keeps for ten idle minutes                |
+| `behind-waits` | `connect-kept` while 12 calls stay open on the same connection; only with `--waits`     |
+| `beside-waits` | the same, with those 12 on the connection for calls that stay open; only with `--waits` |
+| `fleet`        | `test:remote -- run unit --fresh <file>`, with the phases the client reports            |
+| `local`        | the same file in Vitest here, only with `--local`, because it loads this machine        |
 
 No new sample starts after `--seconds`; one that has started ends first, so run this while the hosts' queues are short. A sample that did not exit 0 is printed and left out of the medians. For a number from before
 this change, run the bench's `fleet` command from a checkout of main at `28440b9846f4`.
@@ -26,6 +28,17 @@ Median of 5 on 2026-12-24, from the M4 at load about 21:
 | cachyos | 348 ms        | 120 ms         |
 | emi     | 389 ms        | 120 ms         |
 | m1      | 470 ms        | 143 ms         |
+
+A short call while 12 others stay open to the same host, on their connection (before) or on one of its own (after): `behind-waits` and
+`beside-waits`. Median of 9 with `--waits --runs 9`, 2026-12-24 about 11:43, from the M4, on sockets only the bench uses:
+
+| host    | before | after |
+| ------- | ------ | ----- |
+| cachyos | 231 ms | 29 ms |
+| emi     | 305 ms | 55 ms |
+| m1      | 283 ms | 60 ms |
+
+In real use the same day, 25 samples per host in about a minute: m1 refused 22, emi 17 and cachyos 4, with 11 to 21 of our calls open per host.
 
 `fleet`, one small unit file, 3 samples on main `9b290cf2da30`, 2026-12-24 about 10:52, the M4 at load 14 to 17, every sample on emi:
 
