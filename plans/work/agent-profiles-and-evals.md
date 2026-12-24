@@ -569,4 +569,4 @@ copied, moved or linked.
 2. One real match has run (2026-12-21, `replicate-best` against `none`, three pairs, inline). No real match has used
    trigger cases. One real contest has run (2026-12-22, four players, inline): no skill beat every other beyond chance.
 
-- [ ] An agent whose last API account runs out in the middle of a turn waits for that account's reset, though a CLI fallback has room: `limitResumeOf` (plugins/delegation) starts the child again at the stated reset. It should start again at once when the agent has another route with room (from ask sfp94rvk) ^v7k3h8mq
+- [x] A delegated agent whose last API account ran out in the middle of its turn starts again at once when a CLI fallback has room, instead of at that account's reset: the sweep asks `agent.cliFallback` before it waits (from ask sfp94rvk) ^v7k3h8mq

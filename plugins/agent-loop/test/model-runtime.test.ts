@@ -8,7 +8,7 @@ import { threadsCreate } from '@notrecode/threads/contracts'
 import { configSet } from '@notrecode/config/contracts'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Ref, type Scope } from 'effect'
-import { type AgentInfo, type AgentLoopSettings, agentRun, agentsGet, agentsList } from '../src/index.ts'
+import { agentCliFallback, type AgentInfo, type AgentLoopSettings, agentRun, agentsGet, agentsList } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -325,6 +325,37 @@ describe('a model id picks its runtime', () => {
     reached(
       ['api-1', 'api-2'],
       [`vibe ${vibeModel} as executor from scripted/default: api-1 spent until 2027-01-01T00:00Z, api-2 spent until 2027-01-01T00:00Z`],
+    ),
+  )
+
+  // Work item v7k3h8mq: a delegated @executor waited for its API reset (`plugins/delegation`) while its Vibe account had room.
+  live('agent.cliFallback answers what the next turn would do, before anything starts it', () =>
+    withRuntimes(
+      calls =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'a waiting executor' })
+          const next = kernel.invoke(agentCliFallback, { threadId: thread.id, agent: 'executor' })
+          assert.deepStrictEqual(yield* next, { harness: 'vibe', model: vibeModel })
+          // A person's pick of an account is exact: that turn waits for it.
+          const picked = { model: 'scripted/default', account: 'api-1', effort: null }
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: picked, scope: 'thread', thread: thread.id })
+          assert.isNull(yield* next)
+          assert.deepStrictEqual(yield* Ref.get(calls), [], 'asking starts nothing')
+        }),
+      { agentLoop: executor, plugins: [payers(['api-1', 'api-2'])] },
+    ),
+  )
+
+  live('agent.cliFallback is null while an API account has room', () =>
+    withRuntimes(
+      () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'an executor with room' })
+          assert.isNull(yield* kernel.invoke(agentCliFallback, { threadId: thread.id, agent: 'executor' }))
+        }),
+      { agentLoop: executor, plugins: [payers(['api-1'])] },
     ),
   )
 

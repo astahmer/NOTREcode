@@ -2068,7 +2068,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         )
       }).pipe(Effect.withSpan('delegation stalled sweep'))
       /**
-       * A child whose turn stopped on a spend or a rate limit is started again once the limit resets (owner, 2026-12-20):
+       * A child whose turn stopped on a spend or a rate limit is started again once the limit resets, or at once when its
+       * agent has a CLI account with room (owner, 2026-12-20):
        * the 14-day audit found five threads whose work never landed, one of them failed on a weekly plan that reset with
        * nobody looking again. `runs.retry` replays the message the failed turn already holds, which an external CLI
        * refuses, so the way back is a new message on the child's own thread and a fresh turn that reports as any child's
@@ -2134,7 +2135,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 accounts,
                 answeredRun: row.limit_resumed_run,
               })
-              if (verdict._tag === 'skip' || now < verdict.resumeAt) return
+              if (verdict._tag === 'skip') return
+              // Before the reset, only an agent whose next turn moves to a CLI with room starts now (work item v7k3h8mq).
+              const elsewhere = now < verdict.resumeAt
+              if (elsewhere) {
+                const move = yield* kernel
+                  .invokeEncoded('agent.cliFallback', { threadId: row.child_thread, ...(row.agent === null ? {} : { agent: row.agent }) })
+                  .pipe(Effect.orElseSucceed(() => null))
+                if (move === null) return
+              }
               // Nobody waits on an archived child, as for a stalled one: closed for good.
               const child = yield* kernel.invoke(threadsGet, { thread: row.child_thread })
               if (child.archivedAt !== null) return
@@ -2160,7 +2169,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               yield* kernel
                 .invoke(messagesSend, {
                   thread: row.child_thread,
-                  parts: [{ _tag: 'Text', text: resumeText({ task: row.task, reason: latest.reason }) }],
+                  parts: [{ _tag: 'Text', text: resumeText({ task: row.task, reason: latest.reason, elsewhere }) }],
                 })
                 .pipe(
                   Effect.mapError(failure('messages.send')),
