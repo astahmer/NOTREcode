@@ -312,7 +312,8 @@ const Created = Schema.Struct({ id: Schema.String })
 const Proposals = Schema.Struct({ proposals: Schema.Array(Schema.Struct({ id: Schema.String })) })
 
 describe('Settings, laid out', () => {
-  it.layer(SessionLayer({ script: '[]' }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
+  // self-improve is off by default: the Improve case records friction, so the shared session turns it on.
+  it.layer(SessionLayer({ script: '[]', env: { NOTRECODE_WEB_ENABLE: 'self-improve' } }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
     describe('every section', () => {
       // The section list replaced a tab strip that hid 2 of 11 sections at 1280 px and 7 of 11 on a phone.
       it.effect.each([
