@@ -75,6 +75,17 @@ describe('web: a waiting subagent names its background job', () => {
           yield* invoke('messages.send', { thread: lead, parts: [{ _tag: 'Text', text: 'Lead the fixes' }] })
           yield* invoke('agent.run', { threadId: lead, agent: 'default', wait: true })
           const read = Effect.map(invoke('delegation.threadSubagents', { threadId: lead }), Schema.decodeUnknownSync(Card))
+          // The fake job and the session keeper that holds its CLI run until the gate opens. Opened here rather than at the
+          // end, so a red check leaves neither behind: the job reports, then the server closes and the idle CLI ends with it.
+          yield* Effect.addFinalizer(() =>
+            fs
+              .writeFileString(gate, '')
+              .pipe(
+                Effect.andThen(read.pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: card => card.waiting === 0 }))),
+                Effect.timeout('10 seconds'),
+                Effect.exit,
+              ),
+          )
           const settled = yield* read.pipe(
             Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: card => card.finished === titles.length }),
             Effect.timeout('30 seconds'),
@@ -152,7 +163,6 @@ describe('web: a waiting subagent names its background job', () => {
           assert.match(yield* Effect.promise(() => carded.locator('[data-part="subagent-time"]').innerText()), /^\d+[smh]/)
           yield* Effect.promise(() => carded.scrollIntoViewIfNeeded())
           yield* paths.shoot(wide, 'row-subagents/wide-09-subagents-card.png')
-          yield* fs.writeFileString(gate, '')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       liveTimeout,
