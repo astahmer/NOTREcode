@@ -1,4 +1,5 @@
-import { Effect, FileSystem, Layer, Option, Path } from 'effect'
+import { SqliteClient } from '@effect/sql-sqlite-node'
+import { Effect, Exit, FileSystem, Layer, Option, Path, Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { FreshDatabaseRequest } from './fresh-database.ts'
 import { type Migrated, migrate, type Recording, recordMigrations, startedFromCopy } from './index.ts'
@@ -17,41 +18,50 @@ type Template =
 const templates = new Map<string, Template>()
 
 /**
- * Runs the recorded migrations on an empty file and answers its bytes, read once the database is closed: schema, ledger
- * and what the migrations insert. None when a step changes another number of rows than it did in the recorded boot: it
- * read something the boot itself had written, which a copy cannot hold.
+ * Runs the recorded migrations on the empty database in context. False when a step changes another number of rows than it
+ * did in the recorded boot: it read something the boot itself had written, which a copy cannot hold.
  */
+const replay = Effect.fn('database template replay')(function* (recorded: Recording) {
+  const replayed = recordMigrations(yield* SqlClient.SqlClient)
+  yield* Effect.forEach(recorded.calls, migrate, { discard: true })
+
+  // Sorted: plugins that migrate side by side finish their steps in any order.
+  return replayed.changes.toSorted().join('\n') === recorded.changes.toSorted().join('\n')
+})
+
+/** The bytes of a file the recorded migrations made, read once it is closed: schema, ledger and what they insert. */
 const build = Effect.fn('database template build')(function* (request: FreshDatabaseRequest, recorded: Recording) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-database-template-' }), 'template.sqlite')
-  const replayed = yield* Effect.gen(function* () {
-    const recording = recordMigrations(yield* SqlClient.SqlClient)
-    yield* Effect.forEach(recorded.calls, migrate, { discard: true })
-
-    return recording
-  }).pipe(Effect.provide(request.open(file)))
-  // Sorted: plugins that migrate side by side finish their steps in any order.
-  const same = replayed.changes.toSorted().join('\n') === recorded.changes.toSorted().join('\n')
+  const same = yield* replay(recorded).pipe(Effect.provide(request.open(file)))
 
   return same ? Option.some(yield* fs.readFile(file)) : Option.none()
 }, Effect.scoped)
 
-/** A recorded boot without what `others` migrated, under their id or a ledger of theirs named after it (`<id>-<part>`). */
-const without = (recording: Recording, others: ReadonlyArray<string>): Recording => {
-  const kept = (ledger: string) => !others.some(id => ledger === id || ledger.startsWith(`${id}-`))
+/** Whether one of `ids` migrates under this ledger: its id, or a ledger named after it (`<id>-<part>`). */
+const owns = (ids: ReadonlyArray<string>, ledger: string) => ids.some(id => ledger === id || ledger.startsWith(`${id}-`))
 
-  return {
-    calls: recording.calls.filter(call => kept(call.plugin)),
-    changes: recording.changes.filter(change => kept(change.slice(0, change.indexOf(' ')))),
-  }
-}
+/** The part of a recorded boot whose ledgers `kept` accepts. */
+const only = (recording: Recording, kept: (ledger: string) => boolean): Recording => ({
+  calls: recording.calls.filter(call => kept(call.plugin)),
+  changes: recording.changes.filter(change => kept(change.slice(0, change.indexOf(' ')))),
+})
+
+/** The same for two sets that differ only in `others`. */
+const keyOf = (plugins: ReadonlyArray<string>, others: ReadonlyArray<string>) =>
+  plugins
+    .filter(id => !others.includes(id))
+    .toSorted()
+    .join(' ')
 
 const watch = (input: { readonly key: string; readonly others: ReadonlyArray<string>; readonly layer: Layer.Layer<SqlClient.SqlClient, unknown> }) =>
   Layer.tap(input.layer, context =>
     Effect.gen(function* () {
       const recording = recordMigrations(yield* SqlClient.SqlClient.pipe(Effect.provideContext(context)))
-      yield* Effect.addFinalizer(() => Effect.sync(() => templates.set(input.key, { _tag: 'Recorded', recording: without(recording, input.others) })))
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => templates.set(input.key, { _tag: 'Recorded', recording: only(recording, ledger => !owns(input.others, ledger)) })),
+      )
     }),
   )
 
@@ -82,10 +92,7 @@ export const openFromTemplate = (request: FreshDatabaseRequest, others: Readonly
       const fs = yield* FileSystem.FileSystem
       // An in-memory database (`:memory:`) has no file to start from.
       if (request.filename.startsWith(':') || (yield* fs.exists(request.filename))) return request.open(request.filename)
-      const key = request.plugins
-        .filter(id => !others.includes(id))
-        .toSorted()
-        .join(' ')
+      const key = keyOf(request.plugins, others)
       const template = templates.get(key)
       if (template === undefined) {
         templates.set(key, { _tag: 'Recording' })
@@ -102,3 +109,77 @@ export const openFromTemplate = (request: FreshDatabaseRequest, others: Readonly
       return made._tag === 'Ready' ? yield* openCopy(request, made) : request.open(request.filename)
     }),
   )
+
+/** As `Template`, for a database that is already open: the migrated one stays open in memory, to be copied from. */
+type OpenTemplate =
+  | { readonly _tag: 'Recording' }
+  | { readonly _tag: 'Recorded'; readonly recording: Recording }
+  | { readonly _tag: 'Ready'; readonly source: SqliteClient.SqliteClient; readonly calls: ReadonlyArray<Migrated> }
+  | { readonly _tag: 'Unusable' }
+
+/** By plugin set, in memory for the same reasons as `templates`. */
+const openTemplates = new Map<string, OpenTemplate>()
+
+/** Migrates an in-memory database that lives as long as the process: every later home of the set is copied from it. */
+const buildOpen = Effect.fn('database template build open')(function* (recorded: Recording) {
+  const context = yield* Layer.buildWithScope(SqliteClient.layer({ filename: ':memory:' }), yield* Scope.make())
+  const same = yield* replay(recorded).pipe(Effect.provideContext(context))
+  const source = yield* SqliteClient.SqliteClient.pipe(Effect.provideContext(context))
+
+  return same ? Option.some(source) : Option.none()
+})
+
+/** Fills the empty database behind `sql`, or answers how to keep what the boot that comes now migrates. */
+const fill = Effect.fn('database template fill')(function* (sql: SqlClient.SqlClient, key: string, others: ReadonlyArray<string>) {
+  const file = (yield* sql<{ readonly name: string; readonly file: string }>`PRAGMA database_list`).find(row => row.name === 'main')?.file ?? ''
+  if (file === '' || (yield* sql`SELECT 1 FROM sqlite_master LIMIT 1`).length > 0) return Option.none()
+  const template = openTemplates.get(key)
+  if (template === undefined) {
+    openTemplates.set(key, { _tag: 'Recording' })
+    const recording = recordMigrations(sql)
+
+    return Option.some((booted: boolean) => {
+      if (booted) openTemplates.set(key, { _tag: 'Recorded', recording: only(recording, ledger => !owns(others, ledger)) })
+      else openTemplates.delete(key)
+    })
+  }
+  if (template._tag === 'Recording' || template._tag === 'Unusable') return Option.none()
+  let ready = template
+  if (ready._tag === 'Recorded') {
+    openTemplates.set(key, { _tag: 'Recording' })
+    const { recording } = ready
+    const source = Option.flatten(yield* buildOpen(recording).pipe(Effect.option))
+    if (Option.isNone(source)) {
+      openTemplates.set(key, { _tag: 'Unusable' })
+
+      return Option.none()
+    }
+    ready = { _tag: 'Ready', source: source.value, calls: recording.calls }
+    openTemplates.set(key, ready)
+  }
+  yield* ready.source.backup(file)
+  startedFromCopy(sql, ready.calls)
+
+  return Option.none()
+})
+
+/**
+ * The same start for a kernel a test builds itself, on a database it opened: before `boot` runs, the migrated database is
+ * copied into the open, still empty file through SQLite's own backup. A database that already holds a table and an
+ * in-memory one are left alone.
+ *
+ * The copy holds what a boot migrates and nothing later: a plugin that makes its tables on first use still makes them
+ * then, so a test can see that a kernel which never used it has none.
+ */
+export const bootFromTemplate = <A, E, R>(input: {
+  readonly sql: SqlClient.SqlClient
+  readonly plugins: ReadonlyArray<string>
+  readonly others?: ReadonlyArray<string>
+  readonly boot: Effect.Effect<A, E, R>
+}): Effect.Effect<A, E, R> => {
+  const others = input.others ?? []
+
+  return Effect.flatMap(Effect.orDie(fill(input.sql, keyOf(input.plugins, others), others)), keep =>
+    Option.isNone(keep) ? input.boot : Effect.onExit(input.boot, exit => Effect.sync(() => keep.value(Exit.isSuccess(exit)))),
+  )
+}

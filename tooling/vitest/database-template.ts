@@ -1,5 +1,6 @@
 import { expect } from '@effect/vitest'
-import { Config, Effect, FileSystem, Layer } from 'effect'
+import { Config, Effect, FileSystem, Layer, Option } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { freshDatabase, type FreshDatabaseRequest } from '../../packages/storage/src/fresh-database.ts'
 
 /** A directory, not a URL: a DOM test environment (happy-dom) hands out a page URL, which named `/plugins`. */
@@ -39,11 +40,19 @@ export const testPlugins = Effect.fn('database test plugins')(function* (request
   return others.filter(id => !folders.has(id))
 })
 
+/** What makes this test's copies; none for a file `migratesItself` matches and for a database opened outside a test. */
+const copying = Effect.gen(function* () {
+  const file = expect.getState().testPath
+  if (file === undefined || migratesItself.test(file)) return Option.none()
+  const template = yield* Effect.promise(() => import('../../packages/storage/src/database-template.ts'))
+
+  // After the import: main-check's record names this module for every file that boots, so a change to it runs them.
+  return copies ? Option.some(template) : Option.none()
+})
+
 /**
  * Every runtime a test boots on a new home used to apply every plugin's migrations, most of the boot. This run's homes
  * start from a migrated copy instead (`packages/storage/src/database-template.ts`), loaded by the first test that boots.
- *
- * A test file `migratesItself` matches never gets a copy, nor does a database opened outside a test.
  *
  * Every file shares the copies, which hold the migrations of the repository's plugins only (`testPlugins`). A plugin the
  * test wrote applies its own on top, in each home: two files may each call theirs `probe`, with different tables.
@@ -51,14 +60,26 @@ export const testPlugins = Effect.fn('database test plugins')(function* (request
 freshDatabase.open = request =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const file = expect.getState().testPath
-      if (file === undefined || migratesItself.test(file)) return request.open(request.filename)
-      const [{ openFromTemplate }, NodeServices] = yield* Effect.promise(() =>
-        Promise.all([import('../../packages/storage/src/database-template.ts'), import('@effect/platform-node/NodeServices')]),
-      )
-      // After the import: main-check's record names this module for every file that boots, so a change to it runs them.
-      if (!copies) return request.open(request.filename)
+      const template = yield* copying
+      if (Option.isNone(template)) return request.open(request.filename)
+      const NodeServices = yield* Effect.promise(() => import('@effect/platform-node/NodeServices'))
 
-      return openFromTemplate(request, yield* testPlugins(request)).pipe(Layer.provide(NodeServices.layer))
+      return template.value.openFromTemplate(request, yield* testPlugins(request)).pipe(Layer.provide(NodeServices.layer))
     }),
   )
+
+/** The same for a test that builds its kernel itself (`makeKernelWithBus`) on a database file it opened. */
+freshDatabase.boot = (plugins, boot) =>
+  Effect.gen(function* () {
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient)
+    if (Option.isNone(sql)) return yield* boot
+    const template = yield* copying
+    if (Option.isNone(template)) return yield* boot
+
+    return yield* template.value.bootFromTemplate({
+      sql: sql.value,
+      plugins,
+      others: yield* testPlugins({ plugins, distributed: [] }),
+      boot,
+    })
+  })
