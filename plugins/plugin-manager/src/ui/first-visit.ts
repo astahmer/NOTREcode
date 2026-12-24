@@ -4,7 +4,6 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { Effect, Schema } from 'effect'
-import { onboardingStatus } from '../contracts.ts'
 import { SetupFirstVisit } from './setup-first-visit.ts'
 
 /**
@@ -25,7 +24,7 @@ class HandOver extends Command.Service<HandOver>()('onboarding-first-visit/HandO
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(onboardingStatus, {}).pipe(
+        SetupFirstVisit.report(client).pipe(
           Effect.flatMap(report => SetupFirstVisit.handOver(client, { complete: report.complete, remote: viewer.remote, participant: viewer.participant })),
           Effect.match({
             onSuccess: () => FirstVisitMessage.Done(),
