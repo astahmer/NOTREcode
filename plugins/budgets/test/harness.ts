@@ -8,6 +8,7 @@ import { notifyPublish } from '@notrecode/runtime-contracts/notifications'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { builtin, local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { triggersPlugin } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Ref, Schema, type Scope } from 'effect'
 import { budgetsPlugin, type BudgetsOptions } from '../src/index.ts'
@@ -79,13 +80,12 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       }),
     ]
     const capture = options.capture
+    // `decide` judges a delegated child's report: without it that wake spends no call, and a budget counts one too few.
+    const booted = onlyBuiltins(['threads', 'runs', 'usage', 'decide', ...(capture === undefined ? ['inbox'] : [])])
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution => [
-        ...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation' && (capture === undefined || entry.id !== 'inbox')),
-        ...extra,
-      ],
+      builtins: distribution => [...booted.entries(distribution), ...extra],
       plugins: [
         triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
         delegationPlugin(),
@@ -94,5 +94,5 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
