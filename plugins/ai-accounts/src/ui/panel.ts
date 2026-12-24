@@ -20,7 +20,9 @@ import {
   ChangeSettings,
   DrawHeld,
   GuardHook,
+  listOffChanges,
   LoadAccounts,
+  LoadListOff,
   LoadRecovery,
   LoadRules,
   LoadSettings,
@@ -29,6 +31,7 @@ import {
   type PanelModel,
   panelLayers,
   RemoveAccount,
+  SaveListOff,
   WriteAccount,
 } from './panel-state.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
@@ -57,6 +60,8 @@ const initial: PanelModel = {
   selected: '',
   showDetail: false,
   query: '',
+  listOff: 'show',
+  revealed: false,
   tab: 'models',
   settings: null,
   guardHook: null,
@@ -98,6 +103,7 @@ const menuEntries = (model: PanelModel): ReadonlyArray<{ readonly value: string;
     return [
       { value: 'refresh', label: 'Refresh accounts' },
       { value: 'add', label: 'Add account' },
+      model.listOff === 'hide' ? { value: 'show-off', label: 'Show accounts turned off' } : { value: 'hide-off', label: 'Hide accounts turned off' },
     ]
   if (target === 'bulk') {
     const allHidden = (model.settings?.models ?? []).every(row => !row.shown)
@@ -157,6 +163,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       accountsUrl.load(values => PanelMessage.ReadUrl(values)),
       DrawHeld.make(),
       LoadAccounts.make(),
+      LoadListOff.make(),
     ),
   update: {
     Loaded: ($, { accounts, now, focus }) => {
@@ -226,6 +233,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       const selected = accountOf($.model.selected)
       const change = (fields: Omit<AccountModelSettingsChange, 'account'>) =>
         closed.evolve({ busy: true }).run(ChangeSettings.make({ change: { account: selected, ...fields } }))
+      if (target === 'list' && (value === 'hide-off' || value === 'show-off'))
+        return closed.run(SaveListOff.make({ listOff: value === 'hide-off' ? 'hide' : 'show' }))
       if (target === 'list') return value === 'add' ? closed.evolve({ adding: true }) : closed.evolve({ listing: 'reading' }).run(LoadAccounts.make())
       if (target === 'bulk') return change({ showAll: value === 'show-all' })
       if (target.startsWith('model:')) {
@@ -247,6 +256,10 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         return closed.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction: value } }))
       return closed.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } }))
     },
+    // Only a changed setting folds what this panel's Show opened: a second read of the same one leaves it.
+    LoadedListOff: ($, { listOff }) => $.evolve(listOff === $.model.listOff ? {} : { listOff, revealed: false }),
+    ListOffChanged: $ => $.run(LoadListOff.make()),
+    ToggledRevealed: $ => $.evolve({ revealed: open => !open }),
     ToggledShown: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Enable', account, enabled } })),
     ToggledExtraUsage: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'ExtraUsage', account, enabled } })),
     PickedMode: ($, { value }) => $.run(ChangeSettings.make({ change: { account: accountOf($.model.selected), inherit: value === 'inherit' } })),
@@ -298,9 +311,13 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     !$.model.loaded && $.model.listing !== 'idle' && !$.model.slow ? Subscription.make('stillWaiting', stillWaiting) : false,
     Subscription.make('accountsUrl', accountsUrl.changes.pipe(Stream.map(values => PanelMessage.ReadUrl(values)))),
     Subscription.make('changes', accountChanges(change => change !== 'working').pipe(Stream.map(() => PanelMessage.StoreChanged()))),
+    Subscription.make('listOff', listOffChanges.pipe(Stream.map(() => PanelMessage.ListOffChanged()))),
   ],
   view: (h, model) => {
-    const shownAccounts = model.accounts.filter(view => matches(view, model.query))
+    const matching = model.accounts.filter(view => matches(view, model.query))
+    // The accounts turned off that this list leaves out, or draws after its own Show: the line under it counts them.
+    const offCount = model.listOff === 'hide' ? matching.filter(view => !view.account.enabled).length : 0
+    const shownAccounts = offCount > 0 && !model.revealed ? matching.filter(view => view.account.enabled) : matching
     const selectedAccount = model.accounts.find(view => `account:${view.account.id}` === model.selected)
     const addButton = (where: string) =>
       h.button
@@ -330,9 +347,25 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         .class(buttonClasses.secondarySm)
         .on('click', PanelMessage.PressedRetry())
         .children('Try again')
+    const offLine =
+      offCount > 0 &&
+      h.div
+        .class(styles.offLine)
+        .attr('data-accounts-off', String(offCount))
+        .children(
+          h.span.children(`${offCount} turned off, ${model.revealed ? 'shown' : 'hidden'} ·`),
+          h.button
+            .attr('type', 'button')
+            .attr('data-accounts-off-toggle', '')
+            .attr('aria-label', `${model.revealed ? 'Hide' : 'Show'} accounts turned off`)
+            .class(buttonClasses.ghostSm)
+            .on('click', PanelMessage.ToggledRevealed())
+            .children(model.revealed ? 'Hide' : 'Show'),
+        )
     const list =
       shownAccounts.length === 0
-        ? h.div
+        ? offCount === 0 &&
+          h.div
             .class(styles.emptyRail)
             .attr('data-accounts-empty', '')
             .children(h.p.class(styles.note).children(emptyWords()), unread && retryButton(), model.accounts.length === 0 && model.loaded && addButton('empty'))
@@ -440,7 +473,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
               .attr('data-column', 'detail')
               .attr('aria-label', 'Selected account')
               .children(...detailBody())
-          : h.div.class(styles.listPane).attr('data-column', 'list').attr('aria-label', 'Provider accounts').children(list),
+          : h.div.class(styles.listPane).attr('data-column', 'list').attr('aria-label', 'Provider accounts').children(list, offLine),
         menu,
         model.adding &&
           AddAccountChild(h, {

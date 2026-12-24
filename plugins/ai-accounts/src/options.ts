@@ -103,6 +103,12 @@ export const AiAccountsOptions = Schema.Struct({
       'Whether the status bar draws a chip for an account that is turned off: `hide` (the default) leaves it out, `show` draws it as "off". The account cards list it either way, with its switch.',
     default: 'hide',
   }),
+  /** Whether the AI accounts page lists the accounts that are turned off: `show` (the default) or `hide`. */
+  listOff: Schema.optionalKey(Schema.Literals(['show', 'hide'])).annotate({
+    description:
+      'Whether the AI accounts page lists the accounts that are turned off: `show` (the default) lists them with the others, `hide` leaves them out and says under the list how many are hidden, with Show beside it.',
+    default: 'show',
+  }),
   /**
    * How many points before a full plan window an account stops, when its provider would bill extra usage and the account
    * does not allow it: a full window no longer refuses a turn there, it bills it. Default 2.
