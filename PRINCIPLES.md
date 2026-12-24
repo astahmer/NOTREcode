@@ -115,6 +115,7 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | An ask or item whose work is finished, not on main yet  | built         | landed (on main), closed (by the person)      |
 | A subagent whose work ended well                        | finished      | succeeded, completed, done                    |
 | The isolated checkout a thread works in                 | workspace     | worktree, except git's own "New worktree"     |
+| A workspace no process uses and nobody wrote to lately  | quiet         | stale, safe (nobody checked what it holds)    |
 | A capability package installed into the harness         | plugin        | extension (of the harness), `add-on`, `addon` |
 | A browser signed in until revoked or long unused        | paired device | `trusted device`, `remembered device`         |
 | The phone corner button's bound shortcuts               | quick actions | `fast actions`, `speed dial`                  |

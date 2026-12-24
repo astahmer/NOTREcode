@@ -31,7 +31,7 @@ export const DiskRoot = Schema.Struct({
 })
 export type DiskRoot = typeof DiskRoot.Type
 
-export const DiskThreadState = Schema.Literals(['running', 'idle', 'stale', 'unknown'])
+export const DiskThreadState = Schema.Literals(['running', 'idle', 'quiet', 'unknown'])
 export type DiskThreadState = typeof DiskThreadState.Type
 
 export const DiskThread = Schema.Struct({
@@ -40,9 +40,15 @@ export const DiskThread = Schema.Struct({
   rootId: Schema.String,
   path: Schema.String,
   state: DiskThreadState.annotate({
-    description: '`running` a turn is executing, `idle` written recently, `stale` not for a while, `unknown` nobody could tell.',
+    description:
+      '`running` a turn is executing, `idle` written recently, `quiet` not for a while, `unknown` nobody could tell. It never says that the folder can go.',
   }),
-  blocked: Schema.NullOr(Schema.String).annotate({ description: 'Why this row cannot be reclaimed now; null when it can.' }),
+  checked: Schema.String.annotate({
+    description: 'What was looked at, in words: the process in the folder or its last write. Commits and ignored files are not: `leftovers.list` reads those.',
+  }),
+  blocked: Schema.NullOr(Schema.String).annotate({
+    description: 'What is using the folder now; null when nothing is, which does not mean that nothing would be lost.',
+  }),
   sizeBytes: Bytes,
   allocatedBytes: Bytes,
   uniqueBytes: Bytes.annotate({ description: 'Bytes whose only holder is this root: what deleting it alone frees.' }),

@@ -10,19 +10,20 @@ const gib = 1024 ** 3
 const g = (value: number): number => Math.round(value * gib)
 const at = 1_796_490_000_000
 
-const thread = (id: string, title: string, state: 'stale' | 'idle' | 'running' | 'unknown', unique: number, total: number, blocked: string | null) => ({
+const thread = (id: string, title: string, state: 'quiet' | 'idle' | 'running' | 'unknown', unique: number, total: number, blocked: string | null) => ({
   thread: id,
   title,
   rootId: `workspace:${id}`,
   path: `/Users/me/dev/project-threads/thread-${id}`,
   state,
+  checked: blocked ?? (state === 'unknown' ? 'last write unknown' : 'no file written for 12 days'),
   blocked,
   sizeBytes: total,
   allocatedBytes: total,
   uniqueBytes: unique,
   sharedBytes: total - unique,
   roles: { checkout: Math.round(total * 0.1), dependencies: Math.round(total * 0.7), scratch: Math.round(total * 0.05), artifacts: Math.round(total * 0.15) },
-  lastWriteAt: state === 'stale' ? at - 12 * 24 * 3_600_000 : at - 3 * 60_000,
+  lastWriteAt: state === 'quiet' ? at - 12 * 24 * 3_600_000 : at - 3 * 60_000,
   complete: true,
 })
 
@@ -47,13 +48,13 @@ const populated = {
   volume,
   scan,
   threads: [
-    thread('t1', 'Land the integrations batch', 'stale', g(2.4), g(3.1), null),
+    thread('t1', 'Land the integrations batch', 'quiet', g(2.4), g(3.1), null),
     thread('t2', 'Fix the flaky land queue', 'running', g(0.6), g(2.9), 'vite is running in this workspace'),
-    thread('t3', 'Disk usage plugin research', 'stale', g(1.8), g(2.2), null),
+    thread('t3', 'Disk usage plugin research', 'quiet', g(1.8), g(2.2), null),
     thread('t4', 'Phone dock overflow commands', 'idle', g(0.2), g(1.9), 'written 3 minutes ago'),
     thread('t5', 'Review strange effects', 'unknown', g(0.1), g(1.1), null),
-    thread('t6', 'Rename the rail items', 'stale', 0, 0, null),
-    thread('t7', 'Answer the pairing question', 'stale', 0, 0, null),
+    thread('t6', 'Rename the rail items', 'quiet', 0, 0, null),
+    thread('t7', 'Answer the pairing question', 'quiet', 0, 0, null),
   ],
   stores: [
     {
@@ -88,6 +89,38 @@ const populated = {
     { at: at - 172_800_000, kind: 'store-prune', items: 1, promisedBytes: g(0.8), freedBytes: g(0.8) },
   ],
   roots: [],
+}
+
+/** What Leftovers read in the finished threads' folders: t1 would lose nothing, t3 holds work and notes. The others are live. */
+const leftover = (id: string, title: string, held: { readonly commits: number; readonly ignoredFiles: number }) => ({
+  id: `workspace:${id}`,
+  kind: 'workspace',
+  title,
+  detail: `its thread ${id} was archived`,
+  since: at - 12 * 24 * 3_600_000,
+  removable: held.commits + held.ignoredFiles === 0,
+  blocker: held.commits + held.ignoredFiles === 0 ? null : 'Land its changes and save its files first.',
+  owner: { thread: id, by: null, test: false, pid: null, since: at },
+  ownerGone: true,
+  path: `/Users/me/dev/project-threads/thread-${id}`,
+  ...held,
+})
+
+const leftovers = {
+  operation: 'leftovers.list',
+  reply: {
+    ok: true as const,
+    output: {
+      items: [
+        leftover('t1', 'Land the integrations batch', { commits: 0, ignoredFiles: 0 }),
+        leftover('t3', 'Disk usage plugin research', { commits: 2, ignoredFiles: 14 }),
+      ],
+      kinds: [],
+      overBudget: [],
+      asOf: at,
+      cached: false,
+    },
+  },
 }
 
 export default defineScenes({
@@ -126,14 +159,14 @@ export default defineScenes({
       label: 'A disk that is nearly full: five workspaces, two in use, one shared store',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: [{ operation: 'disk.usage', reply: { ok: true, output: populated } }],
+      fixtures: [{ operation: 'disk.usage', reply: { ok: true, output: populated } }, leftovers],
     },
     {
       id: 'disk-phone',
       label: 'The same disk on a phone',
       state: 'phone',
       viewport: 'phone',
-      fixtures: [{ operation: 'disk.usage', reply: { ok: true, output: populated } }],
+      fixtures: [{ operation: 'disk.usage', reply: { ok: true, output: populated } }, leftovers],
     },
   ],
 })

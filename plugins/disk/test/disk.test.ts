@@ -249,7 +249,9 @@ describe('the disk plugin', () => {
         assert.isAtLeast(row.sizeBytes, 4096)
         assert.isAtLeast(row.roles.dependencies, 4096, 'node_modules is a dependency tree')
         assert.isAtLeast(row.roles.checkout, 4096)
-        assert.strictEqual(row.state, 'stale')
+        assert.strictEqual(row.state, 'quiet')
+        assert.match(row.checked, /^no file written for \d+ (minute|hour|day)s?$/u)
+        assert.isNull(row.blocked)
         assert.strictEqual(usage.volume.floorBytes, Math.max(15 * gib, Math.round((460 * gib * 5) / 100)))
         assert.strictEqual(usage.scan.state, 'done')
         // A volume that clones leaves node_modules to the clone probe, so the walk itself may stat only the checkout file.
@@ -495,7 +497,7 @@ describe('the disk plugin', () => {
         })
 
       const held = yield* headroomWith([copyAt(tree.one), copyAt(tree.two, { commits: 1 })])
-      assert.strictEqual(held.headroom.reclaimableBytes, held.one, 'the copy holding a commit is not reclaimable, however stale')
+      assert.strictEqual(held.headroom.reclaimableBytes, held.one, 'the copy holding a commit is not reclaimable, however quiet')
       assert.match(held.headroom.suggestion ?? '', /Fix the disk/u)
       const none = yield* headroomWith(undefined)
       assert.strictEqual(none.headroom.reclaimableBytes, 0, 'without Leftovers nothing is known safe')

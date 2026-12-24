@@ -13,6 +13,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Array, Effect, Layer, Option, Schema } from 'effect'
+import { FolderCheck } from '../folder-check.ts'
 import { safeCopiesOf } from '../safe-copies.ts'
 import { diskActionEvent } from '../ui-metadata.ts'
 import { type DiskReceipt, type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
@@ -69,6 +70,9 @@ const copyWords = (count: number): string => (count === 1 ? '1 thread copy' : `$
 /** A thread copy Leftovers lists as safe to remove: the one definition both panels read (`Reasons.isSafe`). */
 const SafeCopy = Schema.Struct({ id: Schema.String, path: Schema.String })
 
+/** What Leftovers found in one folder, in the row's words. */
+const FolderHolds = Schema.Struct({ path: Schema.String, words: Schema.String })
+
 /** `leftovers.preview` and `leftovers.remove` take at most 200 ids, so "Reclaim all" walks the safe copies in batches. */
 const batchesOf = (ids: ReadonlyArray<string>) => Array.chunksOf(ids, 200)
 
@@ -89,7 +93,7 @@ export const DiskMessage = UiSchema.TaggedEnum({
   Scanned: { state: Schema.String },
   ClickedPreview: { ids: Schema.Array(Schema.String) },
   ClickedReclaimAll: {},
-  LoadedSafe: { copies: Schema.Array(SafeCopy) },
+  LoadedSafe: { copies: Schema.Array(SafeCopy), holds: Schema.Array(FolderHolds) },
   PreviewedAll: { receipt: Schema.NullOr(diskPreview.output), copies: Schema.Array(LeftoverPreview) },
   RemovedCopies: { removed: Schema.Int, refused: Schema.Array(Schema.String), freedBytes: Schema.NullOr(Schema.Int) },
   ClickedReview: { path: Schema.String },
@@ -174,7 +178,10 @@ export class Preview extends Command.Service<Preview>()('disk-island/Preview', {
   )
 }
 
-/** The thread copies Leftovers would remove with nothing to lose; without the Leftovers plugin there are none. */
+/**
+ * The thread copies Leftovers would remove with nothing to lose, and what it found in every folder it read (an idle
+ * thread's unlanded commits included). Without the Leftovers plugin there are none, and each row says it was not checked.
+ */
 export class LoadSafeCopies extends Command.Service<LoadSafeCopies>()('disk-island/LoadSafeCopies', {
   args: {},
   success: DiskMessage,
@@ -185,13 +192,14 @@ export class LoadSafeCopies extends Command.Service<LoadSafeCopies>()('disk-isla
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(leftoversList, { kinds: ['workspace'] }).pipe(
+        client.invoke(leftoversList, { kinds: ['workspace', 'unlanded-thread'] }).pipe(
           Effect.map(listed =>
             DiskMessage.LoadedSafe({
               copies: safeCopiesOf(listed.items),
+              holds: listed.items.flatMap(item => (typeof item.path === 'string' ? [{ path: item.path, words: FolderCheck.holds(item) }] : [])),
             }),
           ),
-          Effect.catch(() => Effect.succeed(DiskMessage.LoadedSafe({ copies: [] }))),
+          Effect.catch(() => Effect.succeed(DiskMessage.LoadedSafe({ copies: [], holds: [] }))),
         )
     }),
   )
@@ -467,6 +475,7 @@ const DiskModel = Schema.Struct({
   usage: Schema.NullOr(diskUsage.output),
   receipt: Schema.NullOr(diskPreview.output),
   safe: Schema.Array(SafeCopy),
+  holds: Schema.Array(FolderHolds),
   copies: Schema.Array(LeftoverPreview),
   notice: Schema.String,
   error: Schema.String,
@@ -483,7 +492,7 @@ const reclaimTips = {
   running: 'Frees after the turn',
   unknown: 'Unconfirmed: no writer recorded',
   idle: 'Frees when it goes',
-  stale: 'Frees when it goes',
+  quiet: 'Frees when it goes',
 } satisfies Record<DiskThread['state'], string>
 
 const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, maxTotal: number) => {
@@ -493,6 +502,7 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
   const widthShare = Math.max(2, Math.round((thread.sizeBytes / Math.max(1, maxTotal)) * 100))
   const uniqueShare = Math.round((thread.uniqueBytes / total) * 100)
   const atLeast = thread.complete ? '' : '≥ '
+  const holds = model.holds.find(entry => entry.path === thread.path)?.words ?? FolderCheck.holds(undefined)
   return h.li
     .key(thread.thread)
     .class(styles.row)
@@ -534,9 +544,9 @@ const threadRow = DiskDef.fragment((h, model: DiskModel, thread: DiskThread, max
         h.span
           .class(styles.meta)
           .children(
-            `${thread.state} · ${atLeast}${bytes(thread.sizeBytes)} total`,
+            `${atLeast}${bytes(thread.sizeBytes)} total`,
             thread.sharedBytes === 0 ? '' : ` · ${bytes(thread.sharedBytes)} shared`,
-            ` · ${thread.blocked ?? `last write ${minutesAgo(thread.lastWriteAt)}`}`,
+            ` · ${thread.checked} · ${holds}`,
           ),
         h.span.class(styles.actions).children(
           h.button
@@ -664,6 +674,7 @@ export const DiskNoDeps = DiskDef.make({
       usage: null,
       receipt: null,
       safe: [],
+      holds: [],
       copies: [],
       notice: '',
       error: '',
@@ -700,7 +711,7 @@ export const DiskNoDeps = DiskDef.make({
       $.evolve({ busy: true, receipt: null, copies: [], error: '', notice: '' }).run(
         PreviewAll.make({ stores: ($.model.usage?.stores ?? []).map(store => store.id), copies: $.model.safe.map(copy => copy.id) }),
       ),
-    LoadedSafe: ($, { copies }) => $.evolve({ safe: copies }),
+    LoadedSafe: ($, { copies, holds }) => $.evolve({ safe: copies, holds }),
     PreviewedAll: ($, { receipt, copies }) => {
       if ((receipt?.items.length ?? 0) === 0 && willOf(copies) === 0)
         return $.evolve({ receipt: null, copies: [], busy: false, notice: 'Nothing is safe to reclaim right now.' })

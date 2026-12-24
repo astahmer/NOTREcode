@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import { leftoversList } from '@notrecode/leftovers/contracts'
 import { SceneIndex } from '@notrecode/ui-scenes/discovery'
 import { SceneKernel } from '@notrecode/ui-scenes/kernel'
 import { diskUsage } from '../src/index.ts'
@@ -33,6 +34,8 @@ describe('the Storage panel scenes', () => {
         'one workspace is in use',
       )
       assert.isTrue(usage.stores.length >= 1)
+      const listed = yield* kernel.client.invoke(leftoversList, { kinds: ['workspace', 'unlanded-thread'] })
+      assert.strictEqual(listed.items.length, 2)
       assert.deepStrictEqual(kernel.refusedCalls(), [])
     }),
   )

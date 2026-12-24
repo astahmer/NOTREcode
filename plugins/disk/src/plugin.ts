@@ -44,6 +44,7 @@ import {
   diskUsage,
 } from './contracts.ts'
 import { diskExposureEntries } from './exposures.ts'
+import { FolderCheck } from './folder-check.ts'
 import { safeCopiesOf } from './safe-copies.ts'
 import { diskUi } from './ui-metadata.ts'
 import { previewPrune } from './preview.ts'
@@ -386,7 +387,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
       const livenessState = (thread: DiskThread, running: string | null, now: number): DiskThreadState => {
         if (running !== null) return 'running'
         if (thread.lastWriteAt === null) return 'unknown'
-        return now - thread.lastWriteAt < settings.liveWriteMs ? 'idle' : 'stale'
+        return now - thread.lastWriteAt < settings.liveWriteMs ? 'idle' : 'quiet'
       }
 
       const withLiveness = (
@@ -397,14 +398,9 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
         threads.map(thread => {
           const running = runningProcess(rows, thread.path)
           const state = livenessState(thread, running, now)
-          if (running !== null) return { ...thread, state, blocked: `${running} is running in this workspace` }
-          if (state === 'idle')
-            return {
-              ...thread,
-              state,
-              blocked: `written ${Math.max(1, Math.round((now - (thread.lastWriteAt ?? now)) / 60_000))} minutes ago`,
-            }
-          return { ...thread, state, blocked: null }
+          const checked = FolderCheck.activity({ running, lastWriteAt: thread.lastWriteAt, recent: state === 'idle', now })
+
+          return { ...thread, state, checked, blocked: state === 'running' || state === 'idle' ? checked : null }
         })
 
       const buildThreads = (
@@ -421,6 +417,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             rootId: usage.root.id,
             path: usage.root.path,
             state: 'unknown',
+            checked: 'last write unknown',
             blocked: null,
             sizeBytes: usage.sizeBytes,
             allocatedBytes: usage.sizeBytes,
@@ -747,7 +744,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
             suggestion:
               fits || candidate === undefined
                 ? null
-                : `Reclaim “${candidate.title}” (${Math.max(1, Math.round(candidate.uniqueBytes / 1024 ** 2))} MB, ${candidate.state}) to make room; \`notre disk preview --id ${candidate.thread}\` shows the receipt.`,
+                : `Reclaim “${candidate.title}” (${Math.max(1, Math.round(candidate.uniqueBytes / 1024 ** 2))} MB, ${candidate.checked}) to make room; \`notre disk preview --id ${candidate.thread}\` shows the receipt.`,
           }
         })
 
