@@ -45,6 +45,7 @@ export {
   runsWatch,
   WaitOutcome,
 } from './contracts.ts'
+export { runsCountByKind } from './count-by-kind.ts'
 export { runsHandover } from './handover.ts'
 export { runsRested } from './rested.ts'
 export * from './authoring.ts'
