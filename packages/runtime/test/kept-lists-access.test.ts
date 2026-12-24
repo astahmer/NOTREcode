@@ -68,8 +68,8 @@ describe('the lists a page keeps in the browser', () => {
             ),
           )
         }).pipe(Effect.scoped),
-      // A full runtime boot, the members migrations and two connections.
-      15_000,
+      // A full runtime boot, the members migrations and two connections; the first case also loads every plugin (up to 15 s on a busy host).
+      60_000,
     )
   })
 })
