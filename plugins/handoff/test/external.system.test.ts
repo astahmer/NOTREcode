@@ -48,7 +48,8 @@ describe('threads.handoff across runtimes', () => {
             })
             assert.deepStrictEqual(toCodex.handoff.from, { agent: 'claude-code', model: null })
             yield* settled(kernel, toCodex.runId ?? '')
-            const codexAnswer = textsOf(yield* messagesOf(kernel, claudeThread)).findLast(text => text.startsWith('prompt:')) ?? ''
+            const codexTexts = textsOf((yield* messagesOf(kernel, claudeThread)).filter(message => message.author.id === 'agent:codex'))
+            const codexAnswer = codexTexts.find(text => text.includes('prompt:')) ?? ''
             assert.include(codexAnswer, '# Handoff: Fix the login bug', 'Codex got the brief from the thread history')
             assert.include(codexAnswer, '[agent:claude-code] done', 'and what Claude Code answered')
             assert.include(codexAnswer, 'Codex, write the fix.')
