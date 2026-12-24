@@ -20,7 +20,9 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { Message, messagesList, messagesSend, messagesWatch, Quotes, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Deferred, Effect, Fiber, Queue, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -163,6 +165,67 @@ describe('annotations', () => {
           const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: thread.id }))
           assert.include(prompt, 'the end of the passage')
           assert.include(prompt, 'the end of the comment')
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  // Owner 2026-12-24, 14:41: 4,001 characters is the first length that was refused.
+  it.live('a passage of 4,001 and one of 20,000 characters reach the message and the model from first to last character', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [{ text: ['Read.'] }] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Exact' })
+          const comment = 'then same for these'
+          const passages = [4_001, 20_000].map(length => {
+            const [start, end] = [`<start ${String(length)}>`, `<end ${String(length)}>`]
+            return `${start}${'x'.repeat(length - start.length - end.length)}${end}`
+          })
+          for (const text of passages) yield* kernel.invokeEncoded(annotationsAdd.id, { threadId: thread.id, text, comment, messageId: 'm1' })
+          const drafts = (yield* kernel.invoke(annotationsList, { threadId: thread.id })).annotations
+          const sent = yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [{ _tag: 'Text', text: 'See my notes' }],
+            annotations: drafts.map(draft => draft.id),
+          })
+          assert.deepStrictEqual(
+            Quotes.of(sent.parts),
+            passages.map(text => ({ text, comment, messageId: 'm1' })),
+          )
+          const prompt = JSON.stringify(yield* kernel.invoke(agentContext, { threadId: thread.id }))
+          for (const text of passages) assert.include(prompt, text)
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  // Owner 2026-12-24: a message's error speaks to the person who sent it, not to whoever runs the database.
+  it.live('a message, a queued one and a steered one whose annotations cannot be read say so plainly, with a next step', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [], plugins: [draftsTableGone] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Broken' })
+          const draft = (yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Use a queue' })).annotations[0]
+          assert(draft !== undefined)
+          yield* kernel.invoke(fixtureDrop, {})
+          const annotations = [draft.id]
+          const refused = [
+            yield* Effect.flip(kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'See my note' }], annotations })),
+            yield* Effect.flip(kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'See my note', annotations })),
+            yield* Effect.flip(kernel.invoke(agentSteer, { runId: 'run-1', text: 'See my note', annotations })),
+          ]
+          assert.deepStrictEqual(
+            refused.map(error => describeError(error)),
+            ['attached', 'queued', 'sent'].map(
+              verb => `the annotations could not be ${verb} — try again in a moment; the annotations are still in the composer`,
+            ),
+          )
         }),
       )
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
@@ -485,3 +548,22 @@ const gate = (gates: { readonly reached: Deferred.Deferred<void>; readonly relea
       }),
     ]),
   })
+
+const fixtureDrop = defineOperation({
+  id: 'fixture.dropDrafts',
+  kind: 'mutation',
+  description: 'Drops the drafts table, as a damaged database would lose it.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+})
+
+const draftsTableGone = definePlugin({
+  id: 'fixture-drop',
+  version: '1.0.0',
+  operations: [fixtureDrop],
+  setup: Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+
+    return [contribute(fixtureDrop).impl({ name: 'drop', run: () => sql`DROP TABLE annotation_drafts`.pipe(Effect.orDie, Effect.as({})) })]
+  }),
+})
