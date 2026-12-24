@@ -1,9 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { DateTime, Effect, FileSystem, Path, PubSub } from 'effect'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { DateTime, Deferred, Effect, Exit, Fiber, FileSystem, Path, PubSub, Scope } from 'effect'
 import { vi } from 'vitest'
 import { HostHours } from '../src/allowed-hours.ts'
-import { fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
+import { fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
+import { fleetPlugin } from '../src/index.ts'
 import { takeSnapshot } from '../src/snapshot.ts'
+import { makeTestCoordinator } from '../src/testing.ts'
+import { joinWorker } from '../src/worker-main.ts'
 import { live, startCluster, waitForEmptyRunDirectories } from './cluster.ts'
 
 /**
@@ -134,6 +138,72 @@ describe('the allowed hours of a host', () => {
           assert.isNull(hosts.find(host => host.id === 'worker-1')?.hours)
           const preview = yield* kernel.invoke(fleetHostForget, { host: 'family-mac' })
           assert.include(preview.summary, 'llowed 00:00–08:00')
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: two real coordinators on one port, and the same worker started twice.
+  it.live(
+    'after the server and the machine both start again, the stored hours refuse the first job',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-hours-' })
+          const stored = {
+            leaseTtlMs: 10_000,
+            heartbeatMs: 1_000,
+            rejoinFile: path.join(root, 'fleet', 'rejoin-tokens.json'),
+            hostsFile: path.join(root, 'fleet', 'hosts.json'),
+          }
+          const home = path.join(root, 'worker')
+          const hours = hoursAround(120, 180)
+
+          /** Starts the worker service and answers the token it keeps for its next start. */
+          const startWorker = (url: string, token: string) =>
+            Effect.gen(function* () {
+              const kept = yield* Deferred.make<string>()
+              const joined = yield* Deferred.make<void>()
+              const worker = yield* Effect.forkScoped(
+                joinWorker(
+                  { url, token, workerId: 'family-mac', home },
+                  {
+                    onJoined: Deferred.succeed(joined, undefined).pipe(Effect.asVoid),
+                    onWelcome: welcome => Deferred.succeed(kept, welcome.rejoinToken ?? '').pipe(Effect.asVoid),
+                  },
+                ),
+              )
+              // A refused join ends the worker: raced, so the test names the refusal instead of waiting out its limit.
+              yield* Effect.raceFirst(Deferred.await(joined), Fiber.join(worker))
+
+              return yield* Deferred.await(kept)
+            })
+
+          const before = yield* Scope.make()
+          const { token, url } = yield* Effect.gen(function* () {
+            const coordinator = yield* makeTestCoordinator(stored)
+            const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
+            const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'family-mac' })
+            const token = yield* startWorker(enrollment.url, enrollment.token)
+            yield* kernel.invoke(fleetHostSet, { host: 'family-mac', hours })
+
+            return { token, url: coordinator.url }
+          }).pipe(Scope.provide(before))
+          yield* Scope.close(before, Exit.void)
+
+          const coordinator = yield* makeTestCoordinator({ ...stored, port: Number(url.slice(url.lastIndexOf(':') + 1)) })
+          const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
+          yield* startWorker(url, token)
+          const first = yield* Effect.flip(kernel.invoke(fleetRun, { command: 'true', workerId: 'family-mac' }))
+          assert.include(first.message, 'worker family-mac is outside its allowed hours')
+          const auto = yield* Effect.flip(kernel.invoke(fleetRun, { command: 'true', placement: 'remote' }))
+          assert.include(auto.message, 'outside its allowed hours')
+
+          yield* kernel.invoke(fleetHostSet, { host: 'family-mac', hours: null })
+          const lifted = yield* kernel.invoke(fleetRun, { command: 'true', workerId: 'family-mac' })
+          assert.strictEqual(lifted.placement.workerId, 'family-mac', 'only the hours held it back')
         }),
       ),
     20_000,
