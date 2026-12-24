@@ -1,5 +1,7 @@
 import {
   Interrupts,
+  cutOffLine,
+  cutOffPartKind,
   interruptPartKind,
   type Message,
   type MessagePart,
@@ -46,6 +48,7 @@ const partText = (part: MessagePart): string =>
         const people = DraftCoauthorParts.of([extension]).map(person => person.id)
         return people.length === 0 ? '' : `[with ${people.join(', ')}]`
       }
+      if (extension.kind === cutOffPartKind) return `[${cutOffLine}]`
       const stall = extension.kind === remoteStallPartKind ? RemoteStalls.decode(extension.data) : undefined
       if (stall !== undefined) return `[${RemoteStalls.describe(stall)}]`
       const change = extension.kind === modelChangePartKind ? ModelChanges.decode(extension.data) : undefined
