@@ -1358,9 +1358,25 @@ export const makeAccess = (options: AccessOptions) => {
                 Effect.map(current, snapshot => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })).pipe(
                   Effect.orElseSucceed(() => false),
                 )
+              const relists = yield* Queue.sliding<void>(1)
+              const mayRead = (id: string, snapshot: Snapshot) =>
+                Effect.map(factsOf(id), facts => facts !== undefined && readableFacts({ facts, snapshot, invocation, operation: threadsGet.id }))
+              /**
+               * Whether this caller may be told that a thread left. One they were sent, yes; so too one they may read, as a page
+               * read before it left may still be on its way. Any other id stays unsaid. A thread that is gone from the store
+               * leaves nobody to ask about: a list that could hold it is read again instead.
+               */
+              const mayName = (id: string) =>
+                Effect.gen(function* () {
+                  if (sent.lastGiven(id) !== undefined) return true
+                  const facts = yield* factsOf(id)
+                  if (facts === undefined && input.includeArchived === true) yield* Queue.offer(relists, undefined)
+
+                  return facts !== undefined && (yield* mayRead(id, yield* current))
+                }).pipe(Effect.orElseSucceed(() => false))
               const follow = (from: typeof input) =>
                 next(from).pipe(
-                  Stream.mapEffect((event): Effect.Effect<ReadonlyArray<ThreadsEvent>> =>
+                  Stream.mapEffect((event): Effect.Effect<ReadonlyArray<ThreadsEvent>, never, Kernel> =>
                     Effect.gen(function* () {
                       if (event._tag === 'Snapshot') {
                         const threads = yield* Effect.filter(event.threads, readable)
@@ -1372,6 +1388,7 @@ export const makeAccess = (options: AccessOptions) => {
                       if (event._tag === 'Gone') return [event]
                       if (event._tag === 'Bookmark') return [stamped(event)]
                       if (event._tag === 'Removed') {
+                        if (!(yield* mayName(event.thread))) return []
                         take(event.thread)
                         return [stamped(event)]
                       }
@@ -1389,8 +1406,6 @@ export const makeAccess = (options: AccessOptions) => {
                   ),
                   Stream.flatMap(events => Stream.fromIterable(events)),
                 )
-              const mayRead = (id: string, snapshot: Snapshot) =>
-                Effect.map(factsOf(id), facts => facts !== undefined && readableFacts({ facts, snapshot, invocation, operation: threadsGet.id }))
               /**
                * Whether the change may let this caller read a thread it could not. A thread's own setting is checked on that
                * thread; a role, a membership or a rule can open any thread, so it counts as a gain without a look at them all.
@@ -1405,7 +1420,6 @@ export const makeAccess = (options: AccessOptions) => {
 
                   return gained.length > 0
                 })
-              const relists = yield* Queue.sliding<void>(1)
               // A change that takes a thread away removes it from this list at once, without waiting for the thread to change.
               const revoked = changes.pipe(
                 Stream.mapEffect(() =>

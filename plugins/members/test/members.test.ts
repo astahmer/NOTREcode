@@ -2,7 +2,18 @@ import { assert, describe, it } from '@effect/vitest'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { messagesList, messagesWatch, threadsGet, threadsList, threadsRename, threadsSearch, threadsTitles, threadsWatch } from '@notrecode/threads/contracts'
+import {
+  messagesList,
+  messagesWatch,
+  threadsArchive,
+  threadsGet,
+  threadsList,
+  threadsPurge,
+  threadsRename,
+  threadsSearch,
+  threadsTitles,
+  threadsWatch,
+} from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -198,6 +209,39 @@ describe('members', () => {
       yield* kernel.invoke(threadsShare, { thread: thread.id, with: 'bob', rights: ['read'] }).pipe(withInvocation(alice))
       assert.lengthOf((yield* kernel.invoke(threadsList, {}).pipe(withInvocation(bob))).threads, 1)
       yield* kernel.invoke(threadsUnshare, { thread: thread.id, with: 'bob' }).pipe(withInvocation(alice))
+      assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // Planted fault: send every `Removed` on. The first event is then the archive of a thread bob never could read.
+  it.effect("somebody else's private thread is not named to a list that never had it, archived or purged", () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const hidden = yield* createThread(kernel, alice, 'Hidden')
+      yield* kernel.invoke(threadsUnshare, { thread: hidden.id }).pipe(withInvocation(alice))
+      const list = yield* open(kernel.stream(threadsWatch, { limit: 0 }), bob)
+      const archived = yield* open(kernel.stream(threadsWatch, { includeArchived: true }), bob)
+      assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      assert.deepInclude(yield* archived.take, { _tag: 'Snapshot', threads: [] })
+      yield* kernel.invoke(threadsArchive, { thread: hidden.id }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsPurge, { threads: [hidden.id], confirm: true }).pipe(withInvocation(alice))
+      const shown = yield* createThread(kernel, alice, 'Shown')
+      const first = yield* list.take
+      assert.strictEqual(first._tag === 'Upserted' ? first.thread.id : JSON.stringify(first), shown.id)
+      const next = yield* archived.take
+      assert.notInclude(JSON.stringify(next), hidden.id)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // A page read before the archive may still be on its way to bob, so the list is told. Planted fault: drop every removal
+  // of a thread not sent yet, and that page would draw the archived thread for good; the `take` then times out.
+  it.effect('a thread bob may read but was not sent yet is still said to leave', () =>
+    Effect.gen(function* () {
+      const kernel = yield* acme
+      const thread = yield* createThread(kernel, alice)
+      const list = yield* open(kernel.stream(threadsWatch, { limit: 0 }), bob)
+      assert.deepInclude(yield* list.take, { _tag: 'Snapshot', threads: [] })
+      yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
       assert.deepInclude(yield* list.take, { _tag: 'Removed', thread: thread.id })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
