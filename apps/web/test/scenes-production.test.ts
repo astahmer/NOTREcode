@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Option } from 'effect'
 import { measureBuild } from '../src/bundle-size.ts'
 import { buildTimeout, productionBuild } from './production-build.ts'
 import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
@@ -19,6 +19,14 @@ import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
 
 /** A module id of the scene tooling, a plugin's declaration, or the viewer. */
 const sceneModule = /\/packages\/ui-scenes\/|\/plugins\/[^/]+\/ui\/scenes\.ts$|\/apps\/web\/sandbox\//u
+
+/** When the folder a viewer build would write last changed; none where no build ever wrote it. An earlier build's folder may still lie there. */
+const viewerFolder = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const folder = yield* Effect.option(fs.stat(new URL('../sandbox/dist', import.meta.url).pathname))
+
+  return Option.getOrNull(Option.flatMap(folder, info => info.mtime))
+})
 
 const modulesByChunk = (measured: Effect.Success<ReturnType<typeof measureBuild>>) =>
   measured.chunks.flatMap(chunk => chunk.modules.map(module => `${chunk.fileName} <- ${module.id}`))
@@ -44,7 +52,9 @@ describe('the production bundle holds no scene tooling', () => {
       'the production page serves no viewer route or asset, and the viewer ships neither the app entry nor its shell',
       () =>
         Effect.gen(function* () {
+          const written = yield* viewerFolder
           const sandbox = yield* buildSandbox(yield* sandboxIndex())
+          assert.deepStrictEqual(yield* viewerFolder, written, 'the viewer build wrote apps/web/sandbox/dist: keep `write: false` in its Vite config')
           const names = sandbox.map(file => file.fileName)
           // The viewer is its own page: one index, its chunks and one stylesheet, outside apps/web/dist.
           assert.include(names, 'index.html')

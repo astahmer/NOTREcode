@@ -61,8 +61,8 @@ export const sandboxViteConfig = (options: {
     StylesheetSources.extractor(),
   ],
   build: {
-    outDir: `${options.root}/apps/web/sandbox/dist`,
-    emptyOutDir: true,
+    // Every caller takes the files from the build's result; a folder on disk would only be left behind in the checkout.
+    write: false,
     cssCodeSplit: false,
     target: 'esnext',
     // The viewer runs in a current browser, next to the app it shows: it needs no modulepreload polyfill, and no second
