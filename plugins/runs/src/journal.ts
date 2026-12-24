@@ -533,6 +533,16 @@ const asksNewest = (filter: RunFilter): filter is NewestFilter =>
   filter.runIds === undefined &&
   filter.scope === undefined
 
+/** A list that names a kind of run and nothing else that narrows it. */
+const onlyKind = (filter: RunFilter): boolean =>
+  filter.threadId === undefined &&
+  filter.threadIds === undefined &&
+  filter.states === undefined &&
+  filter.compensations === undefined &&
+  filter.project === undefined &&
+  filter.runIds === undefined &&
+  filter.scope === undefined
+
 /** How long after its `updated_at` was taken a write may still become visible: it waits for the database's write lock. */
 const commitSlackMillis = 60_000
 
@@ -584,11 +594,16 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     )
     // Nearly no run has a saga: without the name SQLite walks every run of the project, or all of them by age, to find none.
     const source = sql.literal(filter.compensations === undefined ? 'runs' : 'runs INDEXED BY runs_compensation')
+    const ofKind = [...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]), ...(filter.kinds === undefined ? [] : [sql.in('kind', filter.kinds)])]
+    // No index starts with the kind: a list of a rare one walked every run by age, and the newest of a common one per thread
+    // read each of its rows. The thread index holds all that decides, so the rows are picked there. `RANK` keeps runs of one instant together.
+    const byKindAlone = ofKind.length > 0 && onlyKind(filter)
+    const nearest = sql`rowid IN (SELECT rowid FROM (SELECT rowid, RANK() OVER (${sql.literal(filter.perThread === undefined ? '' : 'PARTITION BY thread_id')} ORDER BY updated_at DESC) AS near
+        FROM runs INDEXED BY runs_thread_kind WHERE ${sql.and([...ofKind, ...(filter.perThread === undefined ? [] : [sql`thread_id IS NOT NULL`])])}) WHERE near <= ${filter.perThread ?? filter.limit})`
     const where = sql.and([
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
-      ...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]),
-      ...(filter.kinds === undefined ? [] : [sql.in('kind', filter.kinds)]),
+      ...(byKindAlone ? [nearest] : ofKind),
       ...(seeks || filter.threadId === undefined ? [] : [sql`${threadColumn} = ${filter.threadId}`]),
       ...(filter.threadIds === undefined || (seeks && filter.threadId === undefined) ? [] : [sql`${threadColumn} IN ${sql.in(filter.threadIds)}`]),
       ...(filter.project === undefined ? [] : [sql`project = ${filter.project}`]),
@@ -603,7 +618,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     return filter.perThread !== undefined
       ? sql`SELECT ${columns} FROM runs WHERE run_id IN (SELECT run_id FROM (SELECT run_id, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS thread_rank FROM runs WHERE ${where})
           WHERE thread_rank <= ${filter.perThread}) ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
-      : sql`SELECT ${columns} FROM ${source} WHERE ${where} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+      : sql`SELECT ${columns} FROM ${source} WHERE ${where} ORDER BY ${sql.literal(byKindAlone ? '+updated_at' : 'updated_at')} DESC, run_id LIMIT ${filter.limit}`
   }
   const query =
     (operation: string) =>

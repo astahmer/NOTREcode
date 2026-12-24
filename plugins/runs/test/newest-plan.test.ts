@@ -56,6 +56,62 @@ describe('reads of the runs table that name no thread', () => {
   )
 })
 
+// 2026-12-24: a kind with no runs walked all 25,000 by age (8.3 s), and the newest turn of each thread read 17,000 rows (6.4 s on a cold cache).
+describe('a list of one kind of run', () => {
+  it.live('is picked from an index, and names the same runs as sorting them all', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+      const kinds = ['agent.turn', 'other', 'rare']
+      // Few instants for many runs, so that runs of one instant fall on both sides of each limit; some have no thread.
+      const runs = Array.from({ length: 60 }, (_, at) => ({
+        run_id: `run ${(at * 37) % 60}`,
+        kind: at === 7 ? 'rare' : (kinds[at % 2] ?? ''),
+        thread_id: at % 5 === 0 ? null : `thread ${at % 4}`,
+        updated_at: 1 + Math.floor(at / 6),
+        snapshot: JSON.stringify({ value: 'completed', context: { runId: `run ${(at * 37) % 60}`, pendingApproval: null, approvalRequests: 0, reason: null } }),
+      }))
+      const shared = { input: '{}', state: 'completed', pin_identity: 'pin', pin_plugins: '[]', created_at: 1, last_activity_at: 1 }
+      yield* Effect.flatMap(SqlClient.SqlClient, sql => Effect.forEach(runs, run => sql`INSERT INTO runs ${sql.insert({ ...shared, ...run })}`)).pipe(
+        Effect.provide(SqlitePlatform.node({ filename: db })),
+        Effect.scoped,
+      )
+      const sorted = runs.toSorted((a, b) => b.updated_at - a.updated_at || (a.run_id < b.run_id ? -1 : 1))
+
+      for (const filter of [{ kind: 'agent.turn' }, { kind: 'rare' }, { kind: 'none' }, { kinds: ['agent.turn', 'rare'] }])
+        for (const limit of [1, 4, 100])
+          for (const perThread of [undefined, 1, 3]) {
+            const named = filter.kinds ?? [filter.kind]
+            const seen = new Map<string, number>()
+            const expected = sorted
+              .filter(run => named.includes(run.kind))
+              .filter(run => {
+                if (perThread === undefined) return true
+                if (run.thread_id === null) return false
+                seen.set(run.thread_id, (seen.get(run.thread_id) ?? 0) + 1)
+                return (seen.get(run.thread_id) ?? 0) <= perThread
+              })
+              .slice(0, limit)
+            const listed = yield* kernel.invoke(runsList, { ...filter, limit, ...(perThread === undefined ? {} : { perThread }) })
+            assert.deepStrictEqual(
+              listed.map(run => run.runId),
+              expected.map(run => run.run_id),
+              JSON.stringify({ filter, limit, perThread }),
+            )
+          }
+
+      for (const input of [{ kind: 'rare' }, { kinds: ['rare', 'other'] }, { kind: 'agent.turn', perThread: 1 }]) {
+        const plan = yield* planOf({ db, read: kernel.invoke(runsList, input), like: /FROM runs WHERE .*ORDER BY \+?updated_at DESC/su })
+        assert.include(plan, 'SEARCH runs USING INTEGER PRIMARY KEY (rowid=?)', plan.join('\n'))
+        assert.isEmpty(
+          plan.filter(step => /^(?:SCAN|SEARCH) runs USING (?!COVERING|INTEGER|INDEX sqlite_autoindex_runs_1)/u.test(step)),
+          plan.join('\n'),
+        )
+      }
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
 // 2026-12-24: a thread that never ran a turn of the asked kind read every run it kept: 3.3 s for the sidebar's counts on a cold cache.
 describe('reads of the runs table that name threads', () => {
   it.live("each thread's newest run of one kind is found by thread and kind", () =>
