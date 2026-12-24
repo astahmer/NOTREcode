@@ -93,6 +93,11 @@ is removed before the lead has seen the result. The numbers are judgements of th
 ## Open items from the byte work (2026-12-24)
 
 - [ ] Picking a turn in the thread statistics' jump list goes to it also when its row is not loaded yet: `ScrollToTurn` does nothing for a row that is not on the page, while the turn rail loads it first ^n7bjmp11
+- [ ] Measure what a covered thread tab costs, with several thread tabs open behind the one on screen while agents
+  answer: add a covered-tabs option to `verification/bench/tab-memory/tab.ts` (it comes with the tab-memory line) and
+  compare one build with the covered-tab change and one without. That change is proved by tests, its saving in bytes and
+  CPU is not measured (ask n31anv3z) ^cvrdtabs
+- [ ] Picking a turn in the thread statistics' jump list goes to it also when its row is not loaded yet: `ScrollToTurn` does nothing for a row that is not on the page, while the turn rail loads it first ^n7bjump1
 - [ ] Opening the app asks for the same reads once: the setup check and the first-run card share one `onboarding.status`, the check takes `web.setupOpens` from the settings the page holds, and asks `threads.list` only while setup may still open (`apps/web/test/start-reads.test.ts` counts the requests). Most of the rest were not repeats: the other `config.get` name other settings, and two `threads.list` are pages 2 and 3 ^n7bstart
 - [ ] The rail loads the next page of threads only when a person nears its end: a cold start read pages 1 to 3 (9.5 kB each before compression) because rows folded into sections leave the end of the list in view (seen in the scratch recordings; the cause is read from the code, not measured) ^n7brany3
 - [ ] Opening a long folded message at the end of a thread keeps the line you pressed in place: the thread is anchored at its bottom edge, so the text grows upward and the page shows the end of it (seen 2026-12-24 in the folded-thread screenshots) ^n7bfd2dd
