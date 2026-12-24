@@ -653,8 +653,7 @@ export const threadsRuleShared = defineOperation({
   id: 'threads.ruleShared',
   kind: 'query',
   exposure: ['default'],
-  description:
-    'The threads the caller reads that a project rule shares with a team, with the names of those teams. Read-only.',
+  description: 'The threads the caller reads that a project rule shares with a team, with the names of those teams. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Array(Schema.Struct({ thread: Schema.String, teams: Schema.Array(Schema.String) })),
   error: MembersFailure,
