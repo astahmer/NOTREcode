@@ -302,7 +302,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         // An agent's message carries the revision it was written against, so a file it names opens as it read then.
         ...messageAnchors.map(whenLoaded),
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
-        ...jjWorkspaceLeftovers({ jj, fs, path }),
+        ...jjWorkspaceLeftovers({ jj, fs, path, spawner }),
         ...gitLockLeftovers({ jj, fs, path, spawner }),
         ...WorkspaceLeftovers.detail({ jj, git, fs, path }),
         ...WorkspaceLeftovers.land({ jj }),
