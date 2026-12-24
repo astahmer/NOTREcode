@@ -62,17 +62,18 @@ const panelRead = defineOperation({
 /** The tool catalog this kernel answers with: a read a device holding `@tools` keeps, and two `@admin` writes. */
 const toolIds = [threadsList.id, secretsSet.id, webLogin.id]
 
-const catalogPlugin = definePlugin({
-  id: 'test-tool-catalog',
-  version: '0.0.0',
-  operations: [toolsIds, secretsSet, webLogin, panelRead],
-  setup: Effect.succeed([
-    contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ operations: toolIds, views: [panelRead.id] }) }),
-    contribute(panelRead).impl({ name: 'test', strength: 'default', run: () => Effect.succeed(true) }),
-    contribute(secretsSet).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ stored: true }) }),
-    contribute(webLogin).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ minted: true }) }),
-  ]),
-})
+const catalogOf = (ids: Effect.Effect<ReadonlyArray<string>>, version = '0.0.0') =>
+  definePlugin({
+    id: 'test-tool-catalog',
+    version,
+    operations: [toolsIds, secretsSet, webLogin, panelRead],
+    setup: Effect.succeed([
+      contribute(toolsIds).impl({ name: 'test', strength: 'default', run: () => Effect.map(ids, operations => ({ operations, views: [panelRead.id] })) }),
+      contribute(panelRead).impl({ name: 'test', strength: 'default', run: () => Effect.succeed(true) }),
+      contribute(secretsSet).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ stored: true }) }),
+      contribute(webLogin).impl({ name: 'test', strength: 'default', run: () => Effect.succeed({ minted: true }) }),
+    ]),
+  })
 
 /**
  * `@default` is the real client set's shape (a read of threads and of the device's own row); `@admin` is the group that
@@ -101,20 +102,16 @@ const environment = Layer.mergeAll(database, Socket.layerWebSocketConstructorGlo
 
 const provided = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.scoped, Effect.provide(environment))
 
-const installation = Effect.gen(function* () {
+const served = Effect.fn(function* (catalog: ReturnType<typeof catalogOf>) {
   const relay = yield* serveRelay({})
-  const kernel = yield* makeKernelWithBus([
-    threadsPlugin,
-    pairingPlugin(),
-    catalogPlugin,
-    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure }),
-  ])
+  const relayed = relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure })
+  const pluginsWith = (tools: ReturnType<typeof catalogOf>) => [threadsPlugin, pairingPlugin(), tools, relayed]
+  const kernel = yield* makeKernelWithBus(pluginsWith(catalog))
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(
     Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),
     Effect.forkScoped,
   )
-  yield* Deferred.await(connected)
 
   /**
    * A pairing link granting `grants` to the device it pairs; `approve` is the owner-granted approval capability and
@@ -128,8 +125,10 @@ const installation = Effect.gen(function* () {
       if (Option.isNone(link)) throw new Error(`unparseable pairing link ${pairing.link}`)
       return link.value
     })
-  return { kernel, pair }
+  return { kernel, pair, pluginsWith, connected: Deferred.await(connected) }
 })
+
+const installation = Effect.tap(served(catalogOf(Effect.succeed(toolIds))), ({ connected }) => connected)
 
 const clientOf = (credentials: DeviceCredentials) =>
   connect(RelaySocket.url(credentials), { token: credentials.token }).pipe(Effect.provide(RelaySocket.layer(credentials)))
@@ -173,6 +172,30 @@ describe('what one paired device may call', () => {
           refusedByExposure(yield* Effect.flip(client.invoke(webLogin, {})))
           // A plugin's View exposure is discoverable through `tools.ids`, but `@tools` does not grant it.
           refusedByExposure(yield* Effect.flip(client.invoke(panelRead, {})))
+        }),
+      ),
+    10_000,
+  )
+
+  it.live(
+    'a device paired `@tools` calls a tool that a plugin reload brought while the relay read its first list',
+    () =>
+      provided(
+        Effect.gen(function* () {
+          const reading = yield* Deferred.make<void>()
+          const answer = yield* Deferred.make<ReadonlyArray<string>>()
+          const { kernel, pair, pluginsWith, connected } = yield* served(
+            catalogOf(Effect.andThen(Deferred.succeed(reading, undefined), Deferred.await(answer))),
+          )
+          yield* Deferred.await(reading)
+          const readAgain = yield* Deferred.make<void>()
+          yield* kernel.reload(pluginsWith(catalogOf(Effect.as(Deferred.succeed(readAgain, undefined), toolIds), '0.0.1')))
+          // The list asked for before the reload arrives after it, without the new tool.
+          yield* Deferred.succeed(answer, [])
+          yield* connected
+          yield* Deferred.await(readAgain)
+          const client = yield* clientOf(yield* pairDevice({ link: yield* pair(['@default', '@tools']), name: 'phone' }))
+          assert.deepStrictEqual((yield* client.invoke(threadsList, {})).threads, [])
         }),
       ),
     10_000,
