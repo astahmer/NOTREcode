@@ -41,6 +41,13 @@ describe('a model failure reads as words', () => {
     assert.strictEqual(error.reason, 'quota')
   })
 
+  it('a spent quota names the account and the model picker, never paid credits or a setting key', () => {
+    const { hint } = mapped(new AiError.QuotaExhaustedError({}))
+    assert.include(hint, 'Switch the account')
+    assert.include(hint, 'Add fallback in the model picker')
+    assert.notMatch(hint, /credit|models\.fallbacks/u)
+  })
+
   it('a 429 naming spent credit reads as quota, not a rate limit', () => {
     const body = '{"object":"error","message":"You have exceeded your monthly API credit quota","type":"invalid_request_error"}'
     const error = mapped(new AiError.RateLimitError({ http: { response: { status: 429, headers: {} }, body } }))
