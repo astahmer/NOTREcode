@@ -14,10 +14,13 @@ of leak is named instead of accumulating.
    deleted or is still there; one that predates the run is another session's, and one whose files sit in another checkout
    (`/home/…/wt/other/apps/web/src/dev.ts`) is that run's — several agents test in their own worktrees on this machine,
    and their web dev servers name `notrecode-web-…` homes of exactly the shape ours make. A command that names no checkout
-   at all stays this run's, because it may well have started here: the scan fails closed, never silent.
-3. It lists the temporary directories that appeared during the run and still exist, and fails on the ones nothing alive
-   names that are older than a minute — a parallel run's home is young and has its own processes, so the check never
-   blames someone else's work.
+   at all is this run's when its home is in the run's own temporary root (below). Anywhere else nobody can say who started
+   it, so it is a warning.
+3. It lists the temporary directories that appeared during the run and still exist, and fails on the ones in the run's own
+   root, however young. One anywhere else is a warning once it is older than a minute: other runs and the gate's own steps
+   make directories of the same names there. One that `tooling/gate-cache` was still using refused a green landing on
+   2026-12-24. So a test that asks for a directory outside `TMPDIR` by name (two sandbox tests use `/var/tmp`) and leaves
+   it is warned about, not failed.
 4. It fails the run with every pid and path, why it matters, and the exact recovery: `ps -p <pid> -o command=` then
    `kill <pid>` for the pids you started. For each directory it names what it holds and the test files that make one,
    those this run ran first. It signals none of these, deletes nothing but the run's own root, and fails closed when

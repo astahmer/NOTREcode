@@ -206,7 +206,7 @@ describe('test-leak scan', () => {
     assert.deepStrictEqual(
       TestLeaks.leakedOf(lookup).map(named => named.pid),
       [701, 703],
-      'the command that names no checkout stays this run’s: it may well have started here',
+      'without a root to go by, the command that names no checkout counts as this run’s',
     )
     assert.deepStrictEqual(
       TestLeaks.foreignOf(lookup).map(named => named.pid),
@@ -215,6 +215,54 @@ describe('test-leak scan', () => {
     const report = TestLeaks.leakReport(TestLeaks.leakedOf(lookup))
     assert.notInclude(report, '702', 'another agent’s dev server is not this run’s failure')
   })
+
+  it('blames a pid that names no checkout only for a home in this run’s own root', () => {
+    const lookup = {
+      output: [
+        '  801 node /srv/tree-without-git/apps/web/src/dev.ts --home /tmp/notrecode-web-theirs/home',
+        '  802 /bin/sh -c exec daemon --home /tmp/mtr-ours/notrecode-cli-a/home',
+        '  803 node /work/ours/apps/web/src/dev.ts --home /tmp/notrecode-web-ours/home',
+        '  804 /bin/sh -c exec daemon --home /tmp/mtr-ours-too/notrecode-cli-a/home',
+      ].join('\n'),
+      roots: ['/tmp/mtr-ours', '/tmp/mtr-ours-too', '/tmp'],
+      prefixes: ['notrecode-cli-', 'notrecode-web-'],
+      gone: () => true,
+      runRoot: '/tmp/mtr-ours',
+      checkouts: parallelAgent.checkouts,
+    }
+    const { leaked, foreign, unplaced } = TestLeaks.attributedOf(lookup)
+    assert.deepStrictEqual(
+      leaked.map(named => named.pid),
+      [802, 803],
+    )
+    assert.deepStrictEqual(foreign, [])
+    assert.deepStrictEqual(
+      unplaced.map(named => named.pid),
+      [801, 804],
+    )
+  })
+
+  it.effect('counts a folder in the run’s own root as the run’s, and one elsewhere only as one to mention once it is old', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-leaks-outlived-' })
+      const runRoot = path.join(scratch, 'mtr-ours')
+      const own = path.join(runRoot, 'notrecode-cli-a')
+      // What refused a green landing: the gate's cache step holds this folder for as long as it runs, and it holds nothing.
+      const gateStep = path.join(scratch, 'notrecode-gate-reads-B2YipX')
+      const besideOwn = path.join(scratch, 'mtr-ours-too')
+      const young = path.join(scratch, 'notrecode-cli-young')
+      yield* Effect.forEach([own, gateStep, besideOwn, young], folder => fs.makeDirectory(folder, { recursive: true }))
+      const longAgo = new Date('2026-01-01T00:00:00Z')
+      yield* Effect.forEach([gateStep, besideOwn], folder => fs.utimes(folder, longAgo, longAgo))
+
+      const removed = [path.join(runRoot, 'notrecode-cli-removed'), path.join(scratch, 'notrecode-cli-removed')]
+      const outlived = yield* TestLeaks.outlived({ fresh: [own, gateStep, besideOwn, young, ...removed], runRoot })
+      assert.deepStrictEqual([...outlived.own], [own])
+      assert.deepStrictEqual([...outlived.elsewhere], [gateStep, besideOwn])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 
   it('blames every pid until a command can be traced to a checkout', () => {
     assert.deepStrictEqual(
