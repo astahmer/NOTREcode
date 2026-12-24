@@ -61,7 +61,7 @@ import {
 } from '@notrecode/threads/timeline'
 import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
 import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
-import { Arriving, Attachments, maxBytes, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
+import { Arriving, Attachments, earlyDrops, maxBytes, maxPending, Pending, PickedFile } from '@notrecode/threads/web/attachments'
 import type { ComposerEvents } from '@notrecode/threads/web/composer-component'
 import type { ComposerTrayEvents } from '@notrecode/threads/web/composer-tray-component'
 import { drawComposerFacts } from '@notrecode/threads/web/composer-facts'
@@ -4445,6 +4445,12 @@ const sentFromAbove = (before: ThreadViewModel, step: ThreadViewStep): ThreadVie
   return { ...step, model: read.model, commands: [...step.commands, ...read.commands] }
 }
 
+/** A file that left the draft and went with no message: the server lets go of the bytes that went ahead. */
+const dropRemoved = (before: ThreadViewModel, after: ThreadViewModel) => {
+  const kept = [after.pending, after.sending?.files ?? [], ...after.queuing.map(entry => entry.files)].flat().map(file => file.upload)
+  for (const { upload } of before.pending) if (upload !== undefined && !kept.includes(upload)) earlyDrops.get(upload)?.()
+}
+
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
 const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
   const updated = sentFromAbove(model, update(model, message))
@@ -4453,6 +4459,7 @@ const updateKeepingTag = (model: ThreadViewModel, message: ThreadViewMessage): T
   const edited = replaced ? { ...updated.model, draftReplaces: updated.model.draftReplaces + 1, taken: sends ? model.draft : null } : updated.model
   if (edited.threadId === model.threadId && (edited.draft !== model.draft || edited.pending !== model.pending))
     Drafts.save({ threadId: edited.threadId, draft: edited.draft, pending: edited.pending })
+  if (edited.pending !== model.pending) dropRemoved(model, edited)
   const drawn = replaced ? { ...updated, model: edited } : updated
   // Only a composer keystroke's draw is skipped back to the composer; every other update draws facts again.
   const next = message._tag !== 'ComposerTyped' && drawn.model.composerTyped ? { ...drawn, model: { ...drawn.model, composerTyped: false } } : drawn

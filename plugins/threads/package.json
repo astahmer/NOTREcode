@@ -48,6 +48,7 @@
     "./web/attachments": "./src/ui/attachments.ts",
     "./web/attachment-limit": "./src/ui/attachment-limit.ts",
     "./web/attachment-io": "./src/ui/attachment-io.ts",
+    "./web/early-uploads": "./src/ui/early-uploads.ts",
     "./web/image-actions": "./src/ui/image-actions.ts",
     "./web/paste-restore": "./src/ui/paste-restore.ts",
     "./web/queue-change-run": "./src/ui/queue-change-run.ts",

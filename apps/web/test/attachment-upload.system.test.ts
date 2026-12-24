@@ -11,7 +11,8 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { Base64, Hex } from 'effect/encoding'
 import { webBuiltins } from '../src/server/profile.ts'
 import { provideAttachmentReads } from '../src/web/shell/attachment-reads.ts'
-import { partBytes, uploadAttachments } from '@notrecode/threads/web/attachment-io'
+import { uploadAttachments } from '@notrecode/threads/web/attachment-io'
+import { partBytes } from '@notrecode/threads/web/early-uploads'
 import { maxBytes } from '@notrecode/threads/web/attachments'
 
 const owner: Authenticated = { participant: { id: 'owner', kind: 'human' }, scope: {} }

@@ -53,7 +53,7 @@
     {
       "id": "attachments",
       "title": "Attach a screenshot and the vision model sees it",
-      "summary": "messages.send turns each attachment into a pinned artifact tagged with its thread and writes an `AttachmentRef` part; a rejected file fails the send with the store's hint and nothing is posted. In a model call an `artifact:` image becomes a file part for a vision model, a text file is inlined up to the bound, and anything else becomes a one-line description with what to do. The web composer takes paste, drop and the attach button; A file over 1 MiB leaves the page in parts (artifacts.putPart), up to 200 MiB by default. `notre chat --attach` and `@image.png` attach too.",
+      "summary": "messages.send turns each attachment into a pinned artifact tagged with its thread and writes an `AttachmentRef` part; a rejected file fails the send with the store's hint and nothing is posted. In a model call an `artifact:` image becomes a file part for a vision model, a text file is inlined up to the bound, and anything else becomes a one-line description with what to do. The web composer takes paste, drop and the attach button; A file over 1 MiB leaves the page in parts (artifacts.putPart), up to 200 MiB by default. A file of up to 10 MiB leaves while the message is still being written (artifacts.uploadEarly), so the send does not wait for it; one taken out of the draft is dropped and was never stored. `notre chat --attach` and `@image.png` attach too.",
       "surfaces": ["web", "agent"],
       "operations": ["artifacts.put", "artifacts.putPart"],
       "settings": ["artifacts.maxBytes", "artifacts.maxInlineTextChars", "artifacts.maxImagesPerRequest"],

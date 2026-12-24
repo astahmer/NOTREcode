@@ -138,11 +138,13 @@ export const artifactsPutPart = defineOperation({
   // A part sent again after a dropped connection changes nothing.
   idempotent: true,
   description:
-    'Send one part of a file too large for one request, in order from byte 0; `artifacts.put { upload }` then stores the whole. The server holds the parts in memory for the caller that sent them, and drops an upload left waiting for two minutes. Runs only when a caller uploads such a file.',
+    'Send one part of a file too large for one request, in order from byte 0; `artifacts.put { upload }` then stores the whole. The server holds the parts in memory for the caller that sent them, and drops an upload left waiting for two minutes; an empty part keeps one waiting, or drops it at byte 0. Runs only when a caller uploads such a file.',
   input: Schema.Struct({
     upload: UploadId,
     offset: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({ description: 'The byte this part starts at: how many bytes were sent before it.' }),
-    base64: Schema.NonEmptyString,
+    base64: Schema.String.annotate({
+      description: 'The bytes. Empty adds nothing: at the byte the upload has reached it keeps the upload waiting, at byte 0 it drops the upload.',
+    }),
   }),
   output: Schema.Struct({ upload: UploadId, received: Bytes }),
   error: ArtifactRejected,
