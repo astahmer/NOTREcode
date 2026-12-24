@@ -77,6 +77,8 @@ export interface AgentLoopSources {
     readonly claimMillis: number | undefined
     /** How much text of waiting automatic messages one turn reads. */
     readonly combineChars: number | undefined
+    /** How long messages behind a cut-off turn wait for the proof that its process is gone. */
+    readonly proofMillis: number | undefined
   }
 }
 

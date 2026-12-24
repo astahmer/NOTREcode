@@ -12,6 +12,13 @@ export { Quote, quotePartKind, Quotes } from './quotes.ts'
 export { PromptRead, redactedArguments, redactedResult, redactToolContent } from './tool-content-redaction.ts'
 export { ThreadTitles } from './titles.ts'
 
+/**
+ * The message extension the queue posts when a turn was cut off (its server restarted, its CLI session closed) and the
+ * messages waiting behind it go on by themselves: every channel reads the same line. Its data names the run (`runId`).
+ */
+export const cutOffPartKind = 'agent.cut-off'
+export const cutOffLine = 'The last turn was cut off'
+
 export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
 
 export const ParticipantRef = Schema.Struct({

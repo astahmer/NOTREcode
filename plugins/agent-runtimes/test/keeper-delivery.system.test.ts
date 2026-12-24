@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { agentTurnEnding } from '@notrecode/agent-loop/queue'
 import { agentRun } from '@notrecode/agent-loop'
 import { Host } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
@@ -7,8 +8,10 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsRecover, runsResume, runsRetry } from '@notrecode/runs'
 import { messagesSend, threadsCreate, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { ChildProcess } from 'effect/process'
 import { Effect, Fiber, FileSystem, Option, Path, Ref, Schedule, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
+import { encodeKeeperRecord } from '../src/keeper/wire.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { gone, keeperOf, leasedAs, messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
@@ -181,11 +184,49 @@ describe('turn-end delivery under a keeper', () => {
         Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* kernel.invoke(runsResume, { runId })
-          return yield* kernel.invoke(runsGet, { runId })
+          const detail = yield* kernel.invoke(runsGet, { runId })
+          const ending = yield* kernel.invoke(agentTurnEnding, { runId })
+
+          return { ...detail, ending }
         }),
       )
+      assert.deepStrictEqual(recovered.ending, { cutOff: true, worker: 'gone' }, 'keeper and CLI are dead: the queue behind it may go on')
       assert.strictEqual(recovered.state, 'failed')
       assert.include(recovered.reason ?? '', 'delivery uncertain')
+    }),
+  )
+
+  live('a turn that lost its keeper reads as gone once its CLI is stopped, and as still working while a process of it runs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const host = yield* Host
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* lifetime(
+        dirs,
+        'hang',
+        [],
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'keeper dies alone' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'work' }] })
+          const runId = WallClock.randomId()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }).pipe(Effect.exit))
+          const record = yield* keeperOf(dirs.home, runId)
+          yield* Effect.addFinalizer(() => host.signalGroup({ pid: record.childPid ?? 0, signal: 'SIGKILL' }).pipe(Effect.ignore))
+          yield* host.signal({ pid: record.pid, signal: 'SIGKILL' })
+          yield* Fiber.join(drive)
+          // The server that lost the keeper stops the CLI it left behind.
+          yield* gone(record.childPid ?? 0)
+          assert.deepStrictEqual(yield* kernel.invoke(agentTurnEnding, { runId }), { cutOff: true, worker: 'gone' })
+          // A server that died with its keeper stops nothing: the record it leaves names a process group that still runs.
+          const left = yield* ChildProcess.make('sleep', ['60'], { detached: true })
+          yield* fs.writeFileString(KeeperClient.recordOf({ path, home: dirs.home, runId }), encodeKeeperRecord({ ...record, childPid: left.pid }))
+          assert.deepStrictEqual(yield* kernel.invoke(agentTurnEnding, { runId }), { cutOff: true, worker: 'running' })
+          yield* left.kill()
+          assert.deepStrictEqual(yield* kernel.invoke(agentTurnEnding, { runId }), { cutOff: true, worker: 'gone' })
+        }).pipe(Effect.scoped),
+      )
     }),
   )
 
