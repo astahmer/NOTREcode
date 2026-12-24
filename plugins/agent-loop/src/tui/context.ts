@@ -8,7 +8,10 @@ import { agentContext } from '../context-contracts.ts'
  */
 
 const read: TuiContextSource['read'] = options =>
-  Effect.map(options.connection.invoke(agentContext, { threadId: options.thread }), context => ({ through: context.through, mode: context.mode }))
+  Effect.map(options.connection.invoke(agentContext, { threadId: options.thread, summary: true }), context => ({
+    through: context.through,
+    mode: context.mode,
+  }))
 
 const context: TuiContextSource = { read }
 
