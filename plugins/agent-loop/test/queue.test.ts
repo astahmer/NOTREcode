@@ -1157,10 +1157,10 @@ describe('the message queue', () => {
 })
 
 describe('a turn that failed on its own', () => {
-  for (const { what, reason } of [
-    { what: 'its limit', reason: 'Claude reached its limit; it resets at 14:00' },
-    { what: 'a login', reason: 'the external agent exited with code 1. Check that claude is authenticated' },
-    { what: 'its own error', reason: 'the model refused the request\nwith a second line of detail' },
+  for (const { what, reason, limit } of [
+    { what: 'its limit', reason: 'Claude usage limit reached; it resets at 14:00', limit: true },
+    { what: 'a login', reason: 'the external agent exited with code 1 — Check its quota, or that claude is authenticated', limit: false },
+    { what: 'its own error', reason: 'the model refused the request\nwith a second line of detail', limit: false },
   ])
     live(`holds the queue after ${what}, says why, and Send now sends`, () =>
       Effect.gen(function* () {
@@ -1188,7 +1188,8 @@ describe('a turn that failed on its own', () => {
             const waiting = yield* kernel
               .invoke(agentQueueList, { threadId: thread.id })
               .pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.held !== null }), Effect.timeout('5 seconds'))
-            assert.include(waiting.held?.reason ?? '', reason.split('\n')[0]!)
+            assert.include(waiting.held?.reason ?? '', reason.split(/\n| — /u)[0]!)
+            assert.strictEqual(waiting.held?.limit, limit, 'a limit is told from any other failure, by its own words and not its hint')
             assert.notInclude(waiting.held?.reason ?? '', 'second line', 'one line, the run keeps the rest')
             assert.notMatch(waiting.held?.reason ?? '', /^\w+(Error|Failure|Failed): /u, "the words, not the error's name")
             assert.deepStrictEqual(
