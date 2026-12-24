@@ -41,7 +41,7 @@ describe('messages.list in its brief view', () => {
       const thread = yield* createThread(kernel)
       yield* Effect.forEach(bodies, parts => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(agent)))
 
-      const store = makeStore({ sql: yield* SqlClient.SqlClient, fullTextSearch: false })
+      const store = makeStore({ sql: yield* SqlClient.SqlClient })
       const page = { thread: thread.id, cursor: undefined, order: 'asc', limit: 500 } as const
       const whole = yield* store.listMessages(page)
       const cut = yield* store.listMessages({ ...page, brief: true })

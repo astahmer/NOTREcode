@@ -21,7 +21,7 @@ const entryIds = (sql: SqlClient.SqlClient) =>
  * (2026-12-19), all of it on the serve's event loop. A start now reads only the messages past the last one it checked.
  */
 describe('thread search backfill', () => {
-  it.live('indexes the messages past its watermark, in the FTS mirror too, and never rescans the ones before it', () =>
+  it.live('indexes the messages past its watermark, their words too, and never rescans the ones before it', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations })
@@ -30,19 +30,20 @@ describe('thread search backfill', () => {
         VALUES ('t', 'Mirrored', NULL, ${participant}, 1000, 1000, NULL)`
       yield* Effect.forEach([1, 2, 3], seq => mirrored(sql, seq), { discard: true })
 
-      yield* ThreadSearchIndex.backfill({ sql, fullTextSearch: true })
+      yield* ThreadSearchIndex.backfill(sql)
       assert.deepStrictEqual(yield* entryIds(sql), ['m-1', 'm-2', 'm-3'])
 
       yield* sql`DELETE FROM thread_search_entries WHERE id = 'm-1'`
       yield* mirrored(sql, 4)
-      yield* ThreadSearchIndex.backfill({ sql, fullTextSearch: true })
+      yield* ThreadSearchIndex.backfill(sql)
 
       assert.deepStrictEqual(yield* entryIds(sql), ['m-2', 'm-3', 'm-4'], 'm-1 sits below the watermark; m-4 is past it')
-      const mirror = yield* sql<{ entry_id: string }>`SELECT entry_id FROM threads_search_fts WHERE kind = 'message' ORDER BY entry_id`
+      const words = yield* sql<{ id: string }>`SELECT e.id FROM thread_search_words JOIN thread_search_entries e ON e.rowid = thread_search_words.rowid
+        WHERE thread_search_words MATCH 'mirrored' AND e.kind = 'message' ORDER BY e.id`
       assert.deepStrictEqual(
-        mirror.map(row => row.entry_id),
-        ['m-1', 'm-2', 'm-3', 'm-4'],
-        'the FTS mirror gets each backfilled entry the moment it is written, not at the next start',
+        words.map(row => row.id),
+        ['m-2', 'm-3', 'm-4'],
+        'the words follow each entry the moment it is written or deleted, not at the next start',
       )
     }).pipe(Effect.provide(database)),
   )

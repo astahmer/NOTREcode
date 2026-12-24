@@ -5,6 +5,7 @@ import { ArchiveInvalid } from './backup-archive-error.ts'
 import { BackupFailed, type BackupFile, type BackupInput, BackupManifest, type BackupResult, Migration, type RestorePlan, Skipped } from './backup-contracts.ts'
 import { stagedDatabase } from '@notrecode/runtime-contracts/backup'
 import { databaseSize } from '@notrecode/runtime-contracts/database-size'
+import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type ChildCommand, Child } from './child-command.ts'
@@ -440,14 +441,9 @@ const gateKept = 2
 
 /** Free bytes on the file system holding `directory`, or its nearest existing parent. */
 const freeBytes = (directory: string) =>
-  Effect.tryPromise({
-    try: async () => {
-      const { statfs } = await import('node:fs/promises')
-      const info = await statfs(directory)
-      return info.bavail * info.bsize
-    },
-    catch: error => failed(`could not read the free space of ${directory}: ${String(error)}`, 'Check that the backups directory is readable, then retry.'),
-  })
+  Effect.mapError(freeDiskBytes(directory), error =>
+    failed(`could not read the free space of ${directory}: ${String(error.cause)}`, 'Check that the backups directory is readable, then retry.'),
+  )
 
 /** Every entry checked against the manifest, and the archive's own sha256: the full check behind a missing or stale record. */
 const check = Effect.fn('installation check')(function* (options: { readonly archive: string; readonly home: string; readonly sqlite: string }) {

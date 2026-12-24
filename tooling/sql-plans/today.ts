@@ -110,7 +110,7 @@ const byRow = {
       'SELECT id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder FROM threads WHERE (threads.project IS NULL AND threads.project IN (?, ?) AND threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ?) AND NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL) AND threads.archived_at IS NULL) ORDER BY threads.updated_at DESC, threads.id DESC',
       'SELECT id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder FROM threads WHERE (threads.project IS NULL AND threads.project IN (?, ?) AND threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ?) AND NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL) AND threads.archived_at IS NULL) ORDER BY threads.updated_at DESC, threads.id DESC LIMIT',
       'SELECT id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder FROM threads WHERE ((threads',
-      'SELECT ?, thread_search_entries.text',
+      'SELECT ?, thread_search_entries.text AS entry_text FROM thread_search_entries',
     ],
     'plugins/tracing/src/analytics.ts': ['SELECT operation_id AS "operationId", participant AS caller, via, slowest_us'],
     'plugins/triggers/src/store.ts': ['SELECT * FROM trigger_fires'],
@@ -172,7 +172,6 @@ const byRow = {
   dbfts8k2: {
     'plugins/memory/src/store.ts': ['DELETE FROM memory_notes_fts WHERE note_id ='],
     'plugins/sessions/src/store.ts': ['SELECT 1 FROM sessions_fts', 'DELETE FROM sessions_fts WHERE key NOT', 'DELETE FROM sessions_fts WHERE key IN'],
-    'plugins/threads/src/store.ts': ['UPDATE threads_search_fts SET text = ? WHERE entry_id', 'DELETE FROM threads_search_fts'],
   },
 } satisfies Readonly<Record<string, Readonly<Record<string, ReadonlyArray<string>>>>>
 

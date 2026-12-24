@@ -503,7 +503,6 @@ const decodeCursor = (raw: string): ThreadCursor | undefined => {
 /** SQL for the threads plugin. Errors are the contract's: storage and row-shape failures become `ThreadsStorageFailure`. */
 export const makeStore = (options: {
   readonly sql: SqlClient.SqlClient
-  readonly fullTextSearch: boolean
   /** False where nothing runs `fillTurns` (a one-shot command): a read there works the turns of a thread out itself. */
   readonly turnsFilled?: boolean
 }) => {
@@ -800,29 +799,9 @@ export const makeStore = (options: {
   /** The counts' and placements' creator filter over the `t` alias: every row when `startedBy` is absent. */
   const startedByOfT = (startedBy: ReadonlyArray<StartedByRef> | undefined) => (startedBy === undefined ? sql`1 = 1` : startedByClause(startedBy, 't'))
 
-  const indexEntry = (entry: SearchEntry) => {
-    const insert = sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`
-    return options.fullTextSearch
-      ? Effect.andThen(
-          insert,
-          sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`,
-        )
-      : Effect.asVoid(insert)
-  }
-
-  /**
-   * The full-text table indexes words, not entry ids: asked for one entry it reads the text of every message ever sent,
-   * and a rename did that while holding the write lock. The old title's own words find its row instead. A title with no
-   * word in it, or a row that no longer says what the thread said, is still found by reading the table.
-   */
-  const renameSearchRow = (input: { readonly entry: string; readonly from: string; readonly to: string }) =>
-    Effect.gen(function* () {
-      const [row] = yield* sql<{ readonly rowid: number }>`SELECT rowid FROM threads_search_fts
-        WHERE threads_search_fts MATCH ${ThreadSearch.ftsPhrase(input.from)} AND entry_id = ${input.entry} LIMIT 1`
-      yield* row === undefined
-        ? sql`UPDATE threads_search_fts SET text = ${input.to} WHERE entry_id = ${input.entry}`
-        : sql`UPDATE threads_search_fts SET text = ${input.to} WHERE rowid = ${row.rowid}`
-    })
+  /** The entry's words follow through a trigger (`searchMigrations`). */
+  const indexEntry = (entry: SearchEntry) =>
+    sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`
 
   const indexEntries = (entries: ReadonlyArray<SearchEntry>) => Effect.forEach(entries, entry => indexEntry(entry), { discard: true, concurrency: 1 })
 
@@ -851,8 +830,6 @@ export const makeStore = (options: {
     })
 
   return {
-    fullTextSearch: options.fullTextSearch,
-
     getThread,
 
     /** The threads whose exact id is one of `ids`, in one read; an id no row has is absent. */
@@ -1115,10 +1092,11 @@ export const makeStore = (options: {
       readonly includeArchived?: boolean | undefined
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
     }) =>
-      sql`SELECT ${joinedThreadFields}, threads_search_fts.text AS entry_text
-          FROM threads_search_fts
-          JOIN threads ON threads.id = threads_search_fts.thread_id
-          WHERE threads_search_fts MATCH ${input.match} AND ${filter(input)}
+      sql`SELECT ${joinedThreadFields}, thread_search_entries.text AS entry_text
+          FROM thread_search_words
+          JOIN thread_search_entries ON thread_search_entries.rowid = thread_search_words.rowid
+          JOIN threads ON threads.id = thread_search_entries.thread_id
+          WHERE thread_search_words MATCH ${input.match} AND ${filter(input)}
           ORDER BY threads.updated_at DESC, threads.id DESC
           LIMIT ${maxSearchEntries}`.pipe(
         Effect.flatMap(decodeSearchRows),
@@ -1152,9 +1130,7 @@ export const makeStore = (options: {
           input.thread,
           sql`UPDATE threads SET title = ${input.title}, updated_at = ${input.at} WHERE id = ${input.thread} RETURNING ${threadFields}`,
         )
-        const entry = titleEntryId(input.thread)
-        yield* sql`UPDATE thread_search_entries SET text = ${input.title} WHERE id = ${entry}`
-        if (options.fullTextSearch) yield* renameSearchRow({ entry, from: current.title, to: input.title })
+        yield* sql`UPDATE thread_search_entries SET text = ${input.title} WHERE id = ${titleEntryId(input.thread)}`
 
         return renamed
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
@@ -1352,8 +1328,6 @@ export const makeStore = (options: {
         const known = yield* sql`SELECT id FROM threads WHERE id = ${thread}`
         const archived = known.length > 0 && (yield* sql`SELECT id FROM threads WHERE id = ${thread} AND archived_at IS NOT NULL`).length > 0
         if (!archived) return { purged: false, known: known.length > 0 }
-        // The FTS table carries `thread_id` as its own column, so both search tables go before the messages they index.
-        if (options.fullTextSearch) yield* sql`DELETE FROM threads_search_fts WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_search_entries WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_links WHERE thread_id = ${thread} OR parent_thread = ${thread}`
         yield* sql`DELETE FROM messages WHERE thread_id = ${thread}`

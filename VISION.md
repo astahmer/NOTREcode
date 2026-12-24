@@ -171,7 +171,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 ## 5. Threads, workspaces and memory
 
 1. ✓ Durable threads with live updates that resume without gaps or duplicates.
-2. ✓ Full-text thread search, fork at any message, export and import.
+2. ✓ Full-text thread search, fork at any message, export and import. The search index holds no second copy of the messages.
 3. ○ A session tree with branch summaries. missing: a session tree with branch summaries is not built.
 4. ✓ Each thread gets its own JJ workspace, so parallel agents never share a checkout. Workspaces can be snapshotted, inspected, integrated and removed.
 5. ✓ Workspace recipes: a setup script, copied ignored files, ports per workspace. A copy rule that matches a secret — a `.env` with values in it, a private key, a credential store — is withheld and listed, and only an explicit `"allowSecrets": true` in the recipe carries it; `.env.example`-style templates are not secrets.

@@ -104,7 +104,7 @@ describe('reads of a long thread', () => {
   it.live('the store refuses a page without a real limit, which SQLite would read as the whole thread', () =>
     Effect.gen(function* () {
       yield* makeKernelWithBus([makeThreadsPlugin()])
-      const store = makeStore({ sql: yield* SqlClient.SqlClient, fullTextSearch: false })
+      const store = makeStore({ sql: yield* SqlClient.SqlClient })
       for (const limit of [-1, 0]) {
         const exit = yield* Effect.exit(store.listMessages({ thread: 't', cursor: undefined, order: 'asc', limit }))
         assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `limit ${limit}`)

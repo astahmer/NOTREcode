@@ -52,6 +52,8 @@ export const adapters: ReadonlyArray<string> = [
   "packages/storage/src/log-copier.ts: require('node:sqlite",
   "packages/storage/src/log-copier.ts: require('node:url",
   "packages/storage/src/log-copier.ts: require('node:worker_threads",
+  // `freeDiskBytes`: what is free beside the database, which backups and the search index's fill check; no `statfs` in Effect.
+  "packages/storage/src/free-disk.ts: import('node:fs/promises",
   // `NodeHttpServer.make` needs the `node:http` server factory; every Node HTTP server binds through `makeNodeHttpServer`.
   "packages/transport/src/node-server.ts: from 'node:http",
   // The warm-session system test writes a heap snapshot of its own process to prove a running turn keeps no spool: no
@@ -75,8 +77,6 @@ export const adapters: ReadonlyArray<string> = [
   // process group a cancelled login must kill, not this file's.
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:child_process",
   "plugins/ai-accounts/test/interactive-login-cancel.test.ts: from 'node:fs",
-  // The backup gate's free-space check: `statfs` reports a volume's free bytes, and Effect's `FileSystem` has no such call.
-  "plugins/backup/src/backup.ts: import('node:fs/promises",
   // The archive's gzip level: the Web `CompressionStream` ignores `level` in Node (measured: the same bytes at 1, 6 and 9),
   // and no Effect service compresses. Loaded lazily, so a host with no zlib keeps the Web encoder and its default.
   "plugins/backup/src/compression.ts: import('node:zlib",

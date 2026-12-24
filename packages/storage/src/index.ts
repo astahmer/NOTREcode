@@ -17,6 +17,7 @@ interface RowBatches {
   readonly table: string
   readonly size: number
   readonly rewrite: (rows: { readonly after: number; readonly upTo: number }) => Effect.Effect<void, SqlError, SqlClient.SqlClient>
+  readonly readAhead?: RowBatches['rewrite'] | undefined
 }
 
 /**
@@ -33,11 +34,13 @@ export const rewriteInBatches = (options: {
   readonly table: string
   readonly prepare?: Effect.Effect<void, SqlError, SqlClient.SqlClient> | undefined
   readonly rewrite: RowBatches['rewrite']
+  /** Reads a range's rows before its transaction, so a slow disk is waited for while other processes can still write. */
+  readonly readAhead?: RowBatches['rewrite'] | undefined
   readonly batchSize?: number | undefined
 }): Migration => ({
   id: options.id,
   run: options.prepare ?? Effect.void,
-  batches: { table: options.table, size: options.batchSize ?? 500, rewrite: options.rewrite },
+  batches: { table: options.table, size: options.batchSize ?? 500, rewrite: options.rewrite, readAhead: options.readAhead },
 })
 
 /** A migration a process left alone because a running server owns the database's shape. */
@@ -218,9 +221,14 @@ const applyInBatches = Effect.fn('storage migrate batches')(function* (options: 
     }),
   )
   if (!started.result) return false
+  const { readAhead } = options.batches
   // Each range commits before the next one starts, and the pause between them is the point.
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one transaction at a time
   while (true) {
+    if (readAhead !== undefined) {
+      const saved = yield* savedCursor
+      if (saved !== undefined) yield* readAhead({ after: saved, upTo: saved + options.batches.size })
+    }
     const batch = yield* locked(
       where,
       Effect.gen(function* () {

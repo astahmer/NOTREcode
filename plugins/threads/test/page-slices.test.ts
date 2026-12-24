@@ -19,7 +19,7 @@ const longThread = Effect.gen(function* () {
     SELECT 'm-' || seq, ${thread.id}, seq, '[{"_tag":"Text","text":"hi"}]', '{"id":"coder","kind":"agent","installation":null}', NULL, NULL, 'c', seq
     FROM n WHERE seq % 20 <> 0`
 
-  return { sql, thread: thread.id, store: makeStore({ sql, fullTextSearch: false }) }
+  return { sql, thread: thread.id, store: makeStore({ sql }) }
 })
 
 const seqsOf = (page: ReadonlyArray<{ readonly seq: number }>) => page.map(message => message.seq)

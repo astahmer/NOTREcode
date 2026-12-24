@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./cold-segments": "./src/cold-segments.ts",
+    "./drop-full-text": "./src/drop-full-text.ts",
     "./durable-object": "./src/durable-object.ts",
+    "./free-disk": "./src/free-disk.ts",
     "./fresh-database": "./src/fresh-database.ts",
     "./idempotency-store": "./src/idempotency-store.ts",
     "./observer-start": "./src/observer-start.ts",

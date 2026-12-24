@@ -94,7 +94,7 @@ describe('threads.archiveMessages', () => {
     Effect.gen(function* () {
       const { thread } = yield* archivedMonthAgo
       const archive = yield* Effect.flatMap(makeMessageArchive(), Effect.fromOption)
-      const store = makeStore({ sql: yield* SqlClient.SqlClient, fullTextSearch: false })
+      const store = makeStore({ sql: yield* SqlClient.SqlClient })
       let moved = 0
       const read = Effect.gen(function* () {
         if (moved === 0) moved = (yield* archive.freeze(thread))?.messages ?? 0

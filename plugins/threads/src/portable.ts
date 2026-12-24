@@ -219,10 +219,12 @@ export interface ThreadsOptions {
   readonly detectProjectImages?: boolean
   /** Auto-archive settled threads; absent, no fiber runs and `threads.housekeeping` reports `enabled: false`. */
   readonly housekeeping?: ThreadsHousekeepingOptions
-  /** How long after a server answers it checks the search index for entries it misses. Default 1 minute. */
+  /** How long after a server answers it builds a missing search index and checks it for entries it misses. Default 1 minute. */
   readonly searchCheckAfter?: Duration.Input
   /** How the turns of long threads are worked out beside the reads. The defaults leave the server to everybody else. */
   readonly turnFill?: TurnFillOptions
+  /** Free bytes on the disk that holds a file, asked before the search index is built. Absent, it is built unasked. */
+  readonly freeDiskBytes?: (file: string) => Effect.Effect<number, unknown>
   /** How many thread changes `threads.watch` keeps for a client that resumes with `since`; older ones answer `Gone`. */
   readonly watchHistory?: number
   /** A caller that walks more messages of one thread than this, page by page, is named in the log. Default 5,000. */
@@ -428,25 +430,31 @@ export const makePortableThreadsPlugin = (
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
-      const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
-      // Reading the whole index is a server's work, once, a while after it answers. A one-shot command and a process beside
-      // the live server read none of it. `KernelHandle.ready` never resumes during generation 1.
+      const wordsReady = yield* Ref.make(options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql))
+      // Search takes the index the moment it is whole; until then it reads the entries' text.
+      const fillWords = Effect.gen(function* () {
+        if (options.search === 'like' || (yield* Ref.get(wordsReady))) return
+        yield* Ref.set(wordsReady, yield* ThreadSearchIndex.fill(sql, { freeDiskBytes: Option.fromUndefinedOr(options.freeDiskBytes) }))
+      })
+      // Looking for messages without an entry is a server's work, once, a while after it answers. A one-shot command and a
+      // process beside the live server look for none. `KernelHandle.ready` never resumes during generation 1.
       const lifetime = yield* HostLifetime
       const handle = yield* KernelHandle
       const serves = lifetime.submitOnly !== true && lifetime.recoverRuns !== false
       if (serves)
         yield* Effect.forkScoped(
           Effect.andThen(handle.ready, Effect.sleep(options.searchCheckAfter ?? Duration.minutes(1))).pipe(
-            Effect.andThen(ThreadSearchIndex.backfill({ sql, fullTextSearch })),
-            Effect.andThen(fullTextSearch ? ThreadSearchIndex.repair(sql) : Effect.void),
+            Effect.andThen(fillWords),
+            Effect.andThen(ThreadSearchIndex.backfill(sql)),
+            Effect.andThen(ThreadSearchIndex.dropEarlier(sql)),
             Effect.catchCause(cause => Effect.logWarning('threads: the search index check stopped; the next server start runs it again', cause)),
           ),
         )
       const messageArchive = options.messageArchive === undefined ? Option.none<MessageArchive>() : yield* options.messageArchive
       // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
       const store = Option.match(messageArchive, {
-        onNone: () => makeStore({ sql, fullTextSearch, turnsFilled: serves }),
-        onSome: cold => cold.thawing(makeStore({ sql, fullTextSearch, turnsFilled: serves })),
+        onNone: () => makeStore({ sql, turnsFilled: serves }),
+        onSome: cold => cold.thawing(makeStore({ sql, turnsFilled: serves })),
       })
       if (serves)
         yield* Effect.forkScoped(
@@ -1042,7 +1050,7 @@ export const makePortableThreadsPlugin = (
               if (terms.length === 0) return withNamed([])
               // The creators narrow in the query, before `limit` ranks the hits, as `threads.list` pages (multiplayer M77).
               const scope = { project: input.project, includeArchived: input.includeArchived, startedBy: storedStartedBy(input.startedBy) }
-              if (!store.fullTextSearch) {
+              if (!(yield* Ref.get(wordsReady))) {
                 const rows = yield* store.searchLike({ terms, ...scope })
                 return withNamed(ThreadSearch.rankHits({ rows, terms, limit }))
               }

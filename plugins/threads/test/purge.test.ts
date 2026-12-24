@@ -55,7 +55,7 @@ describe('threads.purgeable and threads.purge', () => {
       assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsGet, { thread: old.id })))._tag, 'ThreadNotFound')
       assert.deepStrictEqual((yield* kernel.invoke(threadsSearch, { query: 'purge-me-marker' })).hits, [], 'its search entries go too')
       const sql = yield* SqlClient.SqlClient
-      assert.deepStrictEqual(yield* sql`SELECT entry_id FROM threads_search_fts WHERE thread_id = ${old.id}`, [], 'the FTS mirror keeps nothing either')
+      assert.deepStrictEqual(yield* sql`SELECT rowid FROM thread_search_words WHERE thread_search_words MATCH '"purge-me-marker"'`, [], 'nor do their words')
       assert.deepStrictEqual(yield* sql`SELECT once FROM message_once WHERE thread_id = ${old.id}`, [], 'nor does what its messages were made from')
       assert.deepStrictEqual(yield* sql`SELECT seq FROM thread_turns WHERE thread_id = ${old.id}`, [], 'nor do its turns, which hold the start of its messages')
       assert.deepStrictEqual(yield* sql`SELECT read_to FROM thread_turn_reads WHERE thread_id = ${old.id}`, [])

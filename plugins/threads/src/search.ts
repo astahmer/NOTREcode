@@ -1,6 +1,8 @@
 import type { MessagePart, Thread, ThreadSearchHit } from './contracts.ts'
-import { Array, Effect } from 'effect'
-import type { SqlClient } from 'effect/sql'
+import { migrate, type Migration, rewriteInBatches } from '@notrecode/storage'
+import { dropFullTextTable } from '@notrecode/storage/drop-full-text'
+import { Clock, Duration, Effect, Option } from 'effect'
+import { SqlClient } from 'effect/sql'
 
 /** A thread and one searchable entry (its title or the text of one of its messages). */
 export interface SearchRow {
@@ -17,91 +19,184 @@ const maxQueryWords = 24
 /** Messages one backfill step reads: a few milliseconds warm, so each step leaves the event loop quickly. */
 const backfillChunkRows = 2_000
 
-/** Rows one repair step reads, and ids one repair statement names. */
-const repairChunkRows = 500
+/** How long the index an earlier build reads stays: a server that hands over, or takes its port back, still writes it. */
+const earlierIndexKept = Duration.days(1)
+
+/** Entries one step of the fill covers. */
+const fillRows = 200
+
+/** Steps of the fill between two copies of the log into the database. */
+const logCopySteps = 5
+
+/** Entries one statement measures before the fill: reading them all at once held the server for as long as the disk took. */
+const measuredRows = 1_000
+
+const mebibyte = 1024 * 1024
+const gibibyte = 1024 * mebibyte
+
+/** What the fill leaves free on the disk; under it the server searches the text itself and tries again at its next start. */
+const roomLeft = 5 * gibibyte
+
+/** What the write-ahead log may hold beside the index while it fills (`journal_size_limit`). */
+const logRoom = 64 * mebibyte
 
 /** How far the watermark moves before a start with nothing to index writes it anyway. */
 const watermarkSaveRows = 20_000
 
-/** Maintenance of the search index: created at setup, filled and checked by a server once it answers. */
+/**
+ * The full-text index over `thread_search_entries`: the words of each entry under its rowid, and no text of its own (the
+ * text was stored twice, 57 MiB on a database of 67,000 entries, 2026-12-24). Triggers write it, so every process and
+ * every statement that changes an entry changes its words in the same transaction.
+ *
+ * The rowid is the only link between the two. `VACUUM` and `VACUUM INTO` keep it for a table with an index, which SQLite
+ * does not promise: `test/search-words.test.ts` holds the installed version to it.
+ *
+ * A list of its own, applied by `prepare`: a build without FTS5 migrates everything else and searches with LIKE.
+ */
+export const searchMigrations: ReadonlyArray<Migration> = [
+  rewriteInBatches({
+    id: '025-thread-search-words',
+    table: 'thread_search_entries',
+    // A slow disk makes the fill longer, not a step: on a copy of the owner's database (2026-12-24) one step reads 0.5 MB
+    // of text at most and writes 2.4 MB at most (FTS5 merging its segments), and nothing else happens between two pauses.
+    batchSize: fillRows,
+    prepare: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE VIRTUAL TABLE thread_search_words USING fts5(text, content='', contentless_delete=1)`,
+          sql`CREATE TRIGGER thread_search_words_insert AFTER INSERT ON thread_search_entries BEGIN
+            INSERT INTO thread_search_words (rowid, text) VALUES (new.rowid, new.text);
+          END`,
+          // A rename changes the title's entry while the rows of an older database may still wait for their words.
+          sql`CREATE TRIGGER thread_search_words_update AFTER UPDATE OF text ON thread_search_entries BEGIN
+            INSERT OR REPLACE INTO thread_search_words (rowid, text) VALUES (new.rowid, new.text);
+          END`,
+          sql`CREATE TRIGGER thread_search_words_delete AFTER DELETE ON thread_search_entries BEGIN
+            DELETE FROM thread_search_words WHERE rowid = old.rowid;
+          END`,
+        ]),
+      ),
+    ),
+    readAhead: ({ after, upTo }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        // The fill writes 146 MB to the log. Left to SQLite, 32 MB of it go to the disk in one step. A copy that another
+        // connection holds up, or a database without a log (a Durable Object), is no reason to stop.
+        if ((after / fillRows) % logCopySteps === 0) {
+          yield* Effect.ignore(sql`PRAGMA wal_checkpoint(PASSIVE)`)
+          yield* Effect.yieldNow
+        }
+        // `length` reads the whole text, which the disk may hold in several places.
+        yield* sql`SELECT sum(length(text)) FROM thread_search_entries WHERE rowid > ${after} AND rowid <= ${upTo}`
+        yield* Effect.yieldNow
+      }),
+    // Entries written since the triggers exist have their words already: they are written again, not twice.
+    rewrite: ({ after, upTo }) =>
+      Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+        Effect.asVoid(sql`INSERT OR REPLACE INTO thread_search_words (rowid, text)
+          SELECT rowid, text FROM thread_search_entries WHERE rowid > ${after} AND rowid <= ${upTo}`),
+      ),
+  }),
+]
+
+/** Maintenance of the search index: created and filled at setup, its missing entries added by a server once it answers. */
 export class ThreadSearchIndex {
   /**
-   * Whether the FTS5 index can be used. The first start creates and fills it; every later one only asks whether this
-   * SQLite build opens it, and reads none of its rows: a one-shot command pays for each row read here. A failure returns
-   * `false` (search then uses LIKE) rather than making the plugin unusable.
+   * Whether the FTS5 index can be used now. A database without entries gets it here; one that has some keeps searching
+   * with LIKE until a server filled it (`fill`), so no start and no one-shot command waits for that. A later start only
+   * asks whether this SQLite build opens it, and reads none of its rows: a one-shot command pays for each row read here.
+   * A failure returns `false` rather than making the plugin unusable.
    */
   static prepare(sql: SqlClient.SqlClient) {
-    const existing = sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'threads_search_fts'`
     return Effect.gen(function* () {
-      if ((yield* existing).length > 0) {
-        yield* sql`SELECT 1 FROM threads_search_fts WHERE rowid = 0`
-        return true
-      }
-      yield* Effect.gen(function* () {
-        // Another process may have created it while this one waited for the write lock.
-        if ((yield* existing).length > 0) return
-        yield* sql`CREATE VIRTUAL TABLE threads_search_fts USING fts5(entry_id UNINDEXED, thread_id UNINDEXED, kind UNINDEXED, text)`
-        // whole-table-read: it fills a new index, once per database.
-        yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) SELECT id, thread_id, kind, text FROM thread_search_entries`
-      }).pipe(sql.withTransaction)
+      const filled = yield* sql`SELECT 1 FROM _migrations WHERE plugin = 'threads' AND id = '025-thread-search-words'`
+      // whole-table-read: it stops at the first row, whichever that is.
+      if (filled.length === 0 && (yield* sql`SELECT 1 FROM thread_search_entries LIMIT 1`).length > 0) return false
 
-      return true
+      return yield* ThreadSearchIndex.build(sql)
     }).pipe(Effect.catchTag('SqlError', () => Effect.succeed(false)))
   }
 
+  /** Creates and fills the index in short transactions, from where an earlier fill was cut; `false` without FTS5. */
+  private static build(sql: SqlClient.SqlClient) {
+    return migrate({ plugin: 'threads', migrations: searchMigrations }).pipe(
+      Effect.andThen(sql`SELECT 1 FROM thread_search_words WHERE rowid = 0`),
+      Effect.as(true),
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.catchTag('SqlError', () => Effect.succeed(false)),
+    )
+  }
+
   /**
-   * Repairs an index that differs from its entries: a row whose entry is gone, an entry without a row (text written while
-   * the index could not be opened). It reads both tables once, in steps that leave the event loop between them, so only a
-   * server runs it. Every writer writes both tables in one transaction, so the entries there at the first step have
-   * their row by then, and what is written during the walk is left alone.
+   * Fills the index of a database that already has entries, while the server answers. It does not start when it would leave
+   * less than `roomLeft` on the disk: the index is counted as large as the text it covers (it takes about half) plus the
+   * log. A disk nobody can measure (a Durable Object) is filled: SQLite rolls a batch back that finds no room.
    */
-  static repair(sql: SqlClient.SqlClient) {
+  static fill(sql: SqlClient.SqlClient, options: { readonly freeDiskBytes: Option.Option<(file: string) => Effect.Effect<number, unknown>> }) {
+    return Effect.gen(function* () {
+      const text = yield* ThreadSearchIndex.measure(sql)
+      const free = yield* ThreadSearchIndex.free(sql, options.freeDiskBytes)
+      const needed = text.bytes + logRoom + roomLeft
+      if (Option.isSome(free) && free.value < needed) {
+        yield* Effect.logWarning(
+          `threads: search reads every message until its new index is built, and that waits for disk space: ${(free.value / gibibyte).toFixed(1)} GB are free, ${(needed / gibibyte).toFixed(1)} GB are needed. Free some space, then restart the server`,
+        )
+
+        return false
+      }
+      yield* Effect.logInfo(`threads: building the search index over ${text.entries} entries; search reads the text itself until then`)
+      const built = yield* ThreadSearchIndex.build(sql)
+      if (built) yield* Effect.logInfo('threads: the search index is built')
+
+      return built
+    }).pipe(Effect.withSpan('threads search-index fill'))
+  }
+
+  /** How many entries there are and how much text they hold, read a range at a time. */
+  private static measure(sql: SqlClient.SqlClient) {
     return Effect.gen(function* () {
       const [newest] = yield* sql<{ last: number | null }>`SELECT max(rowid) AS last FROM thread_search_entries`
-      const indexed = new Set<string>()
-      let row = 0
-      while (true) {
-        const rows = yield* sql<{ rowid: number; entry_id: string; orphan: number }>`SELECT rowid, entry_id,
-            NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE id = entry_id) AS orphan
-          FROM threads_search_fts WHERE rowid > ${row} ORDER BY rowid LIMIT ${repairChunkRows}`
-        const last = rows.at(-1)
-        if (last === undefined) break
-        for (const each of rows) indexed.add(each.entry_id)
-        const orphans = rows.filter(each => each.orphan === 1)
-        if (orphans.length > 0)
-          yield* sql`DELETE FROM threads_search_fts WHERE ${sql.in(
-            'rowid',
-            orphans.map(each => each.rowid),
-          )} AND NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE id = entry_id)`
-        row = last.rowid
+      const total = { entries: 0, bytes: 0 }
+      for (let after = 0; after < (newest?.last ?? 0); after += measuredRows) {
+        const [range] = yield* sql<{ entries: number; bytes: number | null }>`SELECT count(*) AS entries, sum(octet_length(text)) AS bytes
+          FROM thread_search_entries WHERE rowid > ${after} AND rowid <= ${after + measuredRows}`
+        total.entries += range?.entries ?? 0
+        total.bytes += range?.bytes ?? 0
         yield* Effect.yieldNow
       }
-      const missing: globalThis.Array<string> = []
-      let entry = 0
-      while (true) {
-        const rows = yield* sql<{ rowid: number; id: string }>`SELECT rowid, id FROM thread_search_entries
-          WHERE rowid > ${entry} AND rowid <= ${newest?.last ?? 0} ORDER BY rowid LIMIT ${repairChunkRows}`
-        const last = rows.at(-1)
-        if (last === undefined) break
-        for (const each of rows) if (!indexed.has(each.id)) missing.push(each.id)
-        entry = last.rowid
-        yield* Effect.yieldNow
-      }
-      yield* Effect.forEach(
-        Array.chunksOf(missing, repairChunkRows),
-        // The index is asked again inside the transaction: an entry written over a purged one during the walk has its row.
-        // whole-table-read: the repair asks the index again, only for entries it found missing.
-        ids => sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text)
-          SELECT id, thread_id, kind, text FROM thread_search_entries
-          WHERE ${sql.in('id', ids)} AND id NOT IN (SELECT entry_id FROM threads_search_fts)`,
-        { discard: true },
-      )
-    }).pipe(Effect.withSpan('threads search-index repair'))
+
+      return total
+    })
+  }
+
+  /** Free bytes beside the database; none for one in memory, or where the host cannot say. */
+  private static free(sql: SqlClient.SqlClient, read: Option.Option<(file: string) => Effect.Effect<number, unknown>>) {
+    if (Option.isNone(read)) return Effect.succeedNone
+
+    return Effect.gen(function* () {
+      const files = yield* sql<{ name: string; file: string | null }>`PRAGMA database_list`
+      const file = files.find(row => row.name === 'main')?.file ?? ''
+
+      return file === '' ? Option.none<number>() : yield* Effect.option(read.value(file))
+    })
+  }
+
+  /**
+   * Drops the index that kept its own copy of the text, a day after its successor was filled: a server of the earlier
+   * build may still be finishing its work, or take its port back, and it writes that table with every message.
+   */
+  static dropEarlier(sql: SqlClient.SqlClient) {
+    return Effect.gen(function* () {
+      const before = (yield* Clock.currentTimeMillis) - Duration.toMillis(earlierIndexKept)
+      const due = yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'threads_search_fts' AND EXISTS (
+        SELECT 1 FROM _migrations WHERE plugin = 'threads' AND id = '025-thread-search-words' AND applied_at <= ${before})`
+      if (due.length > 0) yield* Effect.provideService(dropFullTextTable('threads_search_fts'), SqlClient.SqlClient, sql)
+    }).pipe(Effect.withSpan('threads earlier search-index drop'))
   }
 
   /**
    * Fills the entries a row written outside this plugin misses (a database migrated from 001, or a thread adopted by
-   * the federation mirror, which writes thread rows directly), in the FTS index too. It reads before each insert, so a normal database does
+   * the federation mirror, which writes thread rows directly). It reads before each insert, so a normal database does
    * no work and takes no write lock: an insert of nothing still waits behind another process's transaction, which
    * stalled every one-shot command while a `notre serve` started (apps/cli/test/boot-behind-writer.test.ts).
    *
@@ -109,8 +204,7 @@ export class ThreadSearchIndex {
    * one scan of every message took 0.9 s warm and 20-26 s cold on the owner's database (2026-12-19). The watermark is
    * written with the entries it covers, or alone once it has moved far enough to be worth a write lock.
    */
-  static backfill(input: { readonly sql: SqlClient.SqlClient; readonly fullTextSearch: boolean }) {
-    const sql = input.sql
+  static backfill(sql: SqlClient.SqlClient) {
     const unindexedIn = (after: number, upTo: number) => sql`SELECT m.id, m.thread_id, 'message', group_concat(json_extract(part.value, '$.text'), ' ')
       FROM messages m, json_each(m.parts) part
       WHERE m.rowid > ${after} AND m.rowid <= ${upTo} AND json_extract(part.value, '$._tag') = 'Text'
@@ -124,7 +218,6 @@ export class ThreadSearchIndex {
         ON CONFLICT (source) DO UPDATE SET last_rowid = excluded.last_rowid`
     const indexRange = (after: number, upTo: number) =>
       Effect.gen(function* () {
-        if (input.fullTextSearch) yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) ${unindexedIn(after, upTo)}`
         yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${unindexedIn(after, upTo)}`
         yield* saveWatermark(upTo)
       }).pipe(sql.withTransaction)
@@ -133,13 +226,8 @@ export class ThreadSearchIndex {
       // whole-table-read: every title is compared with the index once per start.
       const untitled = yield* sql`SELECT 1 FROM threads
         WHERE NOT EXISTS (SELECT 1 FROM thread_search_entries WHERE thread_search_entries.id = 'title:' || threads.id) LIMIT 1`
-      if (untitled.length > 0)
-        yield* Effect.gen(function* () {
-          // whole-table-read: only when a title is missing from the index.
-          if (input.fullTextSearch) yield* sql`INSERT INTO threads_search_fts (entry_id, thread_id, kind, text) ${untitledEntries}`
-          // whole-table-read: only when a title is missing from the index.
-          yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${untitledEntries}`
-        }).pipe(sql.withTransaction)
+      // whole-table-read: only when a title is missing from the index.
+      if (untitled.length > 0) yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) ${untitledEntries}`
 
       const [stored] = yield* sql<{ last_rowid: number }>`SELECT last_rowid FROM thread_search_backfill WHERE source = 'messages'`
       let saved = stored?.last_rowid ?? 0

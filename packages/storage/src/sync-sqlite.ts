@@ -32,32 +32,39 @@ interface Driver {
   readonly close: () => void
 }
 
+export interface SyncSqliteOptions {
+  /** `writable` lets statements change the tables behind an FTS5 table, which Node refuses by default and Bun allows. */
+  readonly hiddenTables?: 'refused' | 'writable'
+  /** How long a statement waits for another process's lock, blocking this one's event loop. Default 5000. */
+  readonly busyMillis?: number
+}
+
 /**
  * The driver for this process, imported on demand like `SqlitePlatform.open`: `bun:sqlite` under Bun, `node:sqlite` under
  * Node. The specifiers are variables so neither bundle tries to resolve the other platform's built-in.
  */
-const openDriver = async (filename: string): Promise<Driver> => {
+const openDriver = async (filename: string, options: SyncSqliteOptions): Promise<Driver> => {
   if ('Bun' in globalThis) {
     const specifier = 'bun:sqlite'
     const module: { readonly Database: new (filename: string) => Driver } = await import(specifier)
     return new module.Database(filename)
   }
   const specifier = 'node:sqlite'
-  const module: { readonly DatabaseSync: new (filename: string) => Driver } = await import(specifier)
-  return new module.DatabaseSync(filename)
+  const module: { readonly DatabaseSync: new (filename: string, options: { readonly defensive?: boolean }) => Driver } = await import(specifier)
+  return new module.DatabaseSync(filename, options.hiddenTables === 'writable' ? { defensive: false } : {})
 }
 
 /**
- * Opens `filename` for the scope: WAL, a 5 s busy timeout and NORMAL sync, the pragmas every other home database gets
+ * Opens `filename` for the scope: WAL, a busy timeout (5 s unless told otherwise) and NORMAL sync, the pragmas every other home database gets
  * (`platform-sqlite.ts`), and closes it when the scope ends.
  */
-export const openSyncSqlite = (filename: string): Effect.Effect<SyncSqlite, SyncSqliteFailed, Scope.Scope> =>
+export const openSyncSqlite = (filename: string, options: SyncSqliteOptions = {}): Effect.Effect<SyncSqlite, SyncSqliteFailed, Scope.Scope> =>
   Effect.acquireRelease(
     Effect.tryPromise({
       try: async () => {
-        const driver = await openDriver(filename)
+        const driver = await openDriver(filename, options)
         driver.exec('PRAGMA journal_mode = WAL')
-        driver.exec('PRAGMA busy_timeout = 5000')
+        driver.exec(`PRAGMA busy_timeout = ${options.busyMillis ?? 5000}`)
         driver.exec('PRAGMA synchronous = NORMAL')
         return driver
       },

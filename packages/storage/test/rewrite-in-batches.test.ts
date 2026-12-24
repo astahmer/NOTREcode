@@ -91,6 +91,26 @@ describe('rewriteInBatches', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('reads each range ahead while another process can still write', () =>
+    Effect.gen(function* () {
+      const { migrating, other } = yield* openTwice
+      const read = yield* Ref.make<ReadonlyArray<string>>([])
+      const migration = rewriteInBatches({
+        id: '001-label',
+        table: 'items',
+        readAhead: rows =>
+          Effect.andThen(
+            Ref.update(read, seen => [...seen, `${rows.after}-${rows.upTo}`]),
+            Effect.asVoid(other`UPDATE items SET label = 'read' WHERE rowid = ${rows.after + 1}`),
+          ),
+        rewrite: rows => Effect.asVoid(migrating`UPDATE items SET label = 'done' WHERE rowid > ${rows.after} AND rowid <= ${rows.upTo}`),
+      })
+      yield* migrate({ plugin: 'batches', migrations: [migration] }).pipe(Effect.provideService(SqlClient.SqlClient, migrating))
+      assert.deepStrictEqual((yield* Ref.get(read)).slice(0, 3), ['0-500', '500-1000', '1000-1500'])
+      assert.strictEqual((yield* labelled(migrating))[0]?.count, 1200)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   // Real time: the other connection's write must land between two batches, while the migration as a whole takes longer
   // than that writer is willing to wait.
   it.live('another connection writes between two batches of a rewrite longer than its busy wait', () =>

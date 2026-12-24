@@ -60,7 +60,7 @@ const time = <A>(work: Effect.Effect<A>) =>
 
 const run = Effect.gen(function* () {
   const args = argsOf(globalThis.process.argv.slice(2))
-  const store = makeStore({ sql: yield* SqlClient.SqlClient, fullTextSearch: false })
+  const store = makeStore({ sql: yield* SqlClient.SqlClient })
   yield* migrate({ plugin: 'threads', migrations: [...migrations] })
   const seeded = yield* time(seed(args.messages))
 

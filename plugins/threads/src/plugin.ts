@@ -1,3 +1,4 @@
+import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ThreadProjectUnavailable } from './contracts.ts'
 import { makeMessageArchive } from './message-archive.ts'
@@ -29,6 +30,7 @@ const checkProject = Effect.fn('project check')(function* (project: string | und
 
 export const makeThreadsPlugin = (options: ThreadsOptions = {}) =>
   makePortableThreadsPlugin({
+    freeDiskBytes,
     ...options,
     checkProject,
     localFolders: true,
