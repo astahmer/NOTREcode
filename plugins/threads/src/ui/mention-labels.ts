@@ -5,19 +5,23 @@
  *
  * Kept for the page's life: a message that mentions a thread twice, or the composer redrawing on every keystroke, asks
  * once. A read whose label fills nothing (a thread with no title yet: the auto-title lands after its first answer) is
- * not kept, and the next draw asks again.
+ * not kept, and the next draw asks again. A read that started runs to its end whoever stops waiting for it: older messages
+ * restart the timeline's read, and what was already asked is awaited, never asked again.
  */
 import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
 import type { MentionChip, MentionSource } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
-import { Array, Clock, Effect, Record, Schema } from 'effect'
+import { Array, Clock, Deferred, Effect, Record, Schema } from 'effect'
 import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { type MentionLabel, type MentionLabels, MentionChips } from '@notrecode/threads/web/mention-chips'
 import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
 
 const learned = new Map<string, MentionLabel>()
+
+/** The reads on their way, by each reference they will name. */
+const reading = new Map<string, Deferred.Deferred<ReadonlyMap<string, MentionLabel>>>()
 
 /** The sources read once per connection, under the client its slot items' copies share: another server declares its own. */
 const declared = new WeakMap<KernelClient['Service'], ReadonlyArray<MentionSource>>()
@@ -134,13 +138,46 @@ const readRows = (source: MentionSource, chip: MentionChip, targets: ReadonlyArr
     )
   }).pipe(Effect.withSpan('mention chip read', { attributes: { kind: source.kind, targets: targets.length } }))
 
-/** The labels for `mentions`: the ones learned before, and one read per kind for the rest. */
-const resolve = Effect.fn('mention labels resolve')(function* (mentions: ReadonlyArray<Mention>) {
-  const unnamed = new Set<string>()
-  const asked = mentions.filter(mention => !learned.has(MentionChips.key(mention)))
-  if (asked.length > 0) {
-    const sources = yield* sourcesRead()
+/** Reads `targets` of one kind apart from who asks, so a caller that is interrupted loses nothing: the page learns them. */
+const startRead = Effect.fnUntraced(function* (input: {
+  readonly source: MentionSource
+  readonly chip: MentionChip
+  readonly kind: string
+  readonly targets: ReadonlyArray<string>
+}) {
+  const answer = yield* Deferred.make<ReadonlyMap<string, MentionLabel>>()
+  const keys = input.targets.map(target => MentionChips.key({ kind: input.kind, target }))
+  for (const key of keys) reading.set(key, answer)
+
+  const read = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
+    const rows = yield* readRows(input.source, input.chip, input.targets)
+    const labels = new Map<string, MentionLabel>()
+    for (const [index, target] of input.targets.entries()) {
+      const key = MentionChips.key({ kind: input.kind, target })
+      const label = labelOf({ source: input.source, chip: input.chip, target, row: rows[index] ?? null, now })
+      labels.set(key, label)
+      // A reference whose label filled nothing answers this draw and is asked again on the next one.
+      if (!(label.found && label.label === '' && input.chip.label !== undefined)) learned.set(key, label)
+    }
+
+    return labels
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        for (const key of keys) reading.delete(key)
+      }),
+    ),
+  )
+  yield* Effect.forkDetach(Deferred.into(read, answer))
+})
+
+/** The labels for `mentions`: the ones learned before, the ones on their way, and one read per kind for the rest. */
+const resolve = Effect.fn('mention labels resolve')(function* (mentions: ReadonlyArray<Mention>) {
+  const answered = new Map<string, MentionLabel>()
+  if (mentions.some(mention => !learned.has(MentionChips.key(mention)))) {
+    const sources = yield* sourcesRead()
+    const asked = mentions.filter(mention => !learned.has(MentionChips.key(mention)))
     const kinds = [...new Set(asked.map(mention => mention.kind))]
     yield* Effect.forEach(
       kinds,
@@ -155,12 +192,11 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
             if (sources !== null) for (const target of targets) learned.set(MentionChips.key({ kind, target }), plain)
             return
           }
-          const rows = yield* readRows(source, chip, targets)
-          for (const [index, target] of targets.entries()) {
-            const label = labelOf({ source, chip, target, row: rows[index] ?? null, now })
-            if (label.found && label.label === '' && chip.label !== undefined) unnamed.add(MentionChips.key({ kind, target }))
-            learned.set(MentionChips.key({ kind, target }), label)
-          }
+          const unasked = targets.filter(target => !reading.has(MentionChips.key({ kind, target })))
+          if (unasked.length > 0) yield* startRead({ source, chip, kind, targets: unasked })
+          const waited = new Set(targets.flatMap(target => reading.get(MentionChips.key({ kind, target })) ?? []))
+          for (const labels of yield* Effect.forEach(waited, Deferred.await, { concurrency: 'unbounded' }))
+            for (const [key, label] of labels) answered.set(key, label)
         }),
       { concurrency: 4 },
     )
@@ -168,11 +204,10 @@ const resolve = Effect.fn('mention labels resolve')(function* (mentions: Readonl
 
   const labels = new Map<string, MentionLabel>()
   for (const mention of mentions) {
-    const label = learned.get(MentionChips.key(mention))
-    if (label !== undefined) labels.set(MentionChips.key(mention), label)
+    const key = MentionChips.key(mention)
+    const label = learned.get(key) ?? answered.get(key)
+    if (label !== undefined) labels.set(key, label)
   }
-  // A reference whose label filled nothing answers this draw and is asked again on the next one.
-  for (const key of unnamed) learned.delete(key)
   return Object.fromEntries(labels) satisfies MentionLabels
 })
 

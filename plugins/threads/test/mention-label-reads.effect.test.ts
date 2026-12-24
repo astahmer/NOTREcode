@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { threadsMentionSource } from '../src/ui-metadata.ts'
 import { MentionLabelReads } from '../src/ui/mention-labels.ts'
 
@@ -63,6 +63,36 @@ describe('the thread references a draw names', () => {
         targets.map(target => labels[`thread:${target}`]?.label),
         targets.map(target => `Title of ${target}`),
       )
+    }),
+  )
+
+  // 2026-12-24: each older page that named a new reference restarted the timeline's read, and asked again what was on its way.
+  it.effect('are kept when the draw that asked is replaced: the next draw asks only for what is new', () =>
+    Effect.gen(function* () {
+      const asked: Array<{ readonly operation: string; readonly input: typeof ThreadsAsked.Type }> = []
+      const started = yield* Deferred.make<void>()
+      const answers = yield* Deferred.make<void>()
+      const client = recording(asked)
+      const slow = KernelClient.of({
+        ...client,
+        invokeById: (operation, input) =>
+          client.invokeById(operation, input).pipe(Effect.tap(() => Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(answers))))),
+      })
+      const older = { kind: 'thread', target: 'kept-older' }
+      const newer = { kind: 'thread', target: 'kept-newer' }
+
+      const replaced = yield* MentionLabelReads.resolve([newer]).pipe(Effect.provideService(KernelClient, slow), Effect.forkChild)
+      yield* Deferred.await(started)
+      yield* Fiber.interrupt(replaced)
+      const next = yield* MentionLabelReads.resolve([older, newer]).pipe(Effect.provideService(KernelClient, slow), Effect.forkChild)
+      yield* Deferred.succeed(answers, undefined)
+      const labels = yield* Fiber.join(next)
+
+      assert.deepStrictEqual(
+        asked.map(read => read.input.threads),
+        [['kept-newer'], ['kept-older']],
+      )
+      assert.deepStrictEqual([labels['thread:kept-older']?.label, labels['thread:kept-newer']?.label], ['Title of kept-older', 'Title of kept-newer'])
     }),
   )
 })
