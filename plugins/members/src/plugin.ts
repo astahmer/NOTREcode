@@ -3,7 +3,8 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { composerAudience, headerAudience, membersSettingsSection, rowAudience } from './ui-metadata.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -162,16 +163,20 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
       const sweepLookMillis = 30_000
       const scope = yield* Scope.Scope
       const sweeping = yield* Ref.make(false)
+      const handle = yield* KernelHandle
+      const untilExpiry = Effect.gen(function* () {
+        const at = yield* now
+        // Unreadable, it looks again after the longest wait, and that sweep logs why.
+        const soonest = yield* Effect.orElseSucceed(shares.earliest, () => undefined)
+        yield* Effect.sleep(soonest === undefined ? sweepLookMillis : Math.min(Math.max(soonest - at, 1_000), sweepLookMillis))
+      })
       const startSweep = Ref.getAndSet(sweeping, true).pipe(
         Effect.flatMap(already =>
           already
             ? Effect.void
             : Effect.forkIn(
-                Effect.forever(
+                repeatWhileCurrent(handle, untilExpiry, { waitFirst: true })(
                   Effect.gen(function* () {
-                    const at = yield* now
-                    const soonest = yield* shares.earliest
-                    yield* Effect.sleep(soonest === undefined ? sweepLookMillis : Math.min(Math.max(soonest - at, 1_000), sweepLookMillis))
                     const taken = yield* shares
                       .sweep(yield* now)
                       .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('the sweep of expired shares failed; the next look retries', { cause }), 0)))

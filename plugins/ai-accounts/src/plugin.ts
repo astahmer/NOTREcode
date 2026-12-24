@@ -16,6 +16,7 @@ import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/versio
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -364,7 +365,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           )
         }).pipe(Effect.catchCause(cause => Effect.logWarning('background account refresh failed; the next one retries', { cause })))
         // Sleep first: a boot never pays for process starts.
-        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), sweep)))
+        yield* Effect.forkScoped(sweep.pipe(repeatWhileCurrent(handle, every, { waitFirst: true })))
       }
       if (decoded.updateCheckIntervalMs !== undefined) {
         const every = decoded.updateCheckIntervalMs
@@ -372,7 +373,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         // Ready first: the check reads this plugin's own plan, and a pass that ran before it registered would find none.
         const look = Effect.flatMap(handle.ready, kernel => Effect.provideService(scheduledHarnessUpdateCheck, Kernel, kernel))
         // Sleep first, like the account sweep: a boot never pays for registry requests and version probes.
-        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(every), look)))
+        yield* Effect.forkScoped(look.pipe(repeatWhileCurrent(handle, every, { waitFirst: true })))
       }
       const agents: Readonly<Record<string, CliKind>> = decoded.agents ?? defaultAgents
       // One comparison for every open page; it stops with the last one.

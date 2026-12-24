@@ -1,6 +1,7 @@
 import { contribute, type EachContribution } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
-import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
+import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -40,7 +41,7 @@ import {
 } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet, threadsMany } from '@notrecode/threads/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
-import { Array, Clock, Effect, Option, Queue, Result, Schema, Semaphore, Stream } from 'effect'
+import { Array, Clock, Effect, Option, Queue, Ref, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'
 import {
@@ -477,6 +478,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
 
         return next === null ? hour : Math.min(hour, Math.max(1, next - (yield* Clock.currentTimeMillis)))
       })
+      const untilNext = yield* Ref.make(hour)
       if (archiveAges.readMs > 0 || archiveAges.unreadMs > 0 || archiveAges.failedReadMs > 0)
         yield* Effect.forkScoped(
           waitForWork.pipe(
@@ -485,8 +487,11 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             ),
             // At least one look an hour, sooner when a row is due sooner, and no poke needed for either: nothing due reads
             // once and writes nothing.
-            Effect.flatMap(wait => Effect.raceFirst(Effect.sleep(`${wait} millis`), Queue.take(live.poke))),
-            Effect.forever,
+            Effect.flatMap(wait => Ref.set(untilNext, wait)),
+            repeatWhileCurrent(
+              yield* KernelHandle,
+              Effect.flatMap(Ref.get(untilNext), wait => Effect.raceFirst(Effect.sleep(`${wait} millis`), Queue.take(live.poke))),
+            ),
           ),
         )
 

@@ -1,5 +1,6 @@
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { Cause, Duration, Effect, Option } from 'effect'
 import { type RunStorage, runsPrune, runsStorage } from './contracts.ts'
 import { runsArchiveSteps, runsReclaimSpace } from './storage-contracts.ts'
@@ -107,9 +108,11 @@ const sweep = (retention: RunsRetention) =>
 const pruneHint = (retention: RunsRetention) =>
   `Run \`${pruneCommand(retention)}\` to see the refusal; a run still live or with a saga pending is never pruned. The next sweep runs in a day.`
 
+type Handle = Pick<KernelHandleShape, 'retired'>
+
 /** Applies `runs.retention` once a minute after boot, then daily. Exists only when retention is configured. */
-const retentionLoop = (retention: RunsRetention) =>
-  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(retention), Effect.sleep(retentionEvery)))).pipe(
+const retentionLoop = (retention: RunsRetention, handle: Handle) =>
+  Effect.andThen(Effect.sleep(startAfter), sweep(retention).pipe(repeatWhileCurrent(handle, retentionEvery))).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:retention' }),
   )
 
@@ -156,8 +159,8 @@ const check = (options: { readonly warning: RunsStorageWarning; readonly retenti
   )
 
 /** Measures the run journal a minute after boot, then every `checkEvery`; reports to health, which notifies once per `warnEvery`. */
-const storageCheckLoop = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined }) =>
-  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(check(options), Effect.sleep(options.warning.checkEvery ?? '1 day')))).pipe(
+const storageCheckLoop = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined; readonly handle: Handle }) =>
+  Effect.andThen(Effect.sleep(startAfter), check(options).pipe(repeatWhileCurrent(options.handle, options.warning.checkEvery ?? '1 day'))).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }),
   )
 

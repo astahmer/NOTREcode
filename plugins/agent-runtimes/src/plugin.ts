@@ -6,6 +6,7 @@ import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import {
   awaitEvent,
@@ -1060,7 +1061,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const retryUnread = Effect.flatMap(kernelHandle.ready, kernel =>
         UnreadRetry.retryAll({ agent: definition.id, modelOf: threadModel, resume: resumeLatest }).pipe(Effect.provideService(Kernel, kernel)),
       )
-      yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(definition.unreadRetryMs ?? unreadRetryDefaultMs), retryUnread)), forkScope)
+      yield* Effect.forkIn(retryUnread.pipe(repeatWhileCurrent(kernelHandle, definition.unreadRetryMs ?? unreadRetryDefaultMs, { waitFirst: true })), forkScope)
       /**
        * A handed-off server refuses every `runs.start` while its own turns still settle (serve-handoff's drain gate), so the
        * follow-up of a turn that settled there, or a message sent to it then, was refused and nothing started it again: the

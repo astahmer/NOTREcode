@@ -21,6 +21,7 @@ import { oldProductName } from './rules/old-product-name.ts'
 import { ownerNames } from './rules/owner-names.ts'
 import { conflictMarkers, jjSpawns } from './rules/scripts.ts'
 import { ownerVariable, serveOwner } from './rules/serve-owner.ts'
+import { setupLoops } from './rules/setup-loops.ts'
 import { hoverRules, paneRecipes } from './rules/styles.ts'
 import { urlState } from './rules/url-state.ts'
 import { cssBindings, labels, nativeTitles } from './rules/web.ts'
@@ -30,6 +31,7 @@ import { compositionVerdicts } from './composition-verdicts.ts'
 import { nameVerdict } from './name-verdict.ts'
 import { nodeVerdicts } from './node-verdicts.ts'
 import { pageVerdicts } from './page-verdicts.ts'
+import { setupLoopVerdict } from './setup-loop-verdict.ts'
 
 const readText = Effect.fn('tree verdict read')(function* (root: string, file: string) {
   const [read] = yield* Tree.read({ root, paths: [file] })
@@ -64,6 +66,7 @@ const floors: ReadonlyArray<readonly [Pick<TreeRule, 'id' | 'reads'>, number]> =
   [ownerNames, 1000],
   [paneRecipes, 1],
   [serveOwner, 100],
+  [setupLoops, 500],
   [urlState, 200],
   [clickable, 200],
   [conflictMarkers, 300],
@@ -222,6 +225,7 @@ const verdicts: ReadonlyArray<TreeVerdict> = [
   heavy,
   ...pageVerdicts,
   nameVerdict,
+  setupLoopVerdict,
   lineVerdict(
     serveOwner,
     'every test file that spawns notre serve with a clean environment passes the test owner pid',

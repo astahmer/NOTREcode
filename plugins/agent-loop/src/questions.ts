@@ -2,6 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { isLoaded, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { processState } from '@notrecode/kernel/process-state'
@@ -1352,7 +1353,7 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ),
         sweep.pipe(
           Effect.catchCause(cause => Effect.logWarning('questions: the sweep failed; the next one retries', { cause: String(cause) })),
-          Effect.repeat(Schedule.spaced(Duration.millis(sweepEvery))),
+          repeatWhileCurrent(handle, Duration.millis(sweepEvery)),
         ),
       ).pipe(
         Effect.provideService(Kernel, kernel),

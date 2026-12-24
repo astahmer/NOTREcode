@@ -4,6 +4,7 @@ import { backlogMentions } from './mentions.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -12,7 +13,7 @@ import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestC
 import { messagesSend } from '@notrecode/threads/contracts'
 import { workspacesIntegrate } from '@notrecode/workspace/contracts'
 import { migrate } from '@notrecode/storage'
-import { Effect, type Layer, Option, PubSub, Schedule, Schema, Stream } from 'effect'
+import { Effect, type Layer, Option, PubSub, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import {
@@ -211,7 +212,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         yield* Effect.forkScoped(
           poll.pipe(
             Effect.catchCause(cause => Effect.logWarning('backlog: a scheduled reconcile failed; the next one retries', { cause: String(cause) })),
-            Effect.repeat(Schedule.spaced(`${settings.pollMinutes} minutes`)),
+            repeatWhileCurrent(handle, `${settings.pollMinutes} minutes`),
           ),
         )
       }
@@ -233,7 +234,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         yield* Effect.forkScoped(
           tick.pipe(
             Effect.catchCause(cause => Effect.logWarning(`backlog: the ${lane.lane} dispatch tick failed; the next one retries`, { cause: String(cause) })),
-            Effect.repeat(Schedule.spaced(`${lane.tickMinutes} minutes`)),
+            repeatWhileCurrent(handle, `${lane.tickMinutes} minutes`),
           ),
         )
       }

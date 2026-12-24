@@ -8,7 +8,8 @@
 import { ParsedCommand } from '@notrecode/host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -366,6 +367,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           yield* checkWarning(volumeValue, yield* store.load())
         })
 
+      const handle = yield* KernelHandle
       const startWatcher = () =>
         Effect.gen(function* () {
           if (options.watch === false) return
@@ -373,7 +375,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (started) return
           yield* Ref.set(watcherStarted, true)
           const interval = options.watchIntervalMs ?? 5 * 60_000
-          yield* Effect.forkIn(Effect.forever(Effect.andThen(Effect.sleep(interval), watchOnce())), forkScope)
+          yield* Effect.forkIn(watchOnce().pipe(repeatWhileCurrent(handle, interval, { waitFirst: true })), forkScope)
         })
 
       const runningProcess = (rows: ReadonlyArray<{ name: string; cwd: string; status: string }>, rootPath: string): string | null =>

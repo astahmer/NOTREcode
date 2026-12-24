@@ -2,11 +2,12 @@ import { Host } from '@notrecode/host'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { ChildProcessSpawner } from 'effect/process'
-import { Config, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schedule, Schema } from 'effect'
+import { Config, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
   type ActionResult,
   type KindReport,
@@ -657,10 +658,9 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           ),
         )
         yield* Effect.forkScoped(
-          Effect.sleep(Duration.minutes(options.autoScanIntervalMinutes ?? 60)).pipe(
-            Effect.andThen(tick),
+          tick.pipe(
             Effect.catchCause(cause => Effect.logWarning('leftovers: an auto-reap sweep failed; the next one retries', { cause: String(cause) })),
-            Effect.repeat(Schedule.forever),
+            repeatWhileCurrent(handle, Duration.minutes(options.autoScanIntervalMinutes ?? 60), { waitFirst: true }),
           ),
         )
       }

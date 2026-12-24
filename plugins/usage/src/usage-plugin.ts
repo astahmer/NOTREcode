@@ -1,6 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -343,14 +344,10 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
         const handle = yield* KernelHandle
         const daily = Effect.andThen(
           Effect.sleep(archiveStartAfter),
-          Effect.forever(
-            Effect.andThen(
-              archivePass({ apply: true }).pipe(
-                Effect.tap(pass => Effect.logInfo(`usage archive: ${pass.rows} call(s) archived, ${pass.deleted} deleted`)),
-                Effect.catchCause(cause => Effect.logWarning('usage archive: the daily pass failed; it retries in a day', cause)),
-              ),
-              Effect.sleep(archiveEvery),
-            ),
+          archivePass({ apply: true }).pipe(
+            Effect.tap(pass => Effect.logInfo(`usage archive: ${pass.rows} call(s) archived, ${pass.deleted} deleted`)),
+            Effect.catchCause(cause => Effect.logWarning('usage archive: the daily pass failed; it retries in a day', cause)),
+            repeatWhileCurrent(handle, archiveEvery),
           ),
         ).pipe(withInvocation({ participant: archiver, scope: {}, correlationId: 'usage:archive' }))
         yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(daily, Kernel, kernel)))

@@ -1,5 +1,7 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Cause, Clock, Duration, Effect, Option, Ref, Schedule, Schema, Stream, SubscriptionRef } from 'effect'
+import type { KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import type { RestartPlan, UpdateApplied, UpdateStatus } from './contracts.ts'
 
 /**
@@ -132,6 +134,7 @@ export const watchLands = Effect.fn('installation watch lands')(function* <E, R1
   readonly history: Effect.Effect<LandingReading, E, R1>
   readonly onLand: Effect.Effect<void, never, R2>
   readonly every: Duration.Input
+  readonly handle: Pick<KernelHandleShape, 'retired'>
 }) {
   const seen = yield* Ref.make<number | null>(null)
   const look = Effect.gen(function* () {
@@ -142,8 +145,7 @@ export const watchLands = Effect.fn('installation watch lands')(function* <E, R1
     const fresh = reading.value.rows.slice(0, Math.max(0, reading.value.total - before))
     if (fresh.some(row => row.verdict === 'pushed')) yield* input.onLand
   })
-  yield* look
-  yield* Effect.forever(Effect.andThen(Effect.sleep(input.every), look))
+  yield* look.pipe(repeatWhileCurrent(input.handle, input.every))
 })
 
 /**

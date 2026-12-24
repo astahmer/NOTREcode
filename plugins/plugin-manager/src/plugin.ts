@@ -8,6 +8,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
 import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore, SubscriptionRef } from 'effect'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { processState } from '@notrecode/kernel/process-state'
 import { ToCompletion } from '@notrecode/kernel/command-to-completion'
 import { HeavyRuns, Host } from '@notrecode/host'
@@ -792,11 +793,11 @@ export const makePluginManagerPlugin = (options: {
           ),
         )
         // Sleep first: a boot never pays for a fetch.
-        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep('3 minutes'), look)))
+        yield* Effect.forkScoped(look.pipe(repeatWhileCurrent(handle, '3 minutes', { waitFirst: true })))
         const landingHistory = Effect.flatMap(handle.ready, kernel =>
           kernel.invokeEncoded('landing.history', { limit: 20 }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(LandingReading))),
         )
-        yield* Effect.forkScoped(watchLands({ history: landingHistory, onLand: look, every: '30 seconds' }))
+        yield* Effect.forkScoped(watchLands({ history: landingHistory, onLand: look, every: '30 seconds', handle }))
       }
       const { commandBundle } = checkoutUpdate
       if (buildLater && commandBundle !== null) {
@@ -829,7 +830,7 @@ export const makePluginManagerPlugin = (options: {
         const lookOnce = Effect.flatMap(handle.ready, kernel =>
           Effect.flatMap(stillServes, serves => (serves ? ToCompletion.run(Effect.provideService(lookAtBundle, Kernel, kernel)) : Effect.void)),
         )
-        yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep('1 minute'), lookOnce)))
+        yield* Effect.forkScoped(lookOnce.pipe(repeatWhileCurrent(handle, '1 minute', { waitFirst: true })))
       }
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)

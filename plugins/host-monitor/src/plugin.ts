@@ -4,7 +4,7 @@ import { processesLimits } from '@notrecode/processes/contracts'
 import type { ResolvedCommandLimit } from '@notrecode/processes/limits'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
@@ -131,7 +131,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
         Option.orElse(configuredHome, () => userHome),
         () => '/',
       )
-      yield* Effect.forkScoped(watchHeavyTsc({ spawner, every: '30 seconds', thresholdKib: 4 * 1024 * 1024 }))
+      yield* Effect.forkScoped(watchHeavyTsc({ spawner, every: '30 seconds', thresholdKib: 4 * 1024 * 1024, handle: yield* KernelHandle }))
 
       // The processes the supervisor runs, with their threads: read through the processes plugin when it is loaded, and
       // nothing (never a failure) when it is not.

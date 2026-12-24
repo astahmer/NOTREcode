@@ -1,5 +1,6 @@
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { Clock, Duration, Effect, Option } from 'effect'
 import type { ArchiveHold, HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
 import { threadsArchive, threadsArchiveHolds } from './contracts.ts'
@@ -141,8 +142,8 @@ const sweepInterval = (config: ThreadsHousekeepingOptions) =>
     : Duration.min(Duration.fromInputUnsafe(config.sweepEvery), Duration.divideUnsafe(Duration.fromInputUnsafe(config.archiveEmptyAfter), 4))
 
 /** Sweeps a minute after boot, then every `sweepInterval`. Exists only when the built-in configures it. */
-const housekeepingLoop = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore }) =>
-  Effect.andThen(Effect.sleep(startAfter), Effect.forever(Effect.andThen(sweep(config), Effect.sleep(sweepInterval(config))))).pipe(
+const housekeepingLoop = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore; readonly handle: Pick<KernelHandleShape, 'retired'> }) =>
+  Effect.andThen(Effect.sleep(startAfter), sweep(config).pipe(repeatWhileCurrent(config.handle, sweepInterval(config)))).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'threads:housekeeping' }),
   )
 

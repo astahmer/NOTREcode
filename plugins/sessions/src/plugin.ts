@@ -1,6 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Host } from '@notrecode/host'
@@ -23,7 +24,7 @@ import {
   threadsPurge,
   threadsRename,
 } from '@notrecode/threads/contracts'
-import { Clock, Config, Effect, Option, Path, Schedule, Schema } from 'effect'
+import { Clock, Config, Effect, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   type IndexReport,
@@ -307,7 +308,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         yield* Effect.forkScoped(
           index.pipe(
             Effect.catchCause(cause => Effect.logWarning('sessions: a scheduled index failed; the next one retries', { cause: String(cause) })),
-            Effect.repeat(Schedule.spaced(`${settings.indexMinutes} minutes`)),
+            repeatWhileCurrent(handle, `${settings.indexMinutes} minutes`),
           ),
         )
       }

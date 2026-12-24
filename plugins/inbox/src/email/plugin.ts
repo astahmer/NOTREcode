@@ -1,6 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { NotificationRoutes, notifyPublish, type RouteOutcome } from '@notrecode/runtime-contracts/notifications'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -402,7 +403,7 @@ export const emailPlugin = (options: EmailOptions) =>
       )
 
       const pass = flush.pipe(Effect.catchCause(cause => Effect.logWarning('email: an outbox pass failed; the next one retries', { cause: String(cause) })))
-      yield* Effect.forkScoped(Effect.forever(Effect.delay(pass, tickMillis)))
+      yield* Effect.forkScoped(pass.pipe(repeatWhileCurrent(handle, tickMillis, { waitFirst: true })))
 
       const storageFailure = (error: unknown) =>
         new EmailStorageFailure({

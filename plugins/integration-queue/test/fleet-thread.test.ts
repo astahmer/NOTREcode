@@ -692,7 +692,12 @@ describe('a thread of the fleet repo lands through the fleet (R5a)', () => {
     Effect.gen(function* () {
       const settles = yield* Ref.make(0)
       const fiber = yield* Effect.forkChild(
-        ThreadLanding.settleTriggers({ watch: Stream.never, every: Duration.seconds(60), settle: Ref.update(settles, count => count + 1) }),
+        ThreadLanding.settleTriggers({
+          watch: Stream.never,
+          every: Duration.seconds(60),
+          retired: Effect.never,
+          settle: Ref.update(settles, count => count + 1),
+        }),
       )
       yield* TestClock.adjust(Duration.seconds(1))
       assert.strictEqual(yield* Ref.get(settles), 1, 'once at boot')

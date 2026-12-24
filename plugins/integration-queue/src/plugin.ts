@@ -1399,6 +1399,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
                   ThreadLanding.settleTriggers({
                     watch: fileSystem.watch(fleet.ledger),
                     every: Duration.seconds(fleet.settleSeconds ?? 60),
+                    retired: handle.retired,
                     settle: settleFleet(kernel),
                   }),
                   forkScope,

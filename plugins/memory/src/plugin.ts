@@ -7,6 +7,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { principalOf } from '@notrecode/kernel/delegation'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { migrate } from '@notrecode/storage'
@@ -581,16 +582,12 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
 
       const handle = yield* KernelHandle
       yield* Effect.forkScoped(
-        Effect.forever(
-          Effect.sleep(Duration.hours(1)).pipe(
-            Effect.andThen(
-              Effect.flatMap(handle.ready, kernel =>
-                Effect.flatMap(Clock.currentTimeMillis, now => reconcileMoving({ kernel, actor: 'memory-reconcile', now })),
-              ),
-            ),
-            Effect.asVoid,
-            Effect.catchCause(cause => Effect.logWarning(`memory: the hourly reconcile failed: ${Cause.pretty(cause)}`)),
-          ),
+        Effect.flatMap(handle.ready, kernel =>
+          Effect.flatMap(Clock.currentTimeMillis, now => reconcileMoving({ kernel, actor: 'memory-reconcile', now })),
+        ).pipe(
+          Effect.asVoid,
+          Effect.catchCause(cause => Effect.logWarning(`memory: the hourly reconcile failed: ${Cause.pretty(cause)}`)),
+          repeatWhileCurrent(handle, Duration.hours(1), { waitFirst: true }),
         ),
       )
 

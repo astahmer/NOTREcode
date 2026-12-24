@@ -1,6 +1,8 @@
 import { ParsedCommand } from '@notrecode/host'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Duration, Effect, Stream } from 'effect'
+import type { KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 
 /**
  * Names whoever starts a `tsc` that grows past a few gigabytes: a whole-repository check on this machine reaches 18 GB
@@ -71,6 +73,7 @@ export const watchHeavyTsc = Effect.fn('host heavy tsc watch')(function* (input:
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly every: Duration.Input
   readonly thresholdKib: number
+  readonly handle: Pick<KernelHandleShape, 'retired'>
 }) {
   const logged = new Set<number>()
   const pass = Effect.gen(function* () {
@@ -90,5 +93,5 @@ export const watchHeavyTsc = Effect.fn('host heavy tsc watch')(function* (input:
       ),
     )
   }).pipe(Effect.ignore, Effect.withSpan('host heavy tsc pass'))
-  return yield* Effect.forever(Effect.andThen(Effect.sleep(input.every), pass))
+  return yield* pass.pipe(repeatWhileCurrent(input.handle, input.every, { waitFirst: true }))
 })

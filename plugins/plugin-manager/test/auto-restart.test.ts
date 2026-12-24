@@ -408,7 +408,9 @@ describe('auto-restart on a land', () => {
     Effect.gen(function* () {
       const ledger = yield* Ref.make<LandingReading>({ total: 4, rows: [{ verdict: 'pushed' }] })
       const lands = yield* Ref.make(0)
-      yield* Effect.forkChild(watchLands({ history: Ref.get(ledger), onLand: Ref.update(lands, n => n + 1), every: '30 seconds' }))
+      yield* Effect.forkChild(
+        watchLands({ history: Ref.get(ledger), onLand: Ref.update(lands, n => n + 1), every: '30 seconds', handle: { retired: Effect.never } }),
+      )
       yield* TestClock.adjust('30 seconds')
       assert.strictEqual(yield* Ref.get(lands), 0)
       yield* Ref.set(ledger, { total: 5, rows: [{ verdict: 'refused' }, { verdict: 'pushed' }] })

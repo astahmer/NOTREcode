@@ -4,11 +4,12 @@ import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { runsDriving, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
 import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
-import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schedule, Schema, Scope, Stream } from 'effect'
+import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
 import {
@@ -908,7 +909,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       Effect.andThen(retryDue),
       Effect.provideService(Kernel, kernel),
       Effect.catchCause(cause => Effect.logWarning(`the message queue could not read its retries: ${Cause.pretty(cause)}`)),
-      Effect.repeat(Schedule.spaced(Duration.millis(retryPoll))),
+      repeatWhileCurrent(handle, Duration.millis(retryPoll)),
     )
     yield* Effect.all([watching, recovering.pipe(Effect.andThen(retrying))], { concurrency: 'unbounded', discard: true })
   })

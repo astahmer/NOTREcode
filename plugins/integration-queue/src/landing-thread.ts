@@ -216,6 +216,8 @@ const verdictOf = (deps: LandingDeps, seq: number) => Effect.map(waitNow(deps, {
 const settleTriggers = <E, R>(input: {
   readonly watch: Stream.Stream<unknown, unknown>
   readonly every: Duration.Input
+  /** Ends the readings once a newer plugin generation reads them itself. */
+  readonly retired: Effect.Effect<void>
   readonly settle: Effect.Effect<void, E, R>
 }) =>
   Stream.merge(
@@ -224,6 +226,9 @@ const settleTriggers = <E, R>(input: {
       Stream.catchCause(() => Stream.empty),
       Stream.debounce(Duration.seconds(1)),
     ),
-  ).pipe(Stream.runForEach(() => input.settle))
+  ).pipe(
+    Stream.haltWhen(input.retired),
+    Stream.runForEach(() => input.settle),
+  )
 
 export const ThreadLanding = { repoIdentity, routesToFleet, bookmarkOf, tipOf, seqOf, handOver, verdictOf, settleTriggers }

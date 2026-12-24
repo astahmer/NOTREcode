@@ -1,6 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { invoke, Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import {
@@ -455,7 +456,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
       yield* Effect.forkScoped(
         Effect.flatMap(handle.ready, kernel =>
           Effect.provideService(
-            Effect.andThen(finishDraining, Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(idleCheckMs)), reapIdle))),
+            Effect.andThen(finishDraining, reapIdle.pipe(repeatWhileCurrent(handle, Duration.millis(idleCheckMs), { waitFirst: true }))),
             Kernel,
             kernel,
           ),
@@ -466,7 +467,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
       )
       yield* Effect.forkScoped(
         Effect.flatMap(handle.ready, kernel =>
-          Effect.provideService(Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(healthCheckMs)), probeHealth)), Kernel, kernel),
+          Effect.provideService(probeHealth.pipe(repeatWhileCurrent(handle, Duration.millis(healthCheckMs), { waitFirst: true })), Kernel, kernel),
         ).pipe(
           withInvocation(prober),
           Effect.catchCause(cause => Effect.logWarning('the compute health probe stopped; machines stay ready without a check', cause)),

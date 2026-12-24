@@ -3460,8 +3460,10 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         yield* Effect.forkScoped(Effect.ignore(seen).pipe(Effect.delay(takerSeenEvery), Effect.forever))
       }
       const housekeeping = [
-        ...(options.retention === undefined ? [] : [Housekeeping.retentionLoop(options.retention)]),
-        ...(options.storageWarning === false ? [] : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention })]),
+        ...(options.retention === undefined ? [] : [Housekeeping.retentionLoop(options.retention, handle)]),
+        ...(options.storageWarning === false
+          ? []
+          : [Housekeeping.storageCheckLoop({ warning: options.storageWarning ?? {}, retention: options.retention, handle })]),
       ]
       for (const loop of housekeeping) yield* Effect.forkScoped(Effect.flatMap(handle.ready, kernel => Effect.provideService(loop, Kernel, kernel)))
 

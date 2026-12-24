@@ -1,5 +1,6 @@
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { type KernelHandleShape } from '@notrecode/kernel/kernel-service'
+import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { notificationsTerminal } from '@notrecode/inbox/contracts'
 import { scanOsc } from '@notrecode/inbox/osc'
 import { ParticipantRef } from '@notrecode/threads/contracts'
@@ -196,4 +197,4 @@ export const makeAttention = Effect.fn('attention make')(function* (options: { r
 
 /** The background pass: sleeps first, so a boot never reads a log. */
 export const pollAttention = (input: { readonly attention: Attention; readonly handle: KernelHandleShape; readonly every: number }) =>
-  Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(input.every)), input.attention.scan(input.handle)))
+  input.attention.scan(input.handle).pipe(repeatWhileCurrent(input.handle, Duration.millis(input.every), { waitFirst: true }))

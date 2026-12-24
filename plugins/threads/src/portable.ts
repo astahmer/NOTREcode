@@ -377,7 +377,7 @@ export const makePortableThreadsPlugin = (
       const housekeeping = options.housekeeping
       if (housekeeping !== undefined) {
         yield* Effect.forkScoped(
-          Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.loop({ ...housekeeping, store }), Kernel, kernel)).pipe(
+          Effect.flatMap(handle.ready, kernel => Effect.provideService(Housekeeping.loop({ ...housekeeping, store, handle }), Kernel, kernel)).pipe(
             Effect.catchCause(cause => Effect.logWarning('threads: the auto-archive fiber stopped; it sweeps again after a restart', cause)),
           ),
         )
