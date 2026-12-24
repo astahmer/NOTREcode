@@ -165,6 +165,18 @@ export const migrations: ReadonlyArray<Migration> = [
         WHERE archived_at IS NULL AND resolved_at IS NULL AND snooze IS NULL AND waiting_on IS NULL`,
     ).pipe(Effect.asVoid),
   },
+  {
+    // The rows `pendingGroups` counts, already in the order of its groups and with every column it asks: nothing is sorted and no row is read.
+    // migration-guard-allow: building it over the 15,041 rows of a busy installation takes about 50 ms (2026-12-24), once
+    id: '010-inbox-pending-groups',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE INDEX inbox_items_pending ON inbox_items (installation, participant_id, thread, kind, notice_kind,
+          (CASE WHEN notice_kind = 'questions.asked' THEN title END), (status = 'unread'), (seen_at IS NULL),
+          status, seen_at, title, archived_at, resolved_at, expires_at, snooze, snoozed_until, created_at)
+        WHERE archived_at IS NULL AND resolved_at IS NULL`,
+    ).pipe(Effect.asVoid),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRef)
@@ -215,6 +227,10 @@ const PendingGroupRow = Schema.Struct({
   count: Schema.Number,
   newest: Schema.Number,
 })
+
+/** The question a repeated ask is folded on. Spelled as in the index `inbox_items_pending`, literals included: SQLite only reads the index's value then. */
+const askedTitle = `(CASE WHEN notice_kind = '${RepeatedAsks.noticeKind}' THEN title END)`
+const pendingGroup = `thread, kind, notice_kind, ${askedTitle}, (status = 'unread'), (seen_at IS NULL)`
 
 const CursorRow = Schema.Struct({ seq: Schema.Number })
 const IdRow = Schema.Struct({ id: Schema.String })
@@ -535,14 +551,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
 
     /**
      * The active rows a badge counts, grouped so no row is read whole: an inbox keeps thousands of finished runs nobody
-     * marked read, and every badge asks (`inbox.counts`). A repeated ask keeps its question, so the caller folds it.
+     * marked read, and every badge asks (`inbox.counts`, `inbox.threadBadges`). A repeated ask keeps its question, so the caller folds it.
      */
     pendingGroups: (filter: ListFilter) =>
-      sql`SELECT thread, kind, notice_kind, ask, unread, unseen, COUNT(*) AS count, MAX(created_at) AS newest FROM (
-          SELECT thread, kind, created_at, CASE WHEN notice IS NULL THEN NULL ELSE notice_kind END AS notice_kind,
-            CASE WHEN notice_kind = ${RepeatedAsks.noticeKind} THEN title END AS ask, status = 'unread' AS unread, seen_at IS NULL AS unseen
-          FROM inbox_items WHERE ${where({ ...filter, status: 'all', pending: true, cursor: undefined, limit: undefined })}
-        ) GROUP BY thread, kind, notice_kind, ask, unread, unseen`.pipe(
+      sql`SELECT thread, kind, notice_kind, ${sql.literal(askedTitle)} AS ask, (status = 'unread') AS unread, (seen_at IS NULL) AS unseen,
+          COUNT(*) AS count, MAX(created_at) AS newest
+        FROM inbox_items INDEXED BY inbox_items_pending
+        WHERE ${where({ ...filter, status: 'all', pending: true, cursor: undefined, limit: undefined })}
+        GROUP BY ${sql.literal(pendingGroup)}`.pipe(
         Effect.flatMap(decodePendingGroups),
         Effect.mapError(storageFailure),
         Effect.map(rows =>
