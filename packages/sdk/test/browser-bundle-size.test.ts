@@ -141,6 +141,11 @@ describe('@notrecode/sdk/client browser bundle', () => {
           [],
           'a contract imports the runs machine: import its Schemas from run-schemas.ts',
         )
+        assert.deepStrictEqual(
+          modules.filter(id => id.endsWith('/agent-loop/src/history.ts')),
+          [],
+          'a contract imports the code that builds the model messages: move the Schema it needs to a module of its own',
+        )
         const gzip = yield* gzipBytes(chunk.code)
         assert.isAtMost(
           gzip,

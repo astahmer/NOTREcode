@@ -1,5 +1,6 @@
 import { ContentHash } from '@notrecode/kernel/hash'
-import type { CacheBreakSection, StepPrefix } from './history.ts'
+import type { CacheBreakSection } from './cache-break-section.ts'
+import type { StepPrefix } from './history.ts'
 import { PromptPrefix } from './prompt-prefix.ts'
 
 /** The part of a model request a provider cache keys on, in the order the provider reads it. */

@@ -1,8 +1,8 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ModelId, ModelMessage, ToolSpec } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
+import { CacheBreakSection } from './cache-break-section.ts'
 import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, ThreadErrors } from './contracts.ts'
-import { CacheBreakSection } from './history.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
