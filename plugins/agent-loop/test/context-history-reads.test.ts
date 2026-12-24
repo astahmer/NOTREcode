@@ -153,3 +153,32 @@ live('agent.tools still names the tools a search loaded before a CLI took the th
     )
   }),
 )
+
+live('the short form of agent.context misses a tool loaded before a CLI took over, so its prefix proves nothing', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* session(
+      {
+        home: dirs.home,
+        workspace: dirs.workspace,
+        agentLoop: { defaultModel: 'scripted/default', deferred: 'always' },
+        turns: [{ toolCalls: [{ name: 'tools_search', params: { query: 'list threads', limit: 3 } }] }, { text: ['done'] }],
+      },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'taken over' })
+        const prefix = (summary: boolean) => Effect.map(kernel.invoke(agentContext, { threadId: thread.id, summary }), report => report.prefix)
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'find a tool' }] })
+        yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+        const own = yield* prefix(false)
+        assert.deepStrictEqual(yield* prefix(true), own, 'our own agent answered last: both forms read the whole thread')
+        yield* mirrored(thread.id, 30)
+
+        assert.deepStrictEqual(yield* prefix(false), own, 'the full form still counts the loaded tool')
+        // The swarm compares these hashes between tasks (`readPrefix`). Once this line fails, the short form knows the
+        // loaded tools: `readPrefix` may then ask for it, and plan row dbmtr5q8 is done.
+        assert.notStrictEqual((yield* prefix(true)).hash, own.hash, 'the short form reads the newest 20 messages only')
+      }),
+    )
+  }),
+)
