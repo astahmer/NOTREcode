@@ -1932,7 +1932,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                     if (view.threadId === '' || !ThreadAccess.may(view.rights, 'queue')) return null
                                     const sends = Record.filter(view.steers, steer => steer.row === true)
                                     const going = Record.some(sends, steer => steer.taking !== undefined)
-                                    const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}`
+                                    // The turn's state too: one that starts to wait for a refill, or goes on after it, changes why the queue waits.
+                                    const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}:${model.runControl.state}`
                                     return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
                                       pageThreadViews.of().queue(h, {
                                         key: `queue:${inputs.panel}:${view.threadId}`,
