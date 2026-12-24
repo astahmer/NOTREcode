@@ -1,6 +1,7 @@
 import type { ModelMessage, ToolSpec, UserAttachment } from '@notrecode/models/contracts'
 import { type Message, type MessagePart, ModelRef, Quotes } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
+import { CacheBreakSection } from './cache-break-section.ts'
 import { contextInjectionRecipient, deltaOf } from './context-injection-delta.ts'
 import { escapeHarnessTags } from './harness-tags.ts'
 import { toolNameOf } from './tool-name.ts'
@@ -13,10 +14,6 @@ export const partKinds = {
   /** A compaction marker: see `CompactionMarker`. */
   compaction: 'agent.compaction',
 } as const
-
-/** Which part of a request moved first, in the order a provider cache reads it. */
-export const CacheBreakSection = Schema.Literals(['tools', 'system', 'compaction', 'history'])
-export type CacheBreakSection = typeof CacheBreakSection.Type
 
 /**
  * The bytes a step sent, hashed per section with `PromptPrefix.hash`: the next step compares its own request against
