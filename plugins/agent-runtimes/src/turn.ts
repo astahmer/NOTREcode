@@ -379,7 +379,7 @@ const admissionText = (failure: ExternalAccountUnavailable | InvokeError) => {
 }
 
 /** A CLI's end, with what its warm session still has to answer when it ended by itself mid-turn. */
-type RanProcess = ExternalProcessResult & { readonly cut?: CutTurn | undefined }
+type RanProcess = ExternalProcessResult & { readonly cut?: CutTurn | undefined; readonly notCarried?: true | undefined }
 
 /** What one account attempt did: an outcome, or the refusal that proves the worker never started it. */
 type AttemptOutcome = { readonly _tag: 'Ran'; readonly result: RanProcess } | { readonly _tag: 'Absent'; readonly refusal: RemoteTurnNotDispatched }
@@ -1828,6 +1828,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       readonly cut: { readonly keeper: CutTurn['keeper']; readonly lines: ReturnType<typeof ExternalThreadHistory.linesOf> } | null
       /** Another account's CLI had this turn first: the session carried from it may hold the message already. */
       readonly again: boolean
+      readonly beforeStart: KeeperOptions['beforeStart']
     }): KeeperOptions | undefined => {
       if (deps.keeperHome === null || !keptLocally(options.local)) return undefined
       const cleanup = [
@@ -1876,6 +1877,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         authorize: authorizeLaunch,
         takenOver: scope.takenOver,
         steers: deps.protocol.steerServer === undefined ? undefined : { threadId: input.threadId, onUnread },
+        beforeStart: options.beforeStart,
         session,
       }
     }
@@ -2115,6 +2117,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       let notDispatched: RemoteTurnNotDispatched | null = null
       /** The CLI said the session it was asked to resume does not exist: the next attempt starts fresh, with the brief. */
       let sessionLost = false
+      /** The accounts this turn's session could not be carried to: an attempt on one of them starts fresh, with the brief. */
+      const uncarried = new Set<string | null>()
       /** The session `sessionSpent` counts: the one the attempt before this one resumed, null before the first. */
       let countedSession: string | null = null
       let refused: ExternalProcessResult | undefined
@@ -2185,15 +2189,18 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (cut !== null && (!warmHere || resumes === null)) return cut
         /** The pictures this attempt hands over: the resumed messages' own, a steer's too. */
         const handed = resumes === null ? pictures : deps.protocol.images === true ? resumes.lines.flatMap(line => line.pictures) : []
-        // A CLI session lives in the profile that created it: another account resumes it only once it is carried there.
-        // A copy Codex cannot make here is not resumed as it is: that would write into the other thread's conversation.
+        // A CLI session lives in the profile that created it: another account resumes it only once it is carried there. A
+        // kept turn carries it when it starts a CLI (`beforeStart`): one that joins the thread's open session needs no copy.
+        // A copy Codex cannot make here is neither resumed nor carried: that would write into the other thread's conversation.
         const copies = input.forkAt === undefined || deps.protocol.id !== codexProtocolId || runsOnAppServer({ local })
-        const resumable =
-          cut?.cut !== undefined
-            ? cut.cut.sessionId
-            : !sessionLost && copies && (leased.account === (input.sessionAccount ?? null) || (local && (yield* carrySession(leased.account))))
-              ? input.sessionId
-              : null
+        const elsewhere = cut?.cut === undefined && input.sessionId !== null && leased.account !== (input.sessionAccount ?? null)
+        const carriesLate = elsewhere && carryLoaded && deps.keeperHome !== null && keptLocally(local)
+        const reachable =
+          !sessionLost && copies && !uncarried.has(leased.account) && (!elsewhere || carriesLate || (local && (yield* carrySession(leased.account))))
+        const resumable = cut?.cut !== undefined ? cut.cut.sessionId : reachable ? input.sessionId : null
+        // A live session may have taken this turn onto its own account and closed before it read it: the CLI that starts
+        // instead runs on the leased one.
+        const beforeStart = carriesLate && resumable !== null ? Effect.andThen(runOn(leased.account), carrySession(leased.account)) : undefined
         /** The session is another thread's: continue in a copy, on every attempt that still names it. */
         const forkAt = resumable === input.sessionId ? input.forkAt : undefined
         // A fresh session on a thread the agent already worked in is told what it continues.
@@ -2303,6 +2310,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 withContinuation,
                 cut: resumes,
                 again: failed.length > 0,
+                beforeStart,
               }),
             }
             if (!local && deps.protocol.promptOnSession === true)
@@ -2482,6 +2490,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           continue
         }
         const result = ran.result
+        // Nothing started: the same account runs the turn in a fresh session told what it continues.
+        if (result.notCarried === true) {
+          uncarried.add(leased.account)
+          continue
+        }
         // The account the turn really ran on: the leased one, or the one of the live session it joined.
         const ranAccount = yield* Ref.get(currentAccount)
         const reported = yield* Ref.get(failure)
