@@ -1,5 +1,5 @@
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
-import { Effect, Option, Stream } from 'effect'
+import { Effect, Fiber, Option, Stream } from 'effect'
 import { expect } from './expect.ts'
 import { type AdapterCase, type AdapterImplementation, runAdapterSuite } from './run.ts'
 
@@ -58,6 +58,19 @@ const configStoreCases = (options: { readonly project: string }): ReadonlyArray<
 
         return Option.map(first, target => target.scope).pipe(Option.getOrNull)
       }),
+  },
+  {
+    name: 'a write made the moment the store is armed is announced to the reader started before it',
+    run: store =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const first = yield* Effect.forkScoped(Stream.runHead(store.changes))
+          yield* store.armed
+          yield* store.write(installation, { changed: true })
+
+          return Option.map(yield* Fiber.join(first), target => target.scope).pipe(Option.getOrNull)
+        }),
+      ),
   },
   {
     name: 'edits made at once through exclusive are all kept',

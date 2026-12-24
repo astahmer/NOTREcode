@@ -75,9 +75,10 @@ export interface ConfigStoreShape {
    */
   readonly changes: Stream.Stream<ConfigTarget>
   /**
-   * Completes once this store's own watchers can buffer outside edits; `Effect.void` for a store that only reports the
-   * writes made through it. The runtime reads `changes` and then waits for this, so a configuration saved right after
-   * boot cannot land in a window where nothing watches: a missed edit applies at the next restart.
+   * Completes once a reader of `changes` is subscribed to this store's writes and the store's own watchers can buffer
+   * outside edits. The runtime reads `changes` and then waits for this, so a configuration saved right after boot cannot
+   * land in a window where nothing listens: a missed edit applies at the next restart. Without a reader it never
+   * completes.
    */
   readonly armed: Effect.Effect<void>
   /**

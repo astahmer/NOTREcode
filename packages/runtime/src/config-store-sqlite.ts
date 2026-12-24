@@ -1,8 +1,8 @@
 import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { migrate } from '@notrecode/storage'
-import { Effect, Layer, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Effect, Layer, Option, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ConfigStores } from './config-store.ts'
+import { ConfigStores, makeWriteAnnouncements } from './config-store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
@@ -25,8 +25,7 @@ const migrations = [
 const makeSqliteConfigStore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
   yield* migrate({ plugin: 'config-store', migrations })
-  // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
-  const written = yield* PubSub.unbounded<ConfigTarget>()
+  const written = yield* makeWriteAnnouncements
   const editing = yield* Semaphore.make(1)
 
   const location = (target: ConfigTarget) => `sqlite:config_documents/${ConfigStores.keyOf(target)}`
@@ -65,11 +64,11 @@ const makeSqliteConfigStore = Effect.gen(function* () {
         const text = JSON.stringify(document)
         yield* sql`INSERT INTO config_documents (target, document, updated_at) VALUES (${key}, ${text}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (target) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`
-        yield* PubSub.publish(written, target)
+        yield* written.announce(target)
       }).pipe(Effect.mapError(failure(target, 'write'))),
-    changes: Stream.fromPubSub(written),
-    // Another process's row is seen at the next apply, so there is no watcher to wait for.
-    armed: Effect.void,
+    changes: written.changes,
+    // Another process's row is seen at the next apply, so there is no watcher to wait for: only the reader of `changes`.
+    armed: written.subscribed,
     unwatched: Effect.succeed([]),
     listProfiles: where =>
       Effect.gen(function* () {
@@ -83,7 +82,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
     remove: target =>
       Effect.gen(function* () {
         yield* sql`DELETE FROM config_documents WHERE target = ${ConfigStores.keyOf(target)}`
-        yield* PubSub.publish(written, target)
+        yield* written.announce(target)
       }).pipe(Effect.mapError(failure(target, 'write'))),
     exclusive: editing.withPermits(1),
   }
