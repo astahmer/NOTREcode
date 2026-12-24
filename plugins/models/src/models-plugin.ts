@@ -94,6 +94,9 @@ const timingOf = (timing: CallTiming, now: number) => ({
   ...(timing.purpose === undefined ? EMPTY_ATTRIBUTION : { purpose: timing.purpose }),
   durationMs: Math.max(0, now - timing.started),
   ...(timing.firstPartAt === undefined ? EMPTY_ATTRIBUTION : { ttftMs: Math.max(0, timing.firstPartAt - timing.started) }),
+  // One request runs no tool, so all of it is the model's time, the wait for its first word included: what Claude Code's
+  // and Codex's rows measure too, so one speed means one thing on every runtime.
+  outputMs: Math.max(0, now - timing.started),
 })
 
 const recordFinish = (part: Finish, timing: CallTiming, now: number) =>

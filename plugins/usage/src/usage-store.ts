@@ -12,15 +12,16 @@ export interface UsageCall {
   readonly at: number
 }
 
+/** Output tokens whose time is known and the time the model worked for them, tools left out; both 0 when none is. */
+export interface UsageSpeedSums {
+  readonly outputMs: number
+  readonly outputTokens: number
+}
+
 /** One thread's timed calls, summed: what `usage.threadTiming` divides. Untimed calls add to no field. */
-export interface UsageTimingSums {
-  readonly timedCalls: number
-  readonly durationMs: number
+export interface UsageTimingSums extends UsageSpeedSums {
   readonly ttftCalls: number
   readonly ttftMs: number
-  /** Wall time after the first token (the whole call when no first token was reported) of the timed calls with output. */
-  readonly decodeMs: number
-  readonly decodeTokens: number
 }
 
 export interface UsageStoreShape {
@@ -30,6 +31,8 @@ export interface UsageStoreShape {
   /** One thread's calls, oldest first, the newest `limit` of them. */
   readonly calls: (query: { readonly thread: string; readonly limit: number }) => Effect.Effect<ReadonlyArray<UsageCall>, UsageStoreError>
   readonly timing: (query: { readonly thread: string }) => Effect.Effect<UsageTimingSums, UsageStoreError>
+  /** The measured output of the thread's latest agent run, and its time. */
+  readonly lastTurn: (query: { readonly thread: string }) => Effect.Effect<UsageSpeedSums, UsageStoreError>
   /** The request log: one page newest first, and the per-outcome counts the filters match. */
   readonly requests: (query: UsageRequestsQuery) => Effect.Effect<UsageRequests, UsageStoreError>
   /** `usage.dashboard`'s rows: the calls of both windows added up per slot, and each bar's latencies. */
@@ -182,19 +185,22 @@ const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageRepor
   return { groups: [...groups.values()].toSorted((left, right) => compareKeys(left.key, right.key)) }
 }
 
-const timingOf = (entries: ReadonlyArray<UsageEntry>): UsageTimingSums => {
-  const sums = { timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }
+const speedOf = (entries: ReadonlyArray<UsageEntry>): UsageSpeedSums => {
+  const sums = { outputMs: 0, outputTokens: 0 }
   for (const entry of entries) {
-    if (entry.ttftMs !== null) {
-      sums.ttftCalls += 1
-      sums.ttftMs += entry.ttftMs
-    }
-    if (entry.durationMs === null) continue
-    sums.timedCalls += 1
-    sums.durationMs += entry.durationMs
-    if (entry.outputTokens === 0) continue
-    sums.decodeMs += Math.max(0, entry.durationMs - (entry.ttftMs ?? 0))
-    sums.decodeTokens += entry.outputTokens
+    if (entry.outputMs === undefined || entry.outputTokens === 0) continue
+    sums.outputMs += entry.outputMs
+    sums.outputTokens += entry.outputTokens
+  }
+  return sums
+}
+
+const timingOf = (entries: ReadonlyArray<UsageEntry>): UsageTimingSums => {
+  const sums = { ttftCalls: 0, ttftMs: 0, ...speedOf(entries) }
+  for (const entry of entries) {
+    if (entry.ttftMs === null) continue
+    sums.ttftCalls += 1
+    sums.ttftMs += entry.ttftMs
   }
   return sums
 }
@@ -227,6 +233,12 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
     report: query => Effect.sync(() => aggregate(entries, query)),
     requests: query => Effect.sync(() => requestsOf(entries, query)),
     timing: query => Effect.sync(() => timingOf(entries.filter(entry => entry.thread === query.thread))),
+    lastTurn: query =>
+      Effect.sync(() => {
+        const agent = entries.filter(entry => entry.thread === query.thread && entry.purpose === 'agent').toSorted((left, right) => left.at - right.at)
+        const run = agent.at(-1)?.run
+        return speedOf(run === undefined ? [] : agent.filter(entry => entry.run === run))
+      }),
     dashboard: read => Effect.sync(() => UsageDashboards.rowsOf(read, entries)),
     calls: query =>
       Effect.sync(() =>
