@@ -20,7 +20,7 @@ import type { Listing } from './listing.ts'
 const knownFolders = new WeakMap<Tree, ReadonlySet<string>>()
 
 /** Every folder with a tracked file under it, the root included: a probe of one of them answers "present". */
-const foldersOf = (tree: Tree) => {
+export const foldersOf = (tree: Tree) => {
   const known = knownFolders.get(tree)
   if (known !== undefined) return known
   const folders = new Set<string>(['.'])

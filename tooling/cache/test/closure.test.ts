@@ -393,7 +393,28 @@ describe('a walked folder', () => {
       const listed = yield* of(inside)
       assert.strictEqual(yield* of([...beside, ...inside].reverse()), listed, 'a file beside the folder is not listed')
       for (const file of inside) assert.notStrictEqual(yield* of([...beside, ...inside.filter(other => other !== file)]), listed, `${file} is listed`)
-    }),
+    }).pipe(Effect.provide(Digest.layerWebCrypto)),
+  )
+
+  it.effect('is hashed once, however many keys name it', () =>
+    Effect.gen(function* () {
+      const real = yield* Digest.Digest
+      let hashed = 0
+      const counting = Digest.Digest.of({
+        ...real,
+        digest: (algorithm, bytes) => {
+          hashed += 1
+          return real.digest(algorithm, bytes)
+        },
+      })
+      const listing = listingOf(new Map([['data/a.txt', 'hash']]))
+      const ask = (depth: 'names' | 'below') => listing('data', depth).pipe(Effect.provideService(Digest.Digest, counting))
+      const [first, second] = [yield* ask('below'), yield* ask('below')]
+      assert.strictEqual(second, first)
+      assert.strictEqual(hashed, 1)
+      assert.notStrictEqual(yield* ask('names'), first, 'the names alone are another answer')
+      assert.strictEqual(hashed, 2)
+    }).pipe(Effect.provide(Digest.layerWebCrypto)),
   )
 })
 

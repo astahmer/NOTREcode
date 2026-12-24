@@ -97,6 +97,27 @@ describe('the Vitest that wrote it', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('gives the rows of the files that were asked for, and the inputs of all', () =>
+    Effect.gen(function* () {
+      const texts = [
+        Schema.encodeSync(Schema.fromJsonString(VitestRecord))({
+          version: 2,
+          projects: {
+            unit: {
+              config: { at: 1, deps: [2] },
+              modules: ['a.ts', 'b.ts', 'config.ts'],
+              files: { 'a.test.ts': { at: 1, deps: [0] }, 'b.test.ts': { at: 1, deps: [1] } },
+            },
+          },
+        }),
+      ]
+      const folded = yield* TestSelectCore.foldRecords({ cwd: '/checkout', texts, only: new Set(['b.test.ts']) })
+      const { files, inputs } = Option.getOrThrow(folded)
+      expect([...files]).toStrictEqual([['b.test.ts', new Set(['/checkout/b.ts'])]])
+      expect([...inputs]).toStrictEqual(['/checkout/config.ts'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('brings this file first when its version moves', () =>
     Effect.gen(function* () {
       const self = 'plugins/project-checks/test/test-select-recording.test.ts'

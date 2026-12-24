@@ -28,11 +28,10 @@ const versions = Effect.fn('cache quarantine versions')(function* (cwd: string) 
 /**
  * The part of one file's key that says it was released, `undefined` for any other file. Where the history cannot be read
  * (a shallow clone, a gate helper's checkout without a commit, a version that does not decode) nobody knows what was released: the list itself is in every key.
+ * The tree comes last, so the history is read beside it: both are git calls, and a gate makes them twice per batch.
  */
-export const releasedIn = Effect.fn('cache released files')(function* (input: { readonly cwd: string; readonly tree: Tree }) {
-  const { cwd, tree } = input
-  const id = tree.get(quarantineList)
-  const unknown = () => `quarantine ${id ?? 'missing'}`
+export const releasedIn = Effect.fn('cache released files')(function* (cwd: string) {
+  const unknown = (tree: Tree) => () => `quarantine ${tree.get(quarantineList) ?? 'missing'}`
   if ((yield* git({ cwd, args: ['rev-parse', '--is-shallow-repository'] })).trim() !== 'false') return unknown
   const history = yield* Effect.option(versions(cwd))
   if (Option.isNone(history)) return unknown
@@ -51,7 +50,7 @@ export const releasedIn = Effect.fn('cache released files')(function* (input: { 
   const released = new Map<string, string>()
   for (const { sha, files } of known.value) for (const file of files) if (!now.has(file) && !released.has(file)) released.set(file, sha)
 
-  return (file: string) => {
+  return (_tree: Tree) => (file: string) => {
     const sha = released.get(file)
     return sha === undefined ? undefined : `released after ${sha}`
   }

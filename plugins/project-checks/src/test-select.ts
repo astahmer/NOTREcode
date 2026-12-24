@@ -871,7 +871,7 @@ const completeRecord = (record: ProjectRecord): boolean => {
  * it cannot complete would otherwise read as recorded units that nothing selects, and a unit without a valid row runs
  * through the unrecorded-universe path instead, which is the answer a record that cannot be trusted deserves.
  */
-const recordedFiles = Effect.fn('recorded files')(function* (cwd: string) {
+const recordedFiles = Effect.fn('recorded files')(function* (cwd: string, only?: ReadonlySet<string>) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const directory = path.join(yield* recordDirectory(cwd), 'vitest')
@@ -879,11 +879,18 @@ const recordedFiles = Effect.fn('recorded files')(function* (cwd: string) {
   if (Option.isNone(entries)) return Option.none<RecordedFiles>()
   // One record file per run this cache directory has seen: read them all, then fold the ones that decode.
   const texts = yield* Effect.forEach(entries.value, entry => Effect.option(fs.readFileString(path.join(directory, entry, recordFile))))
-  return yield* foldRecords({ cwd, texts: texts.flatMap(Option.toArray) })
+  return yield* foldRecords({ cwd, texts: texts.flatMap(Option.toArray), only })
 })
 
-/** The `unit` rows of record files' texts, folded; a text that does not decode or holds no complete record is skipped. */
-const foldRecords = Effect.fn('test-select fold records')(function* (input: { readonly cwd: string; readonly texts: ReadonlyArray<string> }) {
+/**
+ * The `unit` rows of record files' texts, folded; a text that does not decode or holds no complete record is skipped.
+ * `only` names the test files whose rows are wanted: a batch of ten asks for ten of the 3700.
+ */
+const foldRecords = Effect.fn('test-select fold records')(function* (input: {
+  readonly cwd: string
+  readonly texts: ReadonlyArray<string>
+  readonly only?: ReadonlySet<string> | undefined
+}) {
   const cwd = input.cwd
   const records = yield* Effect.forEach(input.texts, text =>
     Effect.map(Effect.option(Schema.decodeUnknownEffect(Schema.fromJsonString(Records))(text)), decoded =>
@@ -902,6 +909,7 @@ const foldRecords = Effect.fn('test-select fold records')(function* (input: { re
       if (module !== undefined) inputs.add(module)
     }
     for (const [file, entryRecord] of Object.entries(facts.value.files ?? {})) {
+      if (input.only?.has(file) === false) continue
       const loaded = recorded.get(file) ?? new Set<string>()
       for (const index of entryRecord.deps) {
         const module = modules[index]
@@ -927,11 +935,11 @@ export interface CheckoutClosure {
 
 /**
  * The unit record of this checkout, or `none` when no complete record exists (a fresh checkout, a run that never
- * recorded, a record whose indices do not name its own modules).
+ * recorded, a record whose indices do not name its own modules). With `only` it holds the rows of those test files alone.
  */
-export const recordOf = Effect.fn('test-select record')(function* (cwd: string) {
+export const recordOf = Effect.fn('test-select record')(function* (cwd: string, only?: ReadonlySet<string>) {
   const path = yield* Path.Path
-  const recorded = yield* recordedFiles(cwd)
+  const recorded = yield* recordedFiles(cwd, only)
 
   if (Option.isNone(recorded)) return Option.none<CheckoutClosure>()
   // The files share most of their modules: each path is made relative once, not once per test file that imports it.

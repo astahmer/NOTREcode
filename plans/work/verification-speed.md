@@ -129,7 +129,7 @@ migration. Turning browser tests into scenes makes the check after the push chea
 | A pre-check: a host verifies each pushed sha before its gate starts | `REJECTED`, 2026-12-23 | It needs 321 s (p50) beyond the pusher's own check, and on 12-23 a landed sha was first pushed 31 s (p50) before its gate, so 6–8 % would finish in time (124 landed gates of 12-22 and 12-23). An exact tree with its passes ready would save 57 s; the average landing saves 3–12 s, before the 4–16 s a gate loses if the pre-check keeps running beside it (all _calculated_). The slowdown behind that cost is _measured_ on two pairs only: 44.0 → 57.7 s for 81 files. Worth another look if shas are pushed five minutes before their gate as a rule |
 | System tests keyed by what their child processes read, through a recorder loaded into Node children | `REJECTED`, 2026-12-23 | All 9 system files tried start `git`, which such a recorder cannot see (_measured_; the bar was 30 % of the files). Even with a complete record, 8 of the 9 would keep their pass over one move of main only 23–29 % of the time (146 moves, _calculated_) |
 | Push first: the gate runs the near tests, the far ones run on main and a red reverts itself | `REJECTED`, 2026-12-23 | 4 of 32 red gates (12.5 %) had only far reds, against a bar of 5 % (_measured_ from the logs), so main would turn red too often. The near tests are also 74 % of the test seconds (4 gates), which leaves about 41 s to save at most (_calculated_) |
-| A more even finish of the gate's hosts (part of the floor on the helpers, a smaller last batch for the gate host, or helpers taking its waiting files), and one folder lookup per tree in the cache runner | `REJECTED`, 2026-12-23 | If every host ended at the same moment, 8 replays would end 6–15 s earlier at the very most. A smaller last batch or helpers taking files saves 4.4 s on average there and 0.5 s over ten real gates, 2.3 s at most (all _calculated_ from logs). After the floor's last test, `run-unit.ts` compares each listed folder with every tracked name: 1.82 → 0.003 s for the 68 stored files of one floor, with the same answers (_measured_ on m1, 5 repeats, load 12; the bar was 3 s). Measure the lookup again once sharded files go through the cache runner too |
+| A more even finish of the gate's hosts (part of the floor on the helpers, a smaller last batch for the gate host, or helpers taking its waiting files), and one folder lookup per tree in the cache runner | `REJECTED`, 2026-12-23 | If every host ended at the same moment, 8 replays would end 6–15 s earlier at the very most. A smaller last batch or helpers taking files saves 4.4 s on average there and 0.5 s over ten real gates, 2.3 s at most (all _calculated_ from logs). After the floor's last test, `run-unit.ts` compares each listed folder with every tracked name: 1.82 → 0.003 s for the 68 stored files of one floor, with the same answers (_measured_ on m1, 5 repeats, load 12; the bar was 3 s). Sharded files go through the cache runner since 12-23, so the lookup was measured again and is built: next table |
 | Typecheck keyed by a package's emitted types instead of its sources | `REJECTED`, 2026-12-23 | At most 37.1 % of the package changes in 214 commits leave the types unchanged, and 6.7 % for certain (_measured_; the bar was 40 %). It saves 0 s at p50 while the tests are the longest step |
 | Verdicts that survive an edit of types or comments only | `REJECTED`, 2026-12-23 | 20 of 428 sampled source edits (4.7 %) leave the code that runs unchanged (_measured_) |
 | Passes shared between queued landings whose inputs do not meet | `REJECTED`, 2026-12-23 | One landing behind, 49 % of the files but 17 % of the test seconds keep their pass; four landings behind, 23 % and 2 % (the second pair _measured_ on 341 files on m1, the first _calculated_ with a model that agreed on all 341). Files keyed on the whole tree hold 76 % of a gate's test seconds (p50, 55 gates), and any change of main voids them |
@@ -258,6 +258,16 @@ was busier read 292 / 399, 415 / 299 and 645 / 526 ms, so the gain shrinks under
 | A faster snapshot | `OPEN` | 1.1 s p50, 5.7 s p90; `git add -A` over the whole tree is the likely part, _estimate_ |
 | Emilie's M2 as a worker in its allowed hours | `OPEN` | waits for the roster's allowed hours; the client then leaves it out as it does a paused host |
 
+### What the cache runner adds to each batch (2026-12-24)
+
+Every batch of a gate is a new cache run, and since `58365ef7` each one reads the checkout twice and stores its passes. The gap between two batches on m1
+went from about 0.8 to 4.8 s in the one gate compared. _Measured_ on m1 with a real gate batch of 24 files, Vitest's own result replayed, old and new in turn.
+
+| Change | Status | Result |
+| --- | --- | --- |
+| Folder digests are kept instead of computed again for each key; a listed folder is looked up instead of compared with every tracked name; only the batch's own files are read from the 3,721-file record; the git reads run side by side; a tree that did not move keeps its listings | `DECIDED`, 2026-12-24 | runner's own work after start 3.35 → 1.42 s per batch (5 rounds, load 14–26), 4.29 → 1.87 s (6 rounds, load about 22); all 24 passes stored by both. The cache plan of 200 files 0.72 → 0.62 s (3 rounds). In 26 gates of that day m1 made one cached run in 22 and 4 to 7 in the other 4: about 2 s for most gates, 8 to 14 s for a split one (_calculated_; no whole gate was compared) |
+| Skip the second read of the checkout | `REJECTED`, 2026-12-24 | It proves that a pass belongs to the bytes it was earned on |
+
 ## 7. Where to attack it
 
 | Attack | Our answer today | What would prove us wrong |
@@ -296,6 +306,9 @@ stale; a lockfile change. Each must turn red or force a run.
 - [ ] A shard marker whose pid was reused by another process of the same user reads as a running gate and holds jobs back: compare the start time as well (`host.sh`, `job-runner.sh`) ^h7mrk5pd
 - [ ] Install `job-runner.sh` and `disk.sh` from landed main on cachyos, then m1, with no gate or shard running; keep a `.bak` ^h7jrn6sd
 - [ ] `fleet.run`: a warm short command within 100 ms of local plus one round trip (ask m8tzce7y). The kept folder brings it from 40 s to 0.9 s on a loaded cachyos without a network; left: before and after over the real network on cachyos and m1, and the listing of the workspace here, which is most of what remains ^h7frn8qd
+- [ ] Fewer Vitest starts in a gate split over two hosts: 4 of 26 gates on m1 on 12-24, 06:25 to 10:47, made 4 to 7 starts with pauses of 3 to 9 s each (_measured_). The other 22 made one, so the gain is small. Compare `SHARD_ROUNDS` 2 and 1 on one commit first ^r4nd5kq2
+- [ ] cachyos as a helper pauses 23 to 25 s between two batches where m1 pauses 3 to 9 s (gates 20261224-103138 and -104717): find what fills it ^c7gap3wx
+- [ ] The cache runner needs 0.6–1.1 s to start in each batch on m1: try a compile cache for its modules ^s8tup6mv
 
 [bz]: https://bazel.build/remote/caching
 [bzw]: https://bazel.build/remote/persistent

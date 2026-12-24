@@ -1,10 +1,10 @@
 import { Effect } from 'effect'
-import { Digest } from 'effect/crypto'
+import type { Digest } from 'effect/crypto'
 import { digest, type Tree } from './inputs.ts'
 
 /** How much of a folder a test saw: the names in it, or every path below it. */
 type Depth = 'names' | 'below'
-export type Listing = (folder: string, depth: Depth) => Effect.Effect<string>
+export type Listing = (folder: string, depth: Depth) => Effect.Effect<string, never, Digest.Digest>
 
 /**
  * The folders a trace listed, by how deep each call went. A folder a test listed by name only depends on those names: a
@@ -31,10 +31,11 @@ const ownNames = (tree: Tree, prefix: string, below: ReadonlyArray<string>) => [
 
 /**
  * One folder's listing as a digest of the tracked names in it, or of every path below it. Memoized per run: the same
- * folder is listed by hundreds of test files, and the tree does not move while a key is computed.
+ * folder is listed by hundreds of test files, and the tree does not move while a key is computed. The digest itself is
+ * kept, not the effect that computes it: one tree guard lists 1938 folders, and each of its keys hashed all of them again.
  */
 export const listingOf = (tree: Tree): Listing => {
-  const seen = new Map<string, Effect.Effect<string>>()
+  const seen = new Map<string, string>()
   // Sorted once, so a folder's names are one run of it: a scan of the whole tree per listed folder took 3.4 s of a plan.
   let sorted: ReadonlyArray<string> | undefined
   const startOf = (paths: ReadonlyArray<string>, prefix: string) => {
@@ -49,19 +50,23 @@ export const listingOf = (tree: Tree): Listing => {
     return low
   }
 
-  return (folder, depth) => {
-    const id = `${depth} ${folder}`
-    const known = seen.get(id)
-    if (known !== undefined) return known
+  const linesOf = (folder: string, depth: Depth) => {
     // The trace names the checkout root `.`, and every tracked path is under it.
     const prefix = folder === '.' ? '' : `${folder}/`
     sorted ??= [...tree.keys()].sort()
     const below: Array<string> = []
     for (let at = startOf(sorted, prefix); sorted[at]?.startsWith(prefix) === true; at++) below.push((sorted[at] ?? '').slice(prefix.length))
-    // Provided here so a listing is a plain `Effect<string>`: every caller already runs inside its own layers.
-    const lines = depth === 'below' ? [`listing ${folder}`, ...below] : [`names ${folder}`, ...ownNames(tree, prefix, below)]
-    const value = digest(lines).pipe(Effect.provide(Digest.layerWebCrypto))
-    seen.set(id, value)
-    return value
+
+    return depth === 'below' ? [`listing ${folder}`, ...below] : [`names ${folder}`, ...ownNames(tree, prefix, below)]
   }
+
+  return Effect.fn('cache folder listing')(function* (folder: string, depth: Depth) {
+    const id = `${depth} ${folder}`
+    const known = seen.get(id)
+    if (known !== undefined) return known
+    const value = yield* digest(linesOf(folder, depth))
+    seen.set(id, value)
+
+    return value
+  })
 }

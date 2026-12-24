@@ -6,8 +6,8 @@ import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { Gates } from '../land/gates.ts'
 import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
-import { linksOf, manifestsIn, resolutionParts } from './closure.ts'
-import { listedBy, listingOf } from './listing.ts'
+import { foldersOf, linksOf, manifestsIn, resolutionParts } from './closure.ts'
+import { listedBy, type Listing, listingOf } from './listing.ts'
 import { installedIn, isInstalledPath } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
@@ -169,6 +169,8 @@ const summaryLine = (counts: { readonly failed: number; readonly passed: number;
     ...(counts.left > 0 ? [`${counts.left} left out`] : []),
   ].join(' | ')} (${counts.failed + counts.passed + counts.cached + counts.left})`
 
+const sameTree = (one: Tree, other: Tree) => one.size === other.size && [...one].every(([file, id]) => other.get(file) === id)
+
 export const runVitest = Effect.fn('cache vitest run')(function* (input: {
   readonly context: CacheContext
   readonly filters: ReadonlyArray<string>
@@ -185,14 +187,12 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const { cwd, frozenInstall } = input.context
       // Only a run that installed for itself speaks for others (`ownScope`).
       const signer = frozenInstall === true ? input.context.signer : undefined
-      const tree = yield* readTree(cwd)
-      const { files, left } = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
       const shelf = { stores: input.context.stores, trust: input.context.trust, trusted: input.context.trusted }
       const environment = { ...input.context.environment, ...pinned }
-      const scopesOf = Effect.fn('cache unit scopes')(function* (at: Tree) {
-        const resolution = yield* resolutionParts({ cwd, tree: at })
-        const project = yield* digest(['vitest project v5', ...(yield* toolchainOf(cwd)), ...resolution, ...envParts(vitestEnv(environment), environment)])
-        const released = yield* releasedIn({ cwd, tree: at })
+      const scopesOf = Effect.fn('cache unit scopes')(function* (at: Tree, releases: Effect.Success<ReturnType<typeof releasedIn>>) {
+        const released = releases(at)
+        const [resolution, toolchain] = yield* Effect.all([resolutionParts({ cwd, tree: at }), toolchainOf(cwd)], { concurrency: 2 })
+        const project = yield* digest(['vitest project v5', ...toolchain, ...resolution, ...envParts(vitestEnv(environment), environment)])
 
         return Effect.fn('cache unit file scopes')(function* (file: string) {
           const part = released(file)
@@ -202,11 +202,17 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           return scopes
         })
       })
-      const scopes = yield* scopesOf(tree)
-      const listing = listingOf(tree)
-      const links = yield* linksOf({ cwd, tree })
-      const installed = yield* installedIn(cwd)
-      const manifests = yield* manifestsIn({ cwd, tree })
+      /** The checkout as every key sees it, read once before the run and once after it. A tree that did not move keeps its listings. */
+      const look = Effect.fn('cache unit look')(function* (earlier?: { readonly tree: Tree; readonly listing: Listing }) {
+        const [tree, releases, installed] = yield* Effect.all([readTree(cwd), releasedIn(cwd), installedIn(cwd)], { concurrency: 'unbounded' })
+        const [scopes, links, manifests] = yield* Effect.all([scopesOf(tree, releases), linksOf({ cwd, tree }), manifestsIn({ cwd, tree })], {
+          concurrency: 'unbounded',
+        })
+
+        return { tree, scopes, links, installed, manifests, listing: earlier !== undefined && sameTree(earlier.tree, tree) ? earlier.listing : listingOf(tree) }
+      })
+      const { installed, links, listing, manifests, scopes, tree } = yield* look()
+      const { files, left } = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
       const looked = yield* Effect.forEach(
         files,
         file =>
@@ -271,23 +277,18 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
             }),
         ),
       )
-      const after = yield* readTree(cwd)
-      const afterScopes = yield* scopesOf(after)
-      const afterListing = listingOf(after)
-      const afterLinks = yield* linksOf({ cwd, tree: after })
-      const afterInstalled = yield* installedIn(cwd)
-      const afterManifests = yield* manifestsIn({ cwd, tree: after })
-      const record = Option.getOrUndefined(yield* recordOf(cwd))
-      const own = yield* ownTraces(cwd)
       // Main's full trace, where a gate brought it: it only ever adds inputs to what this run saw.
-      const merged = Option.getOrUndefined(yield* traceOf(cwd))
+      const [after, recorded, own, traced] = yield* Effect.all([look({ tree, listing }), recordOf(cwd, new Set(missFiles)), ownTraces(cwd), traceOf(cwd)], {
+        concurrency: 'unbounded',
+      })
+      const [record, merged] = [Option.getOrUndefined(recorded), Option.getOrUndefined(traced)]
       const readers = yield* unseenReaders({
         cwd,
         modules: missFiles.flatMap(file => [file, ...(record?.files.get(file) ?? [])]).filter(module => tree.has(module)),
       })
       const notes: Array<string> = []
       const packages = yield* Effect.option(fs.realPath(path.join(cwd, 'node_modules/.pnpm')))
-      const tracked = [...tree.keys()]
+      const folders = foldersOf(tree)
       // A pass from another pool is no pass in the project's own (a test may change its folder in a process, never in a thread).
       const otherPool = input.args?.some(arg => arg.startsWith('--pool=')) === true
       if (otherPool) notes.push('run in a pool named on the command line: its passes were not stored')
@@ -334,13 +335,13 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed, manifests })
         const [afterKey] = yield* Passes.passKeysOf({
           file,
-          projects: yield* afterScopes(file),
+          projects: yield* after.scopes(file),
           closure,
-          tree: after,
-          links: afterLinks,
-          listing: afterListing,
-          installed: afterInstalled,
-          manifests: afterManifests,
+          tree: after.tree,
+          links: after.links,
+          listing: after.listing,
+          installed: after.installed,
+          manifests: after.manifests,
         })
         if (key !== afterKey) return yield* refuse('an input changed while it ran')
         const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed, manifests }
@@ -351,10 +352,10 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         // A skipped test proves nothing, and why it was skipped (a tool this host lacks, a run cut short) is in no key.
         if (verdict.passed !== verdict.tests) return yield* refuse(`only ${verdict.passed} of its ${verdict.tests} tests ran and passed`)
         const opened = TrackedLinks.behind(links, [...closure.read, ...closure.probed])
-        const folders = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
-        if (opened === undefined || folders === undefined) return yield* refuse('it followed a link out of the checkout')
+        const listed = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
+        if (opened === undefined || listed === undefined) return yield* refuse('it followed a link out of the checkout')
         // The disk state in the key was read after the run: a path written since it started is not what the tests saw.
-        for (const input of new Set([...opened.paths, ...folders.paths].filter(isInstalledPath))) {
+        for (const input of new Set([...opened.paths, ...listed.paths].filter(isInstalledPath))) {
           const written = yield* fs.stat(path.join(cwd, input)).pipe(Effect.option)
           if (
             written.pipe(
@@ -365,13 +366,13 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
             return yield* refuse(`${input} was written while it ran`)
         }
         for (const input of new Set(opened.paths)) {
-          if (tree.has(input) || folders.paths.includes(input)) continue
+          if (tree.has(input) || listed.paths.includes(input)) continue
           if (yield* isPackage(input)) continue
           const kind = yield* fs.stat(path.join(cwd, input)).pipe(Effect.option)
           if (Option.isSome(kind) && kind.value.type === 'File') return yield* refuse(`it read ${input}, which git does not track`)
         }
-        for (const folder of new Set(folders.paths)) {
-          if (folder === '.' || tracked.some(name => name.startsWith(`${folder}/`))) continue
+        for (const folder of new Set(listed.paths)) {
+          if (folders.has(folder)) continue
           if (/\/node_modules(?:\/(?:@[^/]+|\.bin))?$/u.test(folder) || (yield* isPackage(folder))) continue
           if (yield* fs.exists(path.join(cwd, folder))) return yield* refuse(`it listed ${folder}, which holds no file git tracks`)
         }

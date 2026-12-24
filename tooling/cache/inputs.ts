@@ -86,9 +86,13 @@ export const readTree = Effect.fn('cache inputs read')((cwd: string) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const tree = staged(yield* git({ cwd, args: ['ls-files', '-s', '-z'] }))
+      const [listed, moved] = yield* Effect.all(
+        [git({ cwd, args: ['ls-files', '-s', '-z'] }), git({ cwd, args: ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'] })],
+        { concurrency: 2 },
+      )
+      const tree = staged(listed)
       const changed: Array<string> = []
-      for (const entry of fields(yield* git({ cwd, args: ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'] }))) {
+      for (const entry of fields(moved)) {
         const status = entry.slice(0, 2)
         const file = entry.slice(3)
         if (status.includes('D')) tree.delete(file)
