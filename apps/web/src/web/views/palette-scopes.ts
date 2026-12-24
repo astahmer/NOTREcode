@@ -20,6 +20,8 @@ export const ScopeRow = Schema.Struct({
   state: Schema.String,
   /** Its object sits in the kind's archived state (`PaletteScope.archived` filled): `false` when the scope declares none. */
   archived: Schema.optionalKey(Schema.Boolean),
+  /** What the row adds to the scope's `open` input (`PaletteScopeRows.open`): the templates that filled. */
+  open: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
 export type ScopeRow = typeof ScopeRow.Type
 
@@ -116,6 +118,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
     const over = { row: known !== undefined && isRecord(row) ? { ...row, facts: known } : row, now, target }
     const state = MentionTemplating.filled(scope.state, over)[0] ?? ''
     const archived = read.archived === undefined ? undefined : MentionTemplating.filled([read.archived], over).some(text => text.trim() !== '')
+    const open = Object.entries(read.open ?? {}).flatMap(([field, template]) => MentionTemplating.filled([template], over).map(text => [field, text] as const))
     return [
       {
         target,
@@ -123,6 +126,7 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
         detail: detailLine(read.detail, over, read.source),
         state,
         ...(archived === undefined ? {} : { archived }),
+        ...(open.length === 0 ? {} : { open: Object.fromEntries(open) }),
       },
     ]
   })

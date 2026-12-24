@@ -22,6 +22,7 @@ describe('the threads plugin’s palette scopes', () => {
       ['t', 'm', 'page.thread.open'],
       '`t:` and `m:` open the tabs, and a pick opens the thread',
     )
+    assert.deepStrictEqual(messagesPaletteScope.search.open, { message: '{message}' }, 'a message row opens its thread at that message')
   })
 
   // Council 2026-12-14: a thread row reads project and age; the state word is added only while the thread is not idle,

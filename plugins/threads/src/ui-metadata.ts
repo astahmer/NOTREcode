@@ -126,7 +126,7 @@ export const threadsPaletteScope = {
   open: { command: 'page.thread.open', input: { threadId: '{target}' } },
 } satisfies UiContribution
 
-/** The palette's Messages tab: the message a query matched, under its thread's title; a pick opens that thread. */
+/** The palette's Messages tab: the message a query matched, under its thread's title; a pick opens that thread at that message. */
 export const messagesPaletteScope = {
   _tag: 'PaletteScope',
   plugin: 'threads',
@@ -144,6 +144,7 @@ export const messagesPaletteScope = {
     list: 'hits',
     target: 'thread.id',
     label: ['{snippet}', '{thread.title}'],
+    open: { message: '{message}' },
     // Its own thread is the line a message does not repeat (council round 2): the project and the age place it instead.
     source: ['{thread.project|name}', 'This machine'],
     detail: ['{thread.updatedAt|ago}'],

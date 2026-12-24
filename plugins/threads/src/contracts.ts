@@ -422,6 +422,8 @@ export const ThreadSearchHit = Schema.Struct({
   thread: Thread,
   snippet: Schema.String,
   matches: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  /** The message the snippet is from, so a pick opens the thread there; absent when the title or the id matched. */
+  message: Schema.optionalKey(Schema.String),
   /** The messages that match, best first, when the search named one thread. */
   messages: Schema.optionalKey(Schema.Array(ThreadSearchMessage)),
 })
@@ -432,7 +434,7 @@ export const threadsSearch = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Full-text search over thread titles and message text, best match first; a query that is a thread id, its unique prefix or a link carrying `thread=<id>` lists that thread first, archived or not. Each hit carries a snippet, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true. With `thread`, it searches that one thread and the hit lists the messages that match (id, time, author, snippet), also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. Tool calls and their output are not searched yet, so nothing found does not mean it never happened.',
+    'Full-text search over thread titles and message text, best match first; a query that is a thread id, its unique prefix or a link carrying `thread=<id>` lists that thread first, archived or not. Each hit carries a snippet, the id of the `message` it is from, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true. With `thread`, it searches that one thread and the hit lists the messages that match (id, time, author, snippet), also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. Tool calls and their output are not searched yet, so nothing found does not mean it never happened.',
   input: Schema.Struct({
     query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
     project: Schema.optionalKey(Schema.String),

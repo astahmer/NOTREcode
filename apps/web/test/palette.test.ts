@@ -448,6 +448,18 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.open', input: { threadId: 't2' } })
   })
 
+  it('adds what the row itself fills to the command’s input: a found message opens its thread there', () => {
+    const scoped = {
+      scopes: [threadsScope],
+      rows: { [threadsScope.id]: [{ target: 't2', label: 'the login section', detail: '4h', state: '', open: { message: 'm7' } }] },
+    }
+    assert.deepStrictEqual(rowsOf({ query: 'login', scoped, context })[0]?.action, {
+      _tag: 'Page',
+      name: 'thread.open',
+      input: { threadId: 't2', message: 'm7' },
+    })
+  })
+
   // Council 2026-12-14: the row's noun, glyph and plate tone are the contributing scope's, and a command's are the command's
   // own; the page draws them without knowing which plugin is which.
   it('draws each row with the identity its contributor declares: a scope’s noun, glyph and tone, a command’s neutral plate', () => {

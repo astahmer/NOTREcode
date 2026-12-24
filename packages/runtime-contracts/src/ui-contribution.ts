@@ -251,6 +251,11 @@ const PaletteScopeRows = Schema.Struct({
    * it is not in (council 2026-12-14: Archive and Unarchive were both offered on every thread).
    */
   archived: Schema.optionalKey(Schema.String),
+  /**
+   * More of `open`'s input, from the row itself: each template filled over the row (a found message's id), left out when
+   * it does not fill, so a row without that field still opens.
+   */
+  open: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString)),
 })
 
 /** A list of rows that need no query, under its own heading: what a scope shows before anything is typed. */
@@ -292,7 +297,7 @@ const PaletteScopePrefix = Schema.String.check(Schema.isPattern(/^[a-z]$/))
  * reads more fields for every row at once (`{targets}` in `input` is the list of their targets) and puts the row of its
  * answer whose `match` field is the target under the row's `facts`; the first `state` template that fills is the word
  * the row's mark draws (`working`, `waiting`, `failed`, `done`, `idle`). A pick runs the page command `open`, whose
- * string values `{target}` are the row's target. `prefix` (`t` for `t:`) opens the tab from the query. `needsThread`:
+ * string values `{target}` are the row's target, with the fields `search.open` or `recent.open` fill from the row. `prefix` (`t` for `t:`) opens the tab from the query. `needsThread`:
  * listed only while a thread tab is focused, as a file search that reads that thread's workspace. `capture` lets the tab
  * create: a typed text becomes an item of the plugin's own domain, and its title row opens a quick add over its columns.
  */

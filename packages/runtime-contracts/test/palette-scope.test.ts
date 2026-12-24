@@ -57,6 +57,10 @@ describe('PaletteScope', () => {
     const { search: _search, ...withoutSearch } = threads
     assert.isTrue(decode(withoutSearch)._tag === 'Failure', 'a scope searches')
     assert.isTrue(decode({ ...threads, search: { ...threads.search, label: [] } })._tag === 'Failure', 'a row has a label')
+    assert.isTrue(
+      decode({ ...threads, search: { ...threads.search, open: { message: '{message}' } } })._tag === 'Success',
+      'a row may add to the command it opens with',
+    )
     const { recent: _recent, facts: _facts, state: _state, prefix: _prefix, ...bare } = threads
     assert.isTrue(decode(bare)._tag === 'Success', 'rows at rest, facts, a state and a prefix are optional')
   })

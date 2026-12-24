@@ -8,6 +8,8 @@ import { SqlClient } from 'effect/sql'
 export interface SearchRow {
   readonly thread: Thread
   readonly text: string
+  /** The message the text is of; absent for the title. */
+  readonly message?: string | undefined
 }
 
 /** How many matched entries one query reads at most: a bound on a pathological query, never on normal search. */
@@ -352,17 +354,17 @@ export class ThreadSearch {
     readonly limit: number
   }): ReadonlyArray<ThreadSearchHit> {
     const words = expandedWords(options.terms)
-    const grouped = new Map<string, { thread: Thread; matches: number; bestText: string; bestScore: number }>()
+    const grouped = new Map<string, { thread: Thread; matches: number; best: SearchRow; bestScore: number }>()
     for (const row of options.rows) {
       const score = entryScore(row.text, words)
       const current = grouped.get(row.thread.id)
       if (current === undefined) {
-        grouped.set(row.thread.id, { thread: row.thread, matches: 1, bestText: row.text, bestScore: score })
+        grouped.set(row.thread.id, { thread: row.thread, matches: 1, best: row, bestScore: score })
         continue
       }
       current.matches++
       if (score > current.bestScore) {
-        current.bestText = row.text
+        current.best = row
         current.bestScore = score
       }
     }
@@ -374,6 +376,11 @@ export class ThreadSearch {
           (left.thread.id < right.thread.id ? -1 : left.thread.id > right.thread.id ? 1 : 0),
       )
       .slice(0, options.limit)
-      .map(hit => ({ thread: hit.thread, snippet: ThreadSearch.snippet({ text: hit.bestText, words }), matches: hit.matches }))
+      .map(hit => ({
+        thread: hit.thread,
+        snippet: ThreadSearch.snippet({ text: hit.best.text, words }),
+        matches: hit.matches,
+        ...(hit.best.message === undefined ? {} : { message: hit.best.message }),
+      }))
   }
 }

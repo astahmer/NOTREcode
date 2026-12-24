@@ -1568,7 +1568,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       },
       // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
       // control makes way for what it opened.
-      PressedCommand: (message): ShellStep => runCommand({ ...model, sidebarOpen: false }, message.command),
+      // A thread opened in the same command is shown first, so what follows the open (its found message) reaches that tab.
+      PressedCommand: (message): ShellStep => {
+        const shown = shownNow(step(model))
+        const ran = runCommand({ ...shown.model, sidebarOpen: false }, message.command)
+        return step(ran.model, [...shown.commands, ...ran.commands])
+      },
       GotThreadsMessage: (message): ShellStep => {
         const item = model.threads[message.key]
         if (item === undefined) return step(model)

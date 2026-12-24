@@ -2,9 +2,12 @@
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { Schema } from 'effect'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
+import { Effect, Schema } from 'effect'
+import { pageActions } from '../src/web/shell-actions.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
-import { bootModel, commandMessages, shellUpdate } from './fixtures/shell-root.ts'
+import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
+import { bootModel, commandMessages, shellRegistry, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
  * The shell's half of the threads plugin's list (PP8 stage a): the list is a plugin panel, so what it asks reaches the
@@ -34,6 +37,22 @@ describe('the page hosts the threads plugin’s list', () => {
     // The actions' chunk loads after boot: the command waits for it, then runs once (`page-run`).
     assert.deepStrictEqual(next.pageRun, { id: 'page.thread.open', input: { threadId: 't1', title: 'One' } })
   })
+
+  it.effect('a found message opens its thread and shows the message in the tab the thread landed in', () =>
+    Effect.gen(function* () {
+      // The whole command in one update, as a pressed row runs it: the jump must not reach the tab's previous thread.
+      const shellActions = makeShellActions(Effect.succeed(pageActions))
+      const whole = makeShellUpdate({ registry: shellRegistry(), shellActions, dialogs: makeDialogHost() })
+      yield* shellActions.load
+      const open = (model: ShellModel, input: Schema.JsonObject) =>
+        whole.update(model, ShellMessage.PressedCommand({ command: { id: 'page.thread.open', input } })).model
+      const first = open(whole.init('').model, { threadId: 't1', title: 'One' })
+      assert.strictEqual(first.threads[first.currentPanel]?.threadView.threadId, 't1')
+      const next = open(first, { threadId: 't2', title: 'Two', message: 'm7' })
+      const view = next.threads[next.currentPanel]?.threadView
+      assert.deepStrictEqual([view?.threadId, view?.seek?.messageId], ['t2', 'm7'])
+    }),
+  )
 
   it('a thread that left the list (archived anywhere) closes its tabs', () => {
     const open = ran(bootModel(), commandMessages('thread.open', bootModel(), { threadId: 't1', title: 'One' }))

@@ -428,6 +428,9 @@ describe('the thread list tells the shell what was picked', () => {
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', newTab: true } }),
       )
       s.send(ThreadListMessage.StartedNew()).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: {} }))
+      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false, message: 'm7' })).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', message: 'm7' } }),
+      )
     }),
   )
 

@@ -321,7 +321,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ReceivedShell: { snapshot: ShellSnapshot },
   /**
    * `focus`: opened by a key (Enter on the row), so the composer takes the caret, a phone included. `preview`: a single
-   * pointer click, opening in the focused group's preview tab (VS Code's italic tab).
+   * pointer click, opening in the focused group's preview tab (VS Code's italic tab). `message`: a search hit's, which the
+   * thread opens at.
    */
   Selected: {
     threadId: Schema.String,
@@ -331,6 +332,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
     beside: Schema.optionalKey(Schema.Boolean),
     focus: Schema.optionalKey(Schema.Boolean),
     preview: Schema.optionalKey(Schema.Boolean),
+    message: Schema.optionalKey(Schema.String),
   },
   /** J/K, the arrows, Home or End on a row (or ArrowDown in the search): the list's one Tab stop moves to that row. */
   MovedCursor: { threadId: Schema.String },
@@ -547,6 +549,7 @@ const opened = (input: {
   readonly beside?: boolean | undefined
   readonly focus?: boolean | undefined
   readonly preview?: boolean | undefined
+  readonly message?: string | undefined
 }) =>
   input.beside === true
     ? IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: input.threadId }, beside: true })
@@ -564,6 +567,7 @@ const opened = (input: {
               title: input.title,
               ...(input.focus === true ? { focus: true } : {}),
               ...(input.preview === true ? { preview: true } : {}),
+              ...(input.message === undefined ? {} : { message: input.message }),
             },
       })
 
@@ -3603,11 +3607,11 @@ const makeThreadList = (compact: boolean) =>
     ],
     update: {
       ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
-      Selected: ($, { threadId, title, newTab, background, beside, focus, preview }) => {
+      Selected: ($, { threadId, title, newTab, background, beside, focus, preview, message }) => {
         searchWriter.cancel()
         ListUrl.write({ q: '' })
         return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null, cursor: threadId }).emit(
-          opened({ threadId, title, newTab, background, beside, focus, preview }),
+          opened({ threadId, title, newTab, background, beside, focus, preview, message }),
         )
       },
       MovedCursor: ($, { threadId }) => $.evolve({ cursor: threadId }).run(...KeyboardList.focusRow(rowSelectRef(threadId))),
@@ -6130,8 +6134,9 @@ const makeThreadList = (compact: boolean) =>
             ...(isExpanded(thread.id) && (parent === undefined || childCount(thread.id) > 0) ? rowChildren(thread.id) : []),
           )
 
-      const hitRow = (hit: ThreadSearchHit) =>
-        h.li
+      const hitRow = (hit: ThreadSearchHit) => {
+        const at = hit.message === undefined ? {} : { message: hit.message }
+        return h.li
           .key(hit.thread.id)
           .class(classes(rowClass, styles.row))
           .attr('data-active', hit.thread.id === model.activeThreadId ? 'true' : 'false')
@@ -6149,7 +6154,7 @@ const makeThreadList = (compact: boolean) =>
                       newTab: intent === 'newTab',
                       ...(intent === 'newTab' ? { background: true } : { beside: true }),
                     })
-                  : ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false })
+                  : ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false, ...at })
               })
               .on('pointerdown', pointer =>
                 pointer.button === 1
@@ -6168,7 +6173,7 @@ const makeThreadList = (compact: boolean) =>
                           threadId: hit.thread.id,
                           title: hit.thread.title,
                           newTab: intent === 'newTab',
-                          ...(intent === 'newTab' ? { background: true, focus: true } : intent === 'split' ? { beside: true } : { focus: true }),
+                          ...(intent === 'newTab' ? { background: true, focus: true } : intent === 'split' ? { beside: true } : { focus: true, ...at }),
                         })
                   }
                   if (meta || ctrl || alt || shift) return undefined
@@ -6187,6 +6192,7 @@ const makeThreadList = (compact: boolean) =>
                 h.span.class(classes(styles.snippet, truncate)).children(hit.snippet),
               ),
           )
+      }
 
       /** The section a row sits in, by `threads.counts`' rules, with the live state a run moved it to since. */
       const sectionOf = (thread: Thread): Section => {

@@ -349,7 +349,7 @@ const MessageRow = Schema.Struct({
   at: Schema.Number,
 })
 
-const SearchRowDb = Schema.Struct({ ...ThreadRow.fields, entry_text: Schema.String })
+const SearchRowDb = Schema.Struct({ ...ThreadRow.fields, entry_id: Schema.String, entry_kind: Schema.String, entry_text: Schema.String })
 
 const FoundMessageRow = Schema.Struct({ id: Schema.String, seq: Schema.Number, at: Schema.Number, author: ParticipantJson, text: Schema.String })
 /** One message a search inside a thread found, with the text it was found by. */
@@ -394,6 +394,12 @@ const toThread = (row: typeof ThreadRow.Type): Thread => {
   if (row.folder !== null) thread.folder = row.folder
   return thread
 }
+
+const toSearchRow = (row: typeof SearchRowDb.Type): SearchRow => ({
+  thread: toThread(row),
+  text: row.entry_text,
+  ...(row.entry_kind === 'title' ? {} : { message: row.entry_id }),
+})
 
 const toMessage = (row: typeof MessageRow.Type): Message => {
   const message: Message = {
@@ -1099,7 +1105,7 @@ export const makeStore = (options: {
       readonly includeArchived?: boolean | undefined
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
     }) =>
-      sql`SELECT ${joinedThreadFields}, thread_search_entries.text AS entry_text
+      sql`SELECT ${joinedThreadFields}, thread_search_entries.id AS entry_id, thread_search_entries.kind AS entry_kind, thread_search_entries.text AS entry_text
           FROM thread_search_words
           JOIN thread_search_entries ON thread_search_entries.rowid = thread_search_words.rowid
           JOIN threads ON threads.id = thread_search_entries.thread_id
@@ -1108,7 +1114,7 @@ export const makeStore = (options: {
           LIMIT ${maxSearchEntries}`.pipe(
         Effect.flatMap(decodeSearchRows),
         Effect.mapError(storageFailure),
-        Effect.map(rows => rows.map((row): SearchRow => ({ thread: toThread(row), text: row.entry_text }))),
+        Effect.map(rows => rows.map(toSearchRow)),
       ),
 
     /** The LIKE fallback: entries containing any term, one row per matched entry. */
@@ -1118,7 +1124,7 @@ export const makeStore = (options: {
       readonly includeArchived?: boolean | undefined
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
     }) =>
-      sql`SELECT ${joinedThreadFields}, thread_search_entries.text AS entry_text
+      sql`SELECT ${joinedThreadFields}, thread_search_entries.id AS entry_id, thread_search_entries.kind AS entry_kind, thread_search_entries.text AS entry_text
           FROM thread_search_entries
           JOIN threads ON threads.id = thread_search_entries.thread_id
           WHERE ${sql.and([sql.or(input.terms.map(term => sql`thread_search_entries.text LIKE ${ThreadSearch.likePattern(term)} ESCAPE '\\'`)), filter(input)])}
@@ -1126,7 +1132,7 @@ export const makeStore = (options: {
           LIMIT ${maxSearchEntries}`.pipe(
         Effect.flatMap(decodeSearchRows),
         Effect.mapError(storageFailure),
-        Effect.map(rows => rows.map((row): SearchRow => ({ thread: toThread(row), text: row.entry_text }))),
+        Effect.map(rows => rows.map(toSearchRow)),
       ),
 
     /**

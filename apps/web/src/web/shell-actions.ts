@@ -3,6 +3,7 @@ import { composerAnswers, sendAnswer } from '@notrecode/web-plugin/composer-answ
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { HintActions } from '@notrecode/web-plugin/hint-actions'
 import { Intent } from '@notrecode/web-plugin/client'
+import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { GroupAction, LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@notrecode/runtime-contracts/ui'
@@ -2622,6 +2623,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         description:
           "Open the thread in the focused group's preview tab (VS Code's italic tab), as a single click on a thread row does: the next preview replaces it; any other open keeps it.",
       }),
+      message: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
+        description:
+          'Then show this message of the thread, as page.timeline.message.reveal does: a search result opens at the message it found. Not with `newTab`, `beside` or `to`.',
+      }),
       picker: Schema.optionalKey(Schema.Boolean).annotate({
         description:
           "Then open the thread's agent and model picker in the focused thread tab, as page.picker.open does: a thread that lost its model sets a new one there. Not with `newTab` or `to`.",
@@ -2641,6 +2646,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
                 ...(call.input.picker === true ? { picker: true } : {}),
               },
             }),
+            // Run once the thread is shown, so it reaches the tab the thread landed in, whichever that is.
+            ...(call.input.message === undefined
+              ? []
+              : [call.m.PressedCommand({ command: { id: pageCommandId('timeline.message.reveal'), input: { messageId: call.input.message } } })]),
           ],
     // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
   }),

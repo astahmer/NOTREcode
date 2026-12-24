@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect } from 'effect'
-import { messagesSend, threadsArchive, threadsRename, threadsSearch } from '../src/contracts.ts'
+import { messagesList, messagesSend, threadsArchive, threadsRename, threadsSearch } from '../src/contracts.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
 import { agent, createThread, database, send } from './harness.ts'
 
@@ -46,14 +46,17 @@ const assertSearch = (kernel: KernelShape) =>
     assert.deepStrictEqual([hits[0]?.matches, hits[1]?.matches], [2, 1], 'the title and the message, then one message')
     assert.include(hits[0]?.snippet ?? '', 'login broke')
     assert.include(hits[1]?.snippet ?? '', 'login section')
+    const said = yield* kernel.invoke(messagesList, { thread: docs })
+    assert.strictEqual(hits[1]?.message, said.messages[0]?.id, 'a pick opens the thread at the message the snippet is from')
 
     assert.deepStrictEqual(
       (yield* kernel.invoke(threadsSearch, { query: 'docs' })).hits.map(hit => hit.thread.id),
       [docs],
     )
     assert.deepStrictEqual(
-      (yield* kernel.invoke(threadsSearch, { query: 'Fix' })).hits.map(hit => hit.thread.id),
-      [login],
+      (yield* kernel.invoke(threadsSearch, { query: 'Fix' })).hits.map(hit => [hit.thread.id, hit.message]),
+      [[login, undefined]],
+      'a title names no message',
     )
     // Search as you type (dogfood 2026-12-05 d-phone #2): a word still being typed matches the words it starts.
     assert.deepStrictEqual(

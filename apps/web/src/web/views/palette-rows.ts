@@ -289,7 +289,7 @@ const openValue = (value: Schema.Json, target: string): Schema.Json =>
   typeof value === 'string' ? value.replaceAll('{target}', target) : isJsonObject(value) ? Record.map(value, nested => openValue(nested, target)) : value
 
 /** A scope's `open` input with `{target}` filled in its strings: the page command a pick runs. */
-const openInput = (input: Record.ReadonlyRecord<string, Schema.Json>, target: string): Schema.Json => Record.map(input, value => openValue(value, target))
+const openInput = (input: Record.ReadonlyRecord<string, Schema.Json>, target: string) => Record.map(input, value => openValue(value, target))
 
 const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: string): ReadonlyArray<PaletteRow> =>
   rows.map(row => ({
@@ -297,7 +297,7 @@ const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: st
     label: row.label,
     description: row.detail,
     keywords: '',
-    action: { _tag: 'Page', name: scope.open.command.replace(/^page\./u, ''), input: openInput(scope.open.input, row.target) },
+    action: { _tag: 'Page', name: scope.open.command.replace(/^page\./u, ''), input: { ...openInput(scope.open.input, row.target), ...row.open } },
     group,
     // The plugin that produced the row owns its identity: its noun, its glyph, its plate's tone.
     kind: scope.kind ?? scope.title,
