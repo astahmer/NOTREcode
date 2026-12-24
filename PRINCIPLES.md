@@ -116,6 +116,8 @@ first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any wor
 | The isolated checkout a thread works in                 | workspace     | worktree, except git's own "New worktree"     |
 | A capability package installed into the harness         | plugin        | extension (of the harness), `add-on`, `addon` |
 | A browser signed in until revoked or long unused        | paired device | `trusted device`, `remembered device`         |
+| A turn asked to stop that has not ended yet             | stopping      | cancelling, interrupting (as a label)         |
+| Ending a turn at once when it ran on past Stop          | force stop    | hard stop, kill the turn                      |
 | The phone corner button's bound shortcuts               | quick actions | `fast actions`, `speed dial`                  |
 
 ## Decision test
