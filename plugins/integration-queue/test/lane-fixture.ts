@@ -81,6 +81,7 @@ export const fixture = Effect.gen(function* () {
         readonly jjRepo: string
         readonly replaced: string
         readonly localNames: string
+        readonly untouched: ReadonlyArray<string>
       }
       /** The lander never answers a script that holds this text. */
       readonly unanswered?: string

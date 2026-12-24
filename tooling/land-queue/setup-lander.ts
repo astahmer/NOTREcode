@@ -21,7 +21,7 @@ import { Runner } from '../land-shard/runner.ts'
  *     [--path <dirs prepended to PATH>]   (a lander for another repository: its host line ends in cmd=bash <…>/land-project.sh)
  *
  *   setup-lander.ts --queue --config <path> --fleet <dir> --state <dir> --repo <dir> --checkout <main checkout>
- *     [--delete-landed <file> [--delete-landed-jj <jj checkout>] [--delete-landed-replaced preview|delete|off] [--delete-landed-local preview|delete|off]] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
+ *     [--delete-landed <file> [--delete-landed-jj <jj checkout>] [--delete-landed-replaced preview|delete|off] [--delete-landed-local preview|delete|off] [--delete-landed-untouched '<branch> …']] [--main-check <file> --main-check-wt <dir> --main-check-out <dir>
  *     [--main-check-reserve <regex>] [--main-check-leads "<session> ..."] [--main-check-notify <file>]
  *     [--main-check-hold-until <ISO time>] [--main-check-total-minutes <n>] [--main-check-coverage-seconds <n>]
  *     [--main-check-first-seconds <n>]]
@@ -128,6 +128,7 @@ const queueKeys: ReadonlyArray<KeyMap> = [
   { key: 'delete_landed_jj', flag: 'delete-landed-jj' },
   { key: 'delete_landed_replaced', flag: 'delete-landed-replaced' },
   { key: 'delete_landed_local', flag: 'delete-landed-local' },
+  { key: 'delete_landed_untouched', flag: 'delete-landed-untouched' },
   { key: 'main_check', flag: 'main-check' },
   { key: 'main_check_wt', flag: 'main-check-wt' },
   { key: 'main_check_out', flag: 'main-check-out' },

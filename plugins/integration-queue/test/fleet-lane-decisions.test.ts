@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Array, Deferred, Effect, Fiber, Option } from 'effect'
 import { LaneGate } from '../src/landing-lane.ts'
 import { LandingQueueFiles } from '../src/landing-fleet.ts'
+import { LedgerFormat } from '../src/landing-ledger.ts'
 import { makeNextPush } from '../src/next-push.ts'
 import { type ProgramGate } from './program-gates.ts'
 import { consumer, elapsed, fixture, type Fixture, forever, lateLine, limits, live, redLog, refusedRed, scripts, verdict } from './lane-fixture.ts'
@@ -48,7 +49,9 @@ describe('fleet lane decisions', () => {
           const script = path.join(root, 'delete-landed.sh')
           yield* fs.writeFileString(script, 'echo "asked: $* in $(basename "$PWD") jj=$DELETE_LANDED_JJ_REPO"\n')
           const log = path.join(root, 'delete-landed.log')
-          yield* (yield* lane({ deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '/l/jj', replaced: 'preview', localNames: 'preview' } })).land(
+          yield* (yield* lane({
+            deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '/l/jj', replaced: 'preview', localNames: 'preview', untouched: [] },
+          })).land(
             'selected',
             batch.branches.map((branch, index) => ({ seq: 9 + index, branch })),
           )
@@ -82,15 +85,37 @@ describe('fleet lane decisions', () => {
             `for _ in $(seq 1 100); do grep -q '\tpushed\t' '${path.join(queue, 'ledger.tsv')}' && { : >'${seen}'; break; }; sleep 0.1; done\n`,
           )
           const log = path.join(root, 'delete-landed.log')
-          yield* (yield* lane({ deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '', replaced: 'preview', localNames: 'preview' } })).land(
-            'selected',
-            [{ seq: 9, branch: 'l-a' }],
-          )
-          assert.isTrue(yield* fs.exists(seen), yield* fs.readFileString(log))
+          yield* (yield* lane({
+            deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '', replaced: 'preview', localNames: 'preview', untouched: [] },
+          })).land('selected', [{ seq: 9, branch: 'l-a' }])
+          // A hook that said nothing leaves no log.
+          assert.isTrue(yield* fs.exists(seen), yield* fs.readFileString(log).pipe(Effect.orElseSucceed(() => 'the hook wrote no log')))
         }),
       ),
     // The hook's own 10 s are over before the case ends, so a red says what failed instead of a timeout.
     20_000,
+  )
+
+  it.live('a gate that pushed nothing still has the branches of withdrawn lines cleared, and never those of a line queued again', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, root, lane, gate, ledger } = yield* fixture
+        yield* gate(() => Effect.succeed(255))
+        const script = path.join(root, 'delete-landed.sh')
+        yield* fs.writeFileString(script, 'echo "asked: $* open=$DELETE_LANDED_KEEP withdrawn=$DELETE_LANDED_WITHDRAWN untouched=$DELETE_LANDED_UNTOUCHED"\n')
+        const log = path.join(root, 'delete-landed.log')
+        yield* ledger.append(3, 'l-gone', 'queued', 'by=t')
+        const gone = yield* ledger.append(3, 'l-gone', 'cancelled', 'by t')
+        yield* ledger.append(4, 'l-again', 'cancelled', 'by t')
+        yield* ledger.append(5, 'l-again', 'queued', 'by=t')
+        yield* (yield* lane({
+          deleteLanded: { script, repo: root, base: 'main', log, jjRepo: '', replaced: 'delete', localNames: 'off', untouched: ['l-cutoff'] },
+        })).land('selected', [{ seq: 6, branch: 'l-b' }])
+        assert.deepStrictEqual((yield* fs.readFileString(log)).match(/asked: .*/gu), [
+          `asked: origin open=l-again l-b withdrawn=l-gone:${String(LedgerFormat.seconds(gone.at))} untouched=l-cutoff`,
+        ])
+      }),
+    ),
   )
 
   it.live('a lander that answers nothing is a host failure: probe forgotten, host down, batch requeued', () =>
@@ -762,7 +787,12 @@ describe('fleet lane decisions', () => {
             return 0
           }),
         )
-        yield* (yield* t.lane()).land('selected', [
+        const script = t.path.join(t.root, 'delete-landed.sh')
+        yield* t.fs.writeFileString(script, 'echo "asked: $* open=$DELETE_LANDED_KEEP"\n')
+        const log = t.path.join(t.root, 'delete-landed.log')
+        yield* (yield* t.lane({
+          deleteLanded: { script, repo: t.lander, base: 'main', log, jjRepo: '', replaced: 'delete', localNames: 'off', untouched: [] },
+        })).land('selected', [
           { seq: 13, branch: 'l-m' },
           { seq: 14, branch: 'l-n' },
         ])
@@ -772,6 +802,8 @@ describe('fleet lane decisions', () => {
         assert.match(requeued, /^queued verified commit not pushed: fetch-failed \(git: [^\n]+\); re-gating$/u)
         const pushed = yield* t.main
         assert.deepStrictEqual(yield* t.events(14), [`pushed (git batch of 1) ${pushed} gate 1m`])
+        const asked = (yield* t.fs.readFileString(log)).match(/asked: .*/gu)
+        assert.deepStrictEqual(asked, ['asked: origin l-n open=l-m'], 'the branch of the half on main goes now, the other stays')
       }),
     ),
   )

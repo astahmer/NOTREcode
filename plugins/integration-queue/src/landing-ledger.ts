@@ -80,6 +80,13 @@ export class LedgerFormat {
     return `${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`
   }
 
+  /** The seconds of a time `time` wrote; 0 when it cannot be read. */
+  static seconds(time: string) {
+    const parsed = Date.parse(time.replace(' ', 'T'))
+
+    return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000)
+  }
+
   /** One TSV line: a detail never carries the separators the format splits on. */
   static line(row: Omit<LedgerRow, 'state'> & { readonly state: LandingStatus | 'note' }) {
     return StoreModel.ledgerLine(row)

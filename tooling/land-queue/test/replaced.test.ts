@@ -139,3 +139,27 @@ describe('what the sweep reads', () => {
     ])
   })
 })
+
+describe('a withdrawn branch that holds what went earlier', () => {
+  const last = (branches: Readonly<Record<string, string>>, going: ReadonlyArray<string>, history: Readonly<Record<string, string>> = {}) =>
+    Object.fromEntries(
+      ReplacedRules.lastWith({
+        branches: judged(branches),
+        going: new Set(going),
+        kept: [{ name: 'l-keys', sha: 'a1' }],
+        history: new Map(Object.entries(history).map(([sha, earlier]) => [sha, new Set(earlier.split(' '))])),
+      }),
+    )
+
+  it('stays while no other branch that stays has that work, as the same commit or a later version', () => {
+    assert.deepStrictEqual(last({ 'l-lane': 'a1 b1' }, ['l-lane']), { 'l-lane': 'l-keys' })
+    assert.deepStrictEqual(last({ 'l-lane': 'a2 b1' }, ['l-lane'], { a2: 'a1' }), { 'l-lane': 'l-keys' })
+    assert.deepStrictEqual(last({ 'l-lane': 'a1 b1', 'l-both': 'a1 c1' }, ['l-lane', 'l-both']), { 'l-lane': 'l-keys', 'l-both': 'l-keys' })
+  })
+
+  it('goes when another branch has it, and when it never held it', () => {
+    assert.deepStrictEqual(last({ 'l-lane': 'a1 b1', 'l-next': 'a1 c1' }, ['l-lane']), {})
+    assert.deepStrictEqual(last({ 'l-lane': 'b1' }, ['l-lane']), {})
+    assert.deepStrictEqual(last({ 'l-keys': 'a1' }, ['l-keys']), {})
+  })
+})

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Ref, type Scope } from 'effect'
+import { Clock, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 
@@ -555,6 +555,119 @@ describe('delete-landed', () => {
           )
         }),
       ),
+    40_000,
+  )
+
+  it.live(
+    'a withdrawn line goes after its grace, also when nothing was pushed, and not when it was committed to since',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { seed, git, run, heads, line, local, jj } = yield* replacedFixture
+          const old = yield* line({ from: 'main', branch: 'l-gone', text: 'gone' })
+          yield* line({ from: 'main', branch: 'l-queued', text: 'queued' })
+          yield* line({ from: 'main', branch: 'l-other', text: 'other' })
+          yield* jj(local, ['new', 'main@origin'])
+          const all = yield* heads()
+          const written = Number((yield* git(local, ['log', '-1', '--format=%ct', old])).stdout.trim())
+          const told = (at: number, env: Readonly<Record<string, string>> = {}) =>
+            Effect.map(
+              run(['origin'], {
+                env: {
+                  DELETE_LANDED_REPLACED: 'delete',
+                  DELETE_LANDED_JJ_REPO: local,
+                  DELETE_LANDED_REFUSED: '-',
+                  DELETE_LANDED_SETTLED_SECONDS: '0',
+                  DELETE_LANDED_WITHDRAWN_SECONDS: '0',
+                  DELETE_LANDED_KEEP: 'l-queued',
+                  DELETE_LANDED_WITHDRAWN: `l-gone:${String(at)} l-queued:${String(at)}`,
+                  ...env,
+                },
+              }),
+              ({ stdout }) => stdout,
+            )
+          const stays = (why: string) => `LISTED l-gone@${old.slice(0, 12)}: withdrawn from the queue; stays: ${why}\n`
+
+          // The fixture's commits are months old: only a line withdrawn just now is inside its grace.
+          const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+          assert.strictEqual(yield* told(now, { DELETE_LANDED_WITHDRAWN_SECONDS: '900' }), stays('it may be queued again'))
+          assert.strictEqual(yield* told(written - 1), stays('it was committed to after that'))
+          assert.strictEqual(yield* told(written, { DELETE_LANDED_REFUSED: 'l-gone' }), stays('a refused line waits for its fix'))
+          assert.strictEqual(yield* told(written, { DELETE_LANDED_SETTLED_SECONDS: '3600' }), stays('its tip moved, or was first seen, too recently'))
+          assert.include(yield* told(written, { DELETE_LANDED_REPLACED: 'preview' }), 'WOULD_SWEEP l-gone@')
+          assert.deepStrictEqual(yield* heads(), all)
+
+          assert.match(yield* told(written), /^SWEPT l-gone@[0-9a-f]{12}: withdrawn from the queue; back: git .*\n$/u)
+          assert.deepStrictEqual(
+            yield* heads(),
+            all.filter(name => name !== 'l-gone'),
+          )
+          assert.strictEqual((yield* git(seed, ['rev-parse', 'refs/heads/keep/l-gone'])).stdout.trim(), old)
+        }),
+      ),
+    // About 60 starts of jj, git and node: 4 to 10 s on a busy host.
+    40_000,
+  )
+
+  it.live(
+    'a withdrawn line stays while it is the last branch with the work of one deleted earlier',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { seed, git, run, heads, line, local, jj } = yield* replacedFixture
+          yield* line({ from: 'main', branch: 'l-keys', text: 'keys' })
+          const lane = yield* line({ from: 'l-keys', branch: 'l-lane', text: 'lane' })
+          yield* jj(local, ['new', 'main@origin'])
+          const env = {
+            DELETE_LANDED_REPLACED: 'delete',
+            DELETE_LANDED_JJ_REPO: local,
+            DELETE_LANDED_REFUSED: '-',
+            DELETE_LANDED_SETTLED_SECONDS: '0',
+            DELETE_LANDED_WITHDRAWN_SECONDS: '0',
+          }
+          assert.match((yield* run(['origin'], { env })).stdout, /^SWEPT l-keys@.*: replaced by l-lane; back: /u)
+          const written = (yield* git(seed, ['log', '-1', '--format=%ct', lane])).stdout.trim()
+          const withdrawn = { env: { ...env, DELETE_LANDED_WITHDRAWN: `l-lane:${written}` } }
+          assert.strictEqual(
+            (yield* run(['origin'], withdrawn)).stdout,
+            `LISTED l-lane@${lane.slice(0, 12)}: withdrawn from the queue; stays: no other branch holds the work of l-keys, deleted earlier\n`,
+          )
+          assert.deepStrictEqual(yield* heads(), ['l-lane', 'main'])
+
+          yield* line({ from: 'l-keys', branch: 'l-next', text: 'next' })
+          yield* jj(local, ['new', 'main@origin'])
+          assert.match((yield* run(['origin'], withdrawn)).stdout, /SWEPT l-lane@.*: withdrawn from the queue; back: /u)
+          assert.deepStrictEqual(yield* heads(), ['l-next', 'main'])
+        }),
+      ),
+    // About 60 starts of jj, git and node: 4 to 10 s on a busy host.
+    40_000,
+  )
+
+  it.live(
+    'a refused line goes once the version that replaced it is in the queue',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const { fs, path, root, run, heads, line, local, jj } = yield* replacedFixture
+          // Both versions in one second, as on a fast host: the commit times then tell nothing.
+          yield* fs.writeFileString(path.join(root, 'jj-config.toml'), '[debug]\ncommit-timestamp = "2026-12-24T12:00:00+00:00"\n')
+          yield* line({ from: 'main', branch: 'l-red', text: 'red' })
+          yield* line({ amend: 'l-red', branch: 'l-red-2', text: 'fixed' })
+          yield* jj(local, ['new', 'main@origin'])
+          const env = {
+            DELETE_LANDED_REPLACED: 'delete',
+            DELETE_LANDED_JJ_REPO: local,
+            DELETE_LANDED_REFUSED: 'l-red',
+            DELETE_LANDED_SETTLED_SECONDS: '0',
+          }
+          assert.match((yield* run(['origin'], { env })).stdout, /LISTED l-red@.*; stays: a refused line waits for its fix/u)
+          assert.deepStrictEqual(yield* heads(), ['l-red', 'l-red-2', 'main'])
+          assert.match((yield* run(['origin'], { env: { ...env, DELETE_LANDED_KEEP: 'l-red-2' } })).stdout, /SWEPT l-red@.*: replaced by l-red-2; back: /u)
+          assert.deepStrictEqual(yield* heads(), ['l-red-2', 'main'])
+        }),
+      ),
+    // About 40 starts of jj, git and node: 4 to 10 s on a busy host.
     40_000,
   )
 

@@ -134,6 +134,28 @@ export class ReplacedRules {
     )
   }
 
+  /**
+   * The branches of `going` that must stay, each with the branch deleted earlier (`kept`) whose work they alone still
+   * hold: a branch goes because another one has its work, and that other one may be withdrawn from the queue later.
+   */
+  static readonly lastWith = (input: {
+    readonly branches: ReadonlyArray<JudgedBranch>
+    readonly going: ReadonlySet<string>
+    readonly kept: ReadonlyArray<{ readonly name: string; readonly sha: string }>
+    readonly history: ReadonlyMap<string, ReadonlySet<string>>
+  }): ReadonlyMap<string, string> => {
+    const holding = (tip: string) =>
+      input.branches.filter(({ changes }) => changes.some(({ sha }) => sha === tip || (input.history.get(sha)?.has(tip) ?? false))).map(({ name }) => name)
+
+    return new Map(
+      input.kept.flatMap(({ name, sha }) => {
+        const holders = holding(sha).filter(holder => holder !== name)
+
+        return holders.every(holder => input.going.has(holder)) ? holders.map(holder => [holder, name] as const) : []
+      }),
+    )
+  }
+
   /** The tips a workspace stands on: from each working copy down, the first branch tips met. */
   static readonly workspaceBases = (graph: ReadonlyArray<GraphCommit>, tips: ReadonlySet<string>): ReadonlySet<string> => {
     const commits = new Map(graph.map(commit => [commit.sha, commit]))
@@ -198,6 +220,16 @@ exit 0`
 
     return whole
   }
+
+  /** When each line was withdrawn from the queue, from words `<branch>:<seconds>`: git allows no `:` in a branch name. */
+  static readonly parseWithdrawn = (text: string): ReadonlyMap<string, number> =>
+    new Map(
+      text.split(/\s+/u).flatMap(word => {
+        const [, name, at] = /^(.+):(\d+)$/u.exec(word) ?? []
+
+        return name === undefined || at === undefined ? [] : [[name, Number(at)] as const]
+      }),
+    )
 
   /** When each branch was first seen on its commit, from the lines `<name> <sha> <seconds>` a run left for the next. */
   static readonly tipsSeen = (input: {

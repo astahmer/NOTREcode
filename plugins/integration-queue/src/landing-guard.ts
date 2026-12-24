@@ -22,11 +22,6 @@ interface GuardLimits {
 /** The files a line changes against main, or none when nothing can answer (the excuse then fails closed). */
 type LineFiles = (branch: string) => Effect.Effect<Option.Option<ReadonlyArray<string>>>
 
-const epochOf = (time: string) => {
-  const parsed = Date.parse(time.replace(' ', 'T'))
-  return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000)
-}
-
 const lastMatch = (text: string, pattern: RegExp) => {
   let found: string | undefined
   for (const match of text.matchAll(pattern)) found = match[1]
@@ -156,10 +151,10 @@ export const makeLandingGuard = Effect.fnUntraced(function* (input: {
     let match: LedgerRow | undefined
     for (const other of rows) {
       if (other.state !== 'refused' || other.seq === seq || other.branch === branch) continue
-      if (epochOf(t0) - epochOf(other.at) > limits.excuseTtlSeconds) continue
+      if (LedgerFormat.seconds(t0) - LedgerFormat.seconds(other.at) > limits.excuseTtlSeconds) continue
       if (!Option.contains(GuardRules.fingerprint(other.detail), fp)) continue
       const otherBatch = GuardRules.batchOf(rows, other.seq, other.at)
-      if (batch !== '' && otherBatch !== '' && Math.abs(epochOf(batch) - epochOf(otherBatch)) <= 5) continue
+      if (batch !== '' && otherBatch !== '' && Math.abs(LedgerFormat.seconds(batch) - LedgerFormat.seconds(otherBatch)) <= 5) continue
       match = other
     }
     if (match === undefined) return false
@@ -180,7 +175,7 @@ export const makeLandingGuard = Effect.fnUntraced(function* (input: {
     const current = yield* now
     const stale = Array.filter(
       LedgerFormat.latest(yield* ledger.rows),
-      row => GuardRules.held(row, main) && current - epochOf(row.at) > limits.excuseTtlSeconds,
+      row => GuardRules.held(row, main) && current - LedgerFormat.seconds(row.at) > limits.excuseTtlSeconds,
     )
     yield* Effect.forEach(
       stale,

@@ -25,8 +25,10 @@ const runHook = (body: string, refused: ReadonlyArray<string> = ['l-red', 'l-stu
       jjRepo: '',
       keep: ['l-open', 'l-held'],
       refused,
+      withdrawn: ['l-gone:1700000000'],
       replaced: 'delete',
       localNames: 'off',
+      untouched: ['l-cutoff', 'l-cache'],
       branches: ['l-one', 'l-two'],
     })
     const handle = yield* spawner.spawn(ChildProcess.make('bash', argv, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }))
@@ -67,12 +69,12 @@ describe('delete-landed hook', () => {
     }),
   )
 
-  it.effect('hands the hook the refused lines apart from the open ones, and the landed names after both', () =>
+  it.effect('hands the hook the refused lines apart from the open ones, the names nothing deletes, and the landed names after them', () =>
     Effect.gen(function* () {
       const ran = yield* runHook(
-        'console.log(`${process.env.DELETE_LANDED_REFUSED} | ${process.env.DELETE_LANDED_REPLACED} | ${process.env.DELETE_LANDED_LOCAL} | ${process.argv.slice(2).join(" ")}`)\n',
+        'console.log(`${process.env.DELETE_LANDED_REFUSED} | ${process.env.DELETE_LANDED_REPLACED} | ${process.env.DELETE_LANDED_LOCAL} | ${process.env.DELETE_LANDED_WITHDRAWN} | ${process.env.DELETE_LANDED_UNTOUCHED} | ${process.argv.slice(2).join(" ")}`)\n',
       )
-      assert.match(ran.log, /l-red l-stuck \| delete \| off \| origin l-one l-two\n$/u)
+      assert.match(ran.log, /l-red l-stuck \| delete \| off \| l-gone:1700000000 \| l-cutoff l-cache \| origin l-one l-two\n$/u)
     }),
   )
 

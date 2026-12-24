@@ -35,6 +35,14 @@ import { ReplacedRules, type JudgedBranch } from './replaced.ts'
  * waiting for its fix (`DELETE_LANDED_REFUSED`; `-` for none; unset, empty or `?` is not known, and then none goes), another author's work, a branch a workspace stands on, and one whose tip
  * this hook has not seen in place for `DELETE_LANDED_SETTLED_SECONDS` (3600). What only looks replaced is printed as
  * `LISTED <branch>@<sha>: looks replaced by <newer>; stays: <why>`. Whatever could not be read counts against deleting.
+ * A refused line whose proven replacement is itself open in the queue waits for nothing any more, and goes too.
+ *
+ * With them go the lines withdrawn from the queue (`DELETE_LANDED_WITHDRAWN`, words `<branch>:<seconds>`), under the same
+ * switch, limit and exceptions: nothing lands them, so nothing else would ever delete their branch. A line is often
+ * queued again under its name minutes later, so it goes `DELETE_LANDED_WITHDRAWN_SECONDS` (900) after the withdrawal, and
+ * not when it was committed to since, nor while it is the last branch with the work of one deleted earlier.
+ *
+ * `delete-landed.ts <remote>` without a line, after a gate that pushed nothing, does only this last part.
  *
  * With `DELETE_LANDED_JJ_REPO`, the last look is at the local names there that no remote has any more (`local-names.ts`).
  * `DELETE_LANDED_LOCAL` is `preview` (the default: the log says how many could go), `delete` or `off`. A name goes only when each
@@ -249,8 +257,10 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   readonly record: boolean
   readonly branches: ReadonlyArray<Tip>
   readonly candidates: ReadonlyArray<Tip>
+  /** The lines open in the queue. */
+  readonly queued: ReadonlySet<string>
 }) {
-  const { remote, base, cwd, gitDir, branches, candidates } = input
+  const { remote, base, cwd, gitDir, branches, candidates, queued } = input
   const none: ReadonlySet<string> = new Set<string>()
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -259,6 +269,8 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   const settled = yield* Config.Int('DELETE_LANDED_SETTLED_SECONDS').pipe(Config.withDefault(3600))
   const jjRepo = yield* Config.String('DELETE_LANDED_JJ_REPO').pipe(Config.withDefault(''))
   const refused = yield* Config.String('DELETE_LANDED_REFUSED').pipe(Config.withDefault('?'))
+  const withdrawn = ReplacedRules.parseWithdrawn(yield* Config.String('DELETE_LANDED_WITHDRAWN').pipe(Config.withDefault('')))
+  const grace = yield* Config.Int('DELETE_LANDED_WITHDRAWN_SECONDS').pipe(Config.withDefault(900))
 
   // A push leaves no time on the branch, only on the commit: when a tip moved is what this hook saw itself.
   const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
@@ -285,7 +297,6 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   const foreign = new Set(rest.filter(({ changes }) => !changes.every(({ mine }) => mine)).map(({ name }) => name))
   const stays = ({ name, sha }: Tip): string | undefined => {
     if (waiting.has('?')) return 'the refused lines are not known'
-    if (waiting.has(name)) return 'a refused line waits for its fix'
     if (foreign.has(name)) return 'it holds work of another author'
     if (Option.isNone(bases)) return 'the workspaces could not be read'
     if (bases.value.has(sha)) return 'a workspace stands on it'
@@ -293,17 +304,66 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
 
     return undefined
   }
-  const may = new Set(candidates.filter(tip => stays(tip) === undefined).map(({ name }) => name))
-  const history = yield* historyIn({ jjRepo, cwd, shas: ReplacedRules.historyWanted({ branches: rest, may }) })
-  const proven = ReplacedRules.provenReplaced({ branches: rest, may, history })
-  const going = candidates.filter(({ name }) => proven.has(name))
+  const fix = 'a refused line waits for its fix'
+  const changes = new Map(rest.map(branch => [branch.name, branch.changes]))
+  /** Why a withdrawn line stays; undefined when it goes. */
+  const withdrawnStays = (tip: Tip, at: number): string | undefined => {
+    const own = changes.get(tip.name)
+    if (own === undefined) return 'its commits could not be read'
+    if (now - at < grace) return 'it may be queued again'
+    if (own.some(change => change.at > at)) return 'it was committed to after that'
+
+    return waiting.has(tip.name) ? fix : stays(tip)
+  }
+  const ended = new Map<string, string | undefined>(
+    candidates.flatMap(tip => {
+      const at = withdrawn.get(tip.name)
+
+      return at === undefined ? [] : [[tip.name, withdrawnStays(tip, at)] as const]
+    }),
+  )
+  const leaving = new Set([...ended].flatMap(([name, why]) => (why === undefined ? [name] : [])))
+  if (leaving.size > 0) {
+    // What went earlier because one of these holds its work must not lose its last branch with it.
+    const listing = yield* git(['for-each-ref', '--format=%(refname:lstrip=3) %(objectname)', 'refs/heads/keep/'])
+    const kept = listing.stdout.split('\n').flatMap(line => {
+      const [ref = '', sha = ''] = line.split(' ')
+      const name = ref.endsWith(`-${sha.slice(0, 12)}`) ? ref.slice(0, -13) : ref
+
+      return sha === '' || withdrawn.has(name) ? [] : [{ name, sha }]
+    })
+    const ids = new Set([...leaving].flatMap(name => (changes.get(name) ?? []).flatMap(({ id }) => (id === '' ? [] : [id]))))
+    const shas = kept.length === 0 ? [] : [...new Set(rest.flatMap(branch => branch.changes.filter(({ id }) => ids.has(id)).map(({ sha }) => sha)))]
+    const last = ReplacedRules.lastWith({ branches: rest, going: leaving, kept, history: yield* historyIn({ jjRepo, cwd, shas }) })
+    for (const name of leaving) {
+      const held = last.get(name)
+      if (!listing.ok) ended.set(name, 'the branches deleted earlier could not be read')
+      else if (held !== undefined) ended.set(name, `no other branch holds the work of ${held}, deleted earlier`)
+    }
+  }
+  const over = new Set([...ended].flatMap(([name, why]) => (why === undefined ? [name] : [])))
+  // A withdrawn line that goes now is no branch that stays, so it replaces nothing.
+  const holders = rest.filter(({ name }) => !over.has(name))
+  const may = new Set(candidates.filter(tip => !over.has(tip.name) && stays(tip) === undefined).map(({ name }) => name))
+  const history = yield* historyIn({ jjRepo, cwd, shas: ReplacedRules.historyWanted({ branches: holders, may }) })
+  const shown = ReplacedRules.provenReplaced({ branches: holders, may, history })
+  // A refused line's fix has come when the branch that replaced it is in the queue.
+  const proven = new Map([...shown].filter(([name, newer]) => !waiting.has(name) || queued.has(newer)))
+  const reason = (name: string) => (over.has(name) ? 'withdrawn from the queue' : `replaced by ${proven.get(name) ?? ''}`)
+  const going = candidates.filter(({ name }) => over.has(name) || proven.has(name))
   for (const tip of candidates) {
-    const newer = looks.get(tip.name)
-    if (newer === undefined || proven.has(tip.name)) continue
-    yield* Console.log(`LISTED ${short(tip)}: looks replaced by ${newer}; stays: ${stays(tip) ?? 'not every commit is proven to be on a branch that stays'}`)
+    if (over.has(tip.name) || proven.has(tip.name)) continue
+    // Amended within one second, both versions have the same commit time: only the evolution log tells them apart.
+    const newer = looks.get(tip.name) ?? shown.get(tip.name)
+    const why = ended.get(tip.name)
+    if (why !== undefined) yield* Console.log(`LISTED ${short(tip)}: withdrawn from the queue; stays: ${why}`)
+    else if (newer !== undefined)
+      yield* Console.log(
+        `LISTED ${short(tip)}: looks replaced by ${newer}; stays: ${stays(tip) ?? (waiting.has(tip.name) ? fix : 'not every commit is proven to be on a branch that stays')}`,
+      )
   }
   if (!input.remove) {
-    for (const tip of going) yield* Console.log(`WOULD_SWEEP ${short(tip)}: replaced by ${proven.get(tip.name) ?? ''}`)
+    for (const tip of going) yield* Console.log(`WOULD_SWEEP ${short(tip)}: ${reason(tip.name)}`)
     return none
   }
   if (going.length === 0) return none
@@ -319,7 +379,8 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
     going.slice(0, limit).map(tip => ({ ...tip, keep: `refs/heads/keep/${tip.name}` })),
     tip =>
       Effect.gen(function* () {
-        if (!still(tip.name) || !still(proven.get(tip.name) ?? '') || pullHeads.has(tip.sha)) return false
+        if (!still(tip.name) || pullHeads.has(tip.sha)) return false
+        if (!over.has(tip.name) && !still(proven.get(tip.name) ?? '')) return false
         const at = yield* git(['rev-parse', '-q', '--verify', tip.keep])
         // Another version may be kept under this name already: both stay.
         if (at.ok && at.stdout.trim() !== tip.sha) tip.keep = `${tip.keep}-${tip.sha.slice(0, 12)}`
@@ -330,9 +391,7 @@ const sweepReplaced = Effect.fn('delete-landed replaced')(function* (input: {
   const gone = yield* deleteTips({ remote, cwd, gitDir, tips: kept })
   for (const tip of kept) {
     if (!gone.has(tip.name)) continue
-    yield* Console.log(
-      `SWEPT ${short(tip)}: replaced by ${proven.get(tip.name) ?? ''}; back: git --git-dir=${gitDir} push ${remote} ${tip.keep}:refs/heads/${tip.name}`,
-    )
+    yield* Console.log(`SWEPT ${short(tip)}: ${reason(tip.name)}; back: git --git-dir=${gitDir} push ${remote} ${tip.keep}:refs/heads/${tip.name}`)
   }
 
   return gone
@@ -345,17 +404,17 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
   readonly preview: boolean
   /** Branches pushed again while the landed ones were deleted: a title could still match what landed. */
   readonly pushedAgain: ReadonlySet<string>
+  /** Whether main moved: without a push there is no newly landed piece to look for. */
+  readonly pushed: boolean
 }) {
-  const { remote, base, cwd, preview, pushedAgain } = input
+  const { remote, base, cwd, preview, pushedAgain, pushed } = input
   const git = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd })
   const gitWrites = (args: ReadonlyArray<string>) => run({ command: 'git', args, cwd, writes: true })
   const seconds = yield* Config.Int('DELETE_LANDED_SWEEP_SECONDS').pipe(Config.withDefault(30))
   const budget = yield* Config.Int('DELETE_LANDED_BRANCH_BUDGET').pipe(Config.withDefault(20))
   const replacedMode = yield* Config.Literals(['preview', 'delete', 'off'], 'DELETE_LANDED_REPLACED').pipe(Config.withDefault('preview' as const))
-  const open = new Set([
-    ...words(yield* Config.String('DELETE_LANDED_KEEP').pipe(Config.withDefault(''))),
-    ...words(yield* Config.String('DELETE_LANDED_UNTOUCHED').pipe(Config.withDefault(''))),
-  ])
+  const queued = new Set(words(yield* Config.String('DELETE_LANDED_KEEP').pipe(Config.withDefault(''))))
+  const open = new Set([...queued, ...words(yield* Config.String('DELETE_LANDED_UNTOUCHED').pipe(Config.withDefault('')))])
   const listed = yield* git(['ls-remote', remote, 'refs/heads/*', 'refs/pull/*/head'])
   if (!listed.ok) {
     yield* Console.log(`DELETE_FAILED ls-remote ${remote}`)
@@ -387,7 +446,7 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
     const turned = [...candidates.slice(first), ...candidates.slice(0, first)]
     const landed: Array<Tip> = []
     // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each chunk starts only while the deadline allows
-    for (let index = 0; index < turned.length; index += sweepChunk) {
+    for (let index = 0; pushed && index < turned.length; index += sweepChunk) {
       if ((yield* Clock.currentTimeMillis) - started > seconds * 1000) break
       const chunk = turned.slice(index, index + sweepChunk)
       const held = yield* landedAmong({ spawner, gitDir, base, bookmarks: chunk.map(({ name }) => name) }).pipe(
@@ -428,6 +487,7 @@ const sweep = Effect.fn('delete-landed sweep')(function* (input: {
         record: !preview,
         branches: branches.filter(({ name }) => name !== 'main' && name !== base && left.has(name)),
         candidates: candidates.filter(({ name }) => left.has(name)),
+        queued,
       })
       for (const name of gone) left.delete(name)
     }
@@ -581,7 +641,7 @@ const forgetLandedNames = Effect.fn('delete-landed local names')(function* (inpu
   )
 })
 
-const usage = 'delete-landed: usage: delete-landed.ts <remote> <line>... | --preview <remote>'
+const usage = 'delete-landed: usage: delete-landed.ts <remote> [<line>...] | --preview <remote>'
 
 /** Deletes the landed lines' own branches and answers those pushed again since, which stay. */
 const deleteNamed = Effect.fn('delete-landed named')(function* (input: {
@@ -692,7 +752,7 @@ const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const base = yield* Config.String('DELETE_LANDED_BASE').pipe(Config.withDefault('main'))
   if (args[0] === '--preview' && args[1] !== undefined) {
-    yield* sweep({ remote: args[1], base, cwd, preview: true, pushedAgain: new Set() })
+    yield* sweep({ remote: args[1], base, cwd, preview: true, pushedAgain: new Set(), pushed: true })
     return yield* forgetLandedNames({ remote: args[1], base, cwd, preview: true })
   }
   const [remote, ...lines] = args
@@ -701,10 +761,10 @@ const program = Effect.gen(function* () {
     yield* Console.error(usage)
     return
   }
-  if (lines.length === 0) return
-  const pushedAgain = yield* deleteNamed({ remote, base, lines, cwd })
-  yield* sweep({ remote, base, cwd, preview: false, pushedAgain })
-  yield* forgetLandedNames({ remote, base, cwd, preview: false })
+  const pushed = lines.length > 0
+  const pushedAgain = pushed ? yield* deleteNamed({ remote, base, lines, cwd }) : new Set<string>()
+  yield* sweep({ remote, base, cwd, preview: false, pushedAgain, pushed })
+  if (pushed) yield* forgetLandedNames({ remote, base, cwd, preview: false })
 })
 
 if (import.meta.main) program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

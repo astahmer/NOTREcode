@@ -60,11 +60,6 @@ const decodeReads = Schema.decodeUnknownOption(Schema.fromJsonString(ReadTrace))
 
 type TestMap = (file: string) => Option.Option<ReadonlyArray<string>>
 
-const epochOf = (time: string) => {
-  const parsed = Date.parse(time.replace(' ', 'T'))
-  return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000)
-}
-
 const fileOf = (id: string) => id.split(' > ')[0] ?? id
 
 /** The record and hold rules, as functions of text. */
@@ -321,7 +316,7 @@ export const makeBaseHold = Effect.fnUntraced(function* (input: {
     for (const row of latest) {
       if (row.state !== 'held') continue
       const on = BaseStatusRules.heldOn(row.detail)
-      if (current - epochOf(row.at) > input.maxHoldSeconds) {
+      if (current - LedgerFormat.seconds(row.at) > input.maxHoldSeconds) {
         yield* input.ledger.append(
           row.seq,
           row.branch,

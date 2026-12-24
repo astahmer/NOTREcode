@@ -142,6 +142,8 @@ export interface QueueConfig {
   readonly deleteLandedReplaced: Option.Option<string>
   /** `delete_landed_local`: `delete` lets `delete_landed` forget the local bookmarks of landed work in `delete_landed_jj`, `off` does not look for them. Unset = `preview`, it only counts them. */
   readonly deleteLandedLocal: Option.Option<string>
+  /** `delete_landed_untouched`: branch names `delete_landed`'s clean-ups never delete, separated by spaces. */
+  readonly deleteLandedUntouched: ReadonlyArray<string>
   readonly mainCheck: Option.Option<string>
   /**
    * `main_system_workers` (a test-workers.json): opt-in, the consumer's tick keeps the nightly SYSTEM baseline fresh by
@@ -280,6 +282,7 @@ export const configEnvironmentNames = [
   'LANDQ_DELETE_LANDED_JJ',
   'LANDQ_DELETE_LANDED_REPLACED',
   'LANDQ_DELETE_LANDED_LOCAL',
+  'LANDQ_DELETE_LANDED_UNTOUCHED',
   'LANDQ_DEPLOY_LANDER',
   'LANDQ_DEPLOY_REPO',
   'LANDQ_DIR',
@@ -354,6 +357,7 @@ const confKeys = new Set([
   'delete_landed_jj',
   'delete_landed_replaced',
   'delete_landed_local',
+  'delete_landed_untouched',
   'main_check',
   'main_check_leads',
   'main_check_notify',
@@ -598,6 +602,7 @@ export class QueueConfigRules {
       deleteLandedJj: value('LANDQ_DELETE_LANDED_JJ', 'delete_landed_jj'),
       deleteLandedReplaced: value('LANDQ_DELETE_LANDED_REPLACED', 'delete_landed_replaced'),
       deleteLandedLocal: value('LANDQ_DELETE_LANDED_LOCAL', 'delete_landed_local'),
+      deleteLandedUntouched: words(Option.getOrElse(value('LANDQ_DELETE_LANDED_UNTOUCHED', 'delete_landed_untouched'), () => '')),
       mainCheck: value('LANDQ_MAIN_CHECK', 'main_check'),
       mainSystem: Option.map(systemWorkers, workers => ({
         workers,

@@ -50,6 +50,7 @@ describe('landq.conf environment', () => {
       )
       assert.include([...read], 'delete_landed_jj')
       assert.include([...read], 'delete_landed_replaced')
+      assert.include([...read], 'delete_landed_untouched')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -62,6 +63,7 @@ describe('landq.conf environment', () => {
         'delete_landed_jj=/f/jj',
         'delete_landed_replaced=delete',
         'delete_landed_local=off',
+        'delete_landed_untouched=l-cutoff l-cache',
         'host m1,config=/f/lander.conf',
       ].join('\n')
       const decoded = QueueConfigRules.decode('/f/landq.conf', text, () => Option.none())
@@ -69,6 +71,7 @@ describe('landq.conf environment', () => {
       assert.deepStrictEqual(decoded.deleteLandedJj, Option.some('/f/jj'))
       assert.deepStrictEqual(decoded.deleteLandedReplaced, Option.some('delete'))
       assert.deepStrictEqual(decoded.deleteLandedLocal, Option.some('off'))
+      assert.deepStrictEqual(decoded.deleteLandedUntouched, ['l-cutoff', 'l-cache'])
     }),
   )
 

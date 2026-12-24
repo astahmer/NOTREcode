@@ -48,11 +48,6 @@ const GateRepro = Schema.Struct({
 })
 const decodeGateRepro = Schema.decodeUnknownOption(Schema.fromJsonString(GateRepro))
 
-const epochOf = (time: string) => {
-  const parsed = Date.parse(time.replace(' ', 'T'))
-  return Number.isNaN(parsed) ? 0 : Math.floor(parsed / 1000)
-}
-
 /** The shell's text and JSON renderings of one status read, as data. */
 export class LandingStatusView {
   /** The entries `status` shows: every queued or running one, the last ten, or all with `--all`. */
@@ -200,7 +195,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
   const busy = (rows: ReadonlyArray<LedgerRow>, now: number) => {
     const ages = Array.map(
       Array.filter(rows, row => row.state === 'running'),
-      row => now - epochOf(row.at),
+      row => now - LedgerFormat.seconds(row.at),
     )
     const oldest = Math.max(0, ...ages)
 
