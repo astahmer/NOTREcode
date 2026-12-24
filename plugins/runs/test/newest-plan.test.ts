@@ -124,3 +124,20 @@ describe('the runs recovery adopts', () => {
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
+
+// 2026-12-24: almost no run has a compensation state, so its index named 23,300 runs, and a server start read them all for 10.7 s to find none.
+describe('the settled runs whose saga nobody decided', () => {
+  it.live('are looked for among the failed and cancelled runs, not among every run without a compensation', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const kernel = yield* bootKernel({ db })
+
+      const undecided = yield* planOf({
+        db,
+        read: recoverRuns().pipe(Effect.provideService(Kernel, kernel), withInvocation(human('local', { correlationId: 'test:undecided' }))),
+        like: /SELECT \* FROM runs WHERE state IN \('failed', 'cancelled'\)/u,
+      })
+      assert.include(undecided, 'SEARCH runs USING INDEX runs_state (state=?)')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})

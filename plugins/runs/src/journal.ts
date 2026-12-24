@@ -1396,11 +1396,14 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     /**
      * Settled runs whose saga was never decided: `failed` or `cancelled`, no compensation state, but a committed
      * activity that declared one. A crash between the settle and the first saga write leaves the run there.
+     *
+     * `+compensation` keeps SQLite off that column's index: nearly every run has none, so it read all 23,300 kept runs
+     * where 651 had failed or were cancelled, 10.7 s of a server start (2026-12-24).
      */
     undecidedSagas: (scope?: ProjectScope) =>
       query('undecidedSagas')(
         Effect.flatMap(
-          sql`SELECT * FROM runs WHERE state IN ('failed', 'cancelled') AND compensation IS NULL AND ${inScope(scope)}
+          sql`SELECT * FROM runs WHERE state IN ('failed', 'cancelled') AND +compensation IS NULL AND ${inScope(scope)}
               AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = runs.run_id AND a.compensable = 1) LIMIT 1000`,
           decodeRuns,
         ),
