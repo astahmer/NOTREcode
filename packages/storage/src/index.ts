@@ -176,47 +176,51 @@ const applyInBatches = Effect.fn('storage migrate batches')(function* (options: 
   const sql = yield* SqlClient.SqlClient
   const where = { plugin: options.plugin, migration: options.migration.id }
   yield* sql`CREATE TABLE IF NOT EXISTS _migration_cursors (plugin TEXT NOT NULL, id TEXT NOT NULL, last_rowid INTEGER NOT NULL, PRIMARY KEY (plugin, id))`
+  // The cursor table is this module's own: a row it cannot read is a bug, not a failure a caller handles.
+  const savedCursor = Effect.suspend(
+    () => sql`SELECT last_rowid FROM _migration_cursors WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`,
+  ).pipe(
+    Effect.flatMap(rows => Effect.orDie(Schema.decodeUnknownEffect(Cursor)(rows))),
+    Effect.map(rows => rows[0]?.last_rowid),
+  )
   const started = yield* locked(
     where,
     Effect.gen(function* () {
       const done = yield* sql`SELECT 1 FROM _migrations WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`
-      if (done.length > 0) return undefined
-      // The cursor table is this module's own: a row it cannot read is a bug, not a failure a caller handles.
-      const saved = yield* Schema.decodeUnknownEffect(Cursor)(
-        yield* sql`SELECT last_rowid FROM _migration_cursors WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`,
-      ).pipe(Effect.orDie)
-      if (saved[0] !== undefined) return saved[0].last_rowid
+      if (done.length > 0) return false
+      if ((yield* savedCursor) !== undefined) return true
       yield* options.migration.run
       yield* sql`INSERT INTO _migration_cursors (plugin, id, last_rowid) VALUES (${options.plugin}, ${options.migration.id}, 0)`
 
-      return 0
+      return true
     }),
   )
-  if (started.result === undefined) return false
-  let cursor = started.result
+  if (!started.result) return false
   // Each range commits before the next one starts, and the pause between them is the point.
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one transaction at a time
   while (true) {
     const batch = yield* locked(
       where,
       Effect.gen(function* () {
+        // Another process may be filling the same table: each batch goes on from what is saved, never from its own memory.
+        const cursor = yield* savedCursor
+        if (cursor === undefined) return 'finished elsewhere'
         const ends = yield* Schema.decodeUnknownEffect(End)(yield* sql`SELECT max(rowid) AS end FROM ${sql(options.batches.table)}`).pipe(Effect.orDie)
         const end = ends[0]?.end ?? 0
         if (cursor >= end) {
           yield* sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES (${options.plugin}, ${options.migration.id}, ${yield* Clock.currentTimeMillis})`
           yield* sql`DELETE FROM _migration_cursors WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`
 
-          return undefined
+          return 'finished'
         }
         const upTo = Math.min(end, cursor + options.batches.size)
         yield* options.batches.rewrite({ after: cursor, upTo })
         yield* sql`UPDATE _migration_cursors SET last_rowid = ${upTo} WHERE plugin = ${options.plugin} AND id = ${options.migration.id}`
 
-        return upTo
+        return 'more'
       }),
     )
-    if (batch.result === undefined) return true
-    cursor = batch.result
+    if (batch.result !== 'more') return batch.result === 'finished'
     yield* Effect.sleep(Duration.millis(Math.max(1, batch.heldMs)))
   }
 })
