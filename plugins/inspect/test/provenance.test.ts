@@ -6,15 +6,18 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { ConfigProvider, Effect, FileSystem, Layer } from 'effect'
 
 /**
- * `ui.provenance` on the real local runtime with its default built-ins (goals among them) and the inspect plugin turned
+ * `ui.provenance` on the real local runtime with the goals plugin, the slots and the inspect plugin turned
  * on: what the shell knows when it fills a slot, asked as one query.
  */
 
 const person = human('alice', { correlationId: 'inspect-test' })
+
+const booted = onlyBuiltins(['goals', 'inspect', 'ui-host', 'web'])
 
 const withRuntime = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
   Effect.gen(function* () {
@@ -23,10 +26,10 @@ const withRuntime = <A, E>(use: Effect.Effect<A, E, Kernel>) =>
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution => withConfigBuiltin(distribution.map(entry => (entry.id === 'inspect' ? { ...entry, enabledByDefault: true } : entry))),
+      builtins: distribution => withConfigBuiltin(booted.entries(distribution)),
     })
     const environment = ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, environment)))))
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, environment)))), booted.named)
   }).pipe(Effect.provideService(CurrentInvocation, person), Effect.scoped, Effect.provide(NodeServices.layer))
 
 describe('ui.provenance', () => {
