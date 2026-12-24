@@ -274,14 +274,22 @@ const uncertainReason =
 /** How long a claim stays its sender's without a renewal, in milliseconds: after a crash a message being sent waits this long. */
 const defaultClaimMillis = 30_000
 
+/** How much waiting mail one turn reads, in characters of text: some 8,000 tokens, a small part of any model's context. */
+const defaultCombineChars = 32_000
+
+/** The sender id prefix of a trigger's message (the triggers plugin posts as `trigger:<id>`). */
+const triggerPrefix = 'trigger:'
+
 export const queueContributions = Effect.fnUntraced(function* (settings: {
   readonly retryMillis?: ReadonlyArray<number> | undefined
   readonly claimMillis?: number | undefined
+  readonly combineChars?: number | undefined
 }) {
   const sql = yield* SqlClient.SqlClient
   const columns = sql.literal(rowColumns)
   const retryMillis = settings.retryMillis ?? defaultRetryMillis
   const claimMillis = settings.claimMillis ?? defaultClaimMillis
+  const combineChars = settings.combineChars ?? defaultCombineChars
   /** How often due retries are looked for: a row another server put back, or stopped sending, is found this way too. */
   const retryPoll = Math.min(5000, claimMillis, ...retryMillis)
   /** Rows this server's own handover refused, and when it may try them again: its successor goes first. */
@@ -657,13 +665,77 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         )
       : Effect.succeed(null)
 
-  /** The next queued message of a thread whose turn just completed; `null` when nothing was sent. */
+  /** Who queued a row, when that was an automation: an agent's mail, a trigger's reminder. A person's row has none. */
+  const automationOf = (row: Row) =>
+    row.sender === null || row.sender === undefined
+      ? undefined
+      : Option.getOrUndefined(Option.filter(decodeSender(row.sender), sender => sender.kind === 'automation'))
+
+  /** Whether a row may share a turn: automatic, text only, and not posted by an earlier try. */
+  const shares = (row: Row) => automationOf(row) !== undefined && row.attachments === null && !toMessage(row).posted
+
+  /**
+   * What to do with the claimed head of a thread's queue, given what waits behind it. A person's message has a turn of its
+   * own (owner 2026-12-12). Automatic ones that follow each other are read by one turn, while their text fits
+   * `combineChars`: a busy agent had 44 of them waiting, one turn each. A trigger's reminder that waits again further back
+   * with the same words is dropped, so only the newest is read.
+   */
+  const stepFor = Effect.fnUntraced(function* (head: Row, gathered: number) {
+    if (combineChars === 0 || !shares(head)) return 'send' as const
+    const now = yield* Clock.currentTimeMillis
+    const behind = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${head.thread_id} AND state = 'queued' ORDER BY seq`
+    const sender = automationOf(head)?.id ?? ''
+    if (sender.startsWith(triggerPrefix) && behind.some(row => shares(row) && automationOf(row)?.id === sender && row.text === head.text))
+      return 'drop' as const
+    const next = behind[0]
+    if (next === undefined || !shares(next) || (next.retry_at ?? 0) > now) return 'send' as const
+    if (gathered + head.text.length + next.text.length > combineChars) return 'send' as const
+    // A turn that started meanwhile takes the message as its steer.
+    const last = yield* lastTurn(head.thread_id)
+
+    return Option.isSome(last) && activeStates.includes(last.value.state) ? ('send' as const) : ('post' as const)
+  })
+
+  /** Posts a claimed row as its sender and starts no turn: the row behind it does, and that turn reads both. */
+  const postAhead = (row: Row) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const invocation = yield* CurrentInvocation
+      const claimed: Claim = { until: row.sending_until ?? 0 }
+      yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts: [{ _tag: 'Text', text: row.text }], once: row.id }).pipe(
+        withInvocation({ ...invocation, participant: automationOf(row) ?? invocation.participant, correlationId: row.id }),
+        Effect.raceFirst(renewing(row, claimed)),
+        Effect.tapError(error => refused(row, claimed, error)),
+      )
+      yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND (state != 'sending' OR sending_until = ${claimed.until})`
+    })
+
+  /** Sends what the thread's next turn reads: one message of a person, or the automatic ones in line. `null` when nothing was sent. */
   const sendNext = (threadId: string) =>
     Effect.gen(function* () {
       if (yield* isPaused(threadId)) return null
-      const claimed = yield* claim(threadId, undefined)
-      if (Option.isNone(claimed)) return null
-      return yield* send(claimed.value)
+      let gathered = 0
+      // Ends: every pass takes one row out of `queued`, and only a row with another behind it goes round again.
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
+      while (true) {
+        const claimed = yield* claim(threadId, undefined)
+        if (Option.isNone(claimed)) return null
+        const row = claimed.value
+        const step = yield* stepFor(row, gathered)
+        if (step === 'send') return yield* send(row)
+        if (step === 'drop') {
+          yield* sql`DELETE FROM message_queue WHERE id = ${row.id} AND state = 'sending' AND sending_until = ${row.sending_until ?? 0}`
+          continue
+        }
+        // A refused one says so on its row; the ones behind it still go.
+        if (
+          yield* postAhead(row).pipe(
+            Effect.as(true),
+            Effect.catch(() => Effect.succeed(false)),
+          )
+        )
+          gathered += row.text.length
+      }
     })
 
   /**

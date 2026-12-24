@@ -80,6 +80,8 @@ export interface RuntimeSources {
   readonly steerLive: SteerLive
   /** Whether this CLI takes a steer only between turns (Codex): its turns queue the message instead. */
   readonly queuesSteering: boolean
+  /** Whether a running turn of this runtime reads messages on its CLI's live stdin, once that CLI is attached. */
+  readonly keepsWarm: boolean
   /** Whether a long command may leave the turn at all (`claudeDetachAfterMs` is not 0). */
   readonly commandsMakeWay: boolean
   /** Stops each CLI this process started, by run. */

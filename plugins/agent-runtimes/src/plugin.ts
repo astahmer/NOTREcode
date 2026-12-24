@@ -1376,6 +1376,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         body,
         steerLive,
         queuesSteering: definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id,
+        keepsWarm: definition.claudeSessions === true && protocol.id === claudeCodeProtocolId,
         commandsMakeWay: options.protocol === claudeCodeProtocolId && definition.claudeDetachAfterMs !== 0,
         kills,
         stopOnRegister: runId => {
