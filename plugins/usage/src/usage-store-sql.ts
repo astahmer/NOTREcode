@@ -339,8 +339,13 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
             SUM(output_tokens) AS "outputTokens", SUM(cached_tokens) AS "cachedTokens", SUM(cache_write_tokens) AS "cacheWriteTokens",
             SUM(reasoning_tokens) AS "reasoningTokens", SUM(cost_micros) AS "costMicros", SUM(1 - measured) AS "estimatedCalls"
           FROM usage_entries WHERE ${filterOf(query)} GROUP BY ${column}`
-        // A rollup has no thread or participant: those reports cover the calls still stored, the last 30 days by default.
-        const rolledUp = query.groupBy !== 'thread' && query.groupBy !== 'participant' && query.thread === undefined && query.participant === undefined
+        // A rollup has no thread, participant or run: those reports cover the calls still stored, the last 30 days by default.
+        const rolledUp =
+          query.groupBy !== 'thread' &&
+          query.groupBy !== 'participant' &&
+          query.groupBy !== 'run' &&
+          query.thread === undefined &&
+          query.participant === undefined
         const calls = rolledUp
           ? sql`${recent} UNION ALL SELECT ${column}, SUM(calls), SUM(model_calls), SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens),
               SUM(cache_write_tokens), SUM(reasoning_tokens), SUM(cost_micros), SUM(estimated_calls)
