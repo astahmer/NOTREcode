@@ -336,6 +336,12 @@ describe('test-leak scan', () => {
           const prefixes = yield* TestLeaks.prefixes(repoRoot)
           assert.include(prefixes, 'notrecode-cli-', 'the CLI test harness temp home')
           assert.include(prefixes, 'notrecode-verify-', 'the verification scratch temp home')
+          // `recordedGate` (tooling/gate-cache/cache.ts) makes this folder beside the system tests of the same landing gate.
+          assert.deepStrictEqual(
+            prefixes.filter(prefix => 'gate-cache-reads-AbCdEf'.startsWith(prefix)),
+            [],
+            'the recording folder of a gate check carries no name a test gives its home',
+          )
           // One entry per distinct prefix, each the literal head of one temp-directory prefix value: a fixed count would only track how
           // many tests exist, so the check names the two ways the scan can go wrong instead.
           assert.strictEqual(new Set(prefixes).size, prefixes.length, 'one entry per distinct prefix, not one per call site or line')

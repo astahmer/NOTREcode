@@ -223,7 +223,7 @@ const recorded = <A, E, R>(options: {
     const text = scope.noCache ? undefined : yield* readText(file)
     const stored = text === undefined ? Option.none() : Schema.decodeUnknownOption(entry)(text)
     if (Option.isSome(stored) && (yield* keyOf(stored.value.reads)) === stored.value.key) return { cached: true, value: Option.some(stored.value.value) }
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-reads-' }).pipe(Effect.option)
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'gate-cache-reads-' }).pipe(Effect.option)
     const started = yield* Clock.currentTimeMillis
     const value = yield* options.run(Option.isNone(directory) ? {} : yield* recordingEnvironment({ root: scope.root, directory: directory.value }))
     if (Option.isNone(value)) return { cached: false, value }
