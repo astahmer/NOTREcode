@@ -1269,14 +1269,18 @@ const bootTablesReach = Effect.fn('test-select boot tables')(function* <R>(input
 }) {
   const edits = input.changes.filter(change => change.status === 'M' && BootTables.isTable(change.path)).map(change => change.path)
   if (edits.length === 0) return () => true
+  const later: Parameters<typeof BootTables.withLater>[1] = Option.getOrElse(
+    Option.flatMap(yield* input.after(BootTables.laterPath), BootTables.laterOf),
+    () => ({}),
+  )
   const rows = new Map(
     (yield* Effect.forEach(
       new Set(input.universe.flatMap(file => BootTables.packageOf(file) ?? [])),
       directory =>
         Effect.map(input.after(`${directory}/test/boot.gen.json`), text =>
-          Object.entries(Option.getOrElse(Option.flatMap(text, BootTables.rowsOf), () => ({}))).map(([file, row]): readonly [string, typeof row] => [
+          Object.entries(Option.getOrElse(Option.flatMap(text, BootTables.rowsOf), () => ({}))).map(([file, row]): readonly [string, ReadonlyArray<string>] => [
             `${directory}/${file}`,
-            row,
+            BootTables.withLater(row, later),
           ]),
         ),
       { concurrency: 16 },
