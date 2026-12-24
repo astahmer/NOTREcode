@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./store": "./src/store.ts",
+    "./services": "./src/services.ts",
     "./identity": "./src/identity.ts",
     "./node": "./src/node.ts",
     "./hosted": "./src/hosted.ts",
