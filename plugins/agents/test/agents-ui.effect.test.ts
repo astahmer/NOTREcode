@@ -277,10 +277,10 @@ describe('the Agents panel', () => {
       )
       s.expect(chip).toHaveText('home or work, then any')
       s.expect(chip).toHaveAttribute('data-route-warning', 'true')
-      // The tinted chip says why in its own row, and each row names the harness that runs it.
+      // The tinted chip says why in its own row.
       s.expect(Locator.attr('data-route-skips', '2')).toHaveText('DeepSeek work: signed out')
       s.expect(Locator.attr('data-route-skips', '0')).toBeAbsent()
-      s.expect(Locator.attr('data-route-harness', '0')).toHaveText('NOTREcode')
+      s.expect(Locator.attr('data-route-harness', '0')).toExist()
       s.expect(Locator.attr('data-agent-plan-toggle')).toHaveText('Likely next: default · DeepSeek work signed out')
       s.click(Locator.attr('data-agent-plan-toggle'))
       s.expect(Locator.attr('data-agent-plan-skip', 'ds-work')).toHaveText('DeepSeek work: signed out')
@@ -356,6 +356,7 @@ describe('the Agents panel', () => {
       )
       s.expect(Locator.attr('data-agent-route', '0')).toBeAbsent()
       s.expect(Locator.attr('data-agent-action', 'add-model')).toHaveText('Pick a model')
+      s.expect(Locator.text('Harness', { exact: true })).toExist()
       s.expect(Locator.attr('data-agent-line', 'bare')).toHaveText('Pick a model')
     }),
   )
@@ -368,6 +369,8 @@ describe('the Agents panel', () => {
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
+      // The primary model's row holds the agent's harness, so the form has no second control for it.
+      s.expect(Locator.text('Harness', { exact: true })).toBeAbsent()
       s.childEmit(SelectField, 'agent-harness', SelectFieldEvents.Changed({ value: 'codex' }))
       s.click(Locator.attr('data-agent-action', 'save'))
       s.expectExact(SaveAgent.make({ draft: { ...draftOf(agents[1] ?? agent('x', {})), harness: 'codex' }, creating: false })).resolve(

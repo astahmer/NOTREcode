@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { CallerGrant } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import {
@@ -269,6 +270,27 @@ describe('models.invoke through API-key accounts', () => {
       const spent = yield* planOf('vibe-1')
       assert.deepStrictEqual(spent.attempts, [])
       assert.match(spent.skipped.find(skip => skip.account === 'vibe-1')?.reason ?? '', /spent/)
+      const reasonOf = (plan: typeof spent) => plan.skipped.find(skip => skip.account === 'vibe-2')?.reason
+      const paired = yield* planOf('vibe-2').pipe(
+        Effect.provideService(CallerGrant, new Set(['models.routes', 'models.payers', 'accounts.list', 'accounts.select'])),
+      )
+      assert.deepStrictEqual(paired.attempts, [], 'a paired device may not lease the owner’s plan')
+      assert.strictEqual(reasonOf(paired), 'only the owner can use it')
+    }),
+  )
+
+  it.effect('a route whose accounts could not be read says that, not that they are unusable', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({
+        accounts: { strategy: 'no-such-strategy' },
+        plugins: [modelsPlugin({ usage: false }), aiAccountsModelsPlugin()],
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-1', kind: 'vibe' })
+      const plan = yield* kernel.invoke(modelsRoutes, { routes: [{ model: 'vibe/m', account: 'vibe-1' }] }).pipe(withEnv(env))
+      assert.deepStrictEqual(
+        plan.skipped.map(skip => [skip.account, skip.reason]),
+        [['vibe-1', 'could not be checked']],
+      )
     }),
   )
 

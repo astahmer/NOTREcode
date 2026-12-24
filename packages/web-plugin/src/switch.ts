@@ -87,6 +87,46 @@ const switchStyles = {
     },
     '[aria-checked="true"] > &': { backgroundColor: 'control-on', '&::after': { transform: 'translateX(12px)' } },
   }),
+  // The 32 × 18 track with a mouse, 44 × 26 under a finger: a list whose switch stands beside other thumb-sized buttons.
+  touchTrack: css.class({
+    position: 'relative',
+    flex: 'none',
+    width: '32px',
+    height: '18px',
+    borderRadius: 'full',
+    backgroundColor: 'border-strong',
+    transitionProperty: 'background-color',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'out',
+    phone: { width: '44px', height: '26px' },
+    touch: { width: '44px', height: '26px' },
+    '&::after': {
+      content: '""',
+      position: 'absolute',
+      top: '2px',
+      left: '2px',
+      width: '14px',
+      height: '14px',
+      borderRadius: 'round',
+      backgroundColor: 'bg-raised',
+      boxShadow: 'control',
+      transitionProperty: 'transform',
+      transitionDuration: 'fast',
+      transitionTimingFunction: 'out',
+      phone: { width: '22px', height: '22px' },
+      touch: { width: '22px', height: '22px' },
+    },
+    '[aria-checked="true"] > &': {
+      backgroundColor: 'control-on',
+      '&::after': { transform: 'translateX(14px)', phone: { transform: 'translateX(18px)' }, touch: { transform: 'translateX(18px)' } },
+    },
+  }),
+}
+
+const trackOf = (size: 'small' | 'touch' | undefined) => {
+  if (size === 'small') return switchStyles.smallTrack
+
+  return size === 'touch' ? switchStyles.touchTrack : switchStyles.track
 }
 
 /** The 32 × 18 track alone, for a row that is itself the switch, as a menu's account row. */
@@ -109,8 +149,8 @@ export const switchControl = <M>(
     readonly labelAfter?: boolean
     /** The words beside the track when they are not its label, as a settings form's `On` and `Off`. */
     readonly text?: string
-    /** `small`: the 26 × 14 track a card header carries beside its name. */
-    readonly size?: 'small'
+    /** `small`: the 26 × 14 track a card header carries beside its name. `touch`: a 44 × 26 track under a finger. */
+    readonly size?: 'small' | 'touch'
   },
 ) =>
   h.button
@@ -124,6 +164,6 @@ export const switchControl = <M>(
     .on('click', input.onToggle)
     .children(
       ...(input.showLabel && input.labelAfter !== true ? [input.text ?? input.label] : []),
-      h.span.class(input.size === 'small' ? switchStyles.smallTrack : switchStyles.track).attr('aria-hidden', 'true'),
+      h.span.class(trackOf(input.size)).attr('aria-hidden', 'true'),
       ...(input.showLabel && input.labelAfter === true ? [input.text ?? input.label] : []),
     )

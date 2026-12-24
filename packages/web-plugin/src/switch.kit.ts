@@ -16,6 +16,7 @@ export const switchKit: KitEntry = {
     { name: 'onToggle', type: 'Msg', description: 'The message a press sends.' },
     { name: 'showLabel', type: 'boolean', description: 'Draw the words beside the track.' },
     { name: 'labelAfter', type: 'boolean', default: 'false', description: 'Words after the track.' },
+    { name: 'size', type: "'small' | 'touch'", description: 'small: a 26 × 14 track for a card header. touch: a 44 × 26 track under a finger.' },
     { name: 'disabled', type: 'boolean', default: 'false', description: 'Not pressable.' },
   ],
   usage: "switchControl(h, { id: 'show-account', label: 'Show this account', checked, onToggle: Message.Toggled(), showLabel: true })",
