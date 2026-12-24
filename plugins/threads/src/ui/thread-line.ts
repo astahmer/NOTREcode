@@ -35,16 +35,26 @@ const ThreadLineProps = Schema.Struct({
   working: Schema.optionalKey(Schema.Struct({ clock: Schema.String, tool: Schema.String, thought: Schema.String })),
 })
 
+/** What a read of the bands is for: the thread, and what had moved when it began. */
+const ReadKey = Schema.Tuple([Schema.String, Schema.String, Schema.Number])
+type ReadKey = typeof ReadKey.Type
+
 const ThreadLineModel = Schema.Struct({
   views: Schema.Array(ThreadBandView),
   /** Reads asked by a watch or by the clock, beside the version's own. */
   round: Schema.Number,
+  /** The read that is out, as the key it began under; null once it answered or gave up. */
+  reading: Schema.NullOr(ReadKey),
   /** A question is docked on this tab's message box. */
   docked: Schema.Boolean,
 })
 
 export const ThreadLineMessage = UiSchema.TaggedEnum({
+  /** A read went out: a change from now on waits for its answer. */
+  Asked: { key: ReadKey },
   Read: { threadId: Schema.String, views: Schema.Array(ThreadBandView) },
+  /** The read failed or took too long. */
+  Missed: {},
   Refresh: {},
   Docked: { docked: Schema.Boolean },
   Pressed: {},
@@ -151,15 +161,26 @@ const styles = {
 }
 
 /** One read of the bands. A read that fails, or a server without it, changes nothing: the line is never an error. */
-const read = ([threadId, version, round]: readonly [string, string, number]) =>
-  Stream.fromEffect(
-    // Several things move at once when a turn ends (the run, the queue, the last tool): one read answers them all.
-    Effect.sleep(lineViews.read(threadId) || version !== '' || round > 0 ? '250 millis' : 0).pipe(
-      Effect.andThen(KernelClient.use(client => client.invoke(uiThreadBands, { threadId }))),
-      Effect.timeout('15 seconds'),
-      Effect.map(views => ThreadLineMessage.Read({ threadId, views })),
-    ),
-  ).pipe(Stream.catch(() => Stream.empty))
+const read = (key: ReadKey) => {
+  const [threadId, version, round] = key
+  const answer = KernelClient.use(client => client.invoke(uiThreadBands, { threadId })).pipe(
+    Effect.timeout('15 seconds'),
+    Effect.map(views => ThreadLineMessage.Read({ threadId, views })),
+    Effect.catch(() => Effect.succeed(ThreadLineMessage.Missed())),
+  )
+  // Several things move at once when a turn ends (the run, the queue, the last tool): one read answers them all.
+  const settled = Effect.sleep(lineViews.read(threadId) || version !== '' || round > 0 ? '250 millis' : 0)
+
+  return Stream.fromEffect(settled.pipe(Effect.as(ThreadLineMessage.Asked({ key })))).pipe(Stream.concat(Stream.fromEffect(answer)))
+}
+
+/**
+ * The key the read runs under. While one is out its key stays, whatever moves meanwhile: a new key would give it up, and on a
+ * busy server, where an answer takes longer than the next change, the line never got one (2026-12-24: five reads cancelled
+ * in 17 s). Once it answered, what moved since is a new key, so it is read once more.
+ */
+const readKey = (threadId: string, version: string, { reading, round }: { readonly reading: ReadKey | null; readonly round: number }): ReadKey =>
+  reading !== null && reading[0] === threadId ? reading : [threadId, version, round]
 
 /** A change a band watches, at most every half second. */
 const watched = (threadId: string) =>
@@ -190,9 +211,15 @@ export const ThreadLine = Html.component({
   message: ThreadLineMessage,
   events: ThreadLineEvents,
 }).make({
-  init: $ => $.set({ views: lineViews.of($.props.threadId).current(), round: 0, docked: composerAnswers.of($.props.panel ?? '').current().asked !== null }),
+  init: $ =>
+    $.set({
+      views: lineViews.of($.props.threadId).current(),
+      round: 0,
+      reading: null,
+      docked: composerAnswers.of($.props.panel ?? '').current().asked !== null,
+    }),
   subscriptions: $ => [
-    Subscription.make('read', [$.props.threadId, $.props.version, $.model.round] as const, read),
+    Subscription.make('read', readKey($.props.threadId, $.props.version, $.model), read),
     Subscription.make('watched', $.props.threadId, watched),
     Subscription.make('every', every30s),
     Subscription.make('docked', $.props.panel ?? '', dockedIn),
@@ -200,8 +227,10 @@ export const ThreadLine = Html.component({
   update: {
     Read: ($, { threadId, views }) => {
       lineViews.of(threadId).publish(views)
-      return threadId === $.props.threadId ? $.evolve({ views }) : $.evolve({})
+      return threadId === $.props.threadId ? $.evolve({ views, reading: null }) : $.evolve({})
     },
+    Asked: ($, { key }) => $.evolve({ reading: key }),
+    Missed: $ => $.evolve({ reading: null }),
     Docked: ($, { docked }) => $.evolve({ docked }),
     Refresh: $ => $.evolve({ round: $.model.round + 1 }),
     Pressed: $ => $.emit(ThreadLineEvents.Pressed()),

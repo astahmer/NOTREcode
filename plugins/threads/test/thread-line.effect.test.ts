@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { HtmlPlay, HtmlScene } from '@effect/ui/html/testing'
+import { Locator, TestHost } from '@effect/ui/testing'
 import { Component, Subscription } from '@effect/ui'
-import { describe, it } from '@effect/vitest'
-import type { ThreadBandView } from '@notrecode/runtime-contracts/thread-bands'
+import { assert, describe, it } from '@effect/vitest'
+import { type ThreadBandView, uiThreadBandsChanges } from '@notrecode/runtime-contracts/thread-bands'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { Effect, Layer, Stream } from 'effect'
+import { Deferred, Effect, Layer, Queue, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { ThreadLine, ThreadLineEvents, ThreadLineMessage } from '../src/ui/thread-line.ts'
 
 /**
@@ -50,6 +51,36 @@ const answered = (threadId: string, said: ReadonlyArray<ThreadBandView>, open = 
     s.subscription(Subscription.keyOf('read', [threadId, '0', 0] as const), ThreadLineMessage.Read({ threadId, views: said }))
     return s
   })
+
+/** A line on a page whose server answers a read of the bands only when the test says so, and reports each change it is told. */
+const slowServer = Effect.fn('slow bands server')(function* (threadId: string) {
+  const changes = yield* Queue.unbounded<{ readonly band: string }>()
+  const reads: Array<Deferred.Deferred<ReadonlyArray<ThreadBandView>>> = []
+  const client = KernelClient.of({
+    ...none,
+    invoke: operation =>
+      Effect.gen(function* () {
+        const read = yield* Deferred.make<ReadonlyArray<ThreadBandView>>()
+        reads.push(read)
+        return yield* Schema.decodeUnknownEffect(operation.output)(yield* Deferred.await(read))
+      }).pipe(Effect.orDie),
+    stream: operation =>
+      operation.id === uiThreadBandsChanges.id
+        ? Stream.fromQueue(changes).pipe(Stream.mapEffect(Schema.decodeUnknownEffect(operation.output)), Stream.orDie)
+        : Stream.never,
+  })
+  const live = ThreadLine.pipe(Component.provide(Layer.succeed(KernelClient, client)))
+  const play = yield* HtmlPlay.make(live, { threadId, version: '0', open: false, id: 'line', controls: 'status' }).pipe(Effect.provide(TestHost.layer()))
+  const pass = (millis: number) => Effect.repeat(TestClock.adjust(millis / 20), { times: 19 })
+
+  return {
+    play,
+    reads,
+    pass,
+    /** A band changes, and the line has had the time to hear of it. */
+    change: Queue.offer(changes, { band: 'goals.goal' }).pipe(Effect.andThen(pass(1_000))),
+  }
+})
 
 describe("the thread's one line", () => {
   it.effect('draws nothing while no band has something to say', () =>
@@ -136,6 +167,39 @@ describe("the thread's one line", () => {
       const s = yield* scene('t-again')
 
       s.expect(line).toExist()
+    }),
+  )
+
+  // 2026-12-24, on the owner's server: each change cancelled the read before it, five in 17 s, and the line stayed empty.
+  it.effect('keeps the read that is out while its bands change, shows its answer, and reads once more for all that changed', () =>
+    Effect.gen(function* () {
+      const { play, reads, pass, change } = yield* slowServer('t-slow')
+      yield* pass(400)
+      assert.strictEqual(reads.length, 1)
+      yield* Effect.repeat(change, { times: 3 })
+      assert.strictEqual(reads.length, 1, 'no change starts a second read while the first is out')
+
+      yield* Deferred.succeed(reads[0]!, [band('goals.goal', 'quiet', '1 goal paused')])
+      yield* play.expect(line).toHaveAttribute('aria-label', 'Status, 1 goal paused')
+      yield* pass(400)
+      assert.strictEqual(reads.length, 2, 'one more read answers every change of the wait')
+
+      yield* Deferred.succeed(reads[1]!, [band('goals.goal', 'quiet', '2 goals paused')])
+      yield* play.expect(line).toHaveAttribute('aria-label', 'Status, 2 goals paused')
+      yield* pass(2_000)
+      assert.strictEqual(reads.length, 2, 'nothing changed since')
+    }),
+  )
+
+  it.effect('gives up a read with no answer after 15 seconds, and reads again for what changed meanwhile', () =>
+    Effect.gen(function* () {
+      const { play, reads, pass, change } = yield* slowServer('t-silent')
+      yield* pass(400)
+      yield* change
+      yield* pass(15_000)
+      assert.strictEqual(reads.length, 2)
+      yield* Deferred.succeed(reads[1]!, [band('goals.goal', 'quiet', '1 goal paused')])
+      yield* play.expect(line).toHaveAttribute('aria-label', 'Status, 1 goal paused')
     }),
   )
 })
