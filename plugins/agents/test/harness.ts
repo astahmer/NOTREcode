@@ -1,3 +1,4 @@
+import { beforeAll } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@notrecode/agent-loop'
 import { type AgentsOptions, agentsBuiltin } from '@notrecode/agents/builtin'
@@ -107,3 +108,16 @@ export const session = <A, E>(
   )
   return use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
 }
+
+/**
+ * Loads the plugins once before the file's cases. The first boot of a process compiles every built-in plugin, which took
+ * more than a case's 20 s on a loaded host before its first step (2026-12-24).
+ */
+export const firstBootInSetup = () =>
+  beforeAll(
+    () =>
+      Effect.runPromise(
+        Effect.flatMap(scratch, dirs => session({ home: dirs.home, turns: [] }, Effect.void)).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      ),
+    60_000,
+  )
