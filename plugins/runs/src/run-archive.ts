@@ -159,8 +159,15 @@ export const makeRunArchive = Effect.fn('run archive make')(function* () {
 
   const stepsDirectory = path.value.join(path.value.dirname(main.file), 'archive', 'steps')
 
+  /**
+   * A run with a row in `run_cold_steps` has its results in a segment, so they are not read to see it: that read every
+   * ended run older than a week with its steps, 3.5 s of each server start (2026-12-24). Kind and age come off the index
+   * first, because `state` lies behind the run's input and snapshot; `CROSS JOIN` keeps SQLite from starting at every ended run.
+   */
   const freezable = (options: { readonly kind: string; readonly before: number; readonly limit: number }) =>
-    sql`SELECT run_id FROM runs WHERE kind = ${options.kind} AND state IN ${sql.in(RunStates.terminal)} AND updated_at < ${options.before}
+    sql`WITH aged AS MATERIALIZED (SELECT run_id FROM runs INDEXED BY runs_thread_kind WHERE kind = ${options.kind} AND updated_at < ${options.before})
+      SELECT runs.run_id FROM aged CROSS JOIN runs ON runs.run_id = aged.run_id WHERE aged.run_id NOT IN (SELECT run_id FROM run_cold_steps)
+        AND state IN ${sql.in(RunStates.terminal)}
         AND (compensation IS NULL OR compensation NOT IN ('pending', 'running'))
         AND EXISTS (SELECT 1 FROM run_activities a WHERE a.run_id = runs.run_id AND a.result != ${coldStep})
       ORDER BY updated_at LIMIT ${options.limit}`.pipe(
@@ -222,18 +229,26 @@ export const makeRunArchive = Effect.fn('run archive make')(function* () {
   const thaw = (runId: string) =>
     Effect.gen(function* () {
       const [recorded] = yield* decodeColdSegmentRows(yield* sql`SELECT file, rows, sha256 FROM run_cold_steps WHERE run_id = ${runId}`)
-      if (recorded === undefined)
+      if (recorded === undefined) {
+        // Another read of the same run restored it since this one met the placeholder.
+        const cold = yield* sql`SELECT 1 FROM run_activities WHERE run_id = ${runId} AND result = ${coldStep} LIMIT 1`
+        if (cold.length === 0) return
         return yield* new JournalError({
           operation: 'thaw',
           message: `run ${runId} has step results moved to a segment, but no segment is recorded for it`,
         })
+      }
       const lines = yield* readColdSegment({ ...recorded, file: path.value.join(stepsDirectory, recorded.file) })
       const steps = yield* Effect.forEach(lines, line => decodeStep(line))
       yield* transaction(
-        Effect.forEach(
-          steps,
-          step => sql`UPDATE run_activities SET result = ${step.result} WHERE run_id = ${runId} AND name = ${step.name} AND result = ${coldStep}`,
-          { discard: true },
+        Effect.andThen(
+          Effect.forEach(
+            steps,
+            step => sql`UPDATE run_activities SET result = ${step.result} WHERE run_id = ${runId} AND name = ${step.name} AND result = ${coldStep}`,
+            { discard: true },
+          ),
+          // The row says the results are in the segment; without it the next pass moves them again.
+          sql`DELETE FROM run_cold_steps WHERE run_id = ${runId}`,
         ),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
       yield* Effect.logInfo(`runs: restored ${steps.length} step result(s) of ${runId} from ${recorded.file}`)
