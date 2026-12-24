@@ -6,6 +6,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, awaitTimer, runKind, runsPlugin, runsStart, runsTimeline, runsWatch, RunStates } from '@notrecode/runs'
 import { Effect, Layer, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { usageThread, usageThreadRoutes, usageThreadTiming } from '../src/usage-contracts.ts'
@@ -85,6 +86,22 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
         cacheWriteTokens: 0,
         outputTokens: 0,
       })
+    }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
+  )
+
+  // 2026-12-24: the count came from a list that stops at 1,000 runs, so a longer thread read "1,000 turns" for good.
+  it.effect('counts every turn of a thread that ran more than a list answers', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([runsPlugin(), turns, usagePlugin])
+      yield* kernel.invoke(runsStart, { kind: 'agent.turn', input: {}, threadId: 'th-1' }).pipe(asBuilder)
+      const sql = yield* SqlClient.SqlClient
+      // 1,200 copies of that turn: starting as many would take seconds.
+      const names = (yield* sql<{ readonly name: string }>`SELECT name FROM pragma_table_info('runs')`).map(column => column.name)
+      const copied = names.map(name => (name === 'run_id' ? "'copy-' || n" : name)).join(', ')
+      yield* sql.unsafe(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 1200)
+        INSERT INTO runs (${names.join(', ')}) SELECT ${copied} FROM runs, numbers`)
+
+      assert.strictEqual((yield* kernel.invoke(usageThread, { threadId: 'th-1' })).turns, 1201)
     }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
   )
 

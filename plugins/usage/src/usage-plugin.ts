@@ -30,11 +30,11 @@ import { UsageDashboards } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
-/** The most turns one thread's meter counts: `runs.list`'s own ceiling. */
+/** The most turns one thread's timing and routes read: `runs.list`'s own ceiling. */
 const turnsRead = 1000
 
-/** `runs.list`'s answer, classified by run kind rather than by model calls (one turn can have several). */
-const decodeRunKinds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ kind: Schema.String })))
+/** `runs.countByKind`'s answer: turns are counted by run kind rather than by model calls (one turn can have several). */
+const decodeKindCounts = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ kind: Schema.String, runs: Schema.Number })))
 
 /** An external CLI turn (`agent.external.<id>`), not the background wait its runtime parks beside it. */
 const isExternalTurn = (kind: string) => kind.startsWith('agent.external.') && !kind.endsWith('.background')
@@ -409,9 +409,9 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
             // Turns are the runs plugin's: without it the figure is unknown, never a zero.
             const [turns, report] = yield* Effect.all(
               [
-                kernel.invokeEncoded('runs.list', { threadId: input.threadId, limit: turnsRead }).pipe(
-                  Effect.flatMap(decodeRunKinds),
-                  Effect.map(runs => runs.filter(isTurn).length),
+                kernel.invokeEncoded('runs.countByKind', { threadId: input.threadId }).pipe(
+                  Effect.flatMap(decodeKindCounts),
+                  Effect.map(counts => counts.filter(isTurn).reduce((sum, count) => sum + count.runs, 0)),
                   Effect.orElseSucceed(() => null),
                 ),
                 store.report({ groupBy: 'thread', thread: input.threadId }),
