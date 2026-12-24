@@ -16,7 +16,6 @@
     "plugins/agent-presets/src/contracts.ts → @notrecode/agent-loop/seams",
     "plugins/agent-presets/src/policy.ts → @notrecode/agent-loop/seams",
     "plugins/agent-runtimes/src/plugin.ts → @notrecode/agent-loop",
-    "plugins/agent-runtimes/src/plugin.ts → @notrecode/agent-loop/queue",
     "plugins/agent-runtimes/src/plugin.ts → @notrecode/runs",
     "plugins/agent-runtimes/src/process.ts → @notrecode/inbox/osc",
     "plugins/agent-runtimes/src/remote-process.ts → @notrecode/inbox/osc",
@@ -34,7 +33,6 @@
     "plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers",
     "plugins/ai-accounts/src/subscription-route.ts → @notrecode/models",
     "plugins/ai-accounts/src/ui/add-account.ts → @notrecode/models/providers-contracts",
-    "plugins/annotations/src/plugin.ts → @notrecode/agent-loop/queue",
     "plugins/artifacts/src/local-source.ts → @notrecode/tools-core/workspace",
     "plugins/artifacts/src/message-media.ts → @notrecode/tools-core/workspace",
     "plugins/artifacts/src/plugin.ts → @notrecode/tools-core/reveal",
@@ -182,7 +180,6 @@
     "plugins/workstream/src/plugin.ts → @notrecode/agent-loop/question-board",
     "plugins/workstream/src/plugin.ts → @notrecode/runs/authoring",
     "plugins/agent-loop/src/contributions/sources.ts → @notrecode/runs/authoring",
-    "plugins/agent-runtimes/src/contributions/sources.ts → @notrecode/agent-loop/queue",
     "plugins/agent-runtimes/src/contributions/sources.ts → @notrecode/runs/authoring"
   ]
 }
