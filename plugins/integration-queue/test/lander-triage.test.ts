@@ -161,6 +161,15 @@ describe('LanderTriage', () => {
     assert.isFalse(LanderTriage.hostDeath('src/a.ts(1,1): error TS2322\nKilled by a test\n'))
   })
 
+  it('does not take a warning about a closed child process for a kill by the host', () => {
+    // From the tests of a gate on 24 December 2026 whose red was the line's own.
+    const warning =
+      '[11:01:10.049] WARN (#643): the codex app-server stopped reading its input PlatformError: Unknown: ChildProcess.fromWritable(stdin) (sh -c app-server)\n'
+    assert.isFalse(LanderTriage.hostDeath(warning))
+    assert.isTrue(LanderTriage.hostDeath("PlatformError: Unknown: ChildProcess.exitCode (node): Process interrupted due to receipt of signal: 'SIGKILL'\n"))
+    assert.isTrue(LanderTriage.hostDeath('PlatformError: Unknown: ChildProcess.spawn (node): spawn ENOMEM\n'))
+  })
+
   it('retries a red step once only when the host killed it, and names the host after a second death', () => {
     const killed = "PlatformError: Unknown (signal: 'SIGKILL')\n"
     assert.deepStrictEqual(
