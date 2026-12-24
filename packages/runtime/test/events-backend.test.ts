@@ -4,11 +4,17 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { threadsCreate, threadsWatch } from '@notrecode/threads/contracts'
 import { Effect, Layer, Queue, Stream } from 'effect'
 import { local, type ProfileOptions } from '../src/index.ts'
+import { onlyBuiltins } from '../src/testing.ts'
 import { environment, platform, scratch } from './harness.ts'
+
+const booted = onlyBuiltins(['threads', 'inbox'])
 
 /** Runs `use` with a kernel of a fresh runtime on `home`. */
 const runtimeOn = <A, E>(home: string, options: ProfileOptions, use: Effect.Effect<A, E, Kernel>) =>
-  Effect.provide(use, local({ project: null, pluginLoad: 'off', ...options }).pipe(Layer.provide(environment({ NOTRECODE_HOME: home }))))
+  Effect.provide(
+    use,
+    local({ project: null, builtins: booted.entries, pluginLoad: 'off', ...options }).pipe(Layer.provide(environment({ NOTRECODE_HOME: home }))),
+  ).pipe(booted.named)
 
 /** Waits until the watcher of runtime A sees the thread runtime B created. */
 const seenAcross = (home: string, options: ProfileOptions) =>

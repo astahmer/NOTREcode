@@ -10,6 +10,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope } from 'effect'
@@ -120,6 +121,8 @@ const childThreads = (children: Ref.Ref<ReadonlyArray<string>>) =>
     ]),
   })
 
+const booted = onlyBuiltins(['threads', 'runs', 'usage'])
+
 const session = <A, E>(input: { readonly home: string; readonly plugins: ReadonlyArray<Plugin<never>> }, use: Effect.Effect<A, E, Kernel | Scope.Scope>) => {
   const extra = [
     builtin({
@@ -146,7 +149,7 @@ const session = <A, E>(input: { readonly home: string; readonly plugins: Readonl
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'triggers' && entry.id !== 'delegation' && entry.id !== 'workspace'), ...extra],
+    builtins: distribution => [...booted.entries(distribution), ...extra],
     plugins: [
       triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
       delegationPlugin({ stagger: { enabled: false } }),
@@ -154,7 +157,7 @@ const session = <A, E>(input: { readonly home: string; readonly plugins: Readonl
     ],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
-  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return use.pipe(Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
 }
 
 const alice = human('alice', { correlationId: 'test' })

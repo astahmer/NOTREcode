@@ -6,6 +6,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { ConfigProvider, Effect, FileSystem, Layer, type Scope } from 'effect'
 import { backlogList, backlogStart, BacklogFailure, type Item, type StartResult } from '../../backlog/src/contracts.ts'
 import { hostMetrics, type HostMetrics } from '../../host-monitor/src/contracts.ts'
@@ -160,6 +161,8 @@ const fillInput = (overrides: Partial<typeof delegationFill.input.Type> = {}): t
   ...overrides,
 })
 
+const booted = onlyBuiltins(['threads', 'runs', 'triggers', 'host-monitor'])
+
 const session = (state: FillState, use: Effect.Effect<void, unknown, Kernel | Scope.Scope>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -167,11 +170,11 @@ const session = (state: FillState, use: Effect.Effect<void, unknown, Kernel | Sc
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution => distribution.filter(entry => entry.id !== 'delegation'),
+      builtins: booted.entries,
       plugins: [delegationPlugin(), fixture(state)],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
   })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, Scope.Scope | NodeServices.NodeServices>) =>
