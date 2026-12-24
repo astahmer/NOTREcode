@@ -36,10 +36,15 @@ const recordAndReport = (store: Layer.Layer<UsageStore, unknown>) =>
     yield* kernel.invoke(usageRecord, call).pipe(asRun('round-1-turn'))
     yield* kernel.invoke(usageRecord, call).pipe(asRun('round-2-turn'))
     const report = yield* kernel.invoke(usageReport, { groupBy: 'run', thread: 't1' })
+    const everyThread = yield* kernel.invoke(usageReport, { groupBy: 'run' })
     const requests = yield* kernel.invoke(usageRequests, { thread: 't1' })
 
+    const totals = (groups: typeof report.groups) =>
+      groups.map(group => ({ key: group.key, calls: group.calls, tokens: group.inputTokens + group.outputTokens }))
+
     return {
-      groups: report.groups.map(group => ({ key: group.key, calls: group.calls, tokens: group.inputTokens + group.outputTokens })),
+      groups: totals(report.groups),
+      everyThread: totals(everyThread.groups),
       runs: requests.requests.map(entry => entry.run ?? null),
     }
   }).pipe(Effect.provide(store))
@@ -54,6 +59,8 @@ describe('usage by run', () => {
       for (const store of [memoryUsageStore, sqlStore]) {
         const read = yield* recordAndReport(store)
         assert.sameDeepMembers([...read.groups], expected)
+        // Failed until 2026-12-24: it also asked the hourly totals, which keep no run.
+        assert.sameDeepMembers([...read.everyThread], expected)
         assert.sameMembers([...read.runs], ['round-1-turn', 'round-1-turn', 'round-2-turn'])
       }
     }),
