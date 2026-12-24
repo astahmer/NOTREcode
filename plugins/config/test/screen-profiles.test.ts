@@ -2,7 +2,17 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path, type Scope, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatching, bootedConnection } from '@notrecode/cli-plugin/testing/tui'
+import {
+  runTui,
+  makeFrames,
+  makeTestTerminal,
+  scratchHome,
+  type Seen,
+  frameMatching,
+  bootedConnection,
+  loadedBuiltins,
+  threadScreenBuiltins,
+} from '@notrecode/cli-plugin/testing/tui'
 
 /**
  * The Profiles screen (`profiles.tui` from `@notrecode/config`): the palette's way into the same read `notre profile list`
@@ -10,6 +20,9 @@ import { runTui, makeFrames, makeTestTerminal, scratchHome, type Seen, frameMatc
  * `config` built-in, the profile file is one a person would have written, and the switch applies through `LiveConfig`
  * while the TUI keeps the thread it has open.
  */
+
+/** The thread screen, the profiles screen, and the plugin the profile turns on: off until the switch. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'config', 'budgets'])
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -44,6 +57,7 @@ describe('the profiles screen', () => {
           home,
           project: null,
           config: true,
+          onlyBuiltins: builtins,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
         })

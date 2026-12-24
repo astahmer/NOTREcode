@@ -118,7 +118,7 @@ describe('budget scopes and windows', () => {
           assert.deepInclude(status, { subject: run.runId, spent: 61_000, limit: 60_000, remaining: 0, percent: 101, state: 'exhausted' })
         }).pipe(Effect.provideService(CurrentInvocation, alice)),
       ),
-    // Boots the local runtime (SQLite, every built-in) and drives sixteen budgets.
+    // Boots the local runtime (SQLite) and drives sixteen budgets.
     30_000,
   )
 })
