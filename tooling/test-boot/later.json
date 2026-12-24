@@ -1,0 +1,10 @@
+{
+  "landing.enqueue": {
+    "reaches": ["leftovers.own"],
+    "why": "records the landing process it started, after it answered the rest"
+  },
+  "shell.run": {
+    "reaches": ["agent.queue.add", "leftovers.disown", "leftovers.own"],
+    "why": "records a command that may outlive its call, drops the record when the command ends, and tells the thread of a job's end: a test may be over by then"
+  }
+}

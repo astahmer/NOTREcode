@@ -124,6 +124,8 @@ operation the test file reaches (`packages/runtime/src/test-boot.ts`). Two gener
   `tooling/test-boot/whole-set.json` lists it with its reason: a test about the whole set.
   `tooling/test-boot/also.json` names the plugins a test needs without calling them, such as one that acts on its own.
   Both lists can only shrink.
+  `tooling/test-boot/later.json` names the operations another one calls by id only when the timing asks for them, such as
+  the record of a shell command that outlives its call: every file that reaches the first boots for the others too.
 - `packages/runtime/src/test-boot-index.gen.json` holds who takes part in each operation. `node --run regen` writes it,
   so a guard you add to a recorded operation boots in those tests with no new recording.
 

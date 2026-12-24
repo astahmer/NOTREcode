@@ -104,6 +104,12 @@ interface TestBootOptions {
    * in a listing (`tooling/test-boot/also.json`).
    */
   readonly also?: Readonly<Record<string, { readonly plugins: ReadonlyArray<string>; readonly why: string }>>
+  /**
+   * Operation → the operations it calls by id only when the timing asks for them, such as a shell command's record once it
+   * outlives its call (`tooling/test-boot/later.json`). A recording sees them in some runs only, so a file that reaches the
+   * first boots who takes part in the others too.
+   */
+  readonly later?: Readonly<Record<string, { readonly reaches: ReadonlyArray<string>; readonly why: string }>>
   /** `record`: boot from what `learned` answers instead of the package's record. */
   readonly learned?: (file: string) => Effect.Effect<Iterable<string>>
 }
@@ -132,8 +138,11 @@ const make = (options: TestBootOptions) => {
       return undefined
     }
     // A file nobody recorded yet starts from what its package's other files reach; what it needs beyond that is a miss.
-    const operations =
-      options.learned === undefined ? (recorded?.[path.relative(directory, file)] ?? Object.values(recorded ?? {}).flat()) : yield* options.learned(file)
+    const operations = new Set(
+      options.learned === undefined ? (recorded?.[path.relative(directory, file)] ?? Object.values(recorded ?? {}).flat()) : yield* options.learned(file),
+    )
+    // A set visits what is added while it is walked, so an operation reached later brings its own later ones.
+    for (const operation of operations) for (const after of options.later?.[operation]?.reaches ?? []) operations.add(after)
     const kept = scopeOf({ index: table, request, subject: path.basename(directory), operations, also: options.also?.[relative]?.plugins ?? [] })
     const leftOut = (ids: ReadonlyArray<string>) => ids.filter(id => request.enabled.has(id) && !kept.has(id))
     const calls = reached.get(file) ?? new Set<string>()
@@ -184,4 +193,6 @@ export class TestBoot {
   static readonly recordFile = recordFile
   /** Every built-in entry the index names. */
   static readonly entries: ReadonlyArray<string> = index.entries
+  /** Every operation the index names. */
+  static readonly operations: ReadonlyArray<string> = Object.keys(index.owners)
 }

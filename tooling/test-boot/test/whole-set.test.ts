@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { TestBoot } from '@notrecode/runtime/test-boot'
 import { Effect, FileSystem, Path } from 'effect'
 import also from '../also.json' with { type: 'json' }
+import later from '../later.json' with { type: 'json' }
 import wholeSet from '../whole-set.json' with { type: 'json' }
 
 /** Tests whose subject is every plugin at once. */
@@ -33,6 +34,12 @@ describe('the written lists of tests that boot more than they call', () => {
       [],
       'a file that boots every built-in needs no extra one',
     )
+  })
+
+  it('name operations that exist where one reaches another later', () => {
+    const known = new Set(TestBoot.operations)
+    const unknown = Object.entries(later).flatMap(([operation, row]) => [operation, ...row.reaches].filter(id => !known.has(id)))
+    assert.deepStrictEqual(unknown, [], 'no such operation: fix or delete it in tooling/test-boot/later.json')
   })
 
   it('only shrink', () => {
