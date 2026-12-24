@@ -9,7 +9,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import type { TransportClient } from '@notrecode/transport/client'
+import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { renderPluginIslands } from '../../../tooling/plugin-islands/generate.ts'
 import { pluginIsland, reportingNotExposed } from '../src/web/shell/plugin-island.ts'
@@ -34,6 +34,14 @@ const offPluginRead = defineOperation({
   output: Schema.Struct({}),
 })
 
+const offPluginFeed = defineOperation({
+  id: 'fixture.offPluginFeed',
+  kind: 'subscription',
+  description: 'A feed of a plugin this server does not load.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+})
+
 /**
  * The page's connection over a real kernel, refusing an operation the kernel does not serve as the server's exposure does
  * (`ensureExposed`): an unknown operation reads like an unexposed one, `by: 'transport'`.
@@ -45,7 +53,7 @@ const servedBy = (kernel: KernelShape): TransportClient => {
     participant: { id: 'local', kind: 'human' },
     invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.catchTag('ResolutionError', () => refused(operation.id))),
     invokeById: (operation, input) => kernel.invokeEncoded(operation, input).pipe(Effect.catchTag('ResolutionError', () => refused(operation))),
-    stream: (operation, input) => kernel.stream(operation, input),
+    stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.catchTag('ResolutionError', () => Stream.fromEffect(refused(operation.id)))),
     generations: Stream.empty,
     status: Stream.empty,
     nextAttempt: Stream.empty,
@@ -108,6 +116,21 @@ describe('plugin islands', () => {
       // The island's own read: nothing to show this person, so the item leaves.
       yield* Effect.flip(client.invoke(offPluginRead, {}))
       assert.strictEqual(hidden, 1, 'a refused read of its own contract hides the item')
+    }),
+  )
+
+  // The composer's binder follows `presence.changed` by id: with presence off (one person, not sharing) it left the
+  // composer, and the draft it keeps for that person's other devices with it.
+  it.effect('hides a slot item when its own feed is refused, not when a by-id feed of a plugin that is off is', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([base])
+      let hidden = 0
+      const client = reportingNotExposed({ client: servedBy(kernel), onRefused: () => hidden++ })
+      const optional = yield* client.stream(encodedOperation('presence.changed', 'subscription'), {}).pipe(Stream.runDrain, Effect.flip)
+      assert.propertyVal(optional, '_tag', 'OperationDenied')
+      assert.strictEqual(hidden, 0, 'a refused by-id feed leaves the item in its slot')
+      yield* client.stream(offPluginFeed, {}).pipe(Stream.runDrain, Effect.flip)
+      assert.strictEqual(hidden, 1, 'a refused feed of its own contract hides the item')
     }),
   )
 

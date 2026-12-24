@@ -1,4 +1,5 @@
 import { encodedOperation, type TransportClient } from '@notrecode/transport/client'
+import { isNotExposed } from '@notrecode/web-plugin/client'
 import { pageCode } from '@notrecode/web-plugin/page-part'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { shouldShare, type SharedPresence } from './composer-cursors.ts'
@@ -32,10 +33,15 @@ const PresenceAnswer = Schema.Struct({
 /** Retry interval when following presence fails (a dropped connection, a server restart, a lost grant). */
 const retryMillis = 5_000
 
-/** The server has no `presence.changed` in this generation: its plugin is off, and only a new generation can add it. */
-const presenceMissing = Schema.is(
+const unknownOperation = Schema.is(
   Schema.Union([Schema.Struct({ kind: Schema.Literal('UnknownOperation') }), Schema.Struct({ _tag: Schema.Literal('UnknownOperation') })]),
 )
+
+/**
+ * The server has no `presence.changed` for this page in this generation: its plugin is off, which a served page hears as
+ * an operation that is not exposed. Only a new generation can add it.
+ */
+const presenceMissing = (error: unknown): boolean => unknownOperation(error) || isNotExposed(error)
 
 /** The page's client as the gate uses it: presence follows, and the kernel generations that may register presence. */
 export type PresenceGateClient = SharedComposerClient & Pick<TransportClient, 'generations'>
