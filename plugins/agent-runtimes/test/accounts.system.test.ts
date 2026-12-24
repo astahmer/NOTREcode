@@ -19,10 +19,10 @@ import {
 } from '@notrecode/agent-runtime-contracts/accounts'
 import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import { KeeperClient } from '../src/keeper/client.ts'
-import { firstBootInSetup, scratch, session } from './harness.ts'
+import { firstBootInSetup, scratch, session, spawns } from './harness.ts'
 
 /** Two to three fake CLI starts per test, plus the real SQLite boot. */
-const timeout = 12_000
+const timeout = spawns(3)
 
 firstBootInSetup()
 
