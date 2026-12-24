@@ -440,7 +440,8 @@ describe('unit verdicts', () => {
     120_000,
   )
 
-  it.effect(
+  // The live clock: a path git does not track is compared with the time the run started.
+  it.live(
     'serve another checkout of the same bytes, and only the files an edit cannot reach',
     () =>
       Effect.scoped(
@@ -635,7 +636,8 @@ export default defineConfig({
     120_000,
   )
 
-  it.effect(
+  // The live clock: a path git does not track is compared with the time the run started.
+  it.live(
     'are not served across platforms, toolchain files, environments or signers',
     () =>
       Effect.scoped(
@@ -881,6 +883,12 @@ export default defineConfig({
             'data/moves.txt': 'one\n',
             'retried.test.ts': `import { expect, test } from 'vitest'\nlet runs = 0\ntest('second time lucky', { retry: 1 }, () => expect(++runs).toBe(2))\n`,
             'ignored.test.ts': `${imports}test('reads an ignored file', async () => expect(await read('ignored/state.txt')).toBe('x'))\n`,
+            'rebuilt.test.ts': `${imports}test('edits a file git ignores', async () => {\n  await read('ignored/moves.txt')\n  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString('ignored/moves.txt', 'two')))\n})\n`,
+            'deleted.test.ts': `${imports}test('deletes a file git ignores', async () => {\n  await read('ignored/goes.txt')\n  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.remove('ignored/goes.txt')))\n})\n`,
+            'replaced.test.ts': `${imports}test('replaces a file git ignores and keeps its time', async () => {\n  await read('ignored/swaps.txt')\n  await run(\n    Effect.gen(function* () {\n      const fs = yield* FileSystem.FileSystem\n      yield* fs.writeFileString('ignored/swaps.txt', 'two')\n      yield* fs.utimes('ignored/swaps.txt', 1_700_000_000, 1_700_000_000)\n    }),\n  )\n})\n`,
+            'built.test.ts': `${imports}test('lists a folder git ignores', async () => {\n  const names = await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('ignored/built')))\n  expect(names).toEqual(['one.txt'])\n})\n`,
+            'away.test.ts': `${imports}test('reads through an installed link that leaves', async () => expect(await read('pkg/node_modules/away/one.txt')).toBe('one'))\n`,
+            'away-folder.test.ts': `${imports}test('lists through an installed link that leaves', async () => expect(await list('pkg/node_modules/away')).toEqual(['one.txt']))\n`,
             'installed.test.ts': `${imports}test('reads an installed package', async () => expect(await read('pkg/node_modules/fake/index.txt')).toBe('one'))\n`,
             'workspace.test.ts': `${imports}test('reads a source through a workspace link', async () => expect(await read('pkg/node_modules/own/still.txt')).toBe('one'))\n`,
             'data/still.txt': 'one',
@@ -896,6 +904,11 @@ export default defineConfig({
             'load.test.ts': `${imports}test('depends on the machine', async () => expect(await read(${JSON.stringify(outside)})).toBe(''))\n`,
           })
           yield* repo.write('ignored/state.txt', 'x')
+          yield* repo.write('ignored/moves.txt', 'one')
+          yield* repo.write('ignored/goes.txt', 'one')
+          yield* repo.write('ignored/swaps.txt', 'one')
+          yield* fs.utimes(path.join(repo.root, 'ignored/swaps.txt'), 1_700_000_000, 1_700_000_000)
+          yield* repo.write('ignored/built/one.txt', 'one')
           yield* fs.symlink(path.dirname(outside), path.join(repo.root, 'away'))
           yield* fs.makeDirectory(path.join(repo.root, 'pkg/node_modules'), { recursive: true })
           yield* repo.write(fake, 'one')
@@ -903,9 +916,9 @@ export default defineConfig({
           yield* fs.symlink('../../node_modules/.pnpm/tool@1.0.0/node_modules/tool', path.join(repo.root, 'pkg/node_modules/tool'))
           yield* fs.symlink('../../node_modules/.pnpm/fake@1.0.0/node_modules/fake', path.join(repo.root, 'pkg/node_modules/fake'))
           yield* fs.symlink('../../data', path.join(repo.root, 'pkg/node_modules/own'))
-          // An installation is older than the run. Made in the millisecond the run starts in, it reads as written during it.
-          for (const installed of [fake, fake.replaceAll('fake', 'tool'), path.dirname(fake), 'pkg/node_modules'])
-            yield* fs.utimes(path.join(repo.root, installed), 1_700_000_000, 1_700_000_000)
+          const elsewhere = yield* fs.makeTempDirectoryScoped()
+          yield* fs.writeFileString(path.join(elsewhere, 'one.txt'), 'one')
+          yield* fs.symlink(elsewhere, path.join(repo.root, 'pkg/node_modules/away'))
           yield* repo.write(
             'leaves.test.ts',
             `${imports}test('leaves through a link', async () => expect(await read(${JSON.stringify(`away/${path.basename(outside)}`)})).toBe(''))\n`,
@@ -913,17 +926,39 @@ export default defineConfig({
           const first = yield* runVitest({ context: { ...repo.context, environment: { NOTRECODE_CACHE_SIGNING_KEY: 'secret' } }, filters: [] })
           assert.deepStrictEqual([...first.failed], [])
           const unkept = [
-            'ignored.test.ts',
+            'away-folder.test.ts',
+            'away.test.ts',
+            'deleted.test.ts',
             'leaves.test.ts',
             'moves.test.ts',
             'partly.test.ts',
+            'rebuilt.test.ts',
             'repacked.test.ts',
+            'replaced.test.ts',
             'retried.test.ts',
             'skipped.test.ts',
-            'workspace-folder.test.ts',
-            'workspace.test.ts',
           ]
           assert.deepStrictEqual(yield* missing(repo.context), unkept, first.notes.join(' | '))
+
+          // A file git ignores, or one behind a workspace link, is in the key as it is on disk.
+          yield* repo.write('ignored/state.txt', 'y')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'ignored.test.ts'].sort(), 'an ignored file changed')
+          const planted = yield* runVitest({ context: repo.context, filters: ['ignored.test.ts'] })
+          assert.deepStrictEqual([...planted.failed], ['ignored.test.ts'], 'so its reader runs and finds the fault')
+          yield* fs.remove(path.join(repo.root, 'ignored/state.txt'))
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'ignored.test.ts'].sort(), 'an ignored file is gone')
+          yield* repo.write('ignored/state.txt', 'x')
+          yield* repo.write('ignored/built/two.txt', 'two')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'built.test.ts'].sort(), 'a new file in a listed folder')
+          yield* fs.remove(path.join(repo.root, 'ignored/built'), { recursive: true })
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'built.test.ts'].sort(), 'the folder is gone, as on another host')
+          yield* repo.write('ignored/built/one.txt', 'one')
+          yield* repo.write('data/still.txt', 'edited')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'workspace.test.ts'].sort(), 'a source behind a workspace link')
+          yield* repo.write('data/still.txt', 'one')
+          yield* repo.write('data/more.txt', 'one')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'workspace-folder.test.ts'].sort(), 'a source more behind a workspace link')
+          yield* fs.remove(path.join(repo.root, 'data/more.txt'))
 
           // The lockfile is the same in each case below; what is on disk is not.
           yield* repo.write(fake, 'edited')

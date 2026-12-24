@@ -6,9 +6,9 @@ import { TrackedLinks } from '@notrecode/project-checks/tracked-links'
 import { Gates } from '../land/gates.ts'
 import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
-import { foldersOf, linksOf, manifestsIn, resolutionParts } from './closure.ts'
+import { linksOf, manifestsIn, resolutionParts, untrackedIn } from './closure.ts'
 import { listedBy, type Listing, listingOf } from './listing.ts'
-import { installedIn, isInstalledPath } from './installed.ts'
+import { changedSince, installedIn } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
 import { releasedIn } from './released.ts'
@@ -70,6 +70,9 @@ const pinned = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off' }
 
 /** Vite looks for these files in its main process: a new one that matches reaches the test, and no trace sees the folders. */
 const globs = /\bimport\.meta\.glob\b/u
+
+/** `node_modules` itself, a scope or `.bin` in it: listing one says which names it holds. */
+const holdsPackages = /(?:^|\/)node_modules(?:\/(?:@[^/]+|\.bin))?$/u
 
 /** Whether what a test file loaded can read this checkout out of the trace's sight; each source is read once per run. */
 const unseenReaders = Effect.fn('cache unseen readers')(function* (input: { readonly cwd: string; readonly modules: Iterable<string> }) {
@@ -242,6 +245,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const inherited = Object.keys({ ...(yield* (yield* Host).env), ...environment })
       const hidden = Object.fromEntries(inherited.flatMap(name => (harnessOnly(name) ? [[name, undefined]] : [])))
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const spawned = yield* Clock.currentTimeMillis
       const child = yield* spawner.spawn(
         ChildProcess.make(
           'node',
@@ -287,8 +291,21 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         modules: missFiles.flatMap(file => [file, ...(record?.files.get(file) ?? [])]).filter(module => tree.has(module)),
       })
       const notes: Array<string> = []
+      const untracked = untrackedIn(tree)
+      const root = yield* fs.realPath(cwd)
+      const isFolder = (at: string) =>
+        Effect.map(
+          Effect.option(fs.stat(at)),
+          Option.exists(info => info.type === 'Directory'),
+        )
       const packages = yield* Effect.option(fs.realPath(path.join(cwd, 'node_modules/.pnpm')))
-      const folders = foldersOf(tree)
+      /** Whether an untracked path ends outside the checkout, where no gate rebuilds it. An installed package may be shared. */
+      const leaves = Effect.fn('cache path leaves')(function* (named: string) {
+        const real = yield* Effect.option(fs.realPath(path.join(cwd, named)))
+        const homes = [root, ...Option.toArray(packages)]
+
+        return Option.exists(real, at => !homes.some(home => at === home || at.startsWith(`${home}/`)))
+      })
       // A pass from another pool is no pass in the project's own (a test may change its folder in a process, never in a thread).
       const otherPool = input.args?.some(arg => arg.startsWith('--pool=')) === true
       if (otherPool) notes.push('run in a pool named on the command line: its passes were not stored')
@@ -302,15 +319,6 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       yield* Console.log(summaryLine({ failed: failed.length, passed: missFiles.length - failed.length, cached, left }))
       if (cut) notes.push('the run was cut short: nothing from it was stored, neither pass nor red')
       else if (unhandled > 0) notes.push(`${unhandled} error(s) outside a test: nothing from this run was stored`)
-
-      // The key says what an installed path holds on disk (`installed.ts`). A workspace link is no installed package: it
-      // leads back to a source, which the key would name by the wrong path.
-      const isPackage = Effect.fn('cache installed package')(function* (input: string) {
-        if (!isInstalledPath(input) || Option.isNone(packages)) return false
-        const real = yield* fs.realPath(path.join(cwd, input)).pipe(Effect.orElseSucceed(() => ''))
-
-        return real.startsWith(`${packages.value}/`)
-      })
 
       const keepOne = Effect.fn('cache unit keep')(function* (verdict: (typeof verdicts.files)[number]) {
         const { file } = verdict
@@ -352,30 +360,22 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         // A skipped test proves nothing, and why it was skipped (a tool this host lacks, a run cut short) is in no key.
         if (verdict.passed !== verdict.tests) return yield* refuse(`only ${verdict.passed} of its ${verdict.tests} tests ran and passed`)
         const opened = TrackedLinks.behind(links, [...closure.read, ...closure.probed])
-        const listed = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
-        if (opened === undefined || listed === undefined) return yield* refuse('it followed a link out of the checkout')
-        // The disk state in the key was read after the run: a path written since it started is not what the tests saw.
-        for (const input of new Set([...opened.paths, ...listed.paths].filter(isInstalledPath))) {
-          const written = yield* fs.stat(path.join(cwd, input)).pipe(Effect.option)
-          if (
-            written.pipe(
-              Option.flatMap(info => info.mtime),
-              Option.exists(at => at.getTime() >= started),
-            )
-          )
-            return yield* refuse(`${input} was written while it ran`)
-        }
-        for (const input of new Set(opened.paths)) {
-          if (tree.has(input) || listed.paths.includes(input)) continue
-          if (yield* isPackage(input)) continue
-          const kind = yield* fs.stat(path.join(cwd, input)).pipe(Effect.option)
-          if (Option.isSome(kind) && kind.value.type === 'File') return yield* refuse(`it read ${input}, which git does not track`)
-        }
-        for (const folder of new Set(listed.paths)) {
-          if (folders.has(folder)) continue
-          if (/\/node_modules(?:\/(?:@[^/]+|\.bin))?$/u.test(folder) || (yield* isPackage(folder))) continue
-          if (yield* fs.exists(path.join(cwd, folder))) return yield* refuse(`it listed ${folder}, which holds no file git tracks`)
-        }
+        const folders = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
+        if (opened === undefined || folders === undefined) return yield* refuse('it followed a link out of the checkout')
+        // Vitest asks every test file whether it has a snapshot file, and reads the one it finds: asked for, not read and not there now, it never was.
+        const snapshot = path.join(path.dirname(file), '__snapshots__', `${path.basename(file)}.snap`)
+        const ownSnapshot = closure.read.includes(snapshot) || (yield* fs.exists(path.join(cwd, snapshot))) ? undefined : snapshot
+        // The key says what is at a path git does not track, read after the run: what changed or went since Vitest started is not what the tests saw.
+        for (const [paths, names] of [
+          [opened.paths, false],
+          [folders.paths, true],
+        ] as const)
+          for (const seen of new Set(paths.filter(input => untracked(input) && input !== ownSnapshot))) {
+            // A folder only asked for says that it is there; `node_modules`, a scope or `.bin` says its names. Both are in the key.
+            const says = names ? holdsPackages.test(seen) : yield* isFolder(path.join(cwd, seen))
+            if (!says && (yield* leaves(seen))) return yield* refuse(`${seen} leads out of the checkout`)
+            if (yield* changedSince({ at: path.join(cwd, seen), names, since: spawned })) return yield* refuse(`${seen} changed while it ran`)
+          }
         yield* Passes.keep({ ...base, passed: true })
 
         return 1

@@ -20,7 +20,7 @@ import type { Listing } from './listing.ts'
 const knownFolders = new WeakMap<Tree, ReadonlySet<string>>()
 
 /** Every folder with a tracked file under it, the root included: a probe of one of them answers "present". */
-export const foldersOf = (tree: Tree) => {
+const foldersOf = (tree: Tree) => {
   const known = knownFolders.get(tree)
   if (known !== undefined) return known
   const folders = new Set<string>(['.'])
@@ -28,6 +28,13 @@ export const foldersOf = (tree: Tree) => {
     for (let at = file.lastIndexOf('/'); at > 0 && !folders.has(file.slice(0, at)); at = file.lastIndexOf('/', at - 1)) folders.add(file.slice(0, at))
   knownFolders.set(tree, folders)
   return folders
+}
+
+/** Whether a path is one git has no file at or under: only the disk says what a test found there. */
+export const untrackedIn = (tree: Tree) => {
+  const folders = foldersOf(tree)
+
+  return (path: string) => path !== '.' && !tree.has(path) && !folders.has(path)
 }
 
 /** The tree's symlinks, read once per run. */
@@ -153,11 +160,16 @@ export const closureParts = Effect.fn('cache closure parts')(function* (input: {
   for (const folder of [...new Set(walked.paths)].sort()) parts.push(`listed ${folder} ${yield* input.listing(folder, 'below')}`)
   for (const folder of [...new Set(listed.paths)].sort()) parts.push(`names ${folder} ${yield* input.listing(folder, 'names')}`)
 
-  // The tracked tree calls every installed path missing: these say what is really there.
-  for (const path of [...new Set([...read.paths, ...probed.paths])].filter(isInstalledPath).sort())
-    parts.push(`installed ${path} ${yield* input.installed({ path, names: false })}`)
-  for (const path of [...new Set([...listed.paths, ...walked.paths])].filter(isInstalledPath).sort())
-    parts.push(`installed names ${path} ${yield* input.installed({ path, names: true })}`)
+  // The tracked tree calls all of these missing: what is really there is read from disk. A path nothing is at needs no part.
+  const untracked = untrackedIn(input.tree)
+  for (const path of [...new Set([...read.paths, ...probed.paths])].filter(untracked).sort()) {
+    const state = yield* input.installed({ path, names: false })
+    if (state !== 'absent' || isInstalledPath(path)) parts.push(`installed ${path} ${state}`)
+  }
+  for (const path of [...new Set([...listed.paths, ...walked.paths])].filter(untracked).sort()) {
+    const state = yield* input.installed({ path, names: true })
+    if (state !== 'absent' || isInstalledPath(path)) parts.push(`installed names ${path} ${state}`)
+  }
 
   const folders = foldersOf(input.tree)
   for (const path of [...new Set(probed.paths)].sort()) parts.push(`probe ${path} ${input.tree.has(path) || folders.has(path) ? 'present' : 'absent'}`)

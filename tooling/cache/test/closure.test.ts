@@ -450,3 +450,35 @@ describe('per-unit typecheck keys', () => {
     60_000,
   )
 })
+
+describe('a path git does not track', () => {
+  it.effect('is in the key as it is on disk, and in no key while nothing is there', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const repo = yield* repository
+        const file = 'tooling/check/other.ts'
+        // What git does not ignore is in the tree before anybody adds it, so only an ignored path is on disk alone.
+        yield* repo.write('.gitignore', 'docs/reference/\n')
+        const read = testKey(repo.root, file, { read: ['docs/reference/one.md'] })
+        const probed = testKey(repo.root, file, { probed: ['docs/reference/one.md'] })
+        const walked = testKey(repo.root, file, { walked: ['docs/reference'] })
+        const all = Effect.all([read, probed, walked])
+        const [noFile, noProbe, noFolder] = yield* all
+        yield* repo.write('docs/reference/one.md', 'one\n')
+        const [one, found, folder] = yield* all
+        assert.notStrictEqual(one, noFile, 'a build left the file')
+        assert.notStrictEqual(found, noProbe, 'the probe finds it now')
+        assert.notStrictEqual(folder, noFolder, 'the folder is there now')
+        yield* repo.write('docs/reference/one.md', 'two\n')
+        assert.notStrictEqual(yield* read, one, 'the build wrote something else')
+        assert.strictEqual(yield* walked, folder, 'the same names')
+        yield* repo.write('docs/reference/one.md', 'one\n')
+        assert.strictEqual(yield* read, one, 'the same build twice is the same input')
+        yield* repo.write('docs/reference/deep/two.md', 'two\n')
+        assert.notStrictEqual(yield* walked, folder, 'a name further down')
+        yield* repo.removeAll('docs/reference')
+        assert.deepStrictEqual(yield* all, [noFile, noProbe, noFolder], 'a clean checkout again')
+      }),
+    ).pipe(Effect.provide(layer)),
+  )
+})
