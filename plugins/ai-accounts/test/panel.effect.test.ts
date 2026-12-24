@@ -16,10 +16,12 @@ import {
   DrawHeld,
   GuardHook,
   LoadAccounts,
+  LoadListOff,
   LoadRecovery,
   LoadRules,
   LoadSettings,
   PanelMessage,
+  SaveListOff,
   WriteAccount,
 } from '../src/ui/panel-state.ts'
 
@@ -96,8 +98,17 @@ const loaded = (focus = '') =>
 
 const held = (accounts: ReadonlyArray<AccountView>, focus = '') => PanelMessage.Held({ accounts, now: readAt, focus })
 
+/** A panel just mounted: every account is listed, those turned off included (`ai-accounts.listOff` as it ships). */
+const mounted = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s.resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'show' })))
+
 /** A panel opened on a URL that names none of its state. */
-const fresh = () => Effect.map(HtmlScene.make(AiAccountsPanelNoDeps, {}), s => s.resolve(accountsUrl.reading, accountsUrl.defaults).resolve(DrawHeld, held([])))
+const fresh = () => Effect.map(mounted(), s => s.resolve(accountsUrl.reading, accountsUrl.defaults).resolve(DrawHeld, held([])))
+
+const off = view('off', { displayName: 'Codex off', priority: 2, enabled: false })
+const withOff = () => PanelMessage.Loaded({ accounts: [work, off], now: readAt, focus: '' })
+const offRow = Locator.attr('data-account-row', 'off')
+const offLine = Locator.attr('data-accounts-off')
+const offToggle = Locator.attr('data-accounts-off-toggle', '')
 
 /** A panel with its first read answered and the first account opened from its row, its models loaded. */
 const opened = () =>
@@ -234,11 +245,83 @@ describe('AI accounts panel', () => {
       s.resolve(LoadAccounts, loaded())
         .click(Locator.attr('data-account-enable', 'work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'Enable', account: 'work', enabled: false } }))
-        .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Hidden: routing and the model picker skip it.' }))
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Turned off: routing and the model picker skip it.' }))
         .resolve(LoadAccounts, loaded())
         // The header keeps its one line: what the write did is read out, and shown in the page's toast.
         .expect(Locator.attr('data-panel-notice', ''))
-        .toHaveText(/Hidden/)
+        .toHaveText(/Turned off/)
+    }),
+  )
+
+  // Owner 2026-12-17: "we need to be able to hide the disabled accounts".
+  it.effect('scene: the list menu hides the accounts turned off, a line says how many, and Show brings them back in this panel', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, withOff()).expect(offRow).toExist().expect(offLine).toBeAbsent()
+      s.click(Locator.attr('data-list-menu', ''))
+        .expect(Locator.attr('data-menu-item', 'hide-off'))
+        .toHaveText('Hide accounts turned off')
+        .childEmit(Menu, 'accounts-panel-menu', MenuEvents.Picked({ value: 'hide-off' }))
+        .expectExact(SaveListOff.make({ listOff: 'hide' }))
+        .resolve(SaveListOff, PanelMessage.LoadedListOff({ listOff: 'hide' }))
+        .expect(offRow)
+        .toBeAbsent()
+        .expect(Locator.attr('data-account-row', 'work'))
+        .toExist()
+        .expect(offLine)
+        .toHaveText('1 turned off, hidden ·Show')
+        .click(offToggle)
+        .expect(offRow)
+        .toExist()
+        .expect(offLine)
+        .toHaveText('1 turned off, shown ·Hide')
+        .click(offToggle)
+        .expect(offRow)
+        .toBeAbsent()
+      s.click(Locator.attr('data-list-menu', ''))
+        .expect(Locator.attr('data-menu-item', 'show-off'))
+        .toHaveText('Show accounts turned off')
+        .childEmit(Menu, 'accounts-panel-menu', MenuEvents.Picked({ value: 'show-off' }))
+        .resolve(SaveListOff, PanelMessage.LoadedListOff({ listOff: 'show' }))
+        .expect(offRow)
+        .toExist()
+        .expect(offLine)
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: hidden accounts are never "no accounts": the line stands alone, and a search counts only what it matches', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [off], now: readAt, focus: '' }))
+        .subscription('listOff', PanelMessage.ListOffChanged())
+        .resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'hide' }))
+        .expect(Locator.attr('data-accounts-empty', ''))
+        .toBeAbsent()
+        .expect(offLine)
+        .toHaveAttribute('data-accounts-off', '1')
+        .type(Locator.attr('data-account-search', ''), 'claude')
+        .resolve(accountsUrl.writing, undefined)
+        .expect(offLine)
+        .toBeAbsent()
+        .expect(Locator.attr('data-accounts-empty', ''))
+        .toHaveText('No accounts match.')
+    }),
+  )
+
+  it.effect('scene: Show opens the hidden accounts in its own panel only', () =>
+    Effect.gen(function* () {
+      const hiding = () =>
+        Effect.map(fresh(), s =>
+          s
+            .resolve(LoadAccounts, withOff())
+            .subscription('listOff', PanelMessage.ListOffChanged())
+            .resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'hide' })),
+        )
+      const one = yield* hiding()
+      const two = yield* hiding()
+      one.click(offToggle).expect(offRow).toExist()
+      two.expect(offRow).toBeAbsent()
     }),
   )
 
@@ -584,7 +667,7 @@ describe('AI accounts panel', () => {
   // Owner 2026-12-24: "after 1min+ still nothing useful shown here", while the status bar of the same page showed the accounts.
   it.effect('scene: the accounts the page already holds are drawn while the server has not answered, and are named as such', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* mounted()
       s.resolve(accountsUrl.reading, accountsUrl.defaults)
         .expect(Locator.attr('data-accounts-count', ''))
         .toBeAbsent()
@@ -604,7 +687,7 @@ describe('AI accounts panel', () => {
 
   it.effect('scene: an answer that came first is never drawn over by the held one', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* mounted()
       s.resolve(accountsUrl.reading, accountsUrl.defaults)
         .resolve(LoadAccounts, loaded())
         .resolve(DrawHeld, held([work]))
@@ -615,7 +698,7 @@ describe('AI accounts panel', () => {
 
   it.effect('scene: a failed read keeps the held accounts and says they are not up to date', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* mounted()
       s.resolve(accountsUrl.reading, accountsUrl.defaults)
         .resolve(DrawHeld, held([work]))
         .resolve(LoadAccounts, PanelMessage.ListFailed({ message: 'the store is locked' }))
@@ -635,7 +718,9 @@ describe('AI accounts panel', () => {
   it.effect('scene: a first read that takes long says that it waits for the server', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
-      s.resolve(accountsUrl.reading, accountsUrl.defaults).resolve(DrawHeld, held([work]))
+      s.resolve(accountsUrl.reading, accountsUrl.defaults)
+        .resolve(DrawHeld, held([work]))
+        .resolve(LoadListOff, PanelMessage.LoadedListOff({ listOff: 'show' }))
       s.subscription('stillWaiting', PanelMessage.StillWaiting())
       s.keepPending(LoadAccounts)
         .expect(Locator.attr('data-accounts-refreshing', ''))
@@ -779,7 +864,7 @@ describe('AI accounts panel', () => {
 
   it.effect('scene: a link opens the panel on its search', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      const s = yield* mounted()
       s.resolve(accountsUrl.reading, { q: 'work' })
         .resolve(DrawHeld, held([]))
         .resolve(LoadAccounts, loaded())

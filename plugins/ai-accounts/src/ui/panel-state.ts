@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { DragPreview, DropEdge } from '@notrecode/web-plugin/drag-preview'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -43,6 +44,11 @@ type Tab = typeof Tab.Type
  */
 export const accountsUrl = PanelUrl.make({ plugin: 'ai-accounts', fields: { q: Schema.String }, defaults: { q: '' } })
 
+/** `ai-accounts.listOff`: whether the list draws the accounts a person turned off (a mirror of the option's Schema). */
+const ListOff = Schema.Literals(['show', 'hide'])
+const listOffKey = 'ai-accounts.listOff'
+const ConfiguredListOff = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.NullOr(ListOff) })) })
+
 /** The ⋯ menu open now: whose (`account:<id>`, `header`, `model:<id>`, `bulk`, `list`) and where it was pressed. */
 const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Schema.Number })
 
@@ -65,6 +71,10 @@ export const PanelModel = Schema.Struct({
   /** A narrow pane draws the list or the detail; this says which. */
   showDetail: Schema.Boolean,
   query: Schema.String,
+  /** `ai-accounts.listOff`, `show` until it answered. */
+  listOff: ListOff,
+  /** Show, pressed under the list: this panel draws the hidden accounts too, and the setting stays. */
+  revealed: Schema.Boolean,
   tab: Tab,
   settings: Schema.NullOr(AccountModelSettings),
   /** The selected Codex account's guard hook as Codex reports it, read when Settings shows. */
@@ -132,6 +142,11 @@ export const PanelMessage = UiSchema.TaggedEnum({
   OpenedMenu: { target: Schema.String, x: Schema.Number, y: Schema.Number },
   ClosedMenu: {},
   PickedMenu: { value: Schema.String },
+  /** `ai-accounts.listOff` as it stands, read or just written. */
+  LoadedListOff: { listOff: ListOff },
+  /** The setting changed on the server: this panel reads it again. */
+  ListOffChanged: {},
+  ToggledRevealed: {},
   ToggledShown: { account: Schema.String, enabled: Schema.Boolean },
   ToggledExtraUsage: { account: Schema.String, enabled: Schema.Boolean },
   PickedMode: { value: Schema.String },
@@ -188,6 +203,38 @@ export class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-p
     }),
   )
 }
+
+/** Reads whether the list draws the accounts turned off; a server that cannot say leaves every account drawn. */
+export class LoadListOff extends Command.Service<LoadListOff>()('ai-accounts-panel/LoadListOff', { args: {}, success: PanelMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return () =>
+        client.invokeById('config.get', { keys: [listOffKey] }, { readOnly: true }).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredListOff)),
+          Effect.map(({ settings }) => settings[0]?.value ?? 'show'),
+          Effect.orElseSucceed(() => 'show' as const),
+          Effect.map(listOff => PanelMessage.LoadedListOff({ listOff })),
+        )
+    }),
+  )
+}
+
+/** The list menu's Hide or Show accounts turned off: the setting itself, so every page and the next visit follow it. */
+export class SaveListOff extends Command.Service<SaveListOff>()('ai-accounts-panel/SaveListOff', { args: { listOff: ListOff }, success: PanelMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ listOff }) =>
+        client.invokeById('config.set', { key: listOffKey, value: listOff }).pipe(Effect.as(PanelMessage.LoadedListOff({ listOff })), Effect.catch(failed))
+    }),
+  )
+}
+
+/** One signal per change of `ai-accounts.listOff`, from Settings, the CLI or another page. */
+export const listOffChanges = changeSignals({ settings: key => key === listOffKey })
 
 /** The accounts the page already holds: the status bar reads the same list, so a busy server leaves no empty panel. */
 export class DrawHeld extends Command.Service<DrawHeld>()('ai-accounts-panel/DrawHeld', { args: {}, success: PanelMessage }) {
@@ -326,7 +373,7 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
           Enable: write => {
             return Effect.as(
               client.invoke(write.enabled ? accountsEnable : accountsDisable, { account: write.account }),
-              write.enabled ? 'Shown again: routing and the model picker offer it.' : 'Hidden: routing and the model picker skip it.',
+              write.enabled ? 'Turned on: routing and the model picker offer it.' : 'Turned off: routing and the model picker skip it.',
             )
           },
           Rename: write =>
@@ -409,6 +456,8 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
 export const panelLayers = [
   LoadAccounts.layer,
   DrawHeld.layer,
+  LoadListOff.layer,
+  SaveListOff.layer,
   LoadRecovery.layer,
   LoadSettings.layer,
   LoadRules.layer,
