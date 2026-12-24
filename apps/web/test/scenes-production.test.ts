@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { measureBuild } from '../src/bundle-size.ts'
 import { buildTimeout, productionBuild } from './production-build.ts'
 import { buildSandbox, sandboxIndex } from '../sandbox/serve.ts'
@@ -44,7 +44,13 @@ describe('the production bundle holds no scene tooling', () => {
       'the production page serves no viewer route or asset, and the viewer ships neither the app entry nor its shell',
       () =>
         Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const output = path.join(import.meta.dirname, '../sandbox/dist')
+          const writtenAt = Effect.map(Effect.option(fs.stat(output)), found => Option.flatMap(found, info => info.mtime))
+          const before = yield* writtenAt
           const sandbox = yield* buildSandbox(yield* sandboxIndex())
+          assert.deepStrictEqual(yield* writtenAt, before, 'the viewer is served from memory: its build wrote into the checkout, under the tests that list it')
           const names = sandbox.map(file => file.fileName)
           // The viewer is its own page: one index, its chunks and one stylesheet, outside apps/web/dist.
           assert.include(names, 'index.html')
