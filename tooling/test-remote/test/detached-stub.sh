@@ -226,7 +226,7 @@ if want slowed; then
 hosts a=a; gate_starts; : >"$T/a/d/owed"; echo '// RED LATE' >t/one.test.ts
 id=$(remote submit unit t/one.test.ts); out=$(remote wait "$id" 20); rc=$?
 check "a red of time limits alone beside a gate says so in one line, and stays red" '[ $rc = 1 ] && [ "$(echo "$out" | grep -c "Every red here is a time limit, and a landing gate ran on a")" = 1 ]'
-: >"$T/a/d/owed"; echo '// RED real' >t/one.test.ts; id=$(remote submit unit t/one.test.ts); out=$(remote wait "$id" 20); rc=$?
+drained a; : >"$T/a/d/owed"; echo '// RED real' >t/one.test.ts; id=$(remote submit unit t/one.test.ts); out=$(remote wait "$id" 20); rc=$?
 check "another red beside a gate does not" '[ $rc = 1 ] && ! echo "$out" | grep -q "time limit"'
 gate_ends
 fi
@@ -289,6 +289,10 @@ times; echo '// fourth' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh)
 check "and the nightly run gives way however long it waited" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
 times; first=$(queue unit t/three.test.ts --fresh); second=$(NOTRECODE_TEST_DETACHED_OWNER=never-seen queue unit t/one.test.ts --fresh); serve
 check "a name the host never served does not go before a run that was there first" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
+# A host keeps thousands of ended runs for days, and every command asks each host for its status before it sends anything.
+for v in "$T"/a/d/host-*.sh; do :; done
+looks=$(env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" bash -x "$v" status '' '' me none unit </dev/null 2>&1 >/dev/null | grep -c "$first/state")
+check "one question about the host looks at an ended run once, not once per answer ($looks)" '[ "$looks" = 1 ]'
 fi
 
 if want limit; then

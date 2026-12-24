@@ -218,27 +218,30 @@ room() {
   if gate_runs; then if beside_gate; then cpu=1; else cpu=0; fi; fi
   echo "$cpu"
 }
-# Run ids in a state, oldest first (a submit writes `order` once). No process per run: a host keeps a thousand of them.
-ids() {
+# The runs in the states grep's words name, as `state order id`, oldest first (a submit writes `order` once). A host keeps
+# thousands of ended runs, so grep reads the states and the shell looks only at the runs asked for. xargs, because their
+# names may not fit one command line. A state that is being renamed right now is a run nobody lists.
+walk() { # GREP_WORDS…
   local d s at
-  for d in "$runs"/*/; do
-    [[ -f ${d}state ]] || continue
-    read -r s <"${d}state"; [[ $s = queued ]] && s=waiting
-    [[ $s = "$1" ]] || continue
-    at=; { read -r at <"${d}order"; } 2>/dev/null
-    d=${d%/}; printf '%s\t%s\n' "$at" "${d##*/}"
-  done | sort -n | cut -f2
+  (cd "$runs" && printf '%s\0' */state | xargs -0 grep -H -x "$@" 2>/dev/null) | while IFS=: read -r d s; do
+    d=${d%/state}; [[ $s = queued ]] && s=waiting
+    at=; { read -r at <"$runs/$d/order"; } 2>/dev/null
+    printf '%s\t%s\t%s\n' "$s" "$at" "$d"
+  done | sort -t"$(printf '\t')" -k2,2n -k3,3
 }
+# Run ids in a state, oldest first. `walked` holds the answer for a verb that asks many times about one moment (`status`, `ls`);
+# the process that serves the queue never sets it, because its runs change while it works.
+ids() { if [[ $1 = 'done' ]]; then walk 'done'; elif [[ -n ${walked+set} ]]; then printf '%s\n' "$walked"; else walk -v 'done'; fi | awk -F'\t' -v state="$1" '$1==state{print $3}'; }
 # What this host recorded for a run's files, in whole seconds, read once: `durations.tsv` only grows.
 seconds_of() {
-  local dir=$runs/$1 unknown=300
-  case $(cat "$dir/project") in unit) unknown=3;; system | acceptance) unknown=40;; esac
+  local dir=$runs/$1 unknown=300 seconds
   if [[ ! -s $dir/seconds ]]; then
+    case $(cat "$dir/project") in unit) unknown=3;; system | acceptance) unknown=40;; esac
     touch "$root/durations.tsv"
     # By name, not NR==FNR: a run with no files (a typecheck) would read every recorded time as asked for.
     awk -F'\t' -v unknown="$unknown" 'FILENAME==ARGV[1]{want[$1]=1;n++;next} $1 in want{ms[$1]=$2} END{for(f in want)s+=(f in ms)?ms[f]/1000:unknown; print int(n?s:unknown)}' "$dir/files" "$root/durations.tsv" >"$dir/seconds"
   fi
-  cat "$dir/seconds"
+  read -r seconds <"$dir/seconds" && echo "$seconds"
 }
 is_short() { [[ $(seconds_of "$1") -le $short_seconds ]]; }
 # A short unit run may start beside the long ones of a host with no room, so nobody waits ten minutes for a one-minute
@@ -633,6 +636,7 @@ summary() {
 verb=${1:-ls}; [[ $# -gt 0 ]] && shift
 case $verb in
   status)
+    walked=$(walk -v 'done')
     space=$(room); landing=${7:--}; heavy_waits "${5:-unit}" && space=0
     echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}" "$landing")"; echo "ahead-any $(ahead any "$space" "${1:-}" "$landing")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
     echo "running-workers $(for r in $(ids running); do cat "$runs/$r/workers"; done | awk '{s+=$1} END{print s+0}')"
@@ -753,6 +757,7 @@ case $verb in
     [[ $(state_of "$1") = done ]] && rm -rf -- "${runs:?}/$1"
     state_of "$1";;
   ls)
+    walked=$(walk -v 'done')
     read -r count size < <(packs); echo "repo.git: $size MB in $count packs; $(disk_mb) MB of disk free$(gate_runs && echo '; a landing gate runs here')"
     echo "machine: load$(uptime | sed 's/.*average[s]*://'), $(cores) cores, $(free_mb) MB of memory free, room for $(room) workers"
     disk_short
