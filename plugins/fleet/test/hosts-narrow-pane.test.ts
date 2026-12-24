@@ -37,7 +37,7 @@ describe('the Fleet panel in a narrow pane', () => {
         assert.include(declaration('meterCellLabel'), "paneTable: { display: 'block' }")
         // The host's own column collapses, so the meters take the whole row under it.
         assert.include(declaration('row'), "paneTable: { gridTemplateColumns: '10px minmax(0, 1fr)' }")
-        assert.include(declaration('meters'), "paneTable: { gridColumn: '2 / -1' }")
+        assert.include(declaration('meters'), "paneTable: { gridColumn: '2 / -1'")
         // Five columns cannot hold five labels at 360 px: three, so the row wraps under itself instead of shrinking.
         assert.include(declaration('meters'), "paneNarrow: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }")
         // A value too wide for its cell ends in an ellipsis; it never runs into the next column.

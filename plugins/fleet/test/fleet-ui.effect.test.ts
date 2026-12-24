@@ -82,7 +82,7 @@ describe('fleet: declared as islands', () => {
   })
 
   it('declares every entry state, and the populated roster decodes as fleet.hosts', () => {
-    assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), ['empty', 'error', 'loading', 'phone', 'populated'])
+    assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), ['empty', 'error', 'loading', 'phone', 'phone', 'populated', 'populated'])
     assert.deepStrictEqual(
       roster.map(entry => entry.status),
       ['busy', 'paused', 'offline', 'offline'],
