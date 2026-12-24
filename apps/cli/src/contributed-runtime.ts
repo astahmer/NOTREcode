@@ -203,20 +203,21 @@ export const runWhileOff = (options: {
  * recovery boot.
  */
 const liveServe = Effect.fn('live serve')(function* () {
-  // `timeout`: a live serve stayed busy past `server.busyWaitMs`. That stops the command; any other refusal is no serve.
+  // A live serve that stayed busy past `server.busyWaitMs` (`timeout`), or that did not prove it is this home's
+  // (`server_unproven`: an older build, or one being replaced), stops the command: a kernel booted beside it would be a
+  // second writer on its database. Any other refusal is no serve.
   const target = yield* thinServerTarget({}).pipe(
     Effect.catchIf(
-      error => error.code !== 'timeout',
+      error => error.code !== 'timeout' && error.code !== 'server_unproven',
       () => Effect.succeed(Option.none()),
     ),
   )
-  const live = Option.filter(target, found => found.addressFrom === 'recorded')
-  if (Option.isNone(live)) return Option.none<ServeConnection>()
+  if (Option.isNone(target)) return Option.none<ServeConnection>()
   const disk = yield* Effect.option(Effect.flatMap(projectPath, project => diskConfig({ project })))
   const record = Option.isNone(disk)
     ? Option.none<ServedAddress>()
     : Option.filter(yield* served.recorded(disk.value.home).pipe(Effect.orElseSucceed(() => Option.none<ServedAddress>())), found =>
-        sameOrigin(found.url, live.value.url),
+        sameOrigin(found.url, target.value.url),
       )
   // The token the target carries is the first of `server.tokens`; it is the owner's when it names the participant the
   // minted owner credential names, on the bind the serve itself holds, where that credential holds (`OwnerAuthorities.of`).
@@ -226,12 +227,12 @@ const liveServe = Effect.fn('live serve')(function* () {
     return authority !== undefined && found.config.server.tokens[0]?.participant.id === authority.participantId
   })
   const safe = Option.exists(record, address => address.safe)
-  const connection: ServeConnection = { url: live.value.url, token: Redacted.make(live.value.token), owner, safe }
+  const connection: ServeConnection = { url: target.value.url, token: Redacted.make(target.value.token), owner, safe }
   if (Option.isNone(disk)) return Option.some<ServeConnection>({ ...connection, differs: Effect.succeed("this folder's settings could not be read") })
 
   return Option.some<ServeConnection>({
     ...connection,
-    differs: settingsDiffer(live.value, disk.value).pipe(Effect.provideContext(yield* Effect.context<FileSystem.FileSystem | Path.Path>())),
+    differs: settingsDiffer(target.value, disk.value).pipe(Effect.provideContext(yield* Effect.context<FileSystem.FileSystem | Path.Path>())),
   })
 })
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { LiveServe, Output } from '@notrecode/cli-plugin'
+import { failure, LiveServe, Output } from '@notrecode/cli-plugin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -102,14 +102,19 @@ const call = (id: number, name: string, args: Record<string, Schema.Json> = {}) 
   JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })
 
 /** One forwarding child: the client writes lines into it and reads every line it writes back, in order. */
-const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly claim: ForwardedCaller; readonly capabilities?: Record<string, Schema.Json> }) =>
+const child = (options: {
+  readonly post: Effect.Effect<ForwardPost>
+  readonly claim: ForwardedCaller
+  readonly capabilities?: Record<string, Schema.Json>
+  readonly renewed?: string
+}) =>
   Effect.gen(function* () {
     const input = yield* Queue.unbounded<string>()
     const output = yield* Queue.unbounded<string>()
     const connection = { url: 'http://notrecode.local', token: Redacted.make(ownerToken) }
     yield* forwardStdio({
       connection,
-      reconnect: Effect.succeed(Option.some(connection)),
+      reconnect: Effect.succeed(Option.some({ ...connection, token: Redacted.make(options.renewed ?? ownerToken) })),
       wait: '5 seconds',
       claim: options.claim,
       post: request => Effect.flatMap(options.post, post => post(request)),
@@ -138,6 +143,31 @@ const child = (options: { readonly post: Effect.Effect<ForwardPost>; readonly cl
     yield* send(initialized)
 
     return { send, readTo, readUntil, answerTo }
+  })
+
+const unproven = failure('what answers did not prove that it is the `notre serve`', 'Run `notre serve --restart`.', 'server_unproven')
+
+/** A forwarding child that found no serve it may talk to yet. */
+const waitingChild = (options: Pick<Parameters<typeof forwardStdio>[0], 'post' | 'reconnect' | 'wait'>) =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<string>()
+    const output = yield* Queue.unbounded<string>()
+    yield* forwardStdio({
+      ...options,
+      connection: undefined,
+      claim: { scope: { project: '/p' } },
+      input: Stream.fromQueue(input),
+      output: Sink.forEach((line: string) => Queue.offer(output, line)),
+    }).pipe(Effect.forkScoped)
+
+    return {
+      send: (line: string) => Queue.offer(input, line),
+      answerTo: (id: number) =>
+        Queue.take(output).pipe(
+          Effect.map(line => decodeLine(line.trimEnd())),
+          Effect.repeat({ until: line => line.id === id }),
+        ),
+    }
   })
 
 const textOf = (line: typeof Line.Type) => {
@@ -210,6 +240,80 @@ describe('notre mcp serve forwarding to the running serve', () => {
       assert.strictEqual(prepared.boot, 'none')
       assert.propertyVal(prepared.value, 'connection', undefined)
     }).pipe(Effect.provide(services())),
+  )
+
+  it.effect('starts no kernel beside a serve that did not prove itself: two writers on one home', () =>
+    Effect.gen(function* () {
+      const prepare = serve.prepare
+      if (prepare === undefined) return assert.fail('the command decides where it runs in prepare')
+      const silent = { write: () => Effect.void, line: () => Effect.void, status: () => Effect.void, diagnostic: () => Effect.void }
+      const prepared = yield* prepare({ args: {}, flags: {}, usage: 'notre mcp serve' }).pipe(
+        // `held` is false on purpose: the lock says nothing about a live process the record names.
+        Effect.provideService(LiveServe, { connection: Effect.fail(unproven), held: Effect.succeed(false) }),
+        Effect.provideService(Output, silent),
+        Effect.scoped,
+      )
+      assert.strictEqual(prepared.boot, 'none')
+      assert.propertyVal(prepared.value, 'connection', undefined)
+    }).pipe(Effect.provide(services())),
+  )
+
+  it.live('a child beside an unproven serve gets its tools once the next one proves itself', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), notesPlugin, extraPlugin])
+      const post = yield* endpoint(kernel)
+      const connection = { url: 'http://notrecode.local', token: Redacted.make(ownerToken) }
+      let unprovenFor = 3
+      const client = yield* waitingChild({
+        post,
+        reconnect: Effect.suspend(() => (unprovenFor-- > 0 ? Effect.fail(unproven) : Effect.succeed(Option.some(connection)))),
+        wait: '5 seconds',
+      })
+      yield* client.send(initializeWith({}))
+      assert.isUndefined((yield* client.answerTo(1)).error)
+      yield* client.send(initialized)
+      yield* client.send(call(2, 'notes.count'))
+      assert.strictEqual(textOf(yield* client.answerTo(2)), '0')
+      assert.isBelow(unprovenFor, 0)
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.live('a child whose serve never proves itself tells its client why and what to run', () =>
+    Effect.gen(function* () {
+      const client = yield* waitingChild({
+        post: () => Effect.die(new Error('nothing is posted to a serve that did not prove itself')),
+        reconnect: Effect.fail(unproven),
+        wait: '300 millis',
+      })
+      yield* client.send(initializeWith({}))
+      const { error } = yield* client.answerTo(1)
+      assert.include(error?.message, unproven.message)
+      assert.include(error?.message, unproven.hint)
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.live('a serve that refuses the token of the one before it is asked again once with its own, and the call runs once', () =>
+    Effect.gen(function* () {
+      const seen: Array<Invocation> = []
+      const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), probePlugin(seen)])
+      const post = yield* endpoint(kernel)
+      const sent: Array<string> = []
+      let restarted = false
+      const guarded: ForwardPost = request => {
+        const token = Redacted.value(request.connection.token)
+        if (!restarted || token === 'password-of-the-next-serve')
+          return post({ ...request, connection: { ...request.connection, token: Redacted.make(ownerToken) } })
+        sent.push(token)
+
+        return Effect.succeed(HttpClientResponse.fromWeb(HttpClientRequest.post(request.connection.url), new Response('', { status: 401 })))
+      }
+      const client = yield* child({ post: Effect.succeed(guarded), claim: { scope: {} }, renewed: 'password-of-the-next-serve' })
+      restarted = true
+      yield* client.send(call(2, 'probe.touch'))
+      assert.strictEqual(textOf(yield* client.answerTo(2)), '1')
+      assert.deepStrictEqual(sent, [ownerToken], 'the refused token was sent once')
+      assert.lengthOf(seen, 1)
+    }).pipe(Effect.scoped, Effect.provide(services())),
   )
 
   it.live('a child older than a restarted serve reopens its session there and runs the call on the new kernel', () =>

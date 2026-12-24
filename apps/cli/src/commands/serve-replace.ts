@@ -27,12 +27,21 @@ export const readyWithin = Effect.gen(function* () {
   return Duration.millis(disk.config.server.restartReadyMs)
 }).pipe(Effect.catchCause(() => Effect.succeed(Duration.minutes(2))))
 
-/** Where the next server is: serving (the home's record names its pid and answers `/health`), gone, or still booting. */
-const nextServer = Effect.fn('serve replace ready')(function* (options: { readonly home: string; readonly nextPid: number }) {
+/**
+ * Where the next server is: serving (the home's record names its pid and answers `/health`), gone, or still booting. One
+ * that systemd starts has no known pid beforehand: any server but the previous one is the next.
+ */
+const nextServer = Effect.fn('serve replace ready')(function* (options: {
+  readonly home: string
+  readonly previousPid: number
+  readonly nextPid: number | undefined
+}) {
   const live = yield* served.servingServer(options.home)
 
-  if (Option.isSome(live) && live.value.pid === options.nextPid) return live.value
-  return (yield* (yield* Host).isAlive(options.nextPid)) ? ('booting' as const) : ('gone' as const)
+  const next = options.nextPid
+  if (Option.isSome(live) && (next === undefined ? live.value.pid !== options.previousPid : live.value.pid === next)) return live.value
+  if (next === undefined) return 'booting' as const
+  return (yield* (yield* Host).isAlive(next)) ? ('booting' as const) : ('gone' as const)
 })
 
 /**
@@ -50,16 +59,33 @@ const recordAsk = (options: { readonly home: string; readonly ask: RestartAsk; r
 
 /**
  * The next server of a home a service unit serves, started so the unit keeps supervising it (`../serve-unit.ts`):
- * by the running server itself (`serve.restart`, inside the unit's cgroup, with the unit's own entry).
+ * by the running server itself (`serve.restart`, inside the unit's cgroup, with the unit's own entry). A server that cannot
+ * prove itself (a build older than the proof) is sent no token, so systemd restarts its unit instead and the update needs
+ * no person.
  */
-const startUnderUnit = Effect.fn('serve replace unit')(function* (options: { readonly live: LiveServer; readonly unit: string; readonly ask: RestartAsk }) {
+const startUnderUnit = Effect.fn('serve replace unit')(function* (options: {
+  readonly live: LiveServer
+  readonly unit: string
+  readonly home: string
+  readonly ask: RestartAsk
+}) {
+  if (options.live.provenPassword === undefined) {
+    const path = yield* Path.Path
+    const run = yield* serviceUnit.restart(options.unit).pipe(Effect.mapError(cliErrors.renderError))
+    if (run.exitCode !== 0)
+      return yield* cliErrors.failure(
+        `systemctl --user restart answered ${String(run.exitCode)} for ${options.unit}: ${run.stderr.trim()}`,
+        `Read why with \`journalctl --user -u ${options.unit} -n 50 --no-pager\`, fix what it reports, then run \`notre serve --restart\`.`,
+      )
+    return { previousPid: options.live.pid, nextPid: undefined, url: options.live.url, log: path.join(options.home, 'logs', 'serve.log') }
+  }
   const target = yield* thinServerTarget({ url: options.live.url })
   if (Option.isNone(target))
     return yield* cliErrors.failure(
       `could not resolve credentials for the \`notre serve\` ${options.unit} runs at ${options.live.url}`,
       `Check this home's server.tokens, or restart the unit with \`systemctl --user restart ${options.unit}\`.`,
     )
-  // The installation replaces its own server, whoever's shell typed the command: the other two ways above ask no server at all.
+  // The installation replaces its own server, whoever's shell typed the command: the other ways ask no server at all.
   // The reason still names that shell.
   return yield* ServerCalls.rendered({ ...target.value, caller: undefined }, serveRestart, { reason: `${options.ask.by} asked`.slice(0, 300) })
 })
@@ -116,10 +142,11 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
           ownerPipe: options.ownerPipe,
           startedBy: yield* inheritedStarter(options.live),
         }).pipe(Effect.mapError(cliErrors.renderError))
-      : yield* startUnderUnit({ live: options.live, unit, ask })
-  const nextLabel = `the next \`notre serve\` (pid ${String(started.nextPid)})`
+      : yield* startUnderUnit({ live: options.live, unit, home, ask })
+  const nextLabel =
+    started.nextPid === undefined ? `the next \`notre serve\` ${unit ?? ''}`.trim() : `the next \`notre serve\` (pid ${String(started.nextPid)})`
   const within = yield* readyWithin
-  const ready = yield* nextServer({ home, nextPid: started.nextPid }).pipe(
+  const ready = yield* nextServer({ home, previousPid: started.previousPid, nextPid: started.nextPid }).pipe(
     Effect.repeat({ schedule: Schedule.spaced('250 millis'), while: state => state === 'booting' }),
     Effect.timeoutOption(within),
     Effect.map(Option.getOrUndefined),
@@ -136,7 +163,7 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
       log: started.log,
       retry: 'run `notre serve --restart`',
     })
-    yield* RestartFailures.write(home, { at: yield* Clock.currentTimeMillis, nextPid: started.nextPid, target: null, ...said, log: started.log }).pipe(
+    yield* RestartFailures.write(home, { at: yield* Clock.currentTimeMillis, nextPid: started.nextPid ?? null, target: null, ...said, log: started.log }).pipe(
       Effect.ignore,
     )
     return yield* cliErrors.failure(

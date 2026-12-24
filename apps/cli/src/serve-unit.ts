@@ -105,4 +105,13 @@ const adoptServer = Effect.fn('serve unit adopt')(function* (options: { readonly
   yield* handMainPid(options.pid)
 })
 
-export const serviceUnit = { variable, current, holdUnitEnvironment, successorEnvironment, handMainPid, adoptServer } as const
+/**
+ * systemd only: restart the unit from outside, for a server that cannot be asked to start its own successor. It returns
+ * once systemd queued the restart (`--no-block`): the old server drains first, and the caller watches for the next one.
+ */
+const restart = (label: string) =>
+  captureProcess({ command: 'systemctl', args: ['--user', '--no-block', 'restart', label], timeout: '60 seconds', maxBytes: 16 * 1024 }).pipe(
+    Effect.withSpan('serve unit restart'),
+  )
+
+export const serviceUnit = { variable, current, holdUnitEnvironment, successorEnvironment, handMainPid, adoptServer, restart } as const

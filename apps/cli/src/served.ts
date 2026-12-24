@@ -1,6 +1,6 @@
 import { Host, LockHolder } from '@notrecode/host'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stream } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Redacted, Schema, Stream } from 'effect'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { lastServe } from './last-serve.ts'
@@ -51,7 +51,8 @@ export const ServedAddress = Schema.Struct({
   explicitHost: Schema.optionalKey(Schema.String),
   /**
    * The password this server process minted for programs on this machine (`ServerControl.homePassword`): a session's shell
-   * hook and its MCP address send it instead of the owner token. A secret, like `secrets/SERVER_OWNER`: never printed.
+   * hook and its MCP address send it instead of the owner token, and a `notre` command once the server proved on `/health`
+   * that it holds it. A secret, like `secrets/SERVER_OWNER`: never printed.
    */
   password: Schema.optionalKey(Schema.String),
   /** What started it when no person did: `guard` (`./serve-guard.ts`). macOS may give it other permissions than one started in Terminal. */
@@ -229,6 +230,11 @@ export interface LiveServer {
   readonly startedBy: string | undefined
   /** False while it accepts connections but left `/health` unanswered for a second: busy, or still booting. */
   readonly answered: boolean
+  /**
+   * The recorded password, once the server showed that it holds it. `undefined` means whoever listens there may be another
+   * program, and no secret is sent to it.
+   */
+  readonly provenPassword: Redacted.Redacted | undefined
 }
 
 /** The live `notre serve` of this home, busy or not; `None` when none recorded one, its pid died or its port is closed. */
@@ -244,8 +250,8 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     // A recycled port can answer on the recorded address; the pid says whether this home's `notre serve` still owns it.
     if (!(yield* host.isAlive(address.value.pid))) return Option.none<LiveServer>()
     const url = address.value.url.replace(/\/$/u, '')
-    // No proof asked: a `notre serve` of an earlier build has none to give, and nothing secret is sent on this answer.
-    const state = yield* reach.state(url, undefined)
+    const { password } = address.value
+    const state = yield* reach.state(url, password)
     if (state === 'gone') return Option.none<LiveServer>()
 
     return Option.some({
@@ -258,6 +264,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
       explicitHost: address.value.explicitHost,
       startedBy: address.value.startedBy,
       answered: state !== 'busy',
+      provenPassword: state === 'proven' && password !== undefined ? Redacted.make(password) : undefined,
     })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 
@@ -277,25 +284,32 @@ const settled = Effect.fn('busy server settled')(function* (
   // Read again rather than trusted: a restart may have recorded another server at another address meanwhile.
   const live = yield* liveAddress(home)
 
-  return Option.isSome(live) && !live.value.answered ? yield* settled(home, live.value.url) : live
+  if (Option.isNone(live) || live.value.answered) return live
+  // A successor that has not recorded itself yet answers at once: without a pause this would ask it without end.
+  return yield* settled(home, live.value.url).pipe(Effect.delay('250 millis'))
 })
 
 /**
- * The origin of this home's `notre serve`, once it answers; `None` when none is alive. A busy one is waited for up to
+ * This home's `notre serve`, once it answers; `None` when none is alive. A busy one is waited for up to
  * `server.busyWaitMs`, and one that stays silent fails with code `timeout`: the caller passes that on and never does the
  * work itself, because a second program beside a busy server makes it busier. The limit covers reaching the server only,
  * not the operation the caller then asks it for.
  */
-const reachable = Effect.fn('live server reach')(function* (
+const reachableServer = Effect.fn('live server reach')(function* (
   home: string,
-): Effect.fn.Return<Option.Option<string>, CliFailure, FileSystem.FileSystem | Path.Path> {
+): Effect.fn.Return<Option.Option<LiveServer>, CliFailure, FileSystem.FileSystem | Path.Path> {
   const live = yield* liveAddress(home)
-  if (Option.isNone(live) || live.value.answered) return Option.map(live, server => server.url)
+  if (Option.isNone(live) || live.value.answered) return live
   const { url } = live.value
-  const answered = yield* reach.waited({ server: '`notre serve`', url, restart: 'notre serve --restart', until: settled(home, url) })
-
-  return Option.map(answered, server => server.url)
+  return yield* reach.waited({ server: '`notre serve`', url, restart: 'notre serve --restart', until: settled(home, url) })
 })
+
+/** The origin of `reachableServer`, for a caller that sends it nothing secret. */
+const reachable = (home: string) =>
+  Effect.map(
+    reachableServer(home),
+    Option.map(server => server.url),
+  )
 
 /** `reachable` for the home this command resolves. */
 const liveHere = Effect.flatMap(installationHome, reachable)
@@ -553,6 +567,7 @@ export const served = {
   home: installationHome,
   requireOrigin,
   liveOrigin: reachable,
+  reachableServer,
   liveHere,
   liveServer: liveAddress,
   servingServer,

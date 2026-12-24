@@ -52,8 +52,8 @@ export interface ServeConnection {
  * This home's running `notre serve`, as a command sees it before anything boots: a command whose work belongs to that
  * server (`notre mcp serve` forwarding to it) asks here and boots nothing of its own when one answers. `None` when no
  * serve recorded an address that still answers, or when its token sits in a store only a booted runtime reaches. A busy
- * serve is waited for (`server.busyWaitMs`) and fails with code `timeout` when it stays silent: a command passes that on
- * and never boots beside it.
+ * serve is waited for (`server.busyWaitMs`) and fails with code `timeout` when it stays silent; what answers without the
+ * proof that it is this home's serve fails with `server_unproven`. A command passes either on and never boots beside it.
  */
 export class LiveServe extends Context.Service<
   LiveServe,

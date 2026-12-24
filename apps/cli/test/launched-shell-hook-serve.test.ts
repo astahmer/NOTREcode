@@ -105,13 +105,15 @@ describe("a launched session's Bash hook while a notre serve runs", () => {
     }),
   )
 
-  it.live('denies the command when the serve stays busy: a hook that fails without an answer lets it run', () =>
+  it.live.each([
+    failure('`notre serve` did not answer for 2m', 'Try again.', 'timeout'),
+    failure('what answers did not prove that it is the `notre serve`', 'Run `notre serve --restart`.', 'server_unproven'),
+  ])('denies the command when the serve stays busy or unproven ($code): a hook that fails without an answer lets it run', found =>
     Effect.gen(function* () {
       const { prepare, run } = shellHookCommand
       if (prepare === undefined) return assert.fail('the hook decides where it runs in prepare')
       const output = yield* bufferedOutput
       const input = { args: {}, flags: {}, usage: 'notre agent-runtimes shell-hook' }
-      const busy = failure('`notre serve` did not answer for 2m', 'Try again.', 'timeout')
       const stdin = Schema.encodeSync(ClaudeBash)({
         session_id: 's',
         hook_event_name: 'PreToolUse',
@@ -124,7 +126,7 @@ describe("a launched session's Bash hook while a notre serve runs", () => {
         assert.strictEqual(prepared.boot, 'none', 'no second program beside a busy serve')
         yield* run({ ...input, prepared: prepared.value })
       }).pipe(
-        Effect.provideService(LiveServe, { connection: Effect.fail(busy), held: Effect.succeed(true) }),
+        Effect.provideService(LiveServe, { connection: Effect.fail(found), held: Effect.succeed(true) }),
         Effect.provideService(Caller, noKernel),
         Effect.provideService(Confirm, () => uncalled),
         Effect.provideService(Server, { invoke: () => uncalled }),
@@ -133,7 +135,7 @@ describe("a launched session's Bash hook while a notre serve runs", () => {
         Effect.provide(NodeServices.layer),
       )
       const denied = Schema.decodeUnknownSync(Deny)((yield* output.stdout).trim())
-      assert.include(denied.hookSpecificOutput.permissionDecisionReason, 'did not answer for 2m. Try again.')
+      assert.include(denied.hookSpecificOutput.permissionDecisionReason, `${found.message}. ${found.hint}`)
     }),
   )
 

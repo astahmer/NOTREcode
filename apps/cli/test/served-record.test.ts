@@ -4,8 +4,9 @@ import { assert, describe, it } from '@effect/vitest'
 import { bufferedOutput, Output } from '@notrecode/cli-plugin'
 import { Host } from '@notrecode/host'
 import { makeNodeHttpServer } from '@notrecode/transport'
+import { HealthProof } from '@notrecode/transport/health'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Option, Path, Ref, Schema, type Scope } from 'effect'
-import { HttpServer, HttpServerResponse } from 'effect/http'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { thinServerTarget } from '../src/remote.ts'
 import { lastServe } from '../src/last-serve.ts'
 import { ServedAddress, served } from '../src/served.ts'
@@ -316,6 +317,117 @@ describe('whether the recorded `notre serve` is alive', () => {
         // Above the highest pid Linux and macOS hand out, so no process has it.
         yield* fs.writeFileString(recordFile, JSON.stringify({ ...mine, pid: 2_147_483_646 }))
         assert.isTrue(Option.isNone(yield* served.liveServer(home)))
+      }),
+    10_000,
+  )
+})
+
+/** The password the server that died recorded, and the owner's lasting token `impatientHome` keeps. */
+const minted = 'password-of-the-recorded-server'
+const ownerToken = 'owner-token'
+
+/**
+ * A program on the recorded address that keeps every byte it is sent. `proof` is what it answers `/health` with beside a
+ * 200: nothing, something made up, or the real answer.
+ */
+const listener = Effect.fn(function* (proof: (requestUrl: string) => Effect.Effect<string | undefined>) {
+  const received = yield* Ref.make<ReadonlyArray<string>>([])
+  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
+  yield* server.serve(
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const body = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
+      yield* Ref.update(received, all => [...all, `${request.method} ${request.url} ${JSON.stringify(request.headers)} ${body}`])
+      const answer = yield* proof(request.url)
+
+      return HttpServerResponse.text(JSON.stringify(answer === undefined ? { status: 'ok' } : { status: 'ok', proof: answer }))
+    }),
+  )
+
+  return { url: HttpServer.formatAddress(server.address), received: Ref.get(received) }
+})
+
+/** The listener was asked, and nothing it was sent holds a secret of this home. */
+const heardNoSecret = (received: ReadonlyArray<string>) => {
+  assert.isNotEmpty(received, 'the command did ask who listens')
+  for (const secret of [minted, ownerToken, 'authorization']) assert.notInclude(received.join('\n'), secret)
+}
+
+describe('a command sends a secret only to a server that proved who it is', () => {
+  live(
+    'another program on the recorded port, with the recorded pid alive, receives nothing it can use',
+    () =>
+      Effect.gen(function* () {
+        const { home, environment } = yield* impatientHome(1_000)
+        const fake = yield* listener(() => Effect.succeed(undefined))
+        for (const password of [minted, undefined]) {
+          yield* served.record({ home, url: fake.url, ...(password === undefined ? {} : { password }) })
+          // Without an address, and with the recorded one named by hand: naming it does not make it trusted.
+          for (const target of [{}, { url: fake.url }]) {
+            const refused = yield* thinServerTarget(target).pipe(Effect.provide(environment), Effect.flip)
+            assert.strictEqual(refused.code, 'server_unproven')
+            assert.include(refused.message, 'did not prove')
+            assert.include(refused.hint, 'notre serve --restart')
+          }
+        }
+        heardNoSecret(yield* fake.received)
+      }),
+    10_000,
+  )
+
+  live(
+    'a made-up proof is refused too, once the wait for a server that is starting ends',
+    () =>
+      Effect.gen(function* () {
+        const { home, environment } = yield* impatientHome(1_000)
+        const output = yield* bufferedOutput
+        const fake = yield* listener(() => Effect.succeed('0'.repeat(64)))
+        yield* served.record({ home, url: fake.url, password: minted })
+        const refused = yield* thinServerTarget({}).pipe(Effect.provide(Layer.merge(environment, output.layer)), Effect.flip)
+        assert.strictEqual(refused.code, 'timeout')
+        heardNoSecret(yield* fake.received)
+      }),
+    10_000,
+  )
+
+  live(
+    'the server that recorded itself is believed, and gets its own password, never the owner token',
+    () =>
+      Effect.gen(function* () {
+        const { home, environment } = yield* impatientHome(1_000)
+        const server = yield* listener(url => HealthProof.answer(minted, url))
+        yield* served.record({ home, url: server.url, password: minted })
+        const target = Option.getOrThrow(yield* thinServerTarget({}).pipe(Effect.provide(environment)))
+        assert.strictEqual(target.url, server.url)
+        assert.strictEqual(target.token, minted)
+        const again = target.provenToken ?? Effect.die(new Error('a stream of this home proves its server again'))
+        assert.deepStrictEqual(yield* again, Option.some(minted))
+        // Another program at the same address, and this home's server at another one: neither gets a token there.
+        const fake = yield* listener(() => Effect.succeed(undefined))
+        yield* served.record({ home, url: fake.url, password: minted })
+        assert.deepStrictEqual(yield* again, Option.none())
+        const moved = yield* listener(url => HealthProof.answer(minted, url))
+        yield* served.record({ home, url: moved.url, password: minted })
+        assert.deepStrictEqual(yield* again, Option.none())
+        heardNoSecret(yield* fake.received)
+        heardNoSecret(yield* server.received)
+      }),
+    10_000,
+  )
+
+  live(
+    'a successor that answers before it recorded itself is waited for, not refused',
+    () =>
+      Effect.gen(function* () {
+        const { home, environment } = yield* impatientHome(5_000)
+        const output = yield* bufferedOutput
+        const asked = yield* Deferred.make<void>()
+        const successor = yield* listener(url => Effect.andThen(Deferred.succeed(asked, undefined), HealthProof.answer('password-of-the-successor', url)))
+        yield* served.record({ home, url: successor.url, password: minted })
+        const waiting = yield* Effect.forkChild(thinServerTarget({}).pipe(Effect.provide(Layer.merge(environment, output.layer))))
+        yield* Deferred.await(asked)
+        yield* served.record({ home, url: successor.url, password: 'password-of-the-successor' })
+        assert.strictEqual(Option.getOrThrow(yield* Fiber.join(waiting)).token, 'password-of-the-successor')
       }),
     10_000,
   )

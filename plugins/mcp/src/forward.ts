@@ -1,4 +1,4 @@
-import type { ServeConnection } from '@notrecode/cli-plugin'
+import type { CliFailure, ServeConnection } from '@notrecode/cli-plugin'
 import type { ScopeChain } from '@notrecode/kernel/invocation'
 import { type Duration, Effect, Option, Queue, Redacted, Result, Schedule, Schema, Semaphore, type Sink, Stream } from 'effect'
 import { Sse } from 'effect/encoding'
@@ -53,7 +53,7 @@ export type ForwardPost = (request: {
   readonly claim: string
 }) => Effect.Effect<HttpClientResponse.HttpClientResponse, unknown>
 
-/** The production `ForwardPost`: a Streamable HTTP POST to `<serve>/mcp` with the owner's token. */
+/** The production `ForwardPost`: a Streamable HTTP POST to `<serve>/mcp` with the token the connection holds. */
 export const httpPost =
   (client: HttpClient.HttpClient): ForwardPost =>
   request =>
@@ -97,7 +97,8 @@ class AnswerLost extends Schema.TaggedError<AnswerLost>()('AnswerLost', { hint: 
 // audit-justified error-hint: internal to the forwarder, which drops it; the client that cancelled gets no answer
 class Withdrawn extends Schema.TaggedError<Withdrawn>()('Withdrawn', {}) {}
 
-class ServeSilent extends Schema.TaggedError<ServeSilent>()('ServeSilent', { waited: Schema.String, hint: Schema.String }) {}
+/** No serve answered within the wait; `why` is what the last look was refused with, when it was refused. */
+class ServeSilent extends Schema.TaggedError<ServeSilent>()('ServeSilent', { why: Schema.optionalKey(Schema.String), hint: Schema.String }) {}
 
 const rpcError = (id: string | number | null, message: string) => JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32603, message } })
 
@@ -117,7 +118,8 @@ const rpcError = (id: string | number | null, message: string) => JSON.stringify
  */
 export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   readonly connection: ServeConnection | undefined
-  readonly reconnect: Effect.Effect<Option.Option<ServeConnection>>
+  /** One look for the serve: `None` while none answers, a failure when one is there and cannot be used yet. */
+  readonly reconnect: Effect.Effect<Option.Option<ServeConnection>, CliFailure>
   /** How long a message waits for a restarting serve to answer again. */
   readonly wait: Duration.Input
   readonly claim: ForwardedCaller
@@ -137,14 +139,25 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
   const readOnly = new ReadOnlyTools()
   const held = new HeldRequests()
 
-  const awaitServe = options.reconnect.pipe(
+  let refused: CliFailure | undefined
+  const look = options.reconnect.pipe(
+    Effect.tap(() => Effect.sync(() => (refused = undefined))),
+    Effect.catch(error =>
+      Effect.sync(() => {
+        refused = error
+
+        return Option.none<ServeConnection>()
+      }),
+    ),
+  )
+  const awaitServe = look.pipe(
     Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced('250 millis') }),
     Effect.timeoutOption(options.wait),
     Effect.map(Option.flatten),
     Effect.flatMap(found => {
       if (Option.isNone(found))
         return Effect.fail(
-          new ServeSilent({ waited: String(options.wait), hint: 'Start it with notre serve, or replace a wedged one with notre serve --restart.' }),
+          refused === undefined ? new ServeSilent({ hint: 'notre serve status' }) : new ServeSilent({ why: refused.message, hint: refused.hint }),
         )
       connection = found.value
       return Effect.succeed(found.value)
@@ -169,6 +182,9 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
         return Unanswered.neverArrived(error) || mayResend(body) ? again : Effect.fail(answerLost)
       }),
       Effect.catch(error => (Unanswered.neverArrived(error) ? again : Effect.fail(error))),
+      // The token is the one a serve process minted for its own lifetime: a refused one ran nothing, and the serve that
+      // replaced it is asked for its own.
+      Effect.flatMap(reply => (reply.status === 401 ? Effect.andThen(Effect.ignore(reply.text), again) : Effect.succeed(reply))),
     )
   }
   const where = () => (connection === undefined ? 'notre serve' : `notre serve at ${connection.url}`)
@@ -237,7 +253,8 @@ export const forwardStdio = Effect.fn('mcp forward')(function* (options: {
           onSome: message => {
             if (message.id === undefined) return Effect.logWarning('an MCP notification did not reach notre serve', error)
             if (message.method === 'tools/call' && Schema.is(AnswerLost)(error)) return Queue.offer(out, Unanswered.lost(message.id))
-            return Queue.offer(out, rpcError(message.id, `${where()} did not answer; next: notre serve status`))
+            const { why, hint } = Schema.is(ServeSilent)(error) ? error : { why: undefined, hint: 'notre serve status' }
+            return Queue.offer(out, rpcError(message.id, `${why ?? `${where()} did not answer`}; next: ${hint}`))
           },
         })
       }),

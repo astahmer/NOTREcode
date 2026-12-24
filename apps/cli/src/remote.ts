@@ -5,6 +5,7 @@ import { WireError } from '@notrecode/kernel/errors'
 import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
 import type { NotrecodeConfig } from '@notrecode/runtime/config'
 import { layerEnvSecrets, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
+import { OwnerAuthorities } from '@notrecode/runtime-contracts/owner-authority'
 import { ServerAddress } from '@notrecode/runtime-contracts/servers'
 import type { CallerShape as Caller } from '@notrecode/cli-plugin'
 import type { Connection } from '@notrecode/sdk/client'
@@ -59,9 +60,8 @@ const clientIdentity = Effect.gen(function* () {
 
 /**
  * One server the CLI reaches: `--remote-url` when given (a `notre serve --port 0` address), a server `notre servers add`
- * paired (`--server`), the address this home's running `notre serve` recorded, else `server.host:server.port` from config.
- * The token is the addressed server's: the first `server.tokens` entry for the installation's own address, the paired
- * entry's secret for a named server, resolved on this machine; it never leaves it.
+ * paired (`--server`), else the address this home's running `notre serve` recorded. The token is the addressed server's:
+ * the paired entry's secret for a named server; for this home's own, `ownServer`, once that server proved who it is.
  */
 export const serverTarget = (options: {
   readonly url?: string | undefined
@@ -74,14 +74,65 @@ export const serverTarget = (options: {
   }).pipe(Effect.mapError(error => (cliErrors.isCliFailure(error) ? error : cliErrors.renderError(error))))
 
 /**
- * The address this home's running `notre serve` recorded at `<home>/servers/served.json`, or `None` when it recorded none,
- * its pid is gone or its port is closed — the check `served` already makes. A busy server is waited for, and one that stays
- * silent fails the call (`server.busyWaitMs`). The read carries its own platform layer (`NodeServices`): the record is a file on the host that runs `notre serve`, and one caller has no platform to lend — a
- * contributed command's server service (`ServerShape.invoke`) must require no service at all. The import is on demand,
- * like the SDK client's below, so a command that never asks where a server listens loads nothing extra.
+ * This home's running `notre serve`, or `None` when it recorded none, its pid is gone or its port is closed — the check
+ * `served` already makes. A busy server is waited for, and one that stays silent fails the call (`server.busyWaitMs`). The
+ * read carries its own platform layer (`NodeServices`): the record is a file on the host that runs `notre serve`, and one
+ * caller has no platform to lend — a contributed command's server service (`ServerShape.invoke`) must require no service at
+ * all. The import is on demand, like the SDK client's below, so a command that never asks where a server listens loads
+ * nothing extra.
  */
-const recordedOrigin = (home: string): Effect.Effect<Option.Option<string>, CliFailure> =>
-  Effect.promise(() => import('@effect/platform-node/NodeServices')).pipe(Effect.flatMap(node => served.liveOrigin(home).pipe(Effect.provide(node.layer))))
+const recordedServer = (home: string) => onNode(served.reachableServer(home))
+
+const onNode = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>): Effect.Effect<A, E> =>
+  Effect.promise(() => import('@effect/platform-node/NodeServices')).pipe(Effect.flatMap(node => effect.pipe(Effect.provide(node.layer))))
+
+/** Whether `url` is the address this home recorded, alive or not: naming it by hand does not make it trusted. */
+const namesRecorded = (home: string, url: string) =>
+  onNode(served.recorded(home)).pipe(
+    Effect.map(Option.exists(record => ServerAddress.same(record.url, url))),
+    Effect.orElseSucceed(() => false),
+  )
+
+/**
+ * This home's own server and what a command signs in to it with. Nothing secret goes to a program that did not prove it is
+ * that server: the recorded pid and port can both have been reused. The owner sends the password that server process
+ * minted, never the lasting owner token; an installation whose first token is another one sends that one.
+ */
+const ownServer = Effect.fn('own server')(function* (options: {
+  readonly config: NotrecodeConfig
+  readonly token: string
+  readonly secrets: SecretsShape
+}): Effect.fn.Return<Pick<ServerTarget, 'url' | 'token' | 'provenToken'>, CliFailure | SecretNotFound> {
+  const { home, server } = options.config
+  const live = yield* recordedServer(home)
+  if (Option.isNone(live))
+    return yield* cliErrors.failure(
+      `no \`notre serve\` of ${home} is running (it recorded no address that answers; server.host:server.port is http://${localHost(server.host)}:${String(server.port)})`,
+      'Start it with `notre serve`, or pass the address a `notre serve --port 0` printed with --remote-url <address> (--server <name> for a paired one).',
+      'server_unreachable',
+    )
+  const { provenPassword, unit, url } = live.value
+  if (provenPassword === undefined)
+    return yield* cliErrors.failure(
+      `what answers at ${url} did not prove that it is the \`notre serve\` of ${home}, so this command sent it no token`,
+      `An older \`notre serve\` cannot prove it: run \`notre serve --restart\`.${unit === undefined ? '' : ` If that is refused, restart its unit: \`systemctl --user restart ${unit}\`.`}`,
+      'server_unproven',
+    )
+  const lasting = options.token === OwnerAuthorities.tokenReference ? undefined : Redacted.value(yield* options.secrets.resolve(options.token))
+  // Read again rather than remembered: a restart records another password, and only what proves itself at this very address gets one.
+  const provenToken = recordedServer(home).pipe(
+    Effect.option,
+    Effect.map(found =>
+      Option.flatten(found).pipe(
+        Option.filter(next => ServerAddress.same(next.url, url)),
+        Option.flatMap(next => Option.fromNullishOr(next.provenPassword)),
+        Option.map(password => lasting ?? Redacted.value(password)),
+      ),
+    ),
+  )
+
+  return { url, token: lasting ?? Redacted.value(provenPassword), provenToken }
+})
 
 /** `target` naming the agent turn whose shell runs this command, as is in a person's (`./turn-claim.ts`). */
 const calledBy = Effect.fn('target caller')(function* (target: ServerTarget, home: string) {
@@ -133,8 +184,6 @@ const targetFrom = Effect.fn('target from')(function* (options: {
       token: Redacted.value(token),
       server: paired.name,
       client: yield* clientIdentity,
-      addressFrom: 'flag',
-      home: config.home,
     }
     return yield* calledBy(target, config.home)
   }
@@ -155,21 +204,15 @@ const targetFrom = Effect.fn('target from')(function* (options: {
     )
   }
   // A `notre serve --port 0` binds a port nobody could have configured, and records it in `<home>/servers/served.json`:
-  // that record is this home's real address, and the configured one reaches whatever else listens there (on a shared
-  // host, another installation's server). `liveOrigin` also refuses a record whose pid died or whose port
-  // is closed, so a stale record never wins over config. An explicit `--remote-url` always wins over both.
-  const token = yield* options.secrets.resolve(first.token)
-  const recorded = options.url === undefined ? yield* recordedOrigin(config.home) : Option.none<string>()
+  // that record is this home's real address, and the configured one may reach another installation's server on a shared
+  // host. An address a person named that this home did not record is theirs to vouch for, and gets the token.
+  const named = options.url
+  const client = yield* clientIdentity
+  if (named === undefined || (yield* namesRecorded(config.home, named)))
+    // The caller is named only now: asking whose thread this is already sends the token, so the server has proved itself first.
+    return yield* calledBy({ ...(yield* ownServer({ config, token: first.token, secrets: options.secrets })), client }, config.home)
 
-  const url = options.url ?? Option.getOrElse(recorded, () => `http://${localHost(config.server.host)}:${config.server.port}`)
-  const target: ServerTarget = {
-    url: url.replace(/\/$/, ''),
-    token: Redacted.value(token),
-    client: yield* clientIdentity,
-    addressFrom: options.url !== undefined ? 'flag' : Option.isSome(recorded) ? 'recorded' : 'config',
-    home: config.home,
-  }
-  return yield* calledBy(target, config.home)
+  return yield* calledBy({ url: named.replace(/\/$/, ''), token: Redacted.value(yield* options.secrets.resolve(first.token)), client }, config.home)
 })
 
 /**
@@ -270,7 +313,11 @@ const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => S
     Effect.gen(function* () {
       const sdk = yield* Effect.promise(() => import('@notrecode/sdk/client'))
       const connection = yield* sdk
-        .remoteConnection(ServerCalls.webSocketUrl(yield* ServerHttp.addressOf(target)), { token: target.token, client: target.client })
+        .remoteConnection(ServerCalls.webSocketUrl(yield* ServerHttp.addressOf(target)), {
+          token: target.token,
+          client: target.client,
+          ...(target.provenToken === undefined ? {} : { provenToken: target.provenToken }),
+        })
         .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? ServerHttp.unreachable(target)(error) : cliErrors.renderError(error))))
 
       return open(connection)

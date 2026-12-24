@@ -28,16 +28,10 @@ export interface ServerTarget {
    */
   readonly client: ClientInfo
   /**
-   * Where `url` came from: a flag the caller passed, the address this home's running `notre serve` recorded, or the
-   * configured `server.host:server.port`. A failure names the source, so a reader knows whether to start the server,
-   * pass the printed address, or look at another installation entirely. Absent on a target a thin client already holds.
+   * Set for this home's own server: the token a dropped stream may reconnect with, asked before each reconnect sends
+   * anything. `None` while what listens at `url` has not proved that it is this home's server.
    */
-  readonly addressFrom?: 'flag' | 'recorded' | 'config' | undefined
-  /**
-   * The installation home that resolution read, named by the `config` failure so the reader knows whose record was
-   * checked. Set whenever `addressFrom` is.
-   */
-  readonly home?: string | undefined
+  readonly provenToken?: Effect.Effect<Option.Option<string>>
   /**
    * The agent turn whose shell runs this command (`./turn-claim.ts`), sent with every call and every stream: the token is
    * the owner's, so without it the server would take an agent's command for the person's. Absent for a person, and for a
@@ -54,21 +48,13 @@ const encodeClient = Schema.encodeSync(Schema.fromJsonString(ClientInfo))
 /**
  * The one failure a caller meets before any operation runs. A server this installation runs is started here; a paired
  * one is another machine, so its name and the pairing commands that repair it are the only useful next step (QA remote
- * 2026-12-01: the paired case said "the installation's server … or pass --url", a flag no command takes). An address
- * that came from `server.host:server.port` says so: on a fleet host another installation's server may answer there, and
- * the fix is the address a `notre serve --port 0` printed, not a setting this reader never chose.
+ * 2026-12-01: the paired case said "the installation's server … or pass --url", a flag no command takes).
  */
 const unreachable = (target: ServerTarget) => (error: { readonly message: string }) => {
   if (target.server !== undefined)
     return cliErrors.failure(
       `could not reach the paired server ${target.server} at ${target.url}: ${error.message}`,
       `Check that \`notre serve\` is running there and still bound to that address: \`notre servers list\` shows every pairing, and \`notre servers add ${target.server} <url> --replace\` points this one at a new address once its \`notre web login\` prints a code. This machine cannot start it.`,
-      'server_unreachable',
-    )
-  if (target.addressFrom === 'config')
-    return cliErrors.failure(
-      `could not reach the installation's server at ${target.url} (server.host:server.port; no running notre serve of ${target.home ?? 'this installation'} recorded another address): ${error.message}`,
-      'Start it with `notre serve`, or pass the address a `notre serve --port 0` printed with --remote-url <address> (--server <name> for a paired one).',
       'server_unreachable',
     )
   return cliErrors.failure(

@@ -7,6 +7,7 @@ import { Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { runMainIn } from '@notrecode/cli-testing'
 import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
+import { HealthProof } from '@notrecode/transport/health'
 
 /**
  * `notre ops run agent.run` booted the whole kernel and drove the turn in that one-shot process (~450 MB per call, one
@@ -17,6 +18,8 @@ import { scratch, type Scratch } from '@notrecode/cli-testing/scratch'
 
 const tokenValue = 'ops-route-token'
 const env = { NOTRECODE_SECRET_ME: tokenValue }
+/** What the recorded server proves on `/health` that it holds. */
+const password = 'ops-route-password'
 
 interface Received {
   readonly path: string
@@ -32,7 +35,8 @@ const recordingServer = Effect.gen(function* () {
     yield* HttpServer.serveEffect(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest
-        if (request.url === '/health') return HttpServerResponse.text('ok')
+        if (request.url.startsWith('/health'))
+          return HttpServerResponse.text(JSON.stringify({ status: 'ok', proof: yield* HealthProof.answer(password, request.url) }))
         const body = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
         yield* Ref.update(received, all => [...all, { path: request.url, authorization: request.headers['authorization'], body }])
         const answer = request.url.endsWith('/runs.get') ? { runId: 'run-1', state: 'completed' } : { runId: 'run-1', started: true, state: 'queued' }
@@ -61,7 +65,7 @@ const servedHome = (dirs: Scratch, url: string, options: { readonly queue?: bool
     yield* fs.makeDirectory(path.join(dirs.home, 'servers'), { recursive: true })
     yield* fs.writeFileString(
       path.join(dirs.home, 'servers', 'served.json'),
-      JSON.stringify({ schema: 3, pid: process.pid, url, startedAt: 1_796_000_000_000, safe: false, safeHint: null }),
+      JSON.stringify({ schema: 3, pid: process.pid, url, startedAt: 1_796_000_000_000, safe: false, safeHint: null, password }),
     )
   })
 

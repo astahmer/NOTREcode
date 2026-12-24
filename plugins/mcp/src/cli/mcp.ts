@@ -46,7 +46,7 @@ const turnThread = Config.option(Config.String('NOTRE_THREAD_ID')).pipe(Effect.o
  */
 interface Forwarding {
   readonly connection: ServeConnection | undefined
-  readonly reconnect: Effect.Effect<Option.Option<ServeConnection>>
+  readonly reconnect: LiveServe['Service']['connection']
 }
 
 const forward = Effect.fn('mcp serve forward')(function* (options: {
@@ -123,10 +123,14 @@ export const serve = defineCliCommand({
       const live = yield* LiveServe
       const forwarding = (connection: ServeConnection | undefined): CliPreparation<Forwarding | undefined> => ({
         boot: 'none',
-        value: { connection, reconnect: live.connection.pipe(Effect.orElseSucceed(() => Option.none())) },
+        value: { connection, reconnect: live.connection },
       })
-      // A client expects its server at once: a busy serve is waited for on each message instead (`forwardStdio`).
-      const asked = yield* live.connection.pipe(Effect.timeoutOption('3 seconds'))
+      // A client expects its server at once: a serve that is busy, or that did not prove it is this home's (an older build
+      // about to be replaced), is waited for on each message instead (`forwardStdio`), so the client keeps its tools.
+      const asked = yield* live.connection.pipe(
+        Effect.timeoutOption('3 seconds'),
+        Effect.orElseSucceed(() => Option.none()),
+      )
       if (Option.isNone(asked)) return forwarding(undefined)
       const found = asked.value
       const answer = Option.isSome(found) ? yield* mcpAnswer(found.value) : ('silent' as const)
