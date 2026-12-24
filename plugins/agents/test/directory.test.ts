@@ -8,7 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
-import { scratch, session } from './harness.ts'
+import { firstBootInSetup, scratch, session } from './harness.ts'
 
 const reviewer: AgentDraft = {
   handle: 'reviewer',
@@ -48,6 +48,8 @@ const cliHarness = definePlugin({
     }),
   ]),
 })
+
+firstBootInSetup()
 
 describe('the agent directory', () => {
   it.live(
