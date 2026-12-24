@@ -82,7 +82,7 @@ export class CallDrafts extends Command.Service<CallDrafts>()('annotations/CallD
         call(input).pipe(
           Effect.match({
             onSuccess: () => DraftsMessage.Answered(),
-            onFailure: error => DraftsMessage.Failed({ message: `${error}. Try again.` }),
+            onFailure: error => DraftsMessage.Failed({ message: error }),
           }),
         )
     }),

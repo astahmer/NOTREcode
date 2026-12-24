@@ -33,7 +33,15 @@ const WrappedShape = Schema.Struct({
  * A tag outside this union that is renamed at its source does not break here; the page then keeps the server's hint,
  * which `nextStep` covers.
  */
-type RemedyTag = ClientError['_tag'] | 'RunNotFound' | 'AgentModelMissing' | 'TurnRouteMissing' | 'TurnRouteLost' | 'BudgetExceeded' | 'TransportError'
+type RemedyTag =
+  | ClientError['_tag']
+  | 'RunNotFound'
+  | 'AgentModelMissing'
+  | 'TurnRouteMissing'
+  | 'TurnRouteLost'
+  | 'BudgetExceeded'
+  | 'AnnotationLimit'
+  | 'TransportError'
 
 /** A remedy that may or may not exist: a tag in the union with no words yet is not an error. */
 type Remedy = Partial<Record<RemedyTag, string>>
@@ -64,6 +72,7 @@ const remedies: ReadonlyMap<string, string> = new Map(
     OperationDenied: 'this install does not allow it; ask the owner to expose it, or ⌘K › Traces to see the refusal',
     // budget exceeded
     BudgetExceeded: 'resume it from the budget chip',
+    AnnotationLimit: 'send the message that carries them, or delete some first',
   } satisfies Remedy),
 )
 
@@ -78,6 +87,25 @@ const facts: ReadonlyMap<string, string> = new Map([
   ['ArtifactNotFound', 'The server no longer holds this file.'],
   ['PathImageUnread', 'This server does not read files for this page.'],
 ])
+
+const storageFailed = 'The server could not read or save this — try again in a moment, and check that its disk has room'
+
+/**
+ * Failures whose own message names a row id or a database's error: the whole line, in place of message and hint. Owner
+ * 2026-12-24: the composer and the comment box showed words written for whoever writes the call.
+ */
+const sentences: ReadonlyMap<string, string> = new Map([
+  ['ThreadNotFound', 'This thread is no longer here — pick another one in the list'],
+  ['ThreadArchived', 'This thread is archived — restore it from its menu, then send again'],
+  ['AnnotationNotFound', 'This annotation was sent or deleted already — reload the page to see the ones left'],
+  ['AnnotationThreadUnknown', 'This thread is no longer here — pick another one in the list'],
+  ['AnnotationStorageFailure', storageFailed],
+  ['DraftStorageFailure', storageFailed],
+  ['ThreadsStorageFailure', storageFailed],
+])
+
+/** A hint for whoever writes the call: it names a Schema or an operation that lists them. */
+const callerHint = /\bSchema\b|tools\.list|operations\.explain/u
 
 /** A denial that passes by itself or with a new session, by the name it is refused under: nobody has to allow anything. */
 const passingDenials: ReadonlyMap<string, string> = new Map([
@@ -95,10 +123,11 @@ const schemaWords = /^(?:Expected|Missing key|Unexpected key)\b/u
 /**
  * A refused input in words for the person who typed it. A Schema error speaks to whoever writes the call (`Expected a
  * value with a length of at most 4000 at ["text"]`, "tools.list shows its JSON Schema"), so its text never reaches the
- * page; a check that carries words of its own (`a due day is YYYY-MM-DD`) keeps them. Undefined for a refusal that was
- * written for a reader already, such as a request over the server's size limit.
+ * page; a check that carries words of its own (`a due day is YYYY-MM-DD`) keeps them, and a request over the server's
+ * size limit says so without its bytes. Undefined for a refusal that was written for a reader already.
  */
 const refusedInput = (message: string): string | undefined => {
+  if (message.startsWith('the request frame ')) return 'This is too large to send at once — shorten it, or send its files one at a time'
   const at = message.search(argumentPath)
   const said = (at < 0 ? message : message.slice(0, at)).trim()
   const raw = schemaWords.test(said)
@@ -137,6 +166,8 @@ export const explainError = (error: unknown): DescribedError => {
   // M67: a call by id fails with `OperationFailed` around the operation's error; its words are the wrapped error's, as the
   // CLI prints them. Without them Settings › Profiles said what to revoke but not what still shares.
   const wrapped = Option.getOrUndefined(Schema.decodeUnknownOption(WrappedShape)(decoded.value.error))
+  const known = sentences.get(tag) ?? sentences.get(wrapped?._tag ?? '')
+  if (known !== undefined) return { text: known, said: `${known.split(' — ')[0]}.`, tag }
   const first = [decoded.value.message, decoded.value.reason, wrapped?.message, wrapped?.reason]
     .find(candidate => candidate !== undefined && candidate.trim() !== '')
     ?.trim()
@@ -145,7 +176,11 @@ export const explainError = (error: unknown): DescribedError => {
     const plain = refusedInput(said)
     if (plain !== undefined) return { text: plain, said: plain, tag }
   }
-  const step = passingDenials.get(by ?? '') ?? remedies.get(tag) ?? (hint?.trim() === '' ? undefined : hint?.trim())
+  const step =
+    passingDenials.get(by ?? '') ??
+    remedies.get(tag) ??
+    remedies.get(wrapped?._tag ?? '') ??
+    (hint === undefined || hint.trim() === '' || callerHint.test(hint) ? undefined : hint.trim())
   const fact = facts.get(tag) ?? facts.get(wrapped?._tag ?? '')
   if (said === '') return { text: step ?? `Something went wrong — ${nextStep}`, said: fact ?? 'Something went wrong.', tag }
   return { text: step === undefined ? `${said} — ${nextStep}` : `${said} — ${step}`, said: fact ?? said, tag }

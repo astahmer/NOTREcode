@@ -25,6 +25,9 @@ import { exposures } from './exposures.ts'
 import { makeStore, migrations } from './store.ts'
 import { annotationsCard, annotationsPanel, composerChip, pageCommands, selectionLayer } from './ui-metadata.ts'
 
+/** For the person who pressed Send: the database's own words go to the log. */
+const attachHint = 'try again in a moment; the annotations are still in the composer'
+
 /**
  * Annotations, ported from DSH's chat annotations (`@dshfiles/chat`, MIT): draft quotes with comments on a thread, in
  * this plugin's SQLite table, that ride with the person's next message as quote parts. The send path is a contribution
@@ -57,7 +60,8 @@ export const annotationsPlugin = () =>
               drafts.quotesFor(input.thread, input.annotations ?? [], Quotes.of(input.parts)).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, parts: [...input.parts, ...quotes] })),
                 // Never a send that silently drops the person's annotations: it fails, and the drafts wait for a retry.
-                Effect.mapError(error => new MessageAttachmentFailed({ message: `the annotations could not be attached: ${error.message}`, hint: error.hint })),
+                Effect.tapError(error => Effect.logWarning('the annotations could not be read', error)),
+                Effect.mapError(() => new MessageAttachmentFailed({ message: 'the annotations could not be attached', hint: attachHint })),
               ),
           }),
         ),
@@ -81,7 +85,8 @@ export const annotationsPlugin = () =>
             map: input =>
               drafts.quotesFor(input.threadId, input.annotations ?? [], Quotes.of(input.attachments ?? [])).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, attachments: [...(input.attachments ?? []), ...quotes] })),
-                Effect.mapError(error => new QueueFailure({ message: `the annotations could not be queued: ${error.message}`, hint: error.hint })),
+                Effect.tapError(error => Effect.logWarning('the annotations could not be read', error)),
+                Effect.mapError(() => new QueueFailure({ message: 'the annotations could not be queued', hint: attachHint })),
               ),
           }),
         ),
@@ -103,7 +108,8 @@ export const annotationsPlugin = () =>
             map: input =>
               drafts.quotesOf(input.annotations ?? [], Quotes.of(input.attachments ?? [])).pipe(
                 Effect.map(quotes => (quotes.length === 0 ? input : { ...input, attachments: [...(input.attachments ?? []), ...quotes] })),
-                Effect.mapError(error => new AgentLoopFailure({ message: `the annotations could not be sent: ${error.message}`, hint: error.hint })),
+                Effect.tapError(error => Effect.logWarning('the annotations could not be read', error)),
+                Effect.mapError(() => new AgentLoopFailure({ message: 'the annotations could not be sent', hint: attachHint })),
               ),
           }),
         ),

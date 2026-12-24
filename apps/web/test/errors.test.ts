@@ -161,6 +161,46 @@ describe('describeError', () => {
     )
   })
 
+  // Owner 2026-12-24: nobody reading a page can act on a Schema, `tools.list`, a row id or a database's own error.
+  it('never shows a hint written for whoever writes the call', () => {
+    const forCallers = /Schema|tools\.list|operations\.explain|notre |SqlError|a1b2/
+    const errors = [
+      {
+        _tag: 'OperationFailed',
+        error: { _tag: 'X', message: 'it broke' },
+        hint: 'Read the encoded `error` for the cause; the error Schema of x.y is listed by tools.list.',
+      },
+      { _tag: 'ResolutionError', message: 'x.y is not served', hint: 'Enable the plugin that defines x.y (plugins.list), or check the id against tools.list.' },
+      { _tag: 'ThreadNotFound', thread: 'a1b2', hint: 'check the id; `notre threads list --all` lists every thread' },
+      { _tag: 'ThreadArchived', thread: 'a1b2', hint: 'archived threads are read-only; `threads.unarchive` restores it' },
+      { _tag: 'ThreadsStorageFailure', message: 'threads storage failed: SqlError', hint: 'check that the database file is writable' },
+      { _tag: 'AnnotationStorageFailure', message: 'annotations storage failed: SqlError', hint: 'Check that the SQLite database file is writable' },
+      { _tag: 'AnnotationThreadUnknown', message: 'no thread a1b2 to annotate', hint: 'Check the id: `notre threads list` prints the threads.' },
+      {
+        _tag: 'AnnotationNotFound',
+        message: 'no draft annotation a1b2 on this thread',
+        hint: '`notre annotations list <thread>` names the drafts that are left.',
+      },
+      { _tag: 'AnnotationLimit', message: 'this thread already holds 500 draft annotations', hint: 'delete some with `notre annotations remove <thread>`.' },
+    ]
+    for (const error of errors) {
+      const text = describeError(error)
+      assert.notMatch(text, forCallers, error._tag)
+      assert.match(text, /retry|try again|reload|pick another|restore it|delete some/, `${error._tag} names a next step`)
+    }
+  })
+
+  it('says a text over the size of one request is too large to send, not its bytes', () => {
+    for (const message of [
+      "the request frame would be 40000000 bytes, over the server's 33554432-byte limit; it was not sent",
+      "the request frame is 40000000 bytes, over this server's 33554432-byte limit",
+    ])
+      assert.strictEqual(
+        describeError(wire({ _tag: 'InvalidInput', message, hint: 'Send a smaller input, or raise server.maxFrameBytes on the server.' })),
+        'This is too large to send at once — shorten it, or send its files one at a time',
+      )
+  })
+
   it('keeps a refused input that was written for a reader', () => {
     assert.strictEqual(
       describeError(wire({ _tag: 'InvalidInput', message: 'a message needs at least one part or attachment', hint: 'Write something first.' })),
