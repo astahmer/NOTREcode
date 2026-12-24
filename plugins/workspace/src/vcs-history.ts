@@ -10,7 +10,7 @@ import { GitCommandFailed } from './command-errors.ts'
 import { FileChanges } from './file-changes.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
-import { makeLandedCopies } from './landed-copies.ts'
+import { makeBaseTitles, makeLandedCopies } from './landed-copies.ts'
 import { layoutGraph } from './vcs-graph.ts'
 import { vcsSourceContributions } from './vcs-source.ts'
 import {
@@ -76,12 +76,6 @@ const jjFullRevset = `(trunk()..(@ | working_copies() | bookmarks()) | ancestors
 
 /** What Show landed adds to the current view: the revisions the full view lists and the work-in-progress one leaves out. */
 const jjLandedRevset = `(${jjFullRevset}) ~ (${jjWorkRevset})`
-
-/** Every revision the trunk holds: their first description lines name the work the land queue landed under new ids. */
-const jjTrunkHistoryRevset = `::${jjTrunk} ~ root()`
-
-/** Trunks whose descriptions stay cached: a few repositories open at once, each read again only when its trunk moves. */
-const trunkDescriptionsKept = 4
 
 /**
  * The most revisions the current view reads to fill `limit` once landed copies leave: three in four of a busy repository's
@@ -480,34 +474,8 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
     return lines(output).length
   })
 
-  const landedCopiesOf = makeLandedCopies(jj)
-
-  /**
-   * Trunk descriptions under the trunk heads' commit ids: the panel refreshes often, the trunk rarely moves. Every
-   * workspace of a repository has the same heads, so they share one entry (keyed by root, serve held one 1.35 MB copy
-   * per workspace the panel opened). The oldest entry leaves past `trunkDescriptionsKept`: a moved trunk's old heads.
-   */
-  const trunkDescriptionsByHeads = new Map<string, ReadonlySet<string>>()
-
-  /** The trunk's heads and every first description line it holds, read again only when a head moved. */
-  const jjTrunkDescriptions = Effect.fn('vcs trunk descriptions jj')(function* (root: string) {
-    const heads = lines(yield* jj.text(['log', '--no-graph', '-r', jjTrunk, '-T', 'commit_id ++ "\\n"'], { cwd: root, ignoreWorkingCopy: true }))
-    const key = heads.toSorted().join(' ')
-    const cached = trunkDescriptionsByHeads.get(key)
-    if (cached !== undefined) return { heads: new Set(heads), descriptions: cached }
-
-    const output = yield* jj.text(['log', '--no-graph', '-r', jjTrunkHistoryRevset, '-T', 'description.first_line() ++ "\\n"'], {
-      cwd: root,
-      ignoreWorkingCopy: true,
-      maxOutputBytes: logOutputBytes,
-    })
-    const descriptions = new Set(lines(output).map(line => line.trim()))
-    trunkDescriptionsByHeads.set(key, descriptions)
-    const oldest = trunkDescriptionsByHeads.keys().next()
-    if (trunkDescriptionsByHeads.size > trunkDescriptionsKept && oldest.done !== true) trunkDescriptionsByHeads.delete(oldest.value)
-
-    return { heads: new Set(heads), descriptions }
-  })
+  const baseTitles = makeBaseTitles(jj)
+  const landedCopiesOf = makeLandedCopies(jj, baseTitles)
 
   /**
    * The current view with the landed copies left out (`landedCopies`): read past `limit` when copies leave, so the view
@@ -518,14 +486,15 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend, snapshot
     for (;;) {
       // Only the first read records the working copy; a larger limit asks again about what that one just recorded.
       const read = yield* jjLog(root, jjWorkRevset, readLimit, recordedOnly || readLimit !== limit)
-      const trunk = yield* jjTrunkDescriptions(root)
+      const trunk = yield* baseTitles({ cwd: root, base: jjTrunk })
       // The cached trunk titles narrow the read: only a revision whose title the trunk holds can be a copy.
       const copies = yield* landedCopiesOf({
         cwd: root,
         base: jjTrunk,
+        titles: trunk,
         candidates: read.revisions.flatMap(revision => {
           const subject = revision.description.trim()
-          return subject !== '' && !trunk.heads.has(revision.commitId) && trunk.descriptions.has(subject) ? [{ commitId: revision.commitId, subject }] : []
+          return subject !== '' && !trunk.heads.has(revision.commitId) && trunk.commitsByTitle.has(subject) ? [{ commitId: revision.commitId, subject }] : []
         }),
       })
       const hidden = landedCopies({ revisions: read.revisions, trunkHeads: trunk.heads, copies })

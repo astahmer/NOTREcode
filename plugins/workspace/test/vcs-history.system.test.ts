@@ -523,7 +523,9 @@ describe('vcs history', () => {
         yield* kernel.invoke(vcsLog, { root: second })
 
         // Each workspace root kept its own copy of the same titles: on serve, 1.35 MB per workspace the panel opened.
-        const trunkReads = (yield* fs.readFileString(calls)).split('\n').filter(line => line.includes('~ root() -T description.first_line()'))
+        const trunkReads = (yield* fs.readFileString(calls))
+          .split('\n')
+          .filter(line => line.includes(String.raw`-T commit_id ++ "\t" ++ description.first_line()`))
         assert.lengthOf(trunkReads, 1)
       }).pipe(Effect.provide(services)),
     60_000,
