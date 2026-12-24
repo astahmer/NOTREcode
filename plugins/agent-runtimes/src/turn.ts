@@ -2198,7 +2198,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // A fresh session on a thread the agent already worked in is told what it continues.
         const continuation =
           resumable === null && input.freshCause !== 'never-resumes'
-            ? ExternalThreadHistory.continuationOf(yield* ExternalThreadHistory.messages(input.threadId), {
+            ? ExternalThreadHistory.continuationOf(yield* ExternalThreadHistory.forContinuation(input), {
                 after: input.after,
                 agent: input.agent,
                 threadId: input.threadId,

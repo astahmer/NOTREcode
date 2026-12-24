@@ -136,6 +136,34 @@ const newestWithin = (entries: ReadonlyArray<string>, budget: number) => {
 /** Budgets of the continuation brief, in UTF-8 bytes: about 4k tokens in all, the size of a long message. */
 const briefBudget = { plan: 3_000, requests: 5_000, answers: 6_000, unresolved: 1_000, entry: 1_500 }
 
+/** How far back a brief looks for a plan and for calls without a result, once its requests and answers are full. */
+const BriefReach = 500
+
+/** What the agent was asked and what it answered up to `after`, one line per message, as the brief quotes them. */
+const recalled = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly agent: string }) => {
+  const own = participantIdOf(input.agent)
+  // The agent's own answers count wherever they sit: an answer is stamped with the prompt its turn read, so it can follow
+  // input the frontier has not reached.
+  const earlier = withoutRepeats(messages).filter(message => message.seq <= input.after || message.author.id === own)
+  const answers = earlier.filter(message => message.author.id === own && !isNoticeOnly(message))
+  // A steered message is kept: the old session read it mid-turn, the new one has not. Another agent's or a peer's text is
+  // named, so it never reads as the person's words.
+  const requests = earlier
+    .filter(message => message.author.id !== own)
+    .flatMap(message => {
+      const text = promptLine(message).join('\n\n')
+      // An agent's text already carries its id (`promptLine`).
+      const who = message.author.kind === 'human' || message.author.kind === 'agent' ? '' : `${message.author.id}: `
+      return text === '' ? [] : [`[seq ${String(message.seq)}] ${who}${clip(text, briefBudget.entry)}`]
+    })
+  const written = answers.flatMap(message => {
+    const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n\n')
+    return text.trim() === '' ? [] : [`[seq ${String(message.seq)}] ${clip(text, briefBudget.entry)}`]
+  })
+
+  return { earlier, answers, requests, written }
+}
+
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
 
 type Attachment = Extract<Message['parts'][number], { readonly _tag: 'AttachmentRef' }>
@@ -550,12 +578,28 @@ export class ExternalThreadHistory {
   static readonly steeredFor = steeredFor
 
   /**
+   * The newest messages `continuationOf` needs: read back until the requests and the answers it quotes fill their budgets
+   * and `BriefReach` messages were looked through for a plan. Until 2026-12-24 a brief of 16 KB read the whole thread:
+   * 139 MB and 28.6 s in one of 73,048 messages, whose last 47 filled it.
+   */
+  static readonly forContinuation = (input: { readonly threadId: string; readonly after: number; readonly agent: string }) =>
+    ExternalThreadHistory.newest({
+      threadId: input.threadId,
+      enough: read => {
+        if (read.length < BriefReach) return false
+        const { requests, written } = recalled(read, input)
+        return newestWithin(requests, briefBudget.requests).length < requests.length && newestWithin(written, briefBudget.answers).length < written.length
+      },
+    })
+
+  /**
    * What a fresh CLI session is told about the thread it continues, or null when the agent never answered in it. A
    * session that cannot be resumed (another account it could not be carried to, a lost session file, a fresh session
    * asked for) knew nothing before but the pending messages (owner 2026-12-11: the agent answered "resume" with no idea
    * what it was doing). Deterministic and bounded, no model call: the plan the agent last published, the person's latest
    * requests with what they quoted, the agent's latest answers, the tool calls that never got a result, and where to read
-   * the rest. Fenced as context so the CLI never reads it as the person's words.
+   * the rest. Fenced as context so the CLI never reads it as the person's words. `messages` is the thread, or its newest
+   * part (`forContinuation`).
    */
   static readonly continuationOf = (
     messages: ReadonlyArray<Message>,
@@ -571,11 +615,7 @@ export class ExternalThreadHistory {
       readonly reach: 'tools' | 'cli' | 'none'
     },
   ): string | null => {
-    const own = participantIdOf(input.agent)
-    // The agent's own answers count wherever they sit: an answer is stamped with the prompt its turn read, so it can follow
-    // input the frontier has not reached.
-    const earlier = withoutRepeats(messages).filter(message => message.seq <= input.after || message.author.id === own)
-    const answers = earlier.filter(message => message.author.id === own && !isNoticeOnly(message))
+    const { earlier, answers, requests, written } = recalled(messages, input)
     if (answers.length === 0) return null
     const calls = earlier.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolCall' ? [{ part, seq: message.seq }] : [])))
     const results = new Set(earlier.flatMap(message => message.parts.flatMap(part => (part._tag === 'ToolResult' ? [part.callId] : []))))
@@ -593,20 +633,6 @@ export class ExternalThreadHistory {
               onSome: value => value.plan.map(step => `- ${planMark(step.status)} ${step.step}`),
             }),
           ]
-    // A steered message is kept: the old session read it mid-turn, the new one has not. Another agent's or a peer's text is
-    // named, so it never reads as the person's words.
-    const requests = earlier
-      .filter(message => message.author.id !== own)
-      .flatMap(message => {
-        const text = promptLine(message).join('\n\n')
-        // An agent's text already carries its id (`promptLine`).
-        const who = message.author.kind === 'human' || message.author.kind === 'agent' ? '' : `${message.author.id}: `
-        return text === '' ? [] : [`[seq ${String(message.seq)}] ${who}${clip(text, briefBudget.entry)}`]
-      })
-    const written = answers.flatMap(message => {
-      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n\n')
-      return text.trim() === '' ? [] : [`[seq ${String(message.seq)}] ${clip(text, briefBudget.entry)}`]
-    })
     const unresolved = calls.filter(call => !results.has(call.part.callId)).map(call => `- [seq ${String(call.seq)}] ${call.part.tool}`)
     const section = (title: string, lines: ReadonlyArray<string>) => (lines.length === 0 ? [] : ['', `## ${title}`, '', ...lines])
     /** Whole messages, a blank line apart. */
@@ -624,7 +650,7 @@ export class ExternalThreadHistory {
     return [
       '<conversation-context source="notrecode">',
       `This conversation continues in a new ${input.agent} session: ${input.cause}. Your earlier session is not available here, so this block recalls the thread; it is context, not a new request.`,
-      `Thread \`${input.threadId}\` holds ${String(earlier.length)} earlier message(s). ${reading}`,
+      `Thread \`${input.threadId}\` holds ${String((messages[0]?.seq ?? 1) - 1 + earlier.length)} earlier message(s). ${reading}`,
       ...section(`Plan you last published (seq ${String(planCall?.seq ?? 0)})`, newestWithin(plan, briefBudget.plan)),
       ...section('Latest messages to you', spaced(keptRequests)),
       ...section('Your latest answers', spaced(keptAnswers)),
