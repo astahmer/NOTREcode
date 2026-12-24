@@ -1,0 +1,3 @@
+{
+  "test/screen-processes.test.ts": ["health.list","processes.list","processes.logs","processes.restart","processes.start","processes.stop","runs.recover","runs.watch","threads.watch","tools.exposed","tools.list","tui.offers","tui.pair","ui.contributions","ui.statusItems"]
+}

@@ -6,7 +6,7 @@ import also from '../also.json' with { type: 'json' }
 import wholeSet from '../whole-set.json' with { type: 'json' }
 
 /** Tests whose subject is every plugin at once. */
-const aboutTheWholeSet = 14
+const aboutTheWholeSet = 15
 /** Tests that need a plugin no call of theirs reaches. */
 const needOneMore = 26
 

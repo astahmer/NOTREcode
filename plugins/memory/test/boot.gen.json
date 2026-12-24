@@ -1,0 +1,3 @@
+{
+  "test/screen-memory.test.ts": ["health.list","memory.apply","memory.archive","memory.clean","memory.dismiss","memory.list","memory.note","memory.proposals","memory.search","runs.recover","runs.watch","threads.watch","tools.exposed","tools.list","tui.offers","tui.pair","ui.contributions","ui.statusItems"]
+}
