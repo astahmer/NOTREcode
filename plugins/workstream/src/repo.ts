@@ -360,6 +360,27 @@ const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (
   return output.trim()
 })
 
+/**
+ * The bookmark right below each workspace's working copy, by workspace name, for every workspace of the repository in one
+ * read; null when there is none or more than one. It is the bookmark `workspaces.forgeInspection` names, which starts three
+ * jj processes for each workspace and takes the repository's lock (1,669 of them in an hour, 2026-12-24).
+ */
+const workspaceBookmarks = Effect.fn('workstream workspace bookmarks read')(function* (input: { readonly root: string }) {
+  const bookmarks = 'parents.map(|parent| parent.local_bookmarks().map(|bookmark| bookmark.name()).join("\\x1f")).join("\\x1f")'
+  const output = yield* jj({
+    root: input.root,
+    args: ['log', '--no-graph', '-r', 'working_copies()', '-T', `working_copies.map(|copy| copy.name()).join(" ") ++ "\\x1e" ++ ${bookmarks} ++ "\\n"`],
+  })
+  const found = new Map<string, string | null>()
+  for (const line of output.split('\n')) {
+    const [names = '', below = ''] = line.split(recordSeparator)
+    const on = [...new Set(below.split(fieldSeparator).filter(name => name !== ''))]
+    for (const name of names.split(' ').filter(each => each !== '')) found.set(name, on.length === 1 ? (on[0] ?? null) : null)
+  }
+
+  return found
+})
+
 /** A line's `^id` when it has one, so a line whose state changed since the revision still finds its time; else its text. */
 const lineKeyOf = (line: string) => line.split(/\s+/u).find(word => word.length > 1 && word.startsWith('^')) ?? line
 
@@ -480,6 +501,7 @@ const workDiffs = Effect.fn('workstream work diffs read')(function* (input: {
 })
 
 export const WorkstreamRepo = {
+  workspaceBookmarks,
   filesAt,
   workingFiles,
   history,

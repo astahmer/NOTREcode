@@ -91,7 +91,8 @@ in it is a name and never an operator.
 ## The Workstreams panel
 
 `workstream.board` answers every project in one call (one `jj log` per repository) with each row's stage, attention,
-stalled handoff and landing-queue place computed server-side; the panel and the thread's Workstream card both read it.
+stalled handoff and landing-queue place computed server-side (one more `jj log` names the bookmark under every workspace
+while the landing queue holds a line, however many threads are built); the panel and the thread's Workstream card both read it.
 
 1. **Delivery and attention are two axes.** The stage is derived, never typed: Queued → In progress → Built → Landed →
    Closed, the same for items and asks. "Needs you" is a separate badge and preset for the one action due, a decision

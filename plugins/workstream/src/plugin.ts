@@ -392,7 +392,7 @@ const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path:
 const QueueList = Schema.Array(Schema.Struct({ thread: Schema.String, target: Schema.String, status: Schema.String }))
 /** One line of the fleet's `land-queue.txt` with its place: what `landing.queue` answers when the fleet view is set. */
 const FleetQueue = Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String }))
-/** A thread workspace's current bookmark, from `workspaces.forgeInspection` (`workspaces.changes` also diffs it): how a fleet queue line finds its board row. */
+/** A thread workspace's current bookmark, from `workspaces.forgeInspection`, for a project that is no jj repository. */
 const WorkspaceBranch = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
 
 const decodeThreadPage = Schema.decodeUnknownOption(ThreadPage)
@@ -1176,6 +1176,27 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           ),
         )
 
+      /**
+       * The bookmark each thread's workspace stands on. A jj repository answers for all its workspaces in one read
+       * (`thread-<id>`, the name the workspace plugin gives them); any other project asks that plugin thread by thread.
+       */
+      const branchesOf = (input: { readonly root: string; readonly jj: boolean; readonly threads: ReadonlyArray<string> }) =>
+        input.jj
+          ? WorkstreamRepo.workspaceBookmarks({ root: input.root }).pipe(
+              Effect.provideContext(services),
+              Effect.orElseSucceed(() => new Map<string, string | null>()),
+              Effect.map(found => input.threads.map(thread => ({ thread, branch: found.get(`thread-${thread}`) ?? null }))),
+            )
+          : Effect.forEach(
+              input.threads,
+              thread =>
+                Effect.map(readOptional('workspaces.forgeInspection', { thread }), found => ({
+                  thread,
+                  branch: Option.getOrNull(Option.map(Option.flatMap(found, decodeWorkspaceBranch), read => read.branch)),
+                })),
+              { concurrency: 4 },
+            )
+
       /** The board's one read: every project's rows, narrowed by the input's filters, plus the groups and counts a channel prints. */
       const readBoard = (input: BoardInput) =>
         Effect.gen(function* () {
@@ -1253,23 +1274,18 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           let boards = projected()
           // The fleet's landing queue fills the same field when it is visible: a built row whose thread workspace carries
           // the queued bookmark gets that line's place. It reads only the rows already built, so a project with none
-          // costs one encode and no jj call; `integrations.list` wins when both name a thread, since that queue lands it.
+          // costs one encode and no jj call, and any number of them costs one; `integrations.list` wins when both name a thread, since that queue lands it.
           const fleet = Option.flatMap(yield* readOptional('landing.queue', {}), decodeFleetQueue)
           if (Option.isSome(fleet) && fleet.value.length > 0) {
-            const threads = [
-              ...new Set(boards.flatMap(board => board.rows.filter(row => row.stage === 'built').flatMap(row => row.threads.map(thread => thread.id)))),
-            ]
-            const branches = yield* Effect.forEach(
-              threads,
-              thread =>
-                Effect.map(readOptional('workspaces.forgeInspection', { thread }), found =>
-                  Option.match(Option.flatMap(found, decodeWorkspaceBranch), {
-                    onNone: () => ({ thread, branch: null }),
-                    onSome: read => ({ thread, branch: read.branch }),
-                  }),
-                ),
+            const branches = (yield* Effect.forEach(
+              boards,
+              (board, index) => {
+                const threads = [...new Set(board.rows.filter(row => row.stage === 'built').flatMap(row => row.threads.map(thread => thread.id)))]
+                const project = unique[index]
+                return threads.length === 0 || project === undefined ? Effect.succeed([]) : branchesOf({ ...project, threads })
+              },
               { concurrency: 4 },
-            )
+            )).flat()
             const places = WorkstreamBoard.fleetPlaces({ queue: fleet.value, branches })
             let added = false
             for (const [thread, place] of places) {
