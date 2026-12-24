@@ -20,3 +20,24 @@ export const textShimmer = css.class({
     },
   },
 })
+
+/**
+ * The same sweep for a word too small to rest muted, as on a 64 px picture: it rests in full ink and the muted tone passes
+ * through it, so it reads at every moment (at least 4.5:1 on each surface, `packages/design/test/preset.test.ts`).
+ */
+export const textShimmerInk = css.class({
+  color: 'fg',
+  '@media (prefers-reduced-motion: no-preference)': {
+    color: 'transparent',
+    animationName: 'shimmer',
+    animationDuration: 'shimmer',
+    animationTimingFunction: 'in-out',
+    animationIterationCount: 'infinite',
+    $raw: {
+      backgroundImage: 'linear-gradient(90deg, var(--notre-color-fg) 40%, var(--notre-color-fg-muted) 50%, var(--notre-color-fg) 60%)',
+      backgroundSize: '300% 100%',
+      backgroundClip: 'text',
+      WebkitBackgroundClip: 'text',
+    },
+  },
+})

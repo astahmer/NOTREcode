@@ -217,9 +217,9 @@ dialog), `control` (none: a bordered control at rest has no shadow). On dark eac
    deeper; 32 px × 0.98 moved 0.6 px and read as nothing (lead, 2026-12-06).
    Enter: opacity + 4 px rise from `scale(0.98)`, never `scale(0)`. Exit faster than enter.
 3. No animation on the palette, picker or anything opened by a key. Running state is a still accent dot, or a light
-   sweep on its words (`textShimmer`, a static tint under reduced motion); spinners are the exception (the composer
-   send progress only, owner 2026-12-16, `apps/web/test/running-mark-guard.test.ts`). The streaming caret blinks;
-   nothing else loops.
+   sweep on its words (`textShimmer`, a static tint under reduced motion; `textShimmerInk`, resting in full ink, where
+   the word is small); spinners are the exception (the composer send progress only, owner 2026-12-16,
+   `apps/web/test/running-mark-guard.test.ts`). The streaming caret blinks; nothing else loops.
 4. Reduced motion: transforms drop, opacity fades stay (`base.css`).
 
 ## Iconography

@@ -284,6 +284,35 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'linear-gradient(90deg, var(--notre-color-fg-muted) 40%, var(--notre-color-fg) 50%, var(--notre-color-fg-muted) 60%)',
     count: 1,
   },
+  // The same sweep resting in full ink, for the small word on a picture being read.
+  {
+    file: '../../packages/web-plugin/src/text-shimmer.ts',
+    recipe: 'textShimmerInk.@media (prefers-reduced-motion: no-preference)',
+    property: 'backgroundClip',
+    value: 'text',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/text-shimmer.ts',
+    recipe: 'textShimmerInk.@media (prefers-reduced-motion: no-preference)',
+    property: 'WebkitBackgroundClip',
+    value: 'text',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/text-shimmer.ts',
+    recipe: 'textShimmerInk.@media (prefers-reduced-motion: no-preference)',
+    property: 'backgroundSize',
+    value: '300% 100%',
+    count: 1,
+  },
+  {
+    file: '../../packages/web-plugin/src/text-shimmer.ts',
+    recipe: 'textShimmerInk.@media (prefers-reduced-motion: no-preference)',
+    property: 'backgroundImage',
+    value: 'linear-gradient(90deg, var(--notre-color-fg) 40%, var(--notre-color-fg-muted) 50%, var(--notre-color-fg) 60%)',
+    count: 1,
+  },
   // Shared button recipes, read since the scan covers `@notrecode/web-plugin` (where the Markdown renderer moved): hover
   // tints mixed over a token, and the square buttons' zero font size that hides their label for the glyph.
   {

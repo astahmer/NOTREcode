@@ -9,6 +9,7 @@ import { ComposerTray, ComposerTrayEvents, ComposerTrayMessage, DrawFile } from 
 import { type ComposerFacts, composerChannels, drawComposerFacts } from '@notrecode/threads/web/composer-facts'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { runControlChannels } from '@notrecode/web-plugin/run-control'
+import { textShimmerInk } from '@notrecode/web-plugin/text-shimmer'
 
 /**
  * A thread tab's composer field as an Effect UI component (`plans/30-effect-ui.md`, phase 3): its keys tell the
@@ -289,6 +290,8 @@ describe('the composer reports what the person does', () => {
       // Each file says itself that it is not ready (visual council 2026-12-24: one line for the box left the text looking ready).
       s.expect(Locator.attr('data-part', 'file-state')).toHaveCount(2)
       s.expect(Locator.inside(Locator.attr('data-image-number', '2'), Locator.attr('data-part', 'file-state'))).toHaveText('Preparing')
+      // At 12 px the word rests in full ink; muted, it was hard to read (owner, 2026-12-24).
+      s.expect(Locator.inside(Locator.attr('data-image-number', '2'), Locator.attr('data-part', 'file-state'))).toHaveAttribute('class', textShimmerInk)
       const text = Locator.attr('data-tip', 'pasted-20261224-120000.txt · 1 KB')
       s.expect(Locator.inside(text, Locator.attr('data-part', 'file-name'))).toHaveText('Pasted text')
       s.expect(Locator.inside(text, Locator.attr('data-part', 'file-meta'))).toHaveText('Preparing… · 1 KB')

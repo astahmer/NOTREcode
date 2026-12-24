@@ -4,7 +4,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { css } from '@notrecode/design/css'
 import { classes } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { textShimmer } from '@notrecode/web-plugin/text-shimmer'
+import { textShimmer, textShimmerInk } from '@notrecode/web-plugin/text-shimmer'
 import { type Arriving, Attachments, PickedFile, type Pending } from '@notrecode/threads/web/attachments'
 import { ComposerFacts, composerChannels } from '@notrecode/threads/web/composer-facts'
 import { ImageDraft } from '@notrecode/threads/web/image-draft'
@@ -131,7 +131,6 @@ const styles = {
     borderBottomLeftRadius: 'sm',
     borderBottomRightRadius: 'sm',
     backgroundColor: 'bg-raised',
-    color: 'fg-muted',
     fontSize: '2xs',
     lineHeight: 'tight',
     textAlign: 'center',
@@ -267,7 +266,7 @@ export const ComposerTray = TrayDef.make({
           .on('click', arriving === undefined ? ComposerTrayMessage.RemovedFile({ index }) : ComposerTrayMessage.RemovedArriving({ file: arriving.file }))
           .children(h.span.attr('aria-hidden', 'true').children('×'))
       /** Each file says itself that it is not ready: one line for the whole box left the others looking ready. */
-      const preparing = (words: string) => h.span.class(textShimmer).attr('data-shimmer', '').attr('data-part', 'file-state').children(words)
+      const preparing = (words: string, sweep = textShimmer) => h.span.class(sweep).attr('data-shimmer', '').attr('data-part', 'file-state').children(words)
       if (number > 0) {
         const named = Attachments.shownName(file.name)
         return h.li
@@ -294,7 +293,7 @@ export const ComposerTray = TrayDef.make({
               ),
             arriving === undefined
               ? h.span.class(styles.imageNumber).attr('data-part', 'image-number').attr('aria-hidden', 'true').children(String(number))
-              : h.span.class(styles.imageState).children(preparing('Preparing')),
+              : h.span.class(styles.imageState).children(preparing('Preparing', textShimmerInk)),
             remove(styles.imageRemove),
           )
       }

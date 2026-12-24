@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Schedule } from 'effect'
-import { liveTimeout, openLiveSession, openThreads, platform, seeText, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openSession, openThreads, platform, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
  * A subagent that only waits for its CLI's background job says which job, in the real app at 1280 and 390 px. In its own
@@ -52,7 +52,7 @@ describe('web: a waiting subagent names its background job', () => {
             ...titles.map((title, index) => ({ match: `Quick: ${title}`, text: [answers[index] ?? ''] })),
           ])
           yield* fs.makeDirectory(path.resolve(import.meta.dirname, '..', 'artifacts', 'row-subagents'), { recursive: true })
-          const { open, paths, pageErrors, invoke } = yield* openLiveSession(script, {
+          const { open, paths, pageErrors, invoke } = yield* openSession(script, {
             devArgs: ['--project', path.resolve(import.meta.dirname, '..')],
             env: {
               HOME: path.dirname(login),
