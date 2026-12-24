@@ -9,7 +9,7 @@ export const AgentRuntimesConfig = Schema.Struct({
     // registry's JSON Schema read drops them (`notre config search` then shows `agent-runtimes auth.`).
     .annotate({
       description:
-        "Vibe authentication: oidc (default) bills the subscription's browser login and drops MISTRAL_API_KEY from the turn; cli keeps the CLI's environment, so an API-key login (and its API credit) is used.",
+        "Vibe authentication: oidc (default) bills the subscription's browser login and drops MISTRAL_API_KEY from the turn, and only a spent subscription moves to a Mistral API-key account (its `spendCredit` switch stops that); cli keeps the CLI's environment, so an API-key login (and its API credit) is used.",
       default: 'oidc',
     })
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed<'cli' | 'oidc'>('oidc'))),

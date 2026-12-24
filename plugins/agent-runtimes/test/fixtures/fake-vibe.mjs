@@ -75,6 +75,10 @@ const run = async () => {
   text(
     `oidc:${process.env.VIBE_CLI_OIDC_ENABLED === '1'} inheritedMistralKey:${Object.hasOwn(process.env, 'MISTRAL_API_KEY')} output:${flag('--output')} export:${outputDir !== null}`,
   )
+  // The login the run was told to use, and whether its key is the value (an unresolved reference would sign in nowhere).
+  text(
+    `mechanism:${process.env.VIBE_AUTH_MECHANISM ?? 'none'} keyResolved:${process.env.MISTRAL_API_KEY !== undefined && !process.env.MISTRAL_API_KEY.startsWith('secret:')}`,
+  )
   text(`pwd:${process.env.PWD ?? 'none'} cwd:${process.cwd()} profile:${profile} autoApprove:${argv.includes('--auto-approve')}`)
   entry('reasoning', { text: 'weighing the request' })
   toolPair()

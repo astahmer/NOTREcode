@@ -137,7 +137,10 @@ export const entries: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'accounts.update',
     cli: { positional: ['account'] },
-    render: { _tag: 'Text', lines: ['updated {id}\t{displayName}\textra usage {allowExtraUsage|yes:on}{allowExtraUsage|no:off}'] },
+    render: {
+      _tag: 'Text',
+      lines: ['updated {id}\t{displayName}\textra usage {allowExtraUsage|yes:on}{allowExtraUsage|no:off}{spendCredit|map:false=\tAPI credit off,*=}'],
+    },
   },
 
   { _tag: 'Tool', operation: 'accounts.declare' },

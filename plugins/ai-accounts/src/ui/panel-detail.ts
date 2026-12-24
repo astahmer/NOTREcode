@@ -6,6 +6,7 @@ import { SelectField } from '@notrecode/web-plugin/select-field'
 import { tabStrip as tabStripClasses } from '@notrecode/web-plugin/tab-strip'
 import { AccountNames } from '../account-names.ts'
 import { type AccountView, type ExtraUsage, noLocalProfile } from '../contracts.ts'
+import { MistralCredit } from '../mistral-credit.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
 import { AccountParts } from './parts.ts'
@@ -284,6 +285,26 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
           ),
         ),
       ),
+      MistralCredit.bills(account) &&
+        section(
+          h,
+          'API credit',
+          AccountParts.switchControl(h, {
+            id: `credit-${account.id}`,
+            label: 'Spend API credit',
+            checked: !MistralCredit.isOff(account),
+            showLabel: true,
+            disabled: model.busy,
+            onToggle: PanelMessage.ToggledSpendCredit({ account: account.id, enabled: MistralCredit.isOff(account) }),
+          }),
+          h.p
+            .class(styles.note)
+            .children(
+              MistralCredit.isOff(account)
+                ? 'Nothing is billed to this key. Its budgets are still read.'
+                : 'Mistral models spend it. Vibe turns spend it only once the Vibe CLI subscription is used up.',
+            ),
+        ),
       section(
         h,
         'Extra usage',

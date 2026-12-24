@@ -307,6 +307,10 @@ describe('AI accounts panel', () => {
         .resolve(GuardHook, PanelMessage.LoadedGuardHook({ answer: { account: 'work', codexHome: '/profiles/work', state: 'trusted', command: null } }))
         .expect(Locator.attr('data-tab-panel', 'settings'))
         .toHaveText(/Account details.*Shell guard.*Model defaults.*Routing priority.*1 of 2 Codex accounts.*Extra usage/)
+        .expect(Locator.attr('id', 'credit-work'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-tab-panel', 'settings'))
+        .toExist()
         .click(Locator.attr('id', 'extra-work'))
         .expectExact(WriteAccount.make({ write: { _tag: 'ExtraUsage', account: 'work', enabled: true } }))
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
@@ -314,6 +318,32 @@ describe('AI accounts panel', () => {
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
         .click(Locator.attr('data-move', 'later'))
         .expectExact(WriteAccount.make({ write: { _tag: 'Move', account: 'work', direction: 'later' } }))
+        .resolve(WriteAccount, PanelMessage.Failed({ message: 'the store is locked' }))
+    }),
+  )
+
+  it.effect('scene: a Mistral API key says when its credit is spent and turns it off; no other account shows that switch', () =>
+    Effect.gen(function* () {
+      const key = (over: Partial<AccountView['account']> = {}) =>
+        view('mistral-key', { kind: 'api', displayName: 'Mistral API', provider: 'mistral', secret: 'secret:MISTRAL_KEY', profileDir: null, ...over })
+      const listed = (account: AccountView) => PanelMessage.Loaded({ accounts: [account], recovery: [], now: readAt, focus: '' })
+      const settings = PanelMessage.LoadedSettings({ settings: settingsOf('mistral-key', { kind: 'api' }) })
+      const s = yield* fresh()
+      s.resolve(LoadAccounts, listed(key()))
+        .click(Locator.attr('data-account-open', 'mistral-key'))
+        .resolve(LoadSettings, settings)
+        .click(Locator.attr('data-tab', 'settings'))
+        .expect(Locator.attr('data-tab-panel', 'settings'))
+        .toHaveText(/Spend API credit.*only once the Vibe CLI subscription is used up/)
+        .click(Locator.attr('id', 'credit-mistral-key'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'SpendCredit', account: 'mistral-key', enabled: false } }))
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
+        .resolve(LoadAccounts, listed(key({ spendCredit: false })))
+        .resolve(LoadSettings, settings)
+        .expect(Locator.attr('data-tab-panel', 'settings'))
+        .toHaveText(/Nothing is billed to this key. Its budgets are still read./)
+        .click(Locator.attr('id', 'credit-mistral-key'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'SpendCredit', account: 'mistral-key', enabled: true } }))
         .resolve(WriteAccount, PanelMessage.Failed({ message: 'the store is locked' }))
     }),
   )

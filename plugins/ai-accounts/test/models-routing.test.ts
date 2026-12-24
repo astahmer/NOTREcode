@@ -13,6 +13,7 @@ import {
   modelsPlugin,
   modelsRoutes,
 } from '@notrecode/models'
+import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { Effect, Redacted, Stream, Tracer } from 'effect'
 import { AiError, LanguageModel, type Response } from 'effect/ai'
 import { accountsAdd, accountsList, accountsMarkRefused } from '../src/contracts.ts'
@@ -443,6 +444,40 @@ describe('API-key account model allow-lists', () => {
       const listed = yield* kernel.invoke(modelsList, {})
       assert.isFalse(listed.find(model => model.id === 'keyed/n')?.available)
       assert.isTrue(listed.find(model => model.id === 'keyed/m')?.available)
+    }),
+  )
+
+  it.effect('API credit turned off sends the provider nothing, names the switch, and pays again once on', () =>
+    Effect.gen(function* () {
+      const hits: Array<string> = []
+      const configured = withModelsSettings({ accounts: [{ id: 'settings-key', provider: 'mistral', apiKey: 'secret:KEY_B' }] }, modelsPlugin({ usage: false }))
+      const { kernel } = yield* accountsKernel({ plugins: [configured, keyed(hits, 'mistral'), aiAccountsModelsPlugin()] })
+      yield* kernel.invoke(accountsAdd, { id: 'mistral-key', kind: 'api', provider: 'mistral', secret: 'secret:KEY_B' })
+      const call = (account?: string) =>
+        Stream.runCollect(
+          kernel.stream(modelsInvoke, { model: 'mistral/m', messages: [{ role: 'user', content: 'hi' }], ...(account === undefined ? {} : { account }) }),
+        ).pipe(withEnv(env))
+      yield* kernel.invoke(accountsUpdate, { account: 'mistral-key', spendCredit: false })
+      for (const pin of [undefined, 'mistral-key']) {
+        const error = yield* Effect.flip(call(pin))
+        assert(error._tag === 'ModelError')
+        assert.strictEqual(error.reason, 'missing-account')
+        assert.match(error.message, /mistral-key.*API credit is off/)
+        assert.match(`${error.message} ${error.hint}`, /notre accounts update mistral-key --spend-credit/)
+      }
+      assert.deepStrictEqual(hits, [], 'neither the account nor the key configured in settings paid')
+      assert.isFalse((yield* kernel.invoke(modelsList, {})).find(model => model.id === 'mistral/m')?.available)
+      const [payer] = yield* kernel.invoke(modelsPayers, { provider: 'mistral' })
+      assert.deepInclude(payer, { id: 'mistral-key', usable: false, reason: 'API credit off' })
+
+      const unserved = yield* kernel.invoke(modelsUnserved, { model: 'mistral/m' })
+      assert.match(unserved?.hint ?? '', /notre accounts update mistral-key --spend-credit/, 'a turn refused up front names the switch, not a new account')
+
+      yield* kernel.invoke(accountsUpdate, { account: 'mistral-key', spendCredit: true })
+      yield* call()
+      assert.deepStrictEqual(hits, ['mistral-key'])
+      assert.isTrue((yield* kernel.invoke(modelsList, {})).find(model => model.id === 'mistral/m')?.available)
+      assert.isNull(yield* kernel.invoke(modelsUnserved, { model: 'mistral/m' }))
     }),
   )
 

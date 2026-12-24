@@ -47,6 +47,11 @@ export const Account = Schema.Struct({
    * counts as exhausted even if the provider would bill extra usage.
    */
   allowExtraUsage: Schema.Boolean,
+  /**
+   * A Mistral API-key account's switch: `false` sends nothing to its API credit, neither a `mistral/*` model nor a Vibe turn
+   * whose subscription is spent, and its budgets are still read. Absent (the default): the credit may be spent.
+   */
+  spendCredit: Schema.optionalKey(Schema.Boolean),
   /** The identity this account must be signed in as (an email, an organization or a provider login); a login reporting another identity fails. */
   expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))),
   createdAt: Millis,

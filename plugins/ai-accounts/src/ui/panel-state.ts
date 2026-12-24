@@ -115,6 +115,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
   PickedMenu: { value: Schema.String },
   ToggledShown: { account: Schema.String, enabled: Schema.Boolean },
   ToggledExtraUsage: { account: Schema.String, enabled: Schema.Boolean },
+  ToggledSpendCredit: { account: Schema.String, enabled: Schema.Boolean },
   PickedMode: { value: Schema.String },
   PickedDefaultEffort: { value: Schema.String },
   PickedEffort: { model: Schema.String, value: Schema.String },
@@ -260,6 +261,7 @@ const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Enable', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Rename', { account: Schema.String, displayName: Schema.String }),
   Schema.TaggedStruct('ExtraUsage', { account: Schema.String, enabled: Schema.Boolean }),
+  Schema.TaggedStruct('SpendCredit', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Move', { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) }),
   Schema.TaggedStruct('Place', { account: Schema.String, before: Schema.NullOr(Schema.String) }),
   Schema.TaggedStruct('Check', { account: Schema.String }),
@@ -292,6 +294,11 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
               write.enabled ? 'Spent plan windows draw paid extra usage.' : 'Spent plan windows stop this account instead of drawing overage.',
             )
           },
+          SpendCredit: write =>
+            Effect.as(
+              client.invoke(accountsUpdate, { account: write.account, spendCredit: write.enabled }),
+              write.enabled ? 'API credit is on again.' : 'API credit is off: nothing is billed to this key.',
+            ),
           Move: write => Effect.as(client.invoke(accountsMove, { account: write.account, direction: write.direction }), ''),
           Place: write => Effect.as(client.invoke(accountsMove, { account: write.account, before: write.before }), ''),
           Check: write => {

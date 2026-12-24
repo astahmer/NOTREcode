@@ -103,7 +103,9 @@ Vibe's `auth` is `oidc` through the built-in (`agent-runtimes`), the subscriptio
 `MISTRAL_API_KEY` from the turn; `vibeRuntime()` called directly defaults to `cli`, which preserves the CLI's existing
 login and environment. An API-key login needs `cli`: `notre config set agent-runtimes.auth cli` (or
 `vibeRuntime({ auth: 'cli' })`). For the subscription, sign in first with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` and
-choose browser sign-in.
+choose browser sign-in. Under `oidc` one lease may still bring a key: the one that names
+`VIBE_AUTH_MECHANISM=api_key`, which `@notrecode/ai-accounts` sends once the subscription is spent and the Mistral
+account allows it (`spendCredit`). Any other key in a lease is dropped.
 
 ## How one turn works
 

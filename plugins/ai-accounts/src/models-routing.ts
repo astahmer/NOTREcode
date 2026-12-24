@@ -4,8 +4,10 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@notrecode/models'
+import { modelsUnserved } from '@notrecode/models/contracts/serving'
 import { Clock, Effect, Option, Ref, Result, Stream } from 'effect'
 import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost, type NoAccountAvailable } from './contracts.ts'
+import { MistralCredit } from './mistral-credit.ts'
 import { QuotaLanes } from './quota-lanes.ts'
 
 type Next = (request: ModelRequest) => Stream.Stream<ModelPart, ModelError | InvokeError, Kernel>
@@ -68,6 +70,12 @@ const pinRefusal = (input: { readonly provider: string; readonly view: AccountVi
       reason: 'missing-account',
       message: `account ${account.id} is disabled`,
       hint: `Enable it with notre accounts enable ${account.id}, then retry, or pin another account.`,
+    }
+  if (MistralCredit.isOff(account))
+    return {
+      reason: 'missing-account',
+      message: `account ${account.id} cannot pay for ${model}: its API credit is off`,
+      hint: `To spend it, ${MistralCredit.offHint(account)}; or pick a model another account pays for (notre models list).`,
     }
   if (view.auth?.state === 'unauthenticated')
     return {
@@ -227,6 +235,7 @@ interface SkipWhy {
 
 const shortWhy = (view: AccountView, selection: string | undefined, now: number) => {
   if (!view.account.enabled) return { reason: 'turned off', until: null } satisfies SkipWhy
+  if (MistralCredit.isOff(view.account)) return { reason: 'API credit off', until: null } satisfies SkipWhy
   const blocked = QuotaLanes.blockFor({ quota: view.quota, now, route: QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider }) })
   if (blocked !== null) return { reason: 'spent', until: blocked.until } satisfies SkipWhy
   if (view.auth?.state === 'unauthenticated') return { reason: 'signed out', until: null } satisfies SkipWhy
@@ -336,12 +345,38 @@ export const aiAccountsModelsPlugin = () =>
               return models.map(model => {
                 const rows = rowsFor(model.provider)
                 if (rows.length === 0) return model
-                const allLimited = rows.every(view => view.account.models !== undefined)
-                const allowed = !allLimited || rows.some(view => view.account.models?.includes(model.id) === true)
+                const paying = rows.filter(view => !MistralCredit.isOff(view.account))
+                const allowed = paying.some(view => view.account.models === undefined || view.account.models.includes(model.id))
                 return allowed ? { ...model, available: true } : { ...model, available: false }
               })
             })
           },
+        }),
+      ),
+      whenLoaded(
+        contribute(modelsUnserved).finalize({
+          name: 'account-credit',
+          // The account is there and switched off: adding another one is not the way back.
+          map: (unserved, { model }) =>
+            unserved === null
+              ? Effect.succeed(null)
+              : Effect.map(apiAccountRows, views => {
+                  const off = views.find(
+                    ({ account }) =>
+                      account.enabled &&
+                      account.host === localHost &&
+                      account.provider === unserved.provider &&
+                      MistralCredit.isOff(account) &&
+                      (account.models === undefined || account.models.includes(model)),
+                  )
+                  return off === undefined
+                    ? unserved
+                    : {
+                        ...unserved,
+                        message: `${unserved.message}: the API credit of ${off.account.id} is off`,
+                        hint: `To spend it, ${MistralCredit.offHint(off.account)}; or name a model another account pays for (notre models list).`,
+                      }
+                }),
         }),
       ),
     ]),

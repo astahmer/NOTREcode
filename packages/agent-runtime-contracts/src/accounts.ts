@@ -76,7 +76,8 @@ export const agentExternalAccount = defineOperation({
     strictQuota: Schema.optionalKey(Schema.Boolean),
     /**
      * The exact account this turn must run as (its own plan, a replay): it is leased as itself or the turn is refused,
-     * never swapped for another account. A wrong kind, an unknown id or a spent account is a refusal.
+     * never swapped for another account. A wrong kind, an unknown id or a spent account is a refusal. A Vibe turn may
+     * also name a Mistral API-key account, which is how it runs on API credit.
      */
     requiredAccount: Schema.optionalKey(Schema.String),
     /**

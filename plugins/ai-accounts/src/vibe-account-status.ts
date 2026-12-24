@@ -67,7 +67,7 @@ export const readVibeAccountStatus = (input: {
     .run({
       binary: input.binary,
       args: input.args,
-      environment: { VIBE_HOME: input.profileDir, MISTRAL_API_KEY: null },
+      environment: { VIBE_HOME: input.profileDir, MISTRAL_API_KEY: null, VIBE_AUTH_MECHANISM: null },
       stdin: requests,
       keepStdinOpen: true,
       done: line => Option.isSome(decodeReplyId(line)),

@@ -46,7 +46,7 @@ Context windows and prices: [models.dev](https://models.dev) (MIT, snapshot via 
 
 ### Mistral: API credit, not the subscription
 
-`mistral/*` is Mistral's own platform (Chat Completions, `https://api.mistral.ai/v1` by default) on an API-key account, and it is a different lane from the Vibe & Studio subscription. The subscription belongs to the `vibe` CLI account `@notrecode/agent-runtimes` runs, and a Vibe login never pays for a call made here: this provider reads no Vibe credential, no ambient key and no subscription token, only a `secret:` reference on an account whose provider is `mistral`. Mistral's billing keeps the two apart as well — `accounts.quota` reports `api-credit` and `vibe-studio` as separate windows, and only API credit funds these calls.
+`mistral/*` is Mistral's own platform (Chat Completions, `https://api.mistral.ai/v1` by default) on an API-key account, and it is a different lane from the Vibe & Studio subscription. The subscription belongs to the `vibe` CLI account `@notrecode/agent-runtimes` runs, and a Vibe login never pays for a call made here: this provider reads no Vibe credential, no ambient key and no subscription token, only a `secret:` reference on an account whose provider is `mistral`. Mistral's billing keeps the two apart as well — `accounts.quota` reports `api-credit` and `vibe-studio` as separate windows, and only API credit funds these calls. To stop an account from spending it, turn off **Spend API credit** on its card or run `notre accounts update mistral-api --no-spend-credit`: its `mistral/*` models are then listed as unavailable and a call is refused before it is sent.
 
 ```bash
 # Add the account once (API-key kinds store only the reference, never the key):

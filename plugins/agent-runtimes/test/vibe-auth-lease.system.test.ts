@@ -60,7 +60,12 @@ interface Asked {
  * the way that package does for an OIDC turn whose only reading is a key login: no lease, a hint naming the browser
  * sign-in — and nothing started here.
  */
-const accountsSeam = (options: { readonly asked: Ref.Ref<ReadonlyArray<Asked>>; readonly profileDir: string; readonly refuse?: boolean }) =>
+const accountsSeam = (options: {
+  readonly asked: Ref.Ref<ReadonlyArray<Asked>>
+  readonly profileDir: string
+  readonly refuse?: boolean
+  readonly environment?: Record<string, string | null>
+}) =>
   definePlugin({
     id: 'fixture-vibe-accounts',
     version: '1.0.0',
@@ -85,7 +90,7 @@ const accountsSeam = (options: { readonly asked: Ref.Ref<ReadonlyArray<Asked>>; 
                 hint: 'Sign vibe-keyed in with browser sign-in (`notre accounts login vibe-keyed`), refresh it (`notre accounts refresh`), then retry: a key login is not proof of the subscription sign-in this turn needs.',
               })
 
-            return { account: 'vibe-mine', environment: { VIBE_HOME: options.profileDir } }
+            return { account: 'vibe-mine', environment: { VIBE_HOME: options.profileDir, ...options.environment } }
           }),
       }),
     ]),
@@ -98,6 +103,8 @@ interface BootOptions {
   /** Frozen on the turn's claim: whether this installation's turns are strict (`NOTRECODE_EXTERNAL_QUOTA_HOLDS`). */
   readonly strict: boolean
   readonly plugins: ReadonlyArray<Plugin<RuntimeServices>>
+  /** What the installation's environment holds besides, a stored secret included. */
+  readonly env?: Record<string, string>
 }
 
 /** One process lifetime on the scratch home: built-ins, the agent loop, a workspace root, the runtime and the seam. */
@@ -110,7 +117,7 @@ const boot = <A, E>(options: BootOptions, use: Effect.Effect<A, E, Kernel | Runt
   })
   // `false` is not strict: it says so explicitly, so a case never inherits the mode of another.
   const provider = ConfigProvider.fromEnv({
-    env: { NOTRECODE_HOME: options.dirs.home, NOTRECODE_EXTERNAL_QUOTA_HOLDS: options.strict ? 'true' : 'false' },
+    env: { ...options.env, NOTRECODE_HOME: options.dirs.home, NOTRECODE_EXTERNAL_QUOTA_HOLDS: options.strict ? 'true' : 'false' },
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(provider))
   // The provider is also handed to the test itself: a runtime reads its own settings (strict quota, its `auth`) when a
@@ -150,6 +157,43 @@ describe("a Vibe turn's lease auth policy", () => {
               requests.every(entry => entry.strictQuota === true),
               'a strict turn proves quota before anything starts',
             )
+          }),
+        )
+      }),
+    spawns(1),
+  )
+
+  live(
+    'runs a lease that names the API-key mechanism on its key, under the oidc default too',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+        const runtime = withServices(vibeRuntime({ binary: process.execPath, args: [dirs.fakeVibe], auth: 'oidc' }), NodeServices.layer)
+        // What ai-accounts leases once the subscription is spent (`vibe-credit.ts`).
+        const environment = {
+          VIBE_AUTH_MECHANISM: 'api_key',
+          VIBE_CLI_OIDC_ENABLED: null,
+          MISTRAL_API_KEY: 'secret:VIBE_LEASE_KEY',
+        }
+        yield* boot(
+          {
+            dirs,
+            runtime,
+            strict: true,
+            plugins: [accountsSeam({ asked, profileDir: `${dirs.home}/profiles/api/mistral-key`, environment })],
+            env: { NOTRECODE_SECRET_VIBE_LEASE_KEY: 'sk-sentinel-never-print-77ab' },
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('hello')
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: 'vibe', wait: true })
+            assert.strictEqual(run.state, 'completed', yield* reasonOf(run.runId))
+            const text = textOf(yield* messagesOf(threadId))
+            assert.include(text, 'oidc:false inheritedMistralKey:true')
+            assert.include(text, 'mechanism:api_key keyResolved:true')
+            assert.notInclude(text, 'sk-sentinel-never-print')
+            assert.include(text, 'profiles/api/mistral-key')
           }),
         )
       }),

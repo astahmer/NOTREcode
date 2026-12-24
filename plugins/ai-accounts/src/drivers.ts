@@ -634,9 +634,9 @@ const vibeDriver: Driver = {
   statusUnknown: 'Mistral Vibe has no non-interactive status command; run accounts.login (vibe --setup) once, then /whoami in vibe shows the account.',
   login: ['--setup'],
   loginNote: 'Requires Vibe 3.1.5 or newer. Choose browser sign-in to use Vibe & Studio; register API keys separately as API-key accounts.',
-  // The same two variables a subscription turn sets (`agent-runtimes`' `vibeSubscriptionEnvironment`): `vibe --setup`
+  // The same variables a subscription turn sets (`agent-runtimes`' `vibeSubscriptionEnvironment`): `vibe --setup`
   // otherwise resolves an ambient MISTRAL_API_KEY from the environment, `.env` or the keyring and signs in to API credit.
-  loginEnvironment: { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null },
+  loginEnvironment: { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null, VIBE_AUTH_MECHANISM: null },
   quota: null,
   quotaUnknown:
     'notrecode cannot read Vibe & Studio or API credit from this CLI login. Check the interactive footer for Vibe usage or console.mistral.ai for both buckets.',

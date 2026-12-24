@@ -299,10 +299,18 @@ const vibeStoppedBy = (stderr: string): string | null => {
  * the way back when the default is not served to this account.
  */
 const vibeFailureHint =
-  'For sign-in, use Vibe 3.1.5 or newer and run `notre accounts login <account>`. `agent-runtimes.auth` oidc is the built-in default (subscription browser login); an API-key login needs `notre config set agent-runtimes.auth cli`. If Vibe rejected the model, pick another alias with `vibe` /model and set the runtime option { model: "<alias>" }.'
+  'For the subscription, use Vibe 3.1.5 or newer and run `notre accounts login <account>` (browser sign-in, the default). To pay with API credit once it is spent, add a Mistral API-key account in Settings > Accounts; a key the CLI itself holds needs `notre config set agent-runtimes.auth cli`. If Vibe rejected the model, pick another alias with `vibe` /model and set the runtime option { model: "<alias>" }.'
 
-// Vibe's OIDC mode resolves the browser session instead of looking in dotenv or the OS keyring for an API key.
-export const vibeSubscriptionEnvironment = { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null } as const
+// Vibe's OIDC mode resolves the browser session instead of looking in dotenv or the OS keyring for an API key. An inherited
+// mechanism override would send the turn back to a key, so it is cleared with the key itself.
+const vibeSubscriptionEnvironment = { VIBE_CLI_OIDC_ENABLED: '1', VIBE_AUTH_MECHANISM: null, MISTRAL_API_KEY: null } as const
+
+/**
+ * What a turn's CLI starts with. Under `oidc` a turn bills the subscription whatever key the lease or the shell carries,
+ * except on a lease that names the API-key mechanism itself: ai-accounts' answer once the subscription is spent.
+ */
+export const vibeTurnEnvironment = (leased: Readonly<Record<string, string | null>>, auth: 'oidc' | 'cli' | undefined) =>
+  auth === 'oidc' && leased['VIBE_AUTH_MECHANISM'] !== 'api_key' ? { ...leased, ...vibeSubscriptionEnvironment } : leased
 
 /** `vibe -p <prompt> --output streaming --output-dir <dir> [--auto-approve] [--model <alias> [--thinking <level>] | --resume <session>]`. */
 export const vibeProtocol: ExternalProtocol = {

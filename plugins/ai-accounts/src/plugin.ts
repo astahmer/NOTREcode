@@ -115,6 +115,8 @@ import { homesDoctor, mergeHomes } from './merge-homes.ts'
 import { makeProvisionStore, provisionMigrations } from './provision-store.ts'
 import { SessionCarry } from './session-carry.ts'
 import { makeStore, migrations } from './store.ts'
+import { makeVibeCredit } from './vibe-credit.ts'
+import { MistralCredit } from './mistral-credit.ts'
 import { catalogMigrations, makeCatalogStore } from './catalog-store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { agentNames, answersVia, healthyAlternative, subscriptionRoute } from './subscription-route.ts'
@@ -317,6 +319,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         http: yield* Effect.serviceOption(HttpClient.HttpClient),
         scope: yield* Scope.Scope,
         oneShot: (yield* HostLifetime).submitOnly === true,
+      })
+      const vibeCredit = makeVibeCredit({
+        accounts,
+        path: yield* Path.Path,
+        profilesRoot: settings.profilesRoot,
+        quotaTtlMs: settings.quotaTtlMs,
+        stopBefore: settings.stopBeforeFullPercent,
       })
       // One enabled account's model catalogue, read by its own CLI inside its profile: the same environment selection and
       // configured binary the status and quota reads use, bounded like them.
@@ -582,6 +591,18 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           return yield* confirm(answer)
         })
 
+      /** The credit fallback's own failures, in the words a strict refusal uses. */
+      const strictCredit = <A, R>(agent: string, credit: Effect.Effect<A, { readonly message: string; readonly hint?: string | undefined }, R>) =>
+        Effect.mapError(
+          credit,
+          error =>
+            new ExternalAccountUnavailable({
+              agent,
+              message: `could not rank the Mistral API-key accounts: ${error.message}`,
+              hint: error.hint ?? 'Fix the routing settings (the accounts.select strategy) or the accounts table, then retry.',
+            }),
+        )
+
       /**
        * A strict lease: no ambient login and no known spent plan. A quota nobody could read runs as `unknown` (the CLI refuses
        * a plan that is really spent); a signed-in CLI that cannot report quota is `unreported`.
@@ -600,6 +621,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           if (required !== undefined) {
             const entry = (yield* store.list({})).find(stored => stored.account.id === required)
             if (entry === undefined) return yield* refuse([{ account: required, reason: 'no such account; list them with accounts.list' }], null)
+            // The key account a spent Vibe subscription fell back to, asked for again by the turn that was admitted on it.
+            if (kind === 'vibe' && MistralCredit.bills(entry.account) && entry.account.host === localHost) {
+              const credit = yield* strictCredit(agent, vibeCredit.lease({ exclude: input.exclude, only: required }))
+              return credit._tag === 'Lease' ? credit.lease : yield* refuse(credit.skipped, null)
+            }
             if (entry.account.kind !== kind)
               return yield* refuse([{ account: required, reason: `it is a ${entry.account.kind} account, and ${agent} runs a ${kind} CLI` }], null)
             if (entry.account.host !== localHost && remoteTurns !== true)
@@ -622,6 +648,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             skipped.push(...answer.skipped)
             if (answer.resetAt !== null) holds.push(answer.resetAt)
             if (signInHint === undefined) signInHint = answer.signInHint
+          }
+          // An agent bound to named accounts never reaches a key it did not name: `leaseFromSet` decides past its last step.
+          if (kind === 'vibe' && input.tier === undefined) {
+            const credit = yield* strictCredit(agent, vibeCredit.afterSubscription({ exclude: input.exclude }))
+            if (credit._tag === 'Lease') return credit.lease
+            skipped.push(...credit.skipped)
           }
           const elsewhere =
             remoteTurns === true ? [] : [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
@@ -691,7 +723,16 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             )
           const local = yield* leaseAt(localHost)
           if (local._tag === 'Success') return local.success
-          if (remoteTurns !== true || local.failure._tag !== 'NoAccountAvailable') return yield* local.failure
+          if (local.failure._tag !== 'NoAccountAvailable') return yield* local.failure
+          /** The refusal once no subscription is left: a spent Vibe one hands its turn to a Mistral API key first. */
+          const creditOr = (refused: NoAccountAvailable) =>
+            Effect.gen(function* () {
+              if (kind !== 'vibe' || tier !== undefined) return yield* refused
+              const credit = yield* vibeCredit.afterSubscription({ exclude: input.exclude })
+              if (credit._tag === 'Lease') return credit.lease
+              return yield* new NoAccountAvailable({ kind, skipped: [...refused.skipped, ...credit.skipped], hint: refused.hint })
+            })
+          if (remoteTurns !== true) return yield* creditOr(local.failure)
           // The local profiles are spent or signed out: try the workers holding one, in account order, and keep the
           // first answer. Their refusals are collected too, so the failure names every account that was skipped.
           const hosts = [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
@@ -704,7 +745,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             if (attempt._tag === 'Success') return attempt.success
             if (attempt.failure._tag === 'NoAccountAvailable') skipped.push(...attempt.failure.skipped)
           }
-          return yield* new NoAccountAvailable({
+          const refused = new NoAccountAvailable({
             kind,
             skipped,
             // Nothing to sign in or enable: the way out is adding an account, the local hint already says where.
@@ -713,6 +754,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 ? local.failure.hint
                 : 'Sign the skipped accounts in (accounts.login), enable one (accounts.enable), wait for a reset, or add another account.',
           })
+          return yield* creditOr(refused)
         }).pipe(
           Effect.catchTags({
             NoAccountAvailable: error =>
@@ -771,11 +813,15 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             if (answer._tag === 'Success') return answer.success
             refusals.push(answer.failure)
           }
+          // Only an agent that may go on to any other account goes on to API credit.
+          const credit = kind === 'vibe' && set.rest === 'any' ? yield* strictCredit(agent, vibeCredit.afterSubscription({ exclude: input.exclude })) : null
+          if (credit?._tag === 'Lease') return credit.lease
+          const unpaid = (credit?.skipped ?? []).map(entry => `${entry.account} (${entry.reason})`)
           const missing = named.filter(id => !stored.includes(id)).map(id => `${id} is no ${kind} account a turn can use here`)
           const resets = refusals.flatMap(refusal => (refusal.resetAt === undefined ? [] : [refusal.resetAt]))
           const refused = {
             agent,
-            message: [`this agent runs only as ${named.join(', ')}`, ...missing, ...refusals.map(refusal => refusal.message)].join('; '),
+            message: [`this agent runs only as ${named.join(', ')}`, ...missing, ...refusals.map(refusal => refusal.message), ...unpaid].join('; '),
             hint: `${refusals[0]?.hint ?? 'Add the account (accounts.add).'} Or change the accounts this agent may use on its page (Agents).`,
           }
 
@@ -796,7 +842,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               hint: 'Change the accounts this agent may use on its page (Agents), or run the turn with another agent.',
             })
 
-          return yield* leaseOne(agent, kind, input, input.strictQuota === true ? undefined : { only: [required], best: false })
+          // A turn on API credit asks for its key account again by id: `strictLease` knows it, whatever the turn's own quota rule.
+          const onCredit = kind === 'vibe' && Option.exists(yield* store.get(required), found => MistralCredit.bills(found.account))
+          if (onCredit || input.strictQuota === true) return yield* leaseOne(agent, kind, { ...input, strictQuota: true }, undefined)
+          return yield* leaseOne(agent, kind, input, { only: [required], best: false })
         }).pipe(
           Effect.catchTag('AccountStoreFailure', error => Effect.fail(new ExternalAccountUnavailable({ agent, message: error.message, hint: error.hint }))),
         )

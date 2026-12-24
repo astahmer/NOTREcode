@@ -39,7 +39,8 @@ import { type RecoveryEntry } from './panel-contracts.ts'
 import { AccountSlug } from './account-slug.ts'
 import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
-import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
+import { readMistralBilling, unreadMistral } from './mistral-billing.ts'
+import { MistralCredit } from './mistral-credit.ts'
 import { isOpencodeGoApi, readOpencodeGoUsage, unreadOpencodeGo } from './opencode-go-usage.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
@@ -877,7 +878,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
         return effectiveQuota({ ...(yield* deps.store.state(account.id)), quota: value }, now) ?? value
       })
-    if (isMistralApi(account)) {
+    if (MistralCredit.bills(account)) {
       const value = yield* mistralQuota(account, now)
       yield* recordHold(account, value)
       return yield* save(value)
@@ -993,10 +994,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
     readonly account: string
     readonly displayName?: string
     readonly allowExtraUsage?: boolean
+    readonly spendCredit?: boolean
     readonly models?: ReadonlyArray<string> | null
     readonly labels?: ReadonlyArray<string>
   }) {
     const stored = yield* require(input.account)
+    if (input.spendCredit !== undefined && !MistralCredit.bills(stored.account))
+      return yield* new InvalidAccount({
+        message: `account ${stored.account.id} spends no Mistral API credit; only a Mistral API-key account has that switch`,
+        hint: `Use accounts.disable to stop routing to ${stored.account.id}.`,
+      })
     let models = stored.account.models ?? null
     if (input.models !== undefined) {
       if (stored.account.kind !== 'api')
@@ -1021,15 +1028,17 @@ export const makeAccounts = (deps: AccountsDeps) => {
         models = [...new Set(input.models)]
       }
     }
-    const { models: _existing, ...rest } = stored.account
+    const spendCredit = input.spendCredit ?? !MistralCredit.isOff(stored.account)
+    const { models: _models, spendCredit: _spendCredit, ...rest } = stored.account
     const next: Account = {
       ...rest,
       displayName: input.displayName?.trim() || stored.account.displayName,
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
       labels: input.labels === undefined ? stored.account.labels : [...new Set(input.labels)],
       ...(models === null ? {} : { models }),
+      ...(spendCredit ? {} : { spendCredit }),
     }
-    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, models, labels: next.labels })
+    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage, spendCredit, models, labels: next.labels })
     // The switch decides what the last reading means, so routing and every surface follow it at once, not at the next read.
     const last = next.allowExtraUsage === stored.account.allowExtraUsage ? null : (yield* deps.store.state(next.id)).quota
     if (last !== null && last.state === 'known') {
@@ -1569,7 +1578,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const driver = driverOf(stored.account)
     const readable =
       driver === null
-        ? stored.account.host === localHost && (isMistralApi(stored.account) || isOpencodeGoApi(stored.account))
+        ? stored.account.host === localHost && (MistralCredit.bills(stored.account) || isOpencodeGoApi(stored.account))
         : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaStaleFrom = Math.min(quotaStaleAt(quota, interval), held ? Number.POSITIVE_INFINITY : proofEndsAt(stored.account, quota, now))
     const quotaDue = readable && !signedOut && (behindLanes || (!waitsForHold && quotaStaleFrom <= now))
@@ -1823,6 +1832,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       }
       if (exclude.has(account.id)) tried.push(account.id)
       else if (!account.enabled) skipped.push({ account: account.id, reason: 'disabled; enable it with accounts.enable' })
+      else if (MistralCredit.isOff(account)) skipped.push({ account: account.id, reason: `API credit is off; ${MistralCredit.offHint(account)}` })
       else considered.push(stored)
     }
     const started = yield* Clock.currentTimeMillis
@@ -1960,6 +1970,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     select,
     environmentOf,
     leaseEnvironmentOf,
+    makePrivateDirectory,
     ownsProfile,
   }
 }

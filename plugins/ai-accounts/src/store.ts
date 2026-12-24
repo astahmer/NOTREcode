@@ -170,6 +170,11 @@ export const migrations: ReadonlyArray<Migration> = [
       sql => sql`CREATE TABLE ai_accounts_removed (id TEXT PRIMARY KEY, profile_dir TEXT, removed_at INTEGER NOT NULL)`,
     ),
   },
+  {
+    // Whether a Mistral API-key account may spend its API credit (`accounts.update`): on, as every account did before.
+    id: '016-ai-accounts-spend-credit',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN spend_credit INTEGER NOT NULL DEFAULT 1`),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -214,6 +219,7 @@ const AccountRow = Schema.Struct({
   labels: Schema.String,
   models: Schema.NullOr(Schema.String),
   allow_extra_usage: Schema.Number,
+  spend_credit: Schema.Number,
   expected_identity: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
 })
@@ -277,6 +283,7 @@ const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
     labels,
     ...(models === null ? {} : { models }),
     allowExtraUsage: row.allow_extra_usage === 1,
+    ...(row.spend_credit === 1 ? {} : { spendCredit: false }),
     ...(row.expected_identity === null ? {} : { expectedIdentity: row.expected_identity }),
     createdAt: row.created_at,
   })
@@ -371,11 +378,12 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     change: {
       readonly displayName: string
       readonly allowExtraUsage: boolean
+      readonly spendCredit: boolean
       readonly models: ReadonlyArray<string> | null
       readonly labels: ReadonlyArray<string>
     },
   ) =>
-    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
+    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, spend_credit = ${change.spendCredit ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('update the account')),
       announce(id, 'updated'),

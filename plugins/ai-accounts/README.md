@@ -378,6 +378,23 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     Run the printed `vibe --setup` command and choose browser sign-in. An adopted profile can be signed in the same way;
     to keep it separate from an existing API-key profile, add a new account without `--profile-dir`.
 
+    **The subscription pays first, API credit after it** (`src/vibe-credit.ts`). When an enabled Vibe account on this
+    machine is proven spent and no other Vibe account can run, the next `vibe` turn is leased on a Mistral `api` account
+    instead: its key by secret reference, `VIBE_AUTH_MECHANISM=api_key`, and a `VIBE_HOME` of its own, so the
+    subscription's profile is never touched. No Vibe account, or one that is signed out, is refused with the sign-in
+    step and never billed to the key. A turn the CLI refuses halfway fails as usual; the turn after it falls back.
+
+    One switch per key decides whether it may be spent at all, on by default (the **AI accounts** panel › the account ›
+    Settings › **Spend API credit**):
+
+    ```sh
+    notre accounts update mistral-api --no-spend-credit   # only the subscription pays; budgets are still read
+    notre accounts update mistral-api --spend-credit
+    ```
+
+    Off, that key pays for neither `mistral/*` models nor a Vibe turn. `mistral/*` models are API-only: no subscription
+    pays for them.
+
 11. **The provisioning policy is data and denies by default.** The credential policy is a Schema-checked table, one row per provider and credential kind with the reason in the user’s words; a pair it does not name is refused, never defaulted to a copy, and a new provider arrives with a refusal until someone writes the row. Rows for subscription CLIs say `relay`: their terms forbid copying the login, and golden rule 7 keeps notrecode from ever reading it.
 12. **Fleet logins: one grant per machine, never a copied rotating login.** Ranked designs: a long-lived token minted
     per machine with the CLI's own command (Claude `setup-token`), sealed to that machine's drop key; a device-code
@@ -489,4 +506,6 @@ NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts
    Mistral console. For a local `api` account with provider `mistral`, `accounts.quota` reads both buckets at Mistral's
    billing endpoint with the account's own key. A missing bucket is reported as unavailable; each bucket names the lane
    it gates, so only API credit decides whether routing skips that account's `mistral/*` calls, and its Vibe & Studio
-   bucket never blocks them. The Vibe account never uses that key.
+   bucket never blocks them. A Vibe turn uses that key only after the subscription is spent (rule 10).
+   Two spends stay outside the **Spend API credit** switch: a key set in `models.accounts` with no account row here, and
+   Mistral's own pay-as-you-go past the Vibe & Studio allowance, which only the Mistral console turns off.

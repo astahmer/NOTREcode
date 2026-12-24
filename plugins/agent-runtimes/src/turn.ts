@@ -91,7 +91,7 @@ import { sameModel } from './model-names.ts'
 import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
 import { runCodexAppServerTurn } from './protocol-codex-app-server.ts'
-import { vibeSubscriptionEnvironment } from './protocol-vibe.ts'
+import { vibeTurnEnvironment } from './protocol-vibe.ts'
 import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-process.ts'
 import { cliQuestionTool } from './tool-views.ts'
 import { lostSessionIn } from './lost-session.ts'
@@ -2051,8 +2051,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (cut === null && !counting)
               yield* Ref.set(sessionSpent, resumable !== null && resumable === input.sessionId ? (input.sessionSpent ?? noSpend) : noSpend)
             countedSession = resumable
-            const leasedEnvironment =
-              deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' ? { ...leased.environment, ...vibeSubscriptionEnvironment } : leased.environment
+            const leasedEnvironment = deps.protocol.id === vibeProtocolId ? vibeTurnEnvironment(leased.environment, deps.auth) : leased.environment
             const added = local ? yield* deps.localLaunch : plainLaunch
             const request = {
               binary: deps.binary,
@@ -2634,7 +2633,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (deps.protocol.id === vibeProtocolId && deps.auth === 'oidc' && /Missing MISTRAL_API_KEY/i.test(outcome.stderr))
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`} (stderr: ${outcome.stderr})`,
-        hint: 'This Vibe login uses an API key, which `agent-runtimes.auth` oidc (the default) removes from the turn: run `notre config set agent-runtimes.auth cli`, then call agent.run again. For the subscription instead, sign in with `VIBE_CLI_OIDC_ENABLED=1 vibe --setup` (browser sign-in).',
+        hint: 'This Vibe login has no browser sign-in, and `agent-runtimes.auth` oidc (the default) removes its API key from the turn. For the subscription, run `notre accounts login <account>` (or `VIBE_CLI_OIDC_ENABLED=1 vibe --setup`) and choose browser sign-in; to keep paying with the CLI’s own API key, run `notre config set agent-runtimes.auth cli`. Then call agent.run again.',
       })
     // A CLI that traps the signal that stopped it ends the turn itself: it says so on its stderr and exits non-zero
     // (Vibe's `Stopped: terminated`, exit 3), so its exit code alone is not a failure. The report it wrote named no

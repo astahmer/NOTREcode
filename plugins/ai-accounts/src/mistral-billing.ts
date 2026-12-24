@@ -1,6 +1,6 @@
 import { Effect, Option, Redacted, Schema, type Duration } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import type { Account, ExtraUsage, QuotaWindow } from './contracts.ts'
+import type { ExtraUsage, QuotaWindow } from './contracts.ts'
 import { boundedText } from './version-registry.ts'
 
 const Budgets = Schema.fromJsonString(Schema.Struct({ api_budget: Schema.optionalKey(Schema.Unknown), vibe_budget: Schema.optionalKey(Schema.Unknown) }))
@@ -12,8 +12,6 @@ const Bucket = Schema.Struct({
   payg_enabled: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 })
 const decodeBucket = Schema.decodeUnknownOption(Bucket)
-
-export const isMistralApi = (account: Account) => account.kind === 'api' && account.provider === 'mistral'
 
 const consoleHint = 'Check both buckets at console.mistral.ai.'
 export const unreadMistral = (why: string) => `Mistral API credit and Vibe & Studio are unavailable: ${why}. ${consoleHint}`

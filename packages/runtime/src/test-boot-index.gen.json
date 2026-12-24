@@ -1880,7 +1880,7 @@
     "models.route.get": ["policies","relay","tracing"],
     "models.route.set": ["mcp","policies","relay","self-improve","tracing"],
     "models.routes": ["policies","relay","tracing"],
-    "models.unserved": ["policies","tracing"],
+    "models.unserved": ["ai-accounts","policies","tracing"],
     "multiplayer.exposure": ["policies","relay","tracing"],
     "multiplayer.revoke": ["mcp","policies","relay","self-improve","tracing"],
     "multiplayer.revokeAll": ["mcp","policies","relay","self-improve","tracing"],
