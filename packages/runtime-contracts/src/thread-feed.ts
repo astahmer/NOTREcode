@@ -1,5 +1,4 @@
 import { Record, Schema } from 'effect'
-import type { Thread } from '../contracts.ts'
 
 /**
  * Where the list stands in the server's `threads.watch` history: the generation its cursors belong to, the revision the
@@ -38,6 +37,12 @@ const parse = (cursor: string | undefined) => {
 
 const inGeneration = (feed: ThreadFeedState, generation: string): ThreadFeedState =>
   feed.generation === generation ? feed : { ...feed, generation, floor: 0, seen: {} }
+
+/** What ordering needs of a row; the lists hand over their whole threads and get them back. */
+interface FeedRow {
+  readonly id: string
+  readonly archivedAt: number | null
+}
 
 /** The feed after the server sent this thread: this person reads it again, so no earlier removal holds it back. */
 const restored = (feed: ThreadFeedState, thread: string): ThreadFeedState =>
@@ -99,7 +104,7 @@ const overtakenChange = (feed: ThreadFeedState, change: FeedChange) => {
  * The rows of a read without the threads removed after it was asked for (`asked`: the feed's `removals` then). The read
  * may have been answered before the removal, so it cannot bring them back; a read asked for after it can.
  */
-const withoutRemoved = (feed: ThreadFeedState, threads: ReadonlyArray<Thread>, asked = 0): ReadonlyArray<Thread> =>
+const withoutRemoved = <Row extends FeedRow>(feed: ThreadFeedState, threads: ReadonlyArray<Row>, asked = 0): ReadonlyArray<Row> =>
   threads.filter(thread => (feed.left[thread.id]?.removal ?? 0) <= asked)
 
 /** Whether the server removed this thread and has not sent it again since. */
@@ -111,10 +116,10 @@ const hasLeft = (feed: ThreadFeedState, thread: string) => feed.left[thread] !==
  * The page's cursor orders it against an archive better than `asked` does: a page asked for before the archive and read
  * after it holds the archived row when the list shows archived threads.
  */
-const pageRows = (
+const pageRows = <Row extends FeedRow>(
   feed: ThreadFeedState,
-  page: { readonly threads: ReadonlyArray<Thread>; readonly since?: string | undefined; readonly asked?: number | undefined },
-  shown: ReadonlyArray<Thread>,
+  page: { readonly threads: ReadonlyArray<Row>; readonly since?: string | undefined; readonly asked?: number | undefined },
+  shown: ReadonlyArray<Row>,
 ) => {
   const at = parse(page.since)
   if (at === undefined) return { feed, threads: withoutRemoved(feed, page.threads, page.asked) }
@@ -125,7 +130,7 @@ const pageRows = (
     return left.by === 'here' && thread.archivedAt !== null
   })
   if (at.generation !== feed.generation) return { feed: inGeneration(feed, at.generation), threads: read }
-  const newer = (thread: Thread) => (feed.seen[thread.id]?.revision ?? -1) > at.revision
+  const newer = (thread: Row) => (feed.seen[thread.id]?.revision ?? -1) > at.revision
   const rows = new Map(shown.map(thread => [thread.id, thread]))
 
   return {

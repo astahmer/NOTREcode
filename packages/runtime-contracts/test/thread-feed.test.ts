@@ -1,18 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Thread } from '../src/contracts.ts'
-import { ThreadFeed, type ThreadFeedState } from '../src/ui/thread-feed.ts'
+import { ThreadFeed, type ThreadFeedState } from '../src/thread-feed.ts'
 
-const thread = (id: string): Thread => ({
-  id,
-  title: id,
-  project: null,
-  createdBy: { id: 'alice', kind: 'human', installation: null },
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-  forkedFrom: null,
-  importedFrom: null,
-})
+interface Row {
+  readonly id: string
+  readonly archivedAt: number | null
+}
+
+const thread = (id: string): Row => ({ id, archivedAt: null })
 
 const removed = (feed: ThreadFeedState, cursor?: string) => ThreadFeed.accept(feed, { thread: 'a', cursor, removed: true }) ?? feed
 
@@ -73,7 +67,7 @@ describe('the thread feed, for a page asked for before a removal', () => {
 
 describe('the thread feed, for an archive or a purge confirmed on this page', () => {
   const archivedRow = { ...thread('a'), archivedAt: 9 }
-  const shows = (feed: ThreadFeedState, row: Thread, page: { readonly since?: string; readonly asked?: number }) =>
+  const shows = (feed: ThreadFeedState, row: Row, page: { readonly since?: string; readonly asked?: number }) =>
     ThreadFeed.page(feed, { threads: [row], ...page }, []).threads.length === 1
 
   // Planted faults: let the cursor decide before the archive's own event dates it, and a page read before the archive

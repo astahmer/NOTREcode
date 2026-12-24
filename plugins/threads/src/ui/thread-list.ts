@@ -56,7 +56,7 @@ import { ListScope, ListUrl, type ListUrlState, ListViews, RememberListViews, Sa
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { DisplayOption, readListDisplay, RememberListDisplay } from './list-display.ts'
 import { ProjectMark } from './project-mark.ts'
-import { ThreadFeed, ThreadFeedState } from './thread-feed.ts'
+import { ThreadFeed, ThreadFeedState } from '@notrecode/runtime-contracts/thread-feed'
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { type CreatorNaming, ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'

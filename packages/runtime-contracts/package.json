@@ -69,6 +69,7 @@
     "./status-items": "./src/status-items.ts",
     "./text": "./src/text.ts",
     "./thread-bands": "./src/thread-bands.ts",
+    "./thread-feed": "./src/thread-feed.ts",
     "./tokens": "./src/tokens.ts",
     "./tool-view": "./src/tool-view.ts",
     "./tui-feature": "./src/tui-feature.ts",
