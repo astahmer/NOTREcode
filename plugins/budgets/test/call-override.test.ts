@@ -109,7 +109,7 @@ describe('an override is spent by the call it allowed', () => {
           assert.strictEqual(afterGrant._tag, 'Failure', 'the grant was one-shot: the next call is refused')
         }).pipe(Effect.provideService(CurrentInvocation, alice)),
       ),
-    // Boots the local runtime (SQLite, every built-in) and drives one run tree.
+    // Boots the local runtime (SQLite) and drives one run tree.
     30_000,
   )
 })

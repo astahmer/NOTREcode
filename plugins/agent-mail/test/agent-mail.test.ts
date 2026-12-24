@@ -13,6 +13,7 @@ import { agent, human } from '@notrecode/kernel-test/invocation'
 import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { builtin, local } from '@notrecode/runtime'
+import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { inboxList, inboxMarkAllRead, inboxMarkRead, inboxReadCommitted, inboxSnooze } from '@notrecode/inbox/contracts'
 import { notifyPublish, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
@@ -215,17 +216,12 @@ const session = <A, E>(
         ],
       }),
     ]
+    // What the cases call; the plugins under test and their stand-ins are added below.
+    const booted = onlyBuiltins(['threads', 'runs', 'inbox', 'usage', 'ui-host'])
     const runtime = local({
       project: null,
       pluginLoad: 'off',
-      builtins: distribution =>
-        withConfigBuiltin([
-          ...distribution.filter(
-            // The rules judge stands in for the decide built-in's `decide.ask`: one implementation per operation.
-            entry => entry.id !== 'agent-mail' && entry.id !== 'config' && (options.judge === undefined || entry.id !== 'decide'),
-          ),
-          ...extra,
-        ]),
+      builtins: distribution => withConfigBuiltin([...booted.entries(distribution), ...extra]),
       plugins: [
         agentMailPlugin(options.mail),
         ...(options.budgets === undefined ? [] : [budgetsPlugin(options.budgets)]),
@@ -235,7 +231,7 @@ const session = <A, E>(
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
-    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))), booted.named)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provideService(CurrentInvocation, alice))
 
 const alice = human('alice', { correlationId: 'test' })
@@ -342,7 +338,7 @@ describe('agent mail', () => {
           )
         }),
       ),
-    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    // Boots the local runtime (SQLite) and runs four scripted agent turns.
     15_000,
   )
 
@@ -660,7 +656,7 @@ describe('agent mail', () => {
           assert.deepInclude(panels, { _tag: 'PanelKind', id: 'agent-mail.messages' }, 'the web panel is a layout contribution')
         }),
       ),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite).
     15_000,
   )
   // Replays the week's refused calls: ids copied from a list that shows their first 8 characters.
@@ -696,7 +692,7 @@ describe('agent mail', () => {
           )
         }),
       ),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite).
     15_000,
   )
   it.live(
@@ -730,7 +726,7 @@ describe('agent mail', () => {
           assert.include(notices[0], 'one: done, tests green', 'the notice carries the refused body')
         }),
       ),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite).
     15_000,
   )
   it.live(
@@ -756,7 +752,7 @@ describe('agent mail', () => {
           assert.include(burst.message, 'in the last 60 seconds', 'the window is a burst, not an hour')
         }),
       ),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite).
     15_000,
   )
   it.live(
@@ -777,7 +773,7 @@ describe('agent mail', () => {
           assert.include(refused.hint, 'replyTo', 'the hint says what a local send does instead')
         }),
       ),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite).
     15_000,
   )
 
@@ -817,7 +813,7 @@ describe('agent mail', () => {
           )
         }),
       ),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite).
     15_000,
   )
 

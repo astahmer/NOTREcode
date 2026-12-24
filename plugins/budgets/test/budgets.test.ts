@@ -90,7 +90,7 @@ describe('budgets', () => {
           )
         }).pipe(Effect.provideService(CurrentInvocation, alice)),
       ),
-    // Boots the local runtime (SQLite, every built-in).
+    // Boots the local runtime (SQLite).
     15_000,
   )
 

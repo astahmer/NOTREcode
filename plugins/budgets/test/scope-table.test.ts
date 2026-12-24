@@ -184,7 +184,7 @@ describe('budget scope × window table', () => {
             assert.strictEqual(status?.windowEnd, span.end, `${row.id}: the window ends where the ${row.window} window ends`)
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         ),
-      // Boots the local runtime (SQLite, every built-in) per row; the rows with a run tree drive one.
+      // Boots the local runtime (SQLite) per row; the rows with a run tree drive one.
       20_000,
     )
   }
