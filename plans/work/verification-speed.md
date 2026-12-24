@@ -267,6 +267,23 @@ went from about 0.8 to 4.8 s in the one gate compared. _Measured_ on m1 with a r
 | --- | --- | --- |
 | Folder digests are kept instead of computed again for each key; a listed folder is looked up instead of compared with every tracked name; only the batch's own files are read from the 3,721-file record; the git reads run side by side; a tree that did not move keeps its listings | `DECIDED`, 2026-12-24 | runner's own work after start 3.35 → 1.42 s per batch (5 rounds, load 14–26), 4.29 → 1.87 s (6 rounds, load about 22); all 24 passes stored by both. The cache plan of 200 files 0.72 → 0.62 s (3 rounds). In 26 gates of that day m1 made one cached run in 22 and 4 to 7 in the other 4: about 2 s for most gates, 8 to 14 s for a split one (_calculated_; no whole gate was compared) |
 | Skip the second read of the checkout | `REJECTED`, 2026-12-24 | It proves that a pass belongs to the bytes it was earned on |
+| A test that read or listed something git does not track keeps its pass, keyed by what the disk holds there. Two threads built it on the same day; the version on bookmark `l-cache-generated` stays, because it also sees a file deleted, or put back with its old time, during the run | `PREFERRED`, 2026-12-24 | Measured on the withdrawn version (`n-grouping-2`), not on the one that stays: 27 such files on m1 (load 41–56), passes stored 6 → 27, second run 32.4 → 2.6 s. Over 79 gates of that day, reruns with the same tracked inputs were at most 1,554 test seconds summed over workers, in 30 gates, 239 s in the largest (_calculated_; changes on disk are not in the replay) |
+
+Where a gate and an agent's unit run spend their time (_measured_ from their logs; seconds, p50 / p90):
+
+| Step | m1 | cachyos |
+| --- | --- | --- |
+| Gate: start to selection | 27 / 43 | 29 / 51 |
+| Gate: plan, then shards start | 13 / 24 | 16 / 24 |
+| Gate: shards, beside the early floor | 171 / 229 | 224 / 348 |
+| Gate: the last steps and reds looked at again | 3 / 42 | 5 / 51 |
+| Gate, whole (37 on 12-24; 23 on 12-23 and 12-24) | 225 / 299 | 286 / 440 |
+| Unit run: waiting in the queue | 131 / 1,329 | 155 / 1,508 |
+| Unit run: sync and install | 1.2 / 2.8 | 3.1 / 7.6 |
+| Unit run: from sync to end (991 and 826 in 24 h) | 28 / 88 | 51 / 136 |
+
+A row that joins steps adds their p50s and their p90s. Of Vitest's own time in gates 80 % (m1) and 70 % (cachyos) is tests, 9 and 8 % transform, 7 and 12 % import, 2 and 6 % setup,
+1 and 4 % environment. An agent's unit run waits longer than it runs.
 
 ## 7. Where to attack it
 
@@ -309,6 +326,9 @@ stale; a lockfile change. Each must turn red or force a run.
 - [ ] Fewer Vitest starts in a gate split over two hosts: 4 of 26 gates on m1 on 12-24, 06:25 to 10:47, made 4 to 7 starts with pauses of 3 to 9 s each (_measured_). The other 22 made one, so the gain is small. Compare `SHARD_ROUNDS` 2 and 1 on one commit first ^r4nd5kq2
 - [ ] cachyos as a helper pauses 23 to 25 s between two batches where m1 pauses 3 to 9 s (gates 20261224-103138 and -104717): find what fills it ^c7gap3wx
 - [ ] The cache runner needs 0.6–1.1 s to start in each batch on m1: try a compile cache for its modules ^s8tup6mv
+- [ ] On main runs of 100 to 140 files the cache runner took 8 to 19 s beyond Vitest's own time (_measured_ from logs before `n-grouping-1`). Compare the same figure in gates after it landed, and profile what is left ^s9rest7x
+- [ ] An agent's unit run waits 131 s (m1) or 155 s (cachyos) at p50 and over 20 minutes at p90, and runs 28 or 51 s (_measured_, 1,817 runs in 24 h): order or share the waiting runs so that a short one is not behind long ones ^q7wat3tr
+- [ ] `fleet.run`: a warm short command within 100 ms of local plus one round trip; measure first (ask m8tzce7y) ^h7frn8qd
 
 [bz]: https://bazel.build/remote/caching
 [bzw]: https://bazel.build/remote/persistent
