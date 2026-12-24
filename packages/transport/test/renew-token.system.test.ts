@@ -1,8 +1,9 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Exit, Option, Ref, Schedule, Scope, Stream } from 'effect'
+import { Effect, Exit, Option, Queue, Ref, Schedule, Scope, Stream } from 'effect'
 import { connect } from '../src/client.ts'
 import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'
 import { logAppend, makeFixtures } from './fixtures.ts'
@@ -67,6 +68,40 @@ describe('renewing a refused token on reconnect', () => {
         assert.strictEqual(without.status, 'closed')
         const none = yield* replaced(Effect.succeed(Option.none()))
         assert.strictEqual(none.status, 'closed')
+      }),
+    )
+
+    it.effect('sends nothing on a reconnect until the server proved itself, then resumes with the token it is told', () =>
+      Effect.gen(function* () {
+        const fixtures = yield* makeFixtures
+        const kernel = yield* makeKernel([fixtures.plugin])
+        const firstScope = yield* Scope.make()
+        const first = yield* serveKernel({ kernel, token: 'first-token' }).pipe(Scope.provide(firstScope))
+        const port = Number(new URL(first.url).port)
+        const asked = yield* Queue.unbounded<void>()
+        const proven = yield* Ref.make(Option.none<string>())
+        const client = yield* connect(first.wsUrl, {
+          token: 'first-token',
+          reconnect: Schedule.spaced('20 millis'),
+          provenToken: Effect.andThen(Queue.offer(asked, undefined), Ref.get(proven)),
+        })
+        assert.strictEqual(yield* Queue.size(asked), 0, 'the first dial is not asked')
+        yield* Scope.close(firstScope, Exit.void)
+        // Another program on the port, counting every connection: a reconnect that is not proven opens none.
+        const heard = yield* Ref.make(0)
+        const otherScope = yield* Scope.make()
+        const other = yield* NodeSocketServer.make({ port, host: '127.0.0.1' }).pipe(Scope.provide(otherScope))
+        yield* other.run(() => Ref.update(heard, n => n + 1)).pipe(Effect.forkIn(otherScope))
+        yield* Queue.takeN(asked, 3)
+        assert.strictEqual(yield* Ref.get(heard), 0)
+        yield* Scope.close(otherScope, Exit.void)
+        yield* serveKernel({ kernel, token: 'second-token', port })
+        yield* Ref.set(proven, Option.some('second-token'))
+        yield* client.status.pipe(
+          Stream.filter(status => status === 'connected'),
+          Stream.runHead,
+        )
+        assert.strictEqual((yield* client.invoke(logAppend, { text: 'after the proof' })).cursor, '1')
       }),
     )
   })

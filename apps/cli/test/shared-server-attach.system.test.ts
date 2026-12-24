@@ -5,6 +5,7 @@ import { runtimeInfo } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { makeNodeHttpServer } from '@notrecode/transport'
+import { HealthProof } from '@notrecode/transport/health'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Stream, type Scope } from 'effect'
 import { type HttpClient, FetchHttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -47,11 +48,18 @@ const attachTest = (
     return buffered
   })
 
-/** A tiny HTTP server for one handler, bound on loopback and closed with the caller's scope. */
-const fakeServer = (answer: () => Effect.Effect<HttpServerResponse.HttpServerResponse>) =>
+/** A daemon that proves on `/health` that it holds `token` and answers everything else with `answer`, closed with the caller's scope. */
+const fakeDaemon = (token: string, answer: Effect.Effect<HttpServerResponse.HttpServerResponse>) =>
   Effect.gen(function* () {
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
-    yield* server.serve(Effect.flatMap(HttpServerRequest.HttpServerRequest, () => answer()))
+    yield* server.serve(
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        if (!request.url.startsWith('/health')) return yield* answer
+
+        return HttpServerResponse.jsonUnsafe({ status: 'ok', proof: yield* HealthProof.answer(token, request.url) })
+      }),
+    )
 
     return HttpServer.formatAddress(server.address)
   })
@@ -147,7 +155,7 @@ describe('the shared server a terminal attaches to', () => {
         const build = yield* buildKey
         const environmentKey = yield* envKey({ key: yield* homeKey(dirs.home), env })
         // A daemon whose readiness answer is 5xx: its project runtime cannot boot, so no terminal may wait 15 s for it.
-        const url = yield* fakeServer(() => Effect.succeed(HttpServerResponse.jsonUnsafe({ error: 'boot failed' }, { status: 503 })))
+        const url = yield* fakeDaemon('ab'.repeat(32), Effect.succeed(HttpServerResponse.jsonUnsafe({ error: 'boot failed' }, { status: 503 })))
         const paths = yield* writeSlot({
           home: dirs.home,
           build,
@@ -213,7 +221,10 @@ describe('the shared server a terminal attaches to', () => {
           const environmentKey = yield* envKey({ key: yield* homeKey(dirs.home), env })
           const drained = yield* Ref.make(false)
           // The old daemon: it records the drain it is sent, and its pid is alive, so the new build drains it instead of killing it.
-          const url = yield* fakeServer(() => Effect.andThen(Ref.set(drained, true), Effect.succeed(HttpServerResponse.jsonUnsafe({}, { status: 200 }))))
+          const url = yield* fakeDaemon(
+            'cd'.repeat(32),
+            Effect.andThen(Ref.set(drained, true), Effect.succeed(HttpServerResponse.jsonUnsafe({}, { status: 200 }))),
+          )
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const idle = yield* spawner.spawn(
             ChildProcess.make(globalThis.process?.execPath ?? 'node', ['-e', 'setTimeout(() => {}, 60000)'], {

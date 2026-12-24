@@ -1,5 +1,6 @@
 import { Cause, Effect, Exit, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { HealthProof } from '@notrecode/transport/health'
 import { ProjectRefused, type ProjectRuntimesShape, type ProjectRuntimeServices } from './projects.ts'
 import type { ServerInfo } from './server-plugin.ts'
 
@@ -99,10 +100,16 @@ export type SharedServerApp = Effect.Effect<
 /**
  * `POST /invoke/<id>` with no `?project=`: the daemon itself answers `server.info`, `server.drain`, `server.reload` and
  * `server.unload`, so `notre server status` reads a live daemon without booting a project for it, and a reload or unload
- * never needs the project runtime it closes. Any other operation without a project is the 400 it always was.
+ * never needs the project runtime it closes. `GET /health` proves that it holds the slot token. Any other operation without a project is the 400 it always was.
  */
 const daemonRequest = Effect.fn('daemon request')(function* (options: SharedServerRouterOptions & { readonly request: HttpServerRequest.HttpServerRequest }) {
   const path = options.request.url.split('?')[0] ?? ''
+  // Answered without a token: this is how a terminal learns that the recorded daemon stands here before it sends its token.
+  if (options.request.method === 'GET' && path === '/health') {
+    const proof = yield* HealthProof.answer(options.token, options.request.url)
+
+    return respond(200, proof === undefined ? { status: 'ok' } : { status: 'ok', proof })
+  }
   if (options.request.method !== 'POST' || !path.startsWith('/invoke/')) return missingProject
   const operation = path.slice('/invoke/'.length)
   if (!daemonOperations.has(operation)) return missingProject

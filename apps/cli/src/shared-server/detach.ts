@@ -38,6 +38,7 @@ const call = <S extends Schema.Top>(client: TransportClient, operation: string, 
 interface DetachedServer {
   readonly url: string
   readonly token: string
+  readonly provenToken: Effect.Effect<Option.Option<string>>
 }
 
 export interface DetachOptions {
@@ -70,7 +71,7 @@ const findServer = (options: {
   readonly env: Record.ReadonlyRecord<string, string | undefined>
 }): Effect.Effect<DetachedServer, CliFailure, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
+    const host = yield* Host
     const path = yield* Path.Path
     const home = installationHomeOf({ env: options.env, path })
     if (home === undefined)
@@ -86,14 +87,19 @@ const findServer = (options: {
     // Newest first: a newer daemon of the same build owns the home when two answered.
     const mine = slots.filter(slot => slot.server.build === build).sort((left, right) => right.server.startedAt - left.server.startedAt)
     for (const slot of mine) {
-      const token = yield* fs.readFileString(slot.paths.token).pipe(Effect.option)
-      if (Option.isNone(token)) continue
-      const trimmed = token.value.trim()
-      const info = yield* sharedServerSlots.daemonInfo({ url: slot.server.url, token: trimmed })
-      if (Option.isSome(info))
+      // A dead daemon's port may belong to another program by now.
+      if (!(yield* host.isAlive(slot.server.pid))) continue
+      const probed = yield* sharedServerSlots.probe(slot)
+      if (probed._tag === 'busy') {
+        yield* sharedServerSlots.waitOut(slot)
+        return yield* findServer(options)
+      }
+      if (probed._tag === 'unproven') return yield* Effect.fail(sharedServerSlots.unproven(slot.server))
+      if (probed._tag === 'ready')
         return {
           url: `${slot.server.url.replace(/^http/u, 'ws')}?project=${encodeURIComponent(options.project)}`,
-          token: trimmed,
+          token: probed.token,
+          provenToken: sharedServerSlots.provenToken({ url: slot.server.url, token: probed.token }),
         }
     }
     return yield* cliErrors.failure(
@@ -195,10 +201,12 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
     const sessionEnv = Record.filter(env, (value): value is string => value !== undefined)
     const submitted = yield* Effect.scoped(
       Effect.gen(function* () {
-        const client = yield* connect(server.url, { token: server.token, client: { kind: 'cli', name: 'notre' }, openTimeout: '30 seconds' }).pipe(
-          Effect.provide(Socket.layerWebSocketConstructorGlobal),
-          Effect.mapError(cliErrors.renderError),
-        )
+        const client = yield* connect(server.url, {
+          token: server.token,
+          provenToken: server.provenToken,
+          client: { kind: 'cli', name: 'notre' },
+          openTimeout: '30 seconds',
+        }).pipe(Effect.provide(Socket.layerWebSocketConstructorGlobal), Effect.mapError(cliErrors.renderError))
         const sessionId = yield* openSession(client, { project: resolved.value, env: sessionEnv, build })
         const thread = yield* threadFor(client, { thread: options.thread, continueLast: options.continueLast, project: resolved.value, title: options.title })
         // Bound before the message, so a tool that reads its environment finds this terminal's.

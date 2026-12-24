@@ -4,7 +4,9 @@ import { ByteSize, Cause, Duration, Effect, FileSystem, Option, Path, Result, Sc
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
+import { CliFailure } from '../errors.ts'
 import { Output } from '../output.ts'
+import { reach } from '../reach.ts'
 import { buildKey, builtAtOf } from './build-id.ts'
 import { daemonEnvironment, envKey } from './environment.ts'
 import { ServerInfo } from './server-plugin.ts'
@@ -26,9 +28,12 @@ export interface SharedServerAttached {
   readonly server: ServerFile
   /**
    * After a transport error or a `Draining` event: re-resolve the slot, starting one under `auto`, and answer the new
-   * connection details. `None` means run in-process; the reason was already printed with its hint.
+   * connection details. `None` means run in-process; the reason was already printed with its hint. It fails with code
+   * `timeout` when a busy daemon stays silent, and `server_unproven` when it does not prove who it is.
    */
-  readonly reconnect: Effect.Effect<Option.Option<SharedServerAttached>, never, SharedServerRequirements>
+  readonly reconnect: Effect.Effect<Option.Option<SharedServerAttached>, CliFailure, SharedServerRequirements>
+  /** For the transport client, which asks it before each reconnect: the token, once the address proved again that it holds it. */
+  readonly provenToken: Effect.Effect<Option.Option<string>>
 }
 
 type SharedServerMode = 'off' | 'attach' | 'auto'
@@ -60,8 +65,8 @@ interface DaemonAnswer {
 
 const isMissing = (error: PlatformError.PlatformError) => error.reason._tag === 'NotFound'
 
-/** One `POST /invoke/<id>` against a daemon, bearer token included: the daemon-level routes need no `?project=`. */
-const daemonCall = (options: { readonly target: DaemonTarget; readonly operation: string; readonly input: Schema.Json }): Effect.Effect<DaemonAnswer, never> =>
+/** One `POST /invoke/<id>` against a daemon that proved itself, bearer token included: the daemon-level routes need no `?project=`. */
+const provenCall = (options: { readonly target: DaemonTarget; readonly operation: string; readonly input: Schema.Json }): Effect.Effect<DaemonAnswer, never> =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const request = HttpClientRequest.post(`${options.target.url}/invoke/${options.operation}`).pipe(
@@ -76,6 +81,24 @@ const daemonCall = (options: { readonly target: DaemonTarget; readonly operation
     // A probe answers "it is not there" by failing; the caller decides what that means, so nothing here fails.
     Effect.catch(() => Effect.succeed({ status: 0, body: undefined })),
     Effect.provide(NodeHttpClient.layerNodeHttp),
+  )
+
+/** `provenCall` once the program at the address showed that it holds the token; status 0, and nothing sent, when it did not. */
+const daemonCall = Effect.fn('daemon call')(function* (options: {
+  readonly target: DaemonTarget
+  readonly operation: string
+  readonly input: Schema.Json
+}): Effect.fn.Return<DaemonAnswer, never> {
+  if (!(yield* reach.proves(options.target.url, options.target.token))) return { status: 0, body: undefined }
+
+  return yield* provenCall(options)
+})
+
+/** Asks a daemon to take no new session and exit once idle. Bounded: a daemon that is stuck must not hold up its own stop. */
+const drain = (target: DaemonTarget): Effect.Effect<boolean, never> =>
+  daemonCall({ target, operation: 'server.drain', input: {} }).pipe(
+    Effect.timeoutOption('10 seconds'),
+    Effect.map(answer => Option.isSome(answer) && answer.value.status === 200),
   )
 
 /** The daemon behind an attached slot, asked at its own address: `None` when it does not answer `server.info`. */
@@ -95,10 +118,12 @@ const tokenOf = Effect.fn('token of')(function* (paths: SlotPaths) {
   )
 })
 
-/** What a slot looks like right now: attachable, broken (5xx: discard it), or simply not answering. */
+/** What a slot looks like right now: attachable, broken (5xx: discard it), busy (it accepts and stays silent), without proof, or not there. */
 type SlotProbe =
   | { readonly _tag: 'ready'; readonly token: string; readonly info: ServerInfo }
   | { readonly _tag: 'failed'; readonly reason: string }
+  | { readonly _tag: 'busy' }
+  | { readonly _tag: 'unproven' }
   | { readonly _tag: 'unreachable'; readonly reason: string }
 
 const probe = Effect.fn('cli probe')(function* (candidate: {
@@ -107,17 +132,44 @@ const probe = Effect.fn('cli probe')(function* (candidate: {
 }): Effect.fn.Return<SlotProbe, never, FileSystem.FileSystem> {
   const token = yield* tokenOf(candidate.paths)
   if (Option.isNone(token)) return { _tag: 'unreachable', reason: 'its token file is missing' }
-  const answered = yield* daemonCall({ target: { url: candidate.server.url, token: token.value }, operation: 'server.info', input: {} }).pipe(
-    Effect.timeoutOption('2 seconds'),
-  )
+  const { url } = candidate.server
+  const state = yield* reach.state(url, token.value)
+  if (state === 'busy' || state === 'unproven') return { _tag: state }
+  if (state === 'gone') return { _tag: 'unreachable', reason: `nothing answers at ${url}` }
+  const answered = yield* provenCall({ target: { url, token: token.value }, operation: 'server.info', input: {} }).pipe(Effect.timeoutOption('2 seconds'))
 
-  if (Option.isNone(answered)) return { _tag: 'unreachable', reason: 'server.info did not answer in 2 s' }
+  if (Option.isNone(answered)) return { _tag: 'busy' }
   if (answered.value.status >= 500) return { _tag: 'failed', reason: `server.info answered HTTP ${answered.value.status}` }
   if (answered.value.status !== 200) return { _tag: 'unreachable', reason: `server.info answered HTTP ${answered.value.status}` }
   const info = Schema.decodeUnknownOption(ServerInfo)(answered.value.body)
   if (Option.isNone(info)) return { _tag: 'unreachable', reason: 'server.info answered a shape this build does not know' }
   return { _tag: 'ready', token: token.value, info: info.value }
 })
+
+/** Ends once a busy daemon answers, stopped, or gave its address up. The caller then reads the slots again: a restart rewrites them. */
+const settled = Effect.fn('busy daemon settled')(function* (candidate: {
+  readonly server: ServerFile
+  readonly paths: SlotPaths
+}): Effect.fn.Return<void, never, FileSystem.FileSystem> {
+  const host = yield* Host
+  yield* reach.answered(candidate.server.url)
+  if (!(yield* host.isAlive(candidate.server.pid)) || (yield* probe(candidate))._tag !== 'busy') return
+  yield* settled(candidate).pipe(Effect.delay('250 millis'))
+})
+
+/** How a message names a daemon, and what replaces it. */
+const named = (server: ServerFile) => ({ server: `the shared server (pid ${String(server.pid)})`, url: server.url, restart: 'notre server restart' })
+
+/** The token for one more connection to `target`, once its address proved again that it holds it. */
+const provenToken = (target: DaemonTarget): SharedServerAttached['provenToken'] =>
+  Effect.map(reach.state(target.url, target.token), state => (state === 'proven' ? Option.some(target.token) : Option.none()))
+
+/** Waits out a busy daemon, up to `server.busyWaitMs`. A process of its own beside it would only make it busier. */
+const waitOut = (candidate: { readonly server: ServerFile; readonly paths: SlotPaths }) =>
+  reach.waited({ ...named(candidate.server), until: settled(candidate) })
+
+/** The refusal beside a daemon that runs and did not prove itself: a kernel of our own would share its home. */
+const unproven = (server: ServerFile) => reach.unproven(named(server))
 
 const warn = Effect.fn('cli warn')(function* (message: string, hint: string) {
   const output = yield* Output
@@ -157,11 +209,11 @@ const allSlots = (
   )
 
 /**
- * The read side of the shared server, as one namespace: which home a terminal acts on, the slots of that home, and the
- * `server.info` / daemon-level call a command makes against a daemon it did not boot. One export, so the module's other
- * export stays the single entry point a terminal uses.
+ * The read side of the shared server, as one namespace: which home a terminal acts on, the slots of that home, what one
+ * slot looks like now and the wait or refusal that follows, and the `server.info` / daemon-level call a command makes
+ * against a daemon it did not boot. One export, so the module's other export stays the single entry point a terminal uses.
  */
-export const sharedServerSlots = { allSlots, daemonCall, daemonInfo }
+export const sharedServerSlots = { allSlots, daemonCall, daemonInfo, drain, probe, provenToken, unproven, waitOut }
 
 /**
  * After a start (ours or another terminal's, under the start lock): the slot this attachment is for answers `server.info`
@@ -175,6 +227,10 @@ const awaitServing = Effect.fn('serving await')(function* (options: { readonly h
       const probed = yield* probe(self)
       if (probed._tag === 'ready') return { self, token: probed.token }
       if (probed._tag === 'failed') return { self, token: undefined }
+      if (probed._tag === 'busy' && WallClock.currentTimeMillis() >= options.deadline) {
+        yield* waitOut(self)
+        continue
+      }
     }
     if (WallClock.currentTimeMillis() >= options.deadline) return undefined
     yield* Effect.sleep(Duration.millis(50))
@@ -288,27 +344,31 @@ const attached = (options: {
     slot: options.paths,
     server: options.server,
     reconnect: options.reconnect,
+    provenToken: provenToken({ url: options.server.url, token: options.token }),
   }) satisfies SharedServerAttached
 
 /**
  * One terminal's attempt to be served: a live daemon of this build is attached to, an older build is asked to drain, and
- * under `auto` a daemon is started when none is. `None` always means in-process, and every `None` explains itself with a
+ * under `auto` a daemon is started when none is. A busy daemon is waited for, and one that stays silent fails with code
+ * `timeout`; one that runs and does not prove itself fails with `server_unproven`. `None` always means in-process, and every `None` explains itself with a
  * hint on stderr (plan §2.9, §2.10, opencode `service-probe.ts`).
  */
 export const sharedServer = Effect.fn('shared server')(function* (
   options: SharedServerOptions,
-): Effect.fn.Return<Option.Option<SharedServerAttached>, never, SharedServerRequirements> {
+): Effect.fn.Return<Option.Option<SharedServerAttached>, CliFailure, SharedServerRequirements> {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const host = yield* Host
   const env = options.env ?? (yield* host.env)
   const project = yield* fs.realPath(options.project).pipe(Effect.option)
 
-  /** Anything unexpected while finding or starting the server is "no shared server", which is a supported mode. */
-  const safely = (): Effect.Effect<Option.Option<SharedServerAttached>, never, SharedServerRequirements> =>
+  /** Anything unexpected while finding or starting the server is "no shared server", which is a supported mode; a busy or unproven one is not. */
+  const safely = (): Effect.Effect<Option.Option<SharedServerAttached>, CliFailure, SharedServerRequirements> =>
     Effect.gen(function* () {
       const outcome = yield* Effect.exit(resolve())
       if (outcome._tag === 'Success') return outcome.value
+      const refused = Option.filter(Cause.findErrorOption(outcome.cause), Schema.is(CliFailure))
+      if (Option.isSome(refused)) return yield* Effect.fail(refused.value)
       yield* warn(Cause.pretty(outcome.cause), 'Set cli.sharedServer off to always run in-process, or run `notre server status` to see the slot.')
 
       return Option.none()
@@ -348,7 +408,17 @@ export const sharedServer = Effect.fn('shared server')(function* (
           continue
         }
         if (readiness === 'starting' && !(yield* waitForServerFile(candidate.paths, WallClock.currentTimeMillis() + 15_000))) continue
+        // A dead daemon's port may belong to another program by now.
+        if (!(yield* host.isAlive(candidate.server.pid))) {
+          yield* discardSlot(candidate.paths)
+          continue
+        }
         const probed = yield* probe(candidate)
+        if (probed._tag === 'busy') {
+          yield* waitOut(candidate)
+          return yield* resolve()
+        }
+        if (probed._tag === 'unproven') return yield* Effect.fail(unproven(candidate.server))
         if (probed._tag === 'ready')
           return Option.some(attached({ server: candidate.server, paths: candidate.paths, token: probed.token, project: project.value, reconnect }))
         if (probed._tag === 'failed') {
@@ -358,11 +428,6 @@ export const sharedServer = Effect.fn('shared server')(function* (
             warn(probed.reason, `See ${candidate.paths.log}, or set cli.sharedServer off to always run in-process.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
-        }
-        const alive = yield* host.isAlive(candidate.server.pid)
-        if (!alive) {
-          yield* discardSlot(candidate.paths)
-          continue
         }
         return yield* Effect.andThen(
           warn(probed.reason, `The daemon (pid ${candidate.server.pid}) still runs: see ${candidate.paths.log}, or stop it with \`notre server stop\`.`),
@@ -399,8 +464,7 @@ export const sharedServer = Effect.fn('shared server')(function* (
       for (const older of others) {
         const token = yield* tokenOf(older.paths)
         if (Option.isNone(token)) continue
-        const drained = yield* daemonCall({ target: { url: older.server.url, token: token.value }, operation: 'server.drain', input: {} })
-        if (drained.status !== 200)
+        if (!(yield* drain({ url: older.server.url, token: token.value })))
           yield* Effect.flatMap(Output, output =>
             output.status(
               `warning: could not ask the older shared server (${older.server.build}, pid ${older.server.pid}) to drain; it exits on its own once its terminals leave.`,

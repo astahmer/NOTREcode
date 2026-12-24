@@ -13,7 +13,7 @@ import { scratch } from '@notrecode/cli-testing/scratch'
 const environment = (options: { readonly home: string; readonly project: string }) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: options.home, NOTRECODE_HOME: options.home, NOTRECODE_PROJECT: options.project } }))
 
-/** A daemon of this build, home and secret set that published its slot, as `notre server start` leaves it: no process behind it. */
+/** A slot of this build, home and secret set with no daemon behind it. One that answers is in `shared-server-busy.test.ts`. */
 const publishSlot = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -33,16 +33,6 @@ const publishSlot = (home: string) =>
   })
 
 describe('where a one-shot query runs', () => {
-  it.effect('with nothing configured, a query reads through the daemon this build, home and secret set published', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      yield* publishSlot(dirs.home)
-      const route = yield* queryRoute.pipe(Effect.provide(environment(dirs)))
-      assert.strictEqual(route._tag, 'Daemon', 'cli.queriesViaDaemon is on by default (owner, 2026-12-06)')
-      if (route._tag === 'Daemon') assert.strictEqual(route.token, 'scratch-token')
-    }).pipe(Effect.provide(NodeServices.layer)),
-  )
-
   it.effect('says why it runs in-process: the setting turned off, or no daemon running', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

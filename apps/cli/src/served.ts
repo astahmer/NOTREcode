@@ -1,12 +1,10 @@
 import { Host } from '@notrecode/host'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { Output } from '@notrecode/cli-plugin'
-import { Clock, Config, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
-import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
-import { HttpClient, HttpClientRequest } from 'effect/http'
+import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { projectPath } from './project.ts'
+import { reach } from './reach.ts'
 import { serviceUnit } from './serve-unit.ts'
 import { serversOf } from './servers-config.ts'
 import { sharedServerSlots } from './shared-server/attach.ts'
@@ -183,38 +181,6 @@ const forget = (home: string) =>
     yield* fs.remove(taken, { force: true })
   }).pipe(Effect.catchCause(cause => Effect.logWarning("served record: could not remove this server's address file as it stopped", cause)))
 
-/** Whether something accepts a TCP connection at `url`. The kernel accepts for a process that is too busy to answer. */
-const accepts = (url: string) =>
-  Effect.gen(function* () {
-    const address = new URL(url)
-    // On demand: only a server that stayed silent for a second is asked this.
-    const { makeNet } = yield* Effect.promise(() => import('@effect/platform-node/NodeSocket'))
-    const socket = yield* makeNet({ host: address.hostname.replace(/^\[|\]$/gu, ''), port: Number(address.port || '80'), openTimeout: 1000 })
-    // `makeNet` connects lazily: acquiring the reader is what opens the connection.
-    yield* socket.reader
-
-    return true
-  }).pipe(
-    Effect.scoped,
-    Effect.orElseSucceed(() => false),
-  )
-
-const health = (url: string) =>
-  Effect.flatMap(HttpClient.HttpClient, client => client.execute(HttpClientRequest.get(`${url}/health`))).pipe(Effect.provide(NodeHttpClient.layerNodeHttp))
-
-/**
- * What stands at a recorded address. `serving` answers `GET /health` with 200. `busy` gave no answer within a second but
- * accepts a connection: a server whose main thread is held, which is still this home's server. `gone` refuses the
- * connection, or answers as something else: the address a killed `notre serve` left behind.
- */
-const reach = (url: string): Effect.Effect<'serving' | 'busy' | 'gone'> =>
-  Effect.gen(function* () {
-    const response = yield* health(url).pipe(Effect.timeoutOption('1 second'))
-    if (Option.isSome(response)) return response.value.status === 200 ? ('serving' as const) : ('gone' as const)
-
-    return (yield* accepts(url)) ? ('busy' as const) : ('gone' as const)
-  }).pipe(Effect.orElseSucceed(() => 'gone' as const))
-
 /** The record as written, alive or not: a takeover reads the port and pid of the server it replaces. */
 const recorded = Effect.fn('served record read')(function* (home: string) {
   const fs = yield* FileSystem.FileSystem
@@ -251,7 +217,8 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
     // A recycled port can answer on the recorded address; the pid says whether this home's `notre serve` still owns it.
     if (!(yield* host.isAlive(address.value.pid))) return Option.none<LiveServer>()
     const url = address.value.url.replace(/\/$/u, '')
-    const state = yield* reach(url)
+    // No proof asked: a `notre serve` of an earlier build has none to give, and nothing secret is sent on this answer.
+    const state = yield* reach.state(url, undefined)
     if (state === 'gone') return Option.none<LiveServer>()
 
     return Option.some({
@@ -262,7 +229,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
       version: address.value.version,
       unit: address.value.unit,
       explicitHost: address.value.explicitHost,
-      answered: state === 'serving',
+      answered: state !== 'busy',
     })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
 
@@ -273,29 +240,12 @@ const servingServer = (home: string) =>
     Option.filter(server => server.answered),
   )
 
-/** How long a command waits for a busy server: `server.busyWaitMs`, 2 minutes by default. Read only once one is busy. */
-const busyWait = Effect.gen(function* () {
-  const disk = yield* diskConfig({ project: yield* projectPath })
-
-  return Duration.millis(disk.config.server.busyWaitMs)
-}).pipe(Effect.catchCause(() => Effect.succeed(Duration.minutes(2))))
-
-/** Says once, on stderr, that the command waits. Commands run with an `Output`; a caller without one has nobody to tell. */
-const sayWaiting = (url: string, limit: Duration.Duration) =>
-  Effect.flatMap(
-    Effect.serviceOption(Output),
-    Option.match({
-      onNone: () => Effect.void,
-      onSome: out => out.status(`\`notre serve\` at ${url} is busy; this command waits up to ${Duration.format(limit)} for it to answer`),
-    }),
-  )
-
 /** Waits out a busy server: what the record names once that answers, `None` once it is gone. One `/health` at a time. */
 const settled = Effect.fn('busy server settled')(function* (
   home: string,
   url: string,
 ): Effect.fn.Return<Option.Option<LiveServer>, never, FileSystem.FileSystem | Path.Path> {
-  yield* health(url).pipe(Effect.timeoutOption('10 seconds'), Effect.ignore)
+  yield* reach.answered(url)
   // Read again rather than trusted: a restart may have recorded another server at another address meanwhile.
   const live = yield* liveAddress(home)
 
@@ -314,17 +264,9 @@ const reachable = Effect.fn('live server reach')(function* (
   const live = yield* liveAddress(home)
   if (Option.isNone(live) || live.value.answered) return Option.map(live, server => server.url)
   const { url } = live.value
-  const limit = yield* busyWait
-  // A limit under ten seconds still says it waits before it stops.
-  const quiet = Duration.min(Duration.seconds(5), Duration.divideUnsafe(limit, 2))
-  const waiting = sayWaiting(url, limit).pipe(Effect.delay(quiet), Effect.andThen(Effect.never))
-  const answered = yield* settled(home, url).pipe(Effect.raceFirst(waiting), Effect.timeoutOption(limit))
-  if (Option.isSome(answered)) return Option.map(answered.value, server => server.url)
-  return yield* cliErrors.failure(
-    `\`notre serve\` at ${url} accepts connections but did not answer for ${Duration.format(limit)}`,
-    'Try again, or run `notre serve --restart` if it stays like this. `notre config set server.busyWaitMs <ms>` changes how long a command waits.',
-    'timeout',
-  )
+  const answered = yield* reach.waited({ server: '`notre serve`', url, restart: 'notre serve --restart', until: settled(home, url) })
+
+  return Option.map(answered, server => server.url)
 })
 
 /** `reachable` for the home this command resolves. */

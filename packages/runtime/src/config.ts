@@ -404,7 +404,7 @@ export const NotrecodeConfig = Schema.Struct({
     probationMs: Schema.optionalKey(Schema.Int),
     /** `notre serve --restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
     restartReadyMs: Schema.Int,
-    /** How long a command waits for a busy `notre serve` to answer (`server.busyWaitMs`), 120 000 by default. */
+    /** How long a command waits for a busy `notre serve` or `notre daemon` to answer (`server.busyWaitMs`), 120 000 by default. */
     busyWaitMs: Schema.Int,
   }),
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
