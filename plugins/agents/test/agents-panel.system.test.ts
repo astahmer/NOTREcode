@@ -196,6 +196,7 @@ describe('web: the Agents panel', () => {
             })
           yield* seeVisible(large, `${primary} [data-route-harness="0"] button`)
           assert.strictEqual(yield* gapBefore(large, primary), 8, 'space before Remove on a desktop')
+          yield* seeText(large, '#agents-panel [data-agent-plan-sign-in]', 'Sign in to an account')
           yield* paths.shoot(large, 'cli-fallback-desktop.png')
 
           const small = yield* open(phone)
@@ -214,7 +215,12 @@ describe('web: the Agents panel', () => {
           assert.deepStrictEqual(yield* boxOf(`${route} [data-route-switch="2"] > span`), [44, 26], 'and sees one its own size')
           assert.deepStrictEqual(yield* boxOf(`${route} [data-route-remove="2"]`), [44, 44], 'a thumb hits Remove')
           assert.strictEqual(yield* gapBefore(small, primary), 8, 'space before Remove on a phone')
+          const signIn = '#agents-panel [data-agent-plan-sign-in]'
+          assert.isAtLeast((yield* boxOf(signIn))[1] ?? 0, 44, 'a thumb hits Sign in')
           yield* paths.shoot(small, 'cli-fallback-phone.png')
+          // The next step, not only the reason: the page it opens has each account's own Sign in.
+          yield* clickOn(small, signIn)
+          yield* seeText(small, '#accounts-details-vibe-cli-1', 'Sign in')
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
         }).pipe(Effect.scoped),
       liveTimeout,

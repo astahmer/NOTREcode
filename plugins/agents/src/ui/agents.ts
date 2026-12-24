@@ -444,6 +444,8 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   EditedRouteAccount: { index: Schema.Number, edit: AccountEdit, account: Schema.String },
   RoutesPlanned: { plan: Schema.NullOr(RoutePlan) },
   ToggledPlan: {},
+  /** "Sign in to an account" beside "Nothing can run now": Settings › Accounts, which has each account's sign-in step. */
+  ClickedSignIn: {},
   PickedEffort: { value: Schema.String },
   PickedPreset: { value: Schema.String },
   PickedHarness: { value: Schema.String },
@@ -1151,6 +1153,7 @@ const styles = {
   nextTag: css.class({ flex: 'none', paddingInline: 0.5, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg-muted', fontSize: '2xs' }),
   accountRank: css.class({ flex: 'none', width: '14px', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', textAlign: 'end' }),
   popoverRule: css.class({ marginBlock: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
+  plan: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, rowGap: 0.5 }),
   planLine: css.class({
     padding: 0,
     borderWidth: 0,
@@ -1164,7 +1167,7 @@ const styles = {
     _focusVisible: { outline: '2px solid', outlineColor: 'focus', outlineOffset: '2px', borderRadius: 'sm' },
     phone: { minHeight: '44px' },
   }),
-  planList: css.class({ margin: 0, paddingLeft: 2.5, color: 'fg-muted', fontSize: 'xs', display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  planList: css.class({ flexBasis: '100%', margin: 0, paddingLeft: 2.5, color: 'fg-muted', fontSize: 'xs', display: 'flex', flexDirection: 'column', gap: 0.25 }),
   iconButton: css.class({
     display: 'inline-flex',
     flex: 'none',
@@ -1913,9 +1916,11 @@ const planLine = AgentsDef.fragment((h, model: AgentsModel) => {
     .slice(0, 2)
     .map(skip => `${nameOf(skip.account)} ${whyText(skip, model.now)}`)
     .join(' · ')
-  // With nothing to start on, each row above already says why: the line does not repeat them.
-  const summary = first === undefined ? 'Nothing can run now: each model above says why' : [`Likely next: ${via(first)}`, note].filter(Boolean).join(' · ')
-  return h.div.attr('data-agent-plan', '').children(
+  // With nothing to start on, each row above already says why: the line offers the next step instead of repeating them.
+  const signIn = first === undefined && skipped.some(skip => skip.reason === 'signed out')
+  const blocked = signIn ? 'Nothing can run now' : 'Nothing can run now: each model above says why'
+  const summary = first === undefined ? blocked : [`Likely next: ${via(first)}`, note].filter(Boolean).join(' · ')
+  return h.div.attr('data-agent-plan', '').class(styles.plan).children(
     h.button
       .attr('type', 'button')
       .attr('aria-expanded', String(model.planOpen))
@@ -1923,6 +1928,13 @@ const planLine = AgentsDef.fragment((h, model: AgentsModel) => {
       .class(styles.planLine)
       .on('click', AgentsMessage.ToggledPlan())
       .children(summary),
+    signIn &&
+      h.button
+        .attr('type', 'button')
+        .attr('data-agent-plan-sign-in', '')
+        .class(buttonClasses.secondarySm)
+        .on('click', AgentsMessage.ClickedSignIn())
+        .children('Sign in to an account'),
     model.planOpen &&
       h.ol
         .attr('data-agent-plan-list', '')
@@ -2778,6 +2790,7 @@ export const AgentsNoDeps = AgentsDef.make({
       })
       return $.set(next).run(...replan(next))
     },
+    ClickedSignIn: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.accounts' } })),
     ClickedHarnesses: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.harnesses' } })),
     ClickedSave: $ =>
       Object.keys(problemsOf($.model.draft, $.model.creating)).length > 0

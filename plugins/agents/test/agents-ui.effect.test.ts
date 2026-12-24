@@ -384,6 +384,29 @@ describe('the Agents panel', () => {
     }),
   )
 
+  it.effect('with nothing to start on, the plan line leads to the sign-in when one would help', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      s.click(rowButton('reviewer'))
+      const skip = (account: string, reason: string) => ({ model: 'deepseek/flash', account, route: 0, reason, until: null })
+      const planned = (skipped: ReadonlyArray<ReturnType<typeof skip>>) => AgentsMessage.RoutesPlanned({ plan: { attempts: [], skipped } })
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
+        .resolve(LoadUsage, usage)
+        .resolve(PlanRoutes, planned([skip('ds-home', 'spent'), skip('ds-work', 'signed out')]))
+      s.expect(Locator.attr('data-agent-plan-toggle')).toHaveText('Nothing can run now')
+      s.expect(Locator.attr('data-agent-plan-sign-in')).toHaveText('Sign in to an account')
+      s.click(Locator.attr('data-agent-plan-sign-in')).emitted(
+        IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.accounts' } }),
+      )
+      // Signing in would not help a spent account: the line only says where the reason is.
+      s.click(Locator.attr('data-route-switch', '1'))
+      s.resolve(PlanRoutes, planned([skip('ds-home', 'spent')]))
+      s.expect(Locator.attr('data-agent-plan-toggle')).toHaveText('Nothing can run now: each model above says why')
+      s.expect(Locator.attr('data-agent-plan-sign-in')).toBeAbsent()
+    }),
+  )
+
   // Asks h9f7052q and sfp94rvk: a fallback names the harness that runs it, and the plan counts it like any other route.
   it.effect('a fallback picks its own harness: the model moves into that CLI’s namespace and the plan reads it with the others', () =>
     Effect.gen(function* () {
