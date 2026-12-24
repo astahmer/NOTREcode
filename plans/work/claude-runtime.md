@@ -84,7 +84,8 @@ process lifetime is not turn lifetime.
    - [x] A session closed for room while a command of it still waits: no notice needed. The server that follows the command
      counts as attached, so the session refuses to close (`f826076346c`, now tested). Measured 2026-12-24: about 20 waits
      lost between 23 Dec 22:57 and 07:01, none found from 09:21 to 22:45. Not covered: a CLI that crashes while a
-     command waits, or room asked while no server follows. ^w8t4n6hc
+     command waits, or room asked while no server follows. Reopen when a lost wait is found after 24 Dec 22:45, or a
+     CLI crash leaves a command's waiter without an answer. ^w8t4n6hc
 6. **Warm-idle cap (owner, 2026-12-11)**: `maxWarmIdleSessions` is a setting per installation and per account. Its
    default comes from the host: free memory ÷ the measured per-process size, at most 16. It bounds only **idle**
    processes kept warm for steering. A running turn is never refused or queued by it. When a turn starts over the cap,
