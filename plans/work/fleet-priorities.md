@@ -46,3 +46,9 @@ this order, before more UI work:
 
 Jira and Notion sources, Postgres and hosted storage, replicas and failover, UCAN permission chains, end-to-end
 encryption on shared servers, OpenCode plugin compatibility, the Promise-based plugin API.
+
+## Left from the default-use proposal (2026-12-24)
+
+From ask j5d3n81e (does work go to my fleet by default). The proposal is in [research](../../research/fleet-default-use-2026-12-24.md).
+
+- [ ] Tests, type checks and lint go to a connected machine by themselves, off until at least 50 real runs per kind of work (time here, time there, how often the result differed) show it pays. The time limits in the proposal are guesses until then, and no council seat has read the points added after round 2. It needs the warm project folder first, and an owner or council yes: two council rounds ended at a median of 7, below the 8 it needs. ^f7dq2wkn
