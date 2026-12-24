@@ -265,13 +265,13 @@ describe.concurrent('fleet', () => {
           yield* fs.writeFileString(path.join(workspace, 'id_ed25519'), '-----BEGIN OPENSSH PRIVATE KEY-----')
           yield* fs.writeFileString(path.join(workspace, '.git', 'HEAD'), 'ref: refs/heads/main\n')
 
-          const listed = yield* cluster.kernel.invoke(fleetRun, { workspace, command: 'find . -type f | sort', placement: 'remote' })
+          const listed = yield* cluster.kernel.invoke(fleetRun, { workspace, command: 'find . -type f | sort', placement: 'remote', fresh: true })
           assert.strictEqual(listed.result.ranOn, 'worker-1')
           assert.deepStrictEqual(listed.result.stdout.trim().split('\n'), ['./notes.txt', './src/app.mjs'])
           const runs = path.join(cluster.homes, 'worker-1', 'runs')
           assert.deepStrictEqual(yield* fs.readDirectory(runs), [], 'the run directory is deleted before the reply')
 
-          const failed = yield* cluster.kernel.invoke(fleetRun, { workspace, command: 'exit 3', placement: 'remote' })
+          const failed = yield* cluster.kernel.invoke(fleetRun, { workspace, command: 'exit 3', placement: 'remote', fresh: true })
           assert.strictEqual(failed.result.exitCode, 3)
           assert.deepStrictEqual(yield* fs.readDirectory(runs), [], 'a failed run cleans up too')
         }),
@@ -442,7 +442,7 @@ describe.concurrent('fleet', () => {
           )
 
           const commandFrame = Stream.fromPubSub(frames).pipe(
-            Stream.filter(tag => tag === 'RunCommand'),
+            Stream.filter(tag => tag === 'RunKept'),
             Stream.runHead,
           )
           const watching = yield* Effect.forkScoped(commandFrame)

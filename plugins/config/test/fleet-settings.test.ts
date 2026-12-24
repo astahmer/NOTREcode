@@ -41,6 +41,9 @@ describe('fleet settings', () => {
 
     const away = registry.byKey.get('fleet.awayNoticeMs')?.info
     assert.deepInclude(away, { key: 'fleet.awayNoticeMs', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: 300_000 })
+
+    const kept = registry.byKey.get('fleet.keepFolders')?.info
+    assert.deepInclude(kept, { key: 'fleet.keepFolders', plugin: 'fleet', apply: 'live', saves: 'installation', hasDefault: true, default: true })
   })
 
   it.effect("config set writes the test command under the fleet built-in's config and refuses one with no {file}", () =>

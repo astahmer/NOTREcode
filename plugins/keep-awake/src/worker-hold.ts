@@ -6,6 +6,7 @@ import { type InhibitorCommands, SleepInhibitor, type SleepInhibitorShape, syste
 const workingFrames: ReadonlyMap<string, { readonly label: string; readonly operation: string }> = new Map([
   ['RunShard', { label: 'a test shard running on this worker', operation: 'tests.run' }],
   ['RunCommand', { label: 'a command running on this worker', operation: 'fleet.exec' }],
+  ['RunKept', { label: 'a command running on this worker', operation: 'fleet.exec' }],
   ['RunStream', { label: 'a remote turn running on this worker', operation: 'runs.drive' }],
 ])
 

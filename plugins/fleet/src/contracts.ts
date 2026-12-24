@@ -502,6 +502,12 @@ export const FleetRunInput = Schema.Struct({
     }),
   ),
   workspace: Schema.optional(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
+  fresh: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        'Run on the worker in a new, empty copy of the workspace, deleted afterwards. By default the worker keeps the folder ready: between runs its files are set back to the workspace, and `node_modules` stays.',
+    }),
+  ),
   thread: Schema.optional(
     Schema.String.annotate({
       description:

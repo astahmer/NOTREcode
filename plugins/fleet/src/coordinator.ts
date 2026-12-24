@@ -4,7 +4,7 @@ import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
 import type { SealedEnvelope } from '@notrecode/drop/contracts'
-import { type HostAsk, WorkerNotBound } from './contracts.ts'
+import { type CommandResult, type HostAsk, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   CoordinatorMessage,
@@ -26,7 +26,7 @@ import { isSilent, leaseSilence } from './lease-silence.ts'
 import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import { makeStagedFile } from './staged-file.ts'
-import type { Snapshot } from './snapshot.ts'
+import { SnapshotFiles, type Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -180,6 +180,24 @@ interface TunnelEntry {
   readonly gate: CreditGate
 }
 
+/** What one command needs of its worker, whichever directory it runs in. */
+interface CommandRequest {
+  readonly workerId: string
+  readonly command: string
+  readonly cwd: string
+  readonly timeoutMs: number | undefined
+  /** The slot this work was admitted with: verified before the frame is sent to whatever session holds the id. */
+  readonly admission?: Admission | undefined
+  /**
+   * The architecture this command needs, checked against the session that is live now: a worker that rejoined under its
+   * id on another machine fails here instead of receiving a program it cannot run.
+   */
+  readonly arch?: string | undefined
+}
+
+/** Kept folders one session remembers the content of; a forgotten one costs one whole manifest. */
+const rememberedKeptFolders = 8
+
 interface WorkerSession {
   readonly id: string
   readonly capabilities: WorkerCapabilities
@@ -204,6 +222,10 @@ interface WorkerSession {
   readonly covered: Set<string>
   /** One more than the last epoch: a rejoin under this worker id is a new session, and old admissions do not follow it. */
   readonly epoch: number
+  /** The snapshot each kept folder of this worker held after its last command, by folder id: what a difference starts from. */
+  readonly kept: Map<string, Pick<Snapshot, 'id' | 'manifest'>>
+  /** Kept folders with a command of ours in them: another command of that workspace takes a new copy instead of waiting. */
+  readonly keptBusy: Set<string>
   /** What the worker's last cache report listed as still on disk: the worker's own view, never guessed on this side. */
   runs: ReadonlyArray<CachedRun>
   lastHeardAt: number
@@ -730,6 +752,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         tunnels: new Map(),
         tickets: new Map(),
         covered: new Set(),
+        kept: new Map(),
+        keptBusy: new Set(),
         epoch: ++sessionEpoch,
         runs: [],
         lastHeardAt: WallClock.currentTimeMillis(),
@@ -1116,21 +1140,8 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     return done.results
   })
 
-  const runCommand = Effect.fn('worker run-command')(function* (input: {
-    readonly workerId: string
-    readonly snapshotId: string
-    readonly command: string
-    readonly cwd: string
-    readonly timeoutMs: number | undefined
-    /** The slot this work was admitted with: verified here, before the frame is sent to whatever session holds the id. */
-    readonly admission?: Admission | undefined
-    /**
-     * The architecture this command needs, checked against the session that is live now: a worker that rejoined under its
-     * id on another machine fails here instead of receiving a program it cannot run.
-     */
-    readonly arch?: string | undefined
-  }) {
-    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, snapshotId: input.snapshotId })
+  /** The session a command may use, and how long it may take there: checked again right before its frame is sent. */
+  const commandSession = Effect.fnUntraced(function* (input: CommandRequest) {
     const session = yield* liveSession(input.workerId)
     if (input.admission !== undefined) {
       const lost = admissionHeld(session, input.admission)
@@ -1145,6 +1156,13 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       })
     }
     const timeoutMs = yield* withinHours(input.workerId, input.timeoutMs)
+
+    return { session, timeoutMs }
+  })
+
+  const runCommand = Effect.fn('worker run-command')(function* (input: CommandRequest & { readonly snapshotId: string }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, snapshotId: input.snapshotId })
+    const { session, timeoutMs } = yield* commandSession(input)
     const done = yield* request(
       session,
       requestId => ({
@@ -1160,6 +1178,91 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     if (done._tag !== 'CommandDone') return yield* unexpectedReply(session, done)
 
     return done.result
+  })
+
+  /**
+   * Runs a command in the folder the worker keeps for this workspace. When that folder held a known snapshot, the frame
+   * carries the difference and the command together: one round trip. Answers none when the folder cannot be used (an
+   * older worker, another command in it): the caller then syncs a new copy.
+   */
+  const runInKeptFolder = Effect.fn('worker run-kept')(function* (input: CommandRequest & { readonly folder: string; readonly snapshot: Snapshot }) {
+    const { folder, snapshot, admission } = input
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId, snapshotId: snapshot.id, files: snapshot.manifest.length })
+    const { session, timeoutMs } = yield* commandSession(input)
+    if (session.capabilities.keepsFolders !== true || session.keptBusy.has(folder)) return Option.none<CommandResult>()
+    const cap = options.blobBatchBytes ?? defaultBlobBatchBytes
+    const sizes = new Map(snapshot.manifest.map(entry => [entry.hash, entry.size]))
+    let blobs = 0
+    let bytes = 0
+    const read = (hashes: ReadonlyArray<string>) =>
+      Effect.forEach(hashes, hash => Effect.map(snapshot.readBlob(hash), content => ({ hash, content })), { concurrency: 4 }).pipe(
+        Effect.tap(sent =>
+          Effect.sync(() => {
+            blobs += sent.length
+            bytes += sent.reduce((total, blob) => total + blob.content.byteLength, 0)
+          }),
+        ),
+      )
+    const run = (carried: Pick<Extract<CoordinatorMessage, { _tag: 'RunKept' }>, 'base' | 'changed' | 'removed' | 'blobs'>) =>
+      Effect.suspend(() => {
+        // Before the frame, not after the answer: a cache report may arrive while the command runs, and what it dropped
+        // must stay forgotten. A hash noted here that the worker lacks after all is refused as `unknown` and sent then.
+        for (const entry of carried.changed ?? snapshot.manifest) session.cachedBlobs.add(entry.hash)
+        return request(
+          session,
+          requestId => ({
+            _tag: 'RunKept',
+            requestId,
+            folder,
+            snapshotId: snapshot.id,
+            ...carried,
+            command: input.command,
+            cwd: input.cwd,
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          }),
+          admission,
+        )
+      })
+    const whole = Effect.gen(function* () {
+      const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }), admission)
+      if (need._tag !== 'Need') return yield* unexpectedReply(session, need)
+      const batches = blobBatches(need.missing, sizes, cap)
+      for (const batch of batches.slice(0, -1)) {
+        const sent = yield* read(batch)
+        const ready = yield* request(session, requestId => ({ _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs: sent, final: false }), admission)
+        if (ready._tag !== 'Ready') return yield* unexpectedReply(session, ready)
+      }
+      // The last batch travels with the command, which saves its round trip.
+      return yield* run({ blobs: yield* read(batches.at(-1) ?? []) })
+    })
+    const attempt = Effect.gen(function* () {
+      const base = session.kept.get(folder)
+      // Forgotten until this command is answered: an interrupted one leaves the folder at a snapshot this side cannot name.
+      session.kept.delete(folder)
+      if (base !== undefined) {
+        const { changed, removed } = SnapshotFiles.difference(base.manifest, snapshot.manifest)
+        const missing = [...new Set(changed.map(entry => entry.hash))].filter(hash => !session.cachedBlobs.has(hash))
+        if (blobBatches(missing, sizes, cap).length <= 1) {
+          const reply = yield* run({ base: base.id, changed, removed, blobs: yield* read(missing) })
+          if (reply._tag !== 'KeptRefused' || reply.reason !== 'unknown') return reply
+        }
+      }
+      return yield* whole
+    })
+    session.keptBusy.add(folder)
+    const reply = yield* attempt.pipe(Effect.ensuring(Effect.sync(() => session.keptBusy.delete(folder))))
+    if (reply._tag === 'KeptRefused') {
+      yield* Effect.annotateCurrentSpan({ refused: reply.reason })
+      return Option.none<CommandResult>()
+    }
+    if (reply._tag !== 'CommandDone') return yield* unexpectedReply(session, reply)
+    session.kept.set(folder, { id: snapshot.id, manifest: snapshot.manifest })
+    const [oldest] = session.kept.keys()
+    if (session.kept.size > rememberedKeptFolders && oldest !== undefined) session.kept.delete(oldest)
+    publish({ _tag: 'SnapshotSynced', workerId: input.workerId, snapshotId: snapshot.id, blobs, bytes })
+    yield* Effect.annotateCurrentSpan({ blobs, bytes })
+
+    return Option.some(reply.result)
   })
 
   /**
@@ -1821,6 +1924,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     releaseSnapshot,
     runShard,
     runCommand,
+    runInKeptFolder,
     runStream,
     sealKeyOf,
     stageWorkspace,
