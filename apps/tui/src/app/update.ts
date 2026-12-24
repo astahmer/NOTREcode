@@ -311,7 +311,7 @@ const pendingOf = (runId: string, approval: PendingApproval): NonNullable<Model[
 }
 
 const interrupt = (model: Model): Next =>
-  model.run === null ? stay(model) : run({ ...model, notice: 'interrupting' }, { _tag: 'Interrupt', runId: model.run.runId })
+  model.run === null ? stay(model) : run({ ...model, notice: 'stopping' }, { _tag: 'Interrupt', runId: model.run.runId })
 
 /** The feature whose lease the shell opens and follows, from its declared row: none when no plugin declares one. */
 const leaseFeature = (): string | undefined => FeatureRegistry.ofKind('lease')[0]?.feature
