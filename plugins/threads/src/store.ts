@@ -475,6 +475,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         ? sql`AND seq IN (SELECT seq FROM message_marks WHERE thread_id = ${thread} AND kind = ${cardMark})`
         : sql`AND parts LIKE ${`%<!--${name}%`}`
   const authorKey = (kind: string | undefined) => (kind === undefined ? sql.literal('') : sql`AND json_extract(author, '$.kind') = ${kind}`)
+  const notByKey = (id: string | undefined) => (id === undefined ? sql.literal('') : sql`AND json_extract(author, '$.id') <> ${id}`)
   /** The extra `AND` that keeps a page among the thread's newest `within` messages; a shorter thread is read whole. */
   const withinKey = (input: { readonly thread: string; readonly within?: number | undefined }) =>
     input.within === undefined
@@ -1186,13 +1187,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly extension?: string | undefined
       readonly comment?: string | undefined
       readonly author?: string | undefined
+      readonly notBy?: string | undefined
       readonly within?: number | undefined
     }) => {
       if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
       return messages(
         input.order === 'asc'
-          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
-          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
+          ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
+          : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${notByKey(input.notBy)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
       )
     },
 

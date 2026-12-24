@@ -239,15 +239,20 @@ export class ExternalThreadHistory {
   static readonly messages = (threadId: string) => ExternalThreadHistory.since({ threadId })
 
   /**
-   * Whether a person may have posted input past `through` (the prompt a settled turn read). Reads only the messages after
-   * it, clipped to text: a recovery pass asks this of up to 200 threads at every boot, and the newest page of each, tool
-   * results whole, was most of what a boot allocated. True whenever unsure (more than one page, a steer the clipped view
-   * leaves out), so a caller reads the thread as before.
+   * Whether someone may have posted input past `through` (the prompt a settled turn read). Reads only what others than the
+   * agent wrote after it: a recovery pass asks this of up to 200 threads, several times a start, and a turn that wrote more
+   * than a page itself left the answer open, so its thread was read back from the end, tool results whole (2026-12-24: 64 of
+   * 170 threads, 17 with this filter). True when unsure (more than one page), so a caller reads the thread as before.
    */
   static readonly mayHaveInputPast = (input: { readonly threadId: string; readonly through: number; readonly agent: string }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      const past = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.through, limit: FirstNewestPage, view: 'text' })
+      const past = yield* kernel.invoke(messagesList, {
+        thread: input.threadId,
+        cursor: input.through,
+        limit: FirstNewestPage,
+        notBy: participantIdOf(input.agent),
+      })
 
       return past.next !== null || ExternalThreadHistory.pendingThrough(past.messages, { after: input.through, agent: input.agent }) !== null
     })

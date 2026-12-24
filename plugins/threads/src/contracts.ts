@@ -928,6 +928,9 @@ export const messagesList = defineOperation({
     author: Schema.optionalKey(Schema.Literals(participantKinds)).annotate({
       description: 'Only messages by this kind of participant.',
     }),
+    notBy: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))).annotate({
+      description: 'Leave out the messages of this participant id (`agent:claude-code`): what everyone else wrote.',
+    }),
     within: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
       description: "Look only among the thread's newest messages, this many: a filter that matches nothing stops there instead of reading the whole thread.",
     }),

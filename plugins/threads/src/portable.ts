@@ -1454,6 +1454,7 @@ export const makePortableThreadsPlugin = (
                 extension: input.extension,
                 comment: input.comment,
                 author: input.author,
+                notBy: input.notBy,
                 within: input.within,
               })
 

@@ -29,6 +29,29 @@ describe('messages.list among the newest messages', () => {
   )
 })
 
+describe('messages.list without one participant', () => {
+  it.effect('pages through what everyone else wrote, in both orders', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      const bob = { ...alice, participant: { ...alice.participant, id: 'bob' } }
+      for (const [who, value] of [
+        [alice, 'a1'],
+        [bob, 'b1'],
+        [alice, 'a2'],
+        [bob, 'b2'],
+      ] as const)
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text(value)] }).pipe(withInvocation(who))
+      const others = { thread: thread.id, notBy: 'bob' }
+      const first = yield* kernel.invoke(messagesList, { ...others, limit: 1 })
+      assert.deepStrictEqual(bodies(first), ['a1'])
+      const second = yield* kernel.invoke(messagesList, { ...others, limit: 1, cursor: first.next ?? 0 })
+      assert.deepStrictEqual([bodies(second), second.next], [['a2'], null])
+      assert.deepStrictEqual(bodies(yield* kernel.invoke(messagesList, { ...others, order: 'desc' })), ['a2', 'a1'])
+    }).pipe(Effect.provide(database)),
+  )
+})
+
 describe('messages.list by correlation id', () => {
   it.effect('filters a page to the messages posted under one id, however many newer messages arrived', () =>
     Effect.gen(function* () {
