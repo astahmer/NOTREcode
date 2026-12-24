@@ -1,11 +1,11 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
-import { Effect, Option, Schema, type Layer, type Types } from 'effect'
+import { Effect, Option, Schema, Struct, type Layer, type Types } from 'effect'
 import type { BuiltinManifest, BuiltinPlugin, BuiltinProfile, BuiltinServe, BuiltinWriteProblem, RuntimeServices } from './builtins.ts'
 import { missingPackageOf } from '@notrecode/runtime-contracts/not-installed'
 import type { ProducedNotificationKind } from '@notrecode/runtime-contracts/notifications'
 import type { ContributionOffer } from '@notrecode/runtime-contracts/contributions'
 
-type BuiltinOptions<A> = {
+type BuiltinOptions<A, Live extends keyof A & string = never> = {
   readonly id: string
   readonly description: string
   readonly enabledByDefault: boolean
@@ -15,6 +15,8 @@ type BuiltinOptions<A> = {
   readonly manifest?: BuiltinManifest
   readonly threadSettings?: ReadonlyArray<string>
   readonly threadOnlySettings?: ReadonlyArray<string>
+  /** See `BuiltinPlugin.liveSettings`. `load` and `plugins` never receive these fields. */
+  readonly liveSettings?: ReadonlyArray<Live>
   readonly machineSettings?: ReadonlyArray<string>
   readonly profiles?: ReadonlyArray<BuiltinProfile>
   readonly serves?: ReadonlyArray<BuiltinServe>
@@ -25,9 +27,9 @@ type BuiltinOptions<A> = {
   /** Root service layer the entry provides (its SQL store/ring), loaded lazily through the entry's own package. */
   readonly provides?: () => Promise<Layer.Layer<never, unknown, never>>
 } & (
-  | { readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>> }
+  | { readonly plugins: (config: Omit<A, Live>) => ReadonlyArray<Plugin<RuntimeServices>> }
   /** Imported only when the entry is enabled, so a boot that leaves it off never evaluates its module. */
-  | { readonly load: (config: A) => Promise<ReadonlyArray<Plugin<RuntimeServices>>> }
+  | { readonly load: (config: Omit<A, Live>) => Promise<ReadonlyArray<Plugin<RuntimeServices>>> }
 )
 
 /**
@@ -68,7 +70,16 @@ const loadOf = <A>(options: { readonly id: string; readonly load: (config: A) =>
   return reloaded ?? options.load
 }
 
-export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
+/**
+ * The decoded config a built-in is loaded with, without its `liveSettings`: a copy taken at load would go stale at the
+ * next change, which builds no generation. They are absent, not guarded: a plugin falls back to its own default when nobody
+ * ever set one, and that read must answer.
+ */
+const loadedConfig = <A extends object, Live extends keyof A & string>(live: ReadonlyArray<Live>, config: A): Omit<A, Live> =>
+  live.length === 0 ? config : Struct.omit(config, live)
+
+export const builtin = <A extends object, const Live extends keyof A & string = never>(options: BuiltinOptions<A, Live>): BuiltinPlugin => {
+  const loaded = (config: A) => loadedConfig(options.liveSettings ?? [], config)
   const entry: Types.Mutable<BuiltinPlugin> = {
     id: options.id,
     description: options.description,
@@ -79,7 +90,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
         'load' in options
           ? // A rejection stays a defect, as before, unless it names a package this build does not ship.
             Effect.promise(() =>
-              loadOf(options)(decoded).then(
+              loadOf(options)(loaded(decoded)).then(
                 plugins => ({ plugins, missing: Option.none<string>() }),
                 (error: unknown) => {
                   const missing = missingPackageOf(error)
@@ -95,7 +106,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
                 }),
               ),
             )
-          : Effect.succeed(options.plugins(decoded)),
+          : Effect.succeed(options.plugins(loaded(decoded))),
       ),
   }
   if (options.manifest !== undefined) entry.manifest = options.manifest
@@ -103,6 +114,7 @@ export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
   if (options.people === true) entry.people = true
   if (options.threadSettings !== undefined) entry.threadSettings = options.threadSettings
   if (options.threadOnlySettings !== undefined) entry.threadOnlySettings = options.threadOnlySettings
+  if (options.liveSettings !== undefined) entry.liveSettings = options.liveSettings
   if (options.machineSettings !== undefined) entry.machineSettings = options.machineSettings
   if (options.profiles !== undefined) entry.profiles = options.profiles
   if (options.serves !== undefined) entry.serves = options.serves

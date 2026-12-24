@@ -8,7 +8,7 @@ import { environment, platform, scratch } from './harness.ts'
  * A built-in whose config Schema records every decode of it. The count is what tells a boot that decodes only the entries
  * it loads apart from one that decodes the whole catalog, without timing anything.
  */
-const counted = <A>(options: {
+const counted = <A extends object>(options: {
   readonly id: string
   readonly config: Schema.Codec<A, unknown>
   readonly decodes: Array<string>

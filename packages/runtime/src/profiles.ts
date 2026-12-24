@@ -857,8 +857,30 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
             ]
             const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, profile, ...narrowing }).pipe(Effect.mapError(applyFailed))
+            const servingIds = (yield* Ref.get(activeRef)).builtin
+            // Only settings read in each call changed (`liveSettings`): the plugins that run hold no copy of the old value, so
+            // the new one counts from the next read and no generation is built, which would restart every open stream.
+            const sameDocument = <A>(before: A, after: A) => LiveConfigRules.onlyLiveSettingsDiffer({ before, after, catalog })
+            if (
+              !force &&
+              !policyChanged &&
+              sameJson(resolved.ids, servingIds) &&
+              // The documents as written too: what the decoded config hides from a comparison (a secret) still differs there.
+              sameDocument(previous.installation, freshInstallation.raw) &&
+              sameDocument(previous.project, nextProject) &&
+              sameDocument(previous.config, next) &&
+              sameDocument(previous.file, read.fresh.config) &&
+              sameDocument(previous.profile, nextProfile)
+            ) {
+              yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
+              yield* Ref.set(profileRef, read.fresh.profile)
+              const applied: ConfigApplied = { generation: null, changed, pendingRestart: (yield* Ref.get(info)).pendingRestart }
+              yield* PubSub.publish(appliedHub, applied)
+
+              return applied
+            }
             // A built-in switched on by this apply is on probation from its first setup: metered, then health-checked.
-            const servingBuiltins = new Set((yield* Ref.get(activeRef)).builtin)
+            const servingBuiltins = new Set(servingIds)
             const turnedOn = resolved.ids.filter(id => !servingBuiltins.has(id))
             yield* probation.watch(turnedOn)
             const ownerOf = new Map(Object.entries(resolved.members).flatMap(([id, members]) => members.map(member => [member, id] as const)))

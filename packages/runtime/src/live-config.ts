@@ -125,6 +125,26 @@ const changedBuiltins = (before: NotrecodeConfig, after: NotrecodeConfig) => {
   return [...ids].filter(id => !sameJson(before.plugins.builtin[id], after.plugins.builtin[id]))
 }
 
+/** A config document without the `liveSettings` of its built-ins; an entry left with nothing equals one never written. */
+const withoutLiveSettings = <A>(document: A, catalog: ReadonlyArray<BuiltinPlugin>): A | JsonObject => {
+  // Never through `asJson`: a decoded config is not always JSON, and two that fail to convert would read as equal.
+  if (!isRecord(document) || !isRecord(document['plugins']) || !isRecord(document['plugins']['builtin'])) return document
+  const live = new Map(catalog.map(entry => [entry.id, new Set(entry.liveSettings ?? [])]))
+  const rest = Object.entries(document['plugins']['builtin']).flatMap(([id, entry]) => {
+    const fields = live.get(id)
+    if (fields === undefined || fields.size === 0 || !isRecord(entry) || !isRecord(entry['config'])) return [[id, entry] as const]
+    const { config, ...others } = entry
+    const kept = Object.entries(config).filter(([field]) => !fields.has(field))
+    const next = kept.length === 0 ? others : { ...others, config: Object.fromEntries(kept) }
+    return Object.keys(next).length === 0 ? [] : [[id, next] as const]
+  })
+  return { ...document, plugins: { ...document['plugins'], builtin: Object.fromEntries(rest) } }
+}
+
+/** Whether two config documents differ in nothing a running generation could hold a copy of. */
+const onlyLiveSettingsDiffer = <A>(options: { readonly before: A; readonly after: A; readonly catalog: ReadonlyArray<BuiltinPlugin> }) =>
+  sameJson(withoutLiveSettings(options.before, options.catalog), withoutLiveSettings(options.after, options.catalog))
+
 /**
  * The next configuration with every `restart` key kept at its running value, and what was held back. Applying a new
  * database path to a running process would split its state across two files; the change waits for a restart instead.
@@ -166,5 +186,6 @@ export class LiveConfigRules {
   static readonly resolver = makeResolver
   static readonly changedRuntimeKeys = changedRuntimeKeys
   static readonly changedBuiltins = changedBuiltins
+  static readonly onlyLiveSettingsDiffer = onlyLiveSettingsDiffer
   static readonly holdRestartKeys = holdRestartKeys
 }

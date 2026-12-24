@@ -55,19 +55,23 @@ const DelegationConfig = Schema.Struct({
 })
 type DelegationConfig = typeof DelegationConfig.Type
 
+/** Read in each call, so a change restarts no open stream (`BuiltinPlugin.liveSettings`). */
+const liveSettings = ['maxChildren'] as const
+
 /** Coordinator and subagents (`agent.delegate`). On by default: nothing runs until an agent delegates. */
 export const delegationBuiltin = {
   id: 'delegation',
   description: 'Coordinator and subagents: agent.delegate starts child threads and turns; a run trigger wakes the coordinator with their results.',
   enabledByDefault: true,
   config: DelegationConfig,
+  liveSettings,
   manifest: {
     tags: ['agents'] as const,
     area: 'models' as const,
     requires: { plugins: ['threads', 'runs', 'triggers'] },
     capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },
   },
-  load: async (config: DelegationConfig) => {
+  load: async (config: Omit<DelegationConfig, (typeof liveSettings)[number]>) => {
     const { delegationPlugin } = await import('./plugin.ts')
     return [delegationPlugin(config)]
   },

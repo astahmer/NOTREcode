@@ -70,6 +70,7 @@ import {
   type TurnChild,
 } from './contracts.ts'
 import { ChildOutcome, cliTurnChildren, maxTurnChildDepth, oneLine } from './turn-children.ts'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { CallSubagents } from './call-subagents.ts'
 import { planFill } from './fill.ts'
 import { KeptPlacements, type KeptPlacementsShape } from './kept-placements.ts'
@@ -417,7 +418,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       yield* migrate({ plugin: 'delegation', migrations })
       const sql = yield* SqlClient.SqlClient
       const maxDepth = options.maxDepth ?? 2
-      const maxChildren = options.maxChildren ?? 8
       const loadBelow = options.loadBelow
       const maxTasksPerCall = options.maxTasksPerCall ?? 8
       const stagger = yield* makeStagger(options.stagger)
@@ -654,6 +654,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               hint: 'Do this task yourself, or raise plugins.builtin.delegation.config.maxDepth.',
             })
           // A child no run ever started for, once the stalled sweep took it out of its batch, holds no slot (#63).
+          const maxChildren = Option.getOrElse(yield* resolveSetting({ key: 'delegation.maxChildren', schema: Schema.Int }), () => options.maxChildren ?? 8)
           const open = (yield* byParent(parentId)).filter(row => row.reported_at === null && !(row.stalled_at !== null && row.trigger_id === null)).length
           if (open + input.tasks.length > maxChildren)
             return yield* new DelegationRefused({

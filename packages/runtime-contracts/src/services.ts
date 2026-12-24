@@ -112,7 +112,7 @@ export type PendingRestart = typeof PendingRestart.Type
 
 /** What one apply did: the keys whose effective value changed, the generation it swapped in, what waits for a restart. */
 export interface ConfigApplied {
-  /** `null` when nothing that applies live changed, so no generation was built. */
+  /** `null` when no generation was built: nothing changed, or only settings the plugins read in each call. */
   readonly generation: number | null
   readonly changed: ReadonlyArray<string>
   readonly pendingRestart: ReadonlyArray<PendingRestart>

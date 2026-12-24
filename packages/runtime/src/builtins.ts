@@ -69,6 +69,13 @@ export interface BuiltinPlugin {
    */
   readonly threadOnlySettings?: ReadonlyArray<string>
   /**
+   * Top-level config fields the plugin reads in each call through `config.resolve` and never at setup: a change to only
+   * these builds no new generation, so no open stream restarts. The loaded config does not hold them, so a plugin cannot
+   * keep an old value. A field that is not listed rebuilds the plugins. Each one needs a case in
+   * `packages/runtime/test/live-settings.test.ts` that shows the new value counting at the next call.
+   */
+  readonly liveSettings?: ReadonlyArray<string>
+  /**
    * Top-level config fields that describe this machine rather than the person (a theme, paired servers, a device's
    * regions): a write that names no scope keeps them in the installation instead of the person's profile.
    */
