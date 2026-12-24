@@ -51,6 +51,29 @@ interface Watch {
   readonly ready: Effect.Effect<void>
 }
 
+/**
+ * The writes a store announces to whoever reads its `changes`. A stream subscribes when its reader first pulls, which can
+ * be some milliseconds after the reader was started (`Stream.debounce` pulls from a fiber of its own), and a write
+ * published before that reaches nobody. `subscribed` completes once a reader is subscribed: every store's `armed` waits
+ * for it.
+ */
+export const makeWriteAnnouncements = Effect.gen(function* () {
+  // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
+  const written = yield* PubSub.unbounded<ConfigTarget>()
+  const subscribed = yield* Deferred.make<void>()
+
+  return {
+    announce: (target: ConfigTarget) => PubSub.publish(written, target),
+    changes: Stream.unwrap(
+      PubSub.subscribe(written).pipe(
+        Effect.tap(() => Deferred.succeed(subscribed, undefined)),
+        Effect.map(subscription => Stream.fromSubscription(subscription)),
+      ),
+    ),
+    subscribed: Deferred.await(subscribed),
+  }
+})
+
 export interface FileConfigStoreOptions {
   readonly home: string
   /** Where thread documents live (`<dataDir>/config/threads`). Default `<home>/data`. */
@@ -68,8 +91,7 @@ export interface FileConfigStoreOptions {
 const makeFileConfigStore = Effect.fn('file config store make')(function* (options: FileConfigStoreOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
-  const written = yield* PubSub.unbounded<ConfigTarget>()
+  const written = yield* makeWriteAnnouncements
   const editing = yield* Semaphore.make(1)
   /** The directories whose watcher could not install, with why: read at `armed`, reported by the runtime. */
   const unwatched = yield* Ref.make<ReadonlyArray<ConfigUnwatched>>([])
@@ -220,10 +242,13 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
         const temporary = `${file}.${WallClock.randomId()}.tmp`
         yield* fs.writeFileString(temporary, encode(document))
         yield* fs.rename(temporary, file)
-        yield* PubSub.publish(written, target)
+        yield* written.announce(target)
       }).pipe(Effect.mapError(failure(location(target), 'write'))),
-    changes: Stream.mergeAll([Stream.fromPubSub(written), ...watched.map(watch => watch.changes)], { concurrency: 'unbounded' }),
-    armed: Effect.forEach(watched, watch => watch.ready, { discard: true }),
+    changes: Stream.mergeAll([written.changes, ...watched.map(watch => watch.changes)], { concurrency: 'unbounded' }),
+    armed: Effect.andThen(
+      written.subscribed,
+      Effect.forEach(watched, watch => watch.ready, { discard: true }),
+    ),
     unwatched: Ref.get(unwatched),
     listProfiles: where =>
       Effect.gen(function* () {
@@ -240,7 +265,7 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
       Effect.gen(function* () {
         const file = location(target)
         if (yield* fs.exists(file)) yield* fs.remove(file)
-        yield* PubSub.publish(written, target)
+        yield* written.announce(target)
       }).pipe(Effect.mapError(failure(location(target), 'write'))),
     exclusive: editing.withPermits(1),
   }
@@ -250,8 +275,7 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
 /** A store in memory: for tests, previews and hosts without a file system (seed it with `initial`). */
 const makeMemoryConfigStore = Effect.fn('memory config store make')(function* (initial: ReadonlyArray<readonly [ConfigTarget, JsonObject]> = []) {
   const documents = yield* Ref.make(new Map(initial.map(([target, document]) => [keyOf(target), document] as const)))
-  // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
-  const written = yield* PubSub.unbounded<ConfigTarget>()
+  const written = yield* makeWriteAnnouncements
   const editing = yield* Semaphore.make(1)
 
   const store: ConfigStoreShape = {
@@ -260,10 +284,10 @@ const makeMemoryConfigStore = Effect.fn('memory config store make')(function* (i
     write: (target, document) =>
       Effect.andThen(
         Ref.update(documents, map => new Map([...map, [keyOf(target), document]])),
-        PubSub.publish(written, target),
+        written.announce(target),
       ),
-    changes: Stream.fromPubSub(written),
-    armed: Effect.void,
+    changes: written.changes,
+    armed: written.subscribed,
     unwatched: Effect.succeed([]),
     listProfiles: where =>
       Effect.map(Ref.get(documents), map =>
@@ -275,7 +299,7 @@ const makeMemoryConfigStore = Effect.fn('memory config store make')(function* (i
     remove: target =>
       Effect.andThen(
         Ref.update(documents, map => new Map([...map].filter(([key]) => key !== keyOf(target)))),
-        PubSub.publish(written, target),
+        written.announce(target),
       ),
     exclusive: editing.withPermits(1),
   }
