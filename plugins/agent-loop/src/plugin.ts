@@ -177,7 +177,12 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         modelFor: Turns.modelFor(settings),
         turnSummary: decoded.turnSummary ?? {},
         questions: { enabled: decoded.questions?.enabled !== false, options: decoded.questions ?? {} },
-        queue: { enabled: decoded.queue?.enabled !== false, retryMillis: decoded.queue?.retryMillis, claimMillis: decoded.queue?.claimMillis },
+        queue: {
+          enabled: decoded.queue?.enabled !== false,
+          retryMillis: decoded.queue?.retryMillis,
+          claimMillis: decoded.queue?.claimMillis,
+          combineChars: decoded.queue?.combineChars,
+        },
       }
       yield* Effect.forkScoped(
         followInterrupts(publish).pipe(Effect.catchCause(cause => Effect.logWarning(`the stop notices stopped: ${Cause.pretty(cause)}`))),

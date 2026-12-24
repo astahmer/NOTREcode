@@ -71,7 +71,13 @@ export interface AgentLoopSources {
   /** Whether questions are on, and their options (`questions` in its config). */
   readonly questions: { readonly enabled: boolean; readonly options: QuestionsOptions }
   /** Whether the message queue is on, and its waits between tries of a message refused for now (`queue` in its config). */
-  readonly queue: { readonly enabled: boolean; readonly retryMillis: ReadonlyArray<number> | undefined; readonly claimMillis: number | undefined }
+  readonly queue: {
+    readonly enabled: boolean
+    readonly retryMillis: ReadonlyArray<number> | undefined
+    readonly claimMillis: number | undefined
+    /** How much text of waiting automatic messages one turn reads. */
+    readonly combineChars: number | undefined
+  }
 }
 
 /** A domain build's errors: a settings Schema, or the storage client its tables are made with. */

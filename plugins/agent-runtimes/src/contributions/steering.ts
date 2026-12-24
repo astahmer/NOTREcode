@@ -16,8 +16,8 @@ import type { ContributionDomain, RuntimeSources } from './sources.ts'
  * the next turn, resuming the same CLI session, once this one completes, also after a restart. A turn that already ended
  * gets its new turn at once. `now` needs the CLI to accept input mid-turn, which `claude -p` and `codex exec` do not
  * here (plans/work/claude-runtime.md D1), so on a turn this process does not hold warm it queues the message as
- * `next-step` does (`delivered: "queued"`), naming the turn when another server drives it, which then takes the message
- * from the queue and steers it in; a warm Claude Code session's running turn reads it on its live stdin (S9),
+ * `next-step` does (`delivered: "queued"`), naming the turn when another server drives it or its CLI is not attached yet:
+ * the server driving it then takes the message from the queue and steers it in; a warm Claude Code session's running turn reads it on its live stdin (S9),
  * also when the message was sent to another run of the thread that waits in line or ended: the answer names the turn that
  * took it.
  */
@@ -68,21 +68,24 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         })
         if (activeStates.some(state => state === detail.state)) {
-          // Another server may hold the turn's live CLI: the row names the turn, and that server steers it in. A turn
-          // still waiting in line has no driver yet.
-          const elsewhere =
+          // The row names the turn when its CLI can still read it: another server holds that CLI, or this one has yet to
+          // attach it (a turn's first seconds, or minutes after it moved here). The server driving the turn then steers
+          // it in. A turn still waiting in line has no driver yet, and one whose CLI is here but took nothing is ending.
+          const attaching = sources.keepsWarm && warm === undefined && turn.value.isolation === undefined
+          const readsIt =
             !sources.queuesSteering &&
             detail.state === 'running' &&
-            (yield* kernel.invoke(runsDriving, {}).pipe(
-              Effect.map(driven => !driven.runIds.includes(input.runId)),
-              Effect.orElseSucceed(() => false),
-            ))
+            (attaching ||
+              (yield* kernel.invoke(runsDriving, {}).pipe(
+                Effect.map(driven => !driven.runIds.includes(input.runId)),
+                Effect.orElseSucceed(() => false),
+              )))
           const queued = yield* kernel
             .invoke(sources.queueAdd, {
               threadId,
               text: input.text,
               ...(input.attachments ? { attachments: input.attachments } : {}),
-              ...(elsewhere ? { steers: { runId: input.runId, mode } } : {}),
+              ...(readsIt ? { steers: { runId: input.runId, mode } } : {}),
             })
             .pipe(
               Effect.mapError(
@@ -96,7 +99,7 @@ const steering = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           return {
             runId: input.runId,
             queuedId: queued.queued.id,
-            queuedFor: elsewhere ? ('this-turn' as const) : ('next-turn' as const),
+            queuedFor: readsIt ? ('this-turn' as const) : ('next-turn' as const),
             mode,
             delivered: 'queued' as const,
           }

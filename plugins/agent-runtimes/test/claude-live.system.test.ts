@@ -1699,6 +1699,75 @@ describe('Now on a warm Claude Code turn', () => {
   )
 })
 
+describe('a message for a warm turn whose CLI is not attached yet', () => {
+  // 2026-12-24: mails sent in a turn's first seconds, or right after it moved to another server, were stored for the next
+  // turn, and waited there for as long as the turn ran.
+  live('it goes into the turn that runs, once', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_WARM_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      const preparing = yield* Deferred.make<void>()
+      const attach = yield* Deferred.make<void>()
+      /** Holds the turn while it is prepared: it runs, and no CLI was started for it. */
+      const holdsPreparation = definePlugin({
+        id: 'fixture-holds-preparation',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(workspaceRoot).around({
+            name: 'fixture-holds-preparation',
+            wrap: next => input => Deferred.succeed(preparing, undefined).pipe(Effect.andThen(Deferred.await(attach)), Effect.andThen(next(input))),
+          }),
+        ]),
+      })
+      const outcome = yield* session(
+        {
+          ...dirs,
+          mode: 'claude',
+          keepers: true,
+          claudeBinary: claude,
+          runtimeOptions: { claudeSessions: true },
+          plugins: [holdsPreparation],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'mail while it attaches' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'held turn' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code' })
+          yield* Deferred.await(preparing).pipe(Effect.timeout('10 seconds'))
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: run.runId })).state, 'running')
+          const steer = yield* kernel.invoke(agentSteer, { runId: run.runId, text: 'MAIL while it attaches' })
+          assert.strictEqual(steer.delivered, 'queued')
+          assert.strictEqual(steer.queuedFor, 'this-turn')
+          yield* Deferred.succeed(attach, undefined)
+          // Posted before the turn may end: the turn that runs took it.
+          yield* messagesOf(thread.id).pipe(
+            Effect.map(messages => JSON.stringify(messages)),
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: each => each.includes('MAIL while it attaches') }),
+            Effect.timeout('20 seconds'),
+          )
+          assert.strictEqual((yield* kernel.invoke(runsGet, { runId: run.runId })).state, 'running')
+          yield* fs.writeFileString(files.gate, '')
+          const settled = yield* kernel
+            .invoke(runsGet, { runId: run.runId })
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: detail => detail.state === 'completed' || detail.state === 'failed' }),
+              Effect.timeout('20 seconds'),
+            )
+          assert.strictEqual(settled.state, 'completed', settled.reason ?? '')
+          const turns = yield* kernel.invoke(runsList, { kind: 'agent.external.claude-code', threadId: thread.id, limit: 10 })
+
+          return { text: textOf(yield* messagesOf(thread.id)), turns }
+        }),
+      )
+      assert.strictEqual(outcome.text.split('echo: MAIL while it attaches').length - 1, 1, 'answered once')
+      assert.lengthOf(outcome.turns, 1, 'by the turn that ran')
+    }),
+  )
+})
+
 describe('a message that arrives as a warm Claude Code turn ends', () => {
   // Incident 2026-12-14 (thread dbe0ea6f, seq 260): the queue sent its row the moment the turn completed; agent.run found
   // the finished turn's claim still recorded, joined it and started nothing, so the message sat unanswered.

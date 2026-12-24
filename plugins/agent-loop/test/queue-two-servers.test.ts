@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsDriving, runsList } from '@notrecode/runs'
@@ -532,6 +533,126 @@ describe('a message for a turn another server drives', () => {
           const other = yield* kernel.invoke(threadsCreate, { title: 'other' })
           const refused = yield* Effect.flip(kernel.invoke(agentQueueAdd, { threadId: other.id, text: 'mail', steers: { runId: run?.runId ?? '' } }))
           assert.include(refused.message, 'is not a turn of this thread')
+        }),
+      )
+    }),
+  )
+})
+
+/** Queues `text` as an automation does: another agent's mail (`mail:…`) or a trigger's reminder (`trigger:…`). */
+const queuedBy = (id: string, threadId: string, text: string) =>
+  Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(agentQueueAdd, { threadId, text })).pipe(
+    withInvocation({ participant: { id, kind: 'automation' }, scope: {}, correlationId: `queued-${text}` }),
+  )
+
+/** The thread's messages without the held turn's own, once its queue is empty and `last` was answered. */
+const readAfter = (threadId: string, last: string) =>
+  Effect.gen(function* () {
+    yield* until(queueOf(threadId), found => found.length === 0)
+    const found = yield* until(messagesOf(threadId), texts => texts.includes(last))
+
+    return found.slice(found.indexOf('agent:after the gate') + 1)
+  })
+
+describe('automatic messages that wait together', () => {
+  /** Queues while a turn runs, lets the turn end, and reads what the thread's next turns were given. */
+  const waiting = (options: {
+    readonly queue: (threadId: string) => Effect.Effect<unknown, unknown, Kernel>
+    readonly last: string
+    readonly combineChars?: number
+  }) =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      const queue = { ...quick.queue, ...(options.combineChars === undefined ? {} : { combineChars: options.combineChars }) }
+
+      return yield* session(
+        { ...dirs, agentLoop: { ...quick, queue }, plugins: [fixtureTools(held)], turns },
+        Effect.gen(function* () {
+          const { threadId, runId } = yield* running(held)
+          yield* options.queue(threadId)
+          yield* Deferred.succeed(held.release, undefined)
+          yield* settled(runId)
+
+          return yield* readAfter(threadId, options.last)
+        }),
+      )
+    })
+
+  // 2026-12-24: 44 mails and reminders waited for one busy agent, and each would have had a turn of its own.
+  live('mails queued while a turn runs are read by the one turn after it, oldest first', () =>
+    Effect.gen(function* () {
+      const read = yield* waiting({
+        queue: threadId => Effect.forEach(['one', 'two', 'three'], text => queuedBy('mail:local', threadId, text)),
+        last: 'agent:next turn',
+      })
+      assert.deepStrictEqual(read, ['automation:one', 'automation:two', 'automation:three', 'agent:next turn'])
+    }),
+  )
+
+  live("a person's message keeps a turn of its own", () =>
+    Effect.gen(function* () {
+      const read = yield* waiting({
+        queue: threadId =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* queuedBy('mail:local', threadId, 'one')
+            yield* queuedBy('mail:local', threadId, 'two')
+            yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mine' })
+          }),
+        last: 'agent:turn after',
+      })
+      assert.deepStrictEqual(read, ['automation:one', 'automation:two', 'agent:next turn', 'human:mine', 'agent:turn after'])
+    }),
+  )
+
+  live('what does not fit in one turn is read whole by the turn after it', () =>
+    Effect.gen(function* () {
+      const long = 'x'.repeat(30)
+      const read = yield* waiting({
+        queue: threadId => Effect.forEach(['one', 'two', long], text => queuedBy('mail:local', threadId, text)),
+        last: 'agent:turn after',
+        combineChars: 20,
+      })
+      assert.deepStrictEqual(read, ['automation:one', 'automation:two', 'agent:next turn', `automation:${long}`, 'agent:turn after'])
+    }),
+  )
+
+  live('of the same reminder only the newest is read, and one that says something else stays', () =>
+    Effect.gen(function* () {
+      const read = yield* waiting({
+        queue: threadId =>
+          Effect.gen(function* () {
+            yield* queuedBy('trigger:a', threadId, 'look again')
+            yield* queuedBy('mail:local', threadId, 'mail')
+            yield* queuedBy('trigger:a', threadId, 'found 3')
+            yield* queuedBy('trigger:b', threadId, 'look again')
+            yield* queuedBy('trigger:a', threadId, 'look again')
+          }),
+        last: 'agent:next turn',
+      })
+      assert.deepStrictEqual(read, ['automation:mail', 'automation:found 3', 'automation:look again', 'automation:look again', 'agent:next turn'])
+    }),
+  )
+
+  live('mails for a turn whose server never took them are read together once it ended', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const held = yield* gate
+      yield* session(
+        // As a server on older code: it takes no row for its running turn.
+        { ...dirs, agentLoop: quick, plugins: [fixtureTools(held), drives(Effect.succeed([]))], turns },
+        Effect.gen(function* () {
+          const { threadId, runId } = yield* running(held)
+          const mail = (text: string) =>
+            Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(agentQueueAdd, { threadId, text, steers: { runId } })).pipe(
+              withInvocation({ participant: { id: 'mail:local', kind: 'automation' }, scope: {}, correlationId: `queued-${text}` }),
+            )
+          yield* mail('one')
+          yield* mail('two')
+          yield* Deferred.succeed(held.release, undefined)
+          yield* settled(runId)
+          assert.deepStrictEqual(yield* readAfter(threadId, 'agent:next turn'), ['automation:one', 'automation:two', 'agent:next turn'])
         }),
       )
     }),
