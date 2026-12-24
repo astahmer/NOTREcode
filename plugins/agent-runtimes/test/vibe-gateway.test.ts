@@ -59,6 +59,21 @@ describe('vibe export.json gateway failures', () => {
     assert.notInclude(failureTextOf(unauthorized), 'temporarily unavailable')
   })
 
+  it('reads a gateway that lost its routes as a provider that is away, and an unknown model as itself', () => {
+    // The text Vibe 3.2.3 kept of the 404s of 2026-12-22 (work item g5t9m2xw), with an invented request id.
+    const body = '{\n  "message":"no Route matched with those values",\n  "request_id":"0f1e"\n}'
+    const message = `API error occurred: Status 404 Content-Type "application/json; charset=utf-8". Body: ${body}`
+    assert.deepStrictEqual(report({ session_id: 'vibe-sess-route', error: { message } }), [
+      { _tag: 'Session', sessionId: 'vibe-sess-route' },
+      { _tag: 'Failure', message: transient(404) },
+    ])
+    assert.strictEqual(failureTextOf(report({ error: { message, status_code: 404 } })), transient(404))
+    const unknown = 'API error occurred: Status 404. Body: {"message":"Invalid model: no-such-model","type":"invalid_model","code":"1500"}'
+    assert.strictEqual(failureTextOf(report({ error: { message: unknown, status_code: 404 } })), unknown)
+    // The words alone, outside the gateway's own body, prove nothing.
+    assert.strictEqual(failureTextOf(report({ error: { message: 'no Route matched with those values' } })), 'no Route matched with those values')
+  })
+
   it('keeps quota and ordinary failures on their existing path, unchanged', () => {
     assert.deepStrictEqual(report({ error: { message: 'You have reached your usage limit.', code: 'usage_limit' } }), [
       { _tag: 'Failure', message: 'You have reached your usage limit.' },
