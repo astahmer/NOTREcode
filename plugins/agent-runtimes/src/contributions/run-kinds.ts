@@ -45,6 +45,7 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     // Its CLI outlives the server under its keeper: failing the run over a plugin gone at the restart would leave that CLI
     // running with nobody to answer it, so the next server re-attaches on its own plugins (run 12a11f76, 33 min).
     repinOnDrift: true,
+    worksInThread: true,
     run: sources.body,
   }),
   ...sources.runKind({
@@ -57,6 +58,8 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
     ownerOnly: true,
     // It only waits for an event the current runtime still delivers, so a restart onto other plugins continues it.
     repinOnDrift: true,
+    // Started by the turn it follows, which may carry the folder of whoever mailed the thread.
+    worksInThread: true,
     run: work =>
       Effect.gen(function* () {
         const tasks = work.tasks === 1 ? 'A background task is still running' : `${String(work.tasks)} background tasks are still running`

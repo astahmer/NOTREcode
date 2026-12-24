@@ -556,6 +556,7 @@ export const agentLoopTurnsDomain: ContributionDomain = {
         input: TurnInput,
         output: TurnOutput,
         startOperation: agentRun.id,
+        worksInThread: true,
         run: sources.body,
         fork: forkTurn,
       }),

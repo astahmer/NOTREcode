@@ -2475,17 +2475,30 @@ const makeEngine = (options: {
       return { runIds }
     })
 
+  /**
+   * The project a new run belongs to: that of the thread it works in (`worksInThread`), else its caller's. Without the
+   * threads plugin, or while the thread cannot be read, it is the caller's: `heldBack` still asks for the thread's own.
+   */
+  const projectOfStart = (threadId: string | undefined) =>
+    Effect.gen(function* () {
+      const callers = (yield* CurrentInvocation).scope.project ?? null
+      if (threadId === undefined) return callers
+      const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: threadId }))
+      const own = thread._tag === 'Success' ? threadProjectOf(thread.success) : undefined
+
+      return own === undefined ? callers : own
+    })
+
   const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
 
   /** `runs.start`, with `seed` written right after the run row (a fork copies the steps it keeps there). */
   const startSeeded = (
     input: typeof runsStart.input.Type,
     seed: Effect.Effect<void, JournalError | StaleEpoch>,
-    /** The project the run acts on: a fork keeps its source's; a start takes the caller's project scope. */
+    /** The project the run belongs to: a fork keeps its source's; a start finds it (`projectOfStart`). */
     projectOf?: string | null,
   ) =>
     Effect.gen(function* () {
-      const project = projectOf === undefined ? ((yield* CurrentInvocation).scope.project ?? null) : projectOf
       // `runs.start` checks this in its admit guard; a fork creates a run without passing through it.
       const refusal = yield* options.startRefusal(input.kind)
       if (refusal !== undefined) {
@@ -2502,6 +2515,8 @@ const makeEngine = (options: {
           message: `no plugin registers run kind ${input.kind}; use one of [${known.join(', ')}] or install the plugin that provides it`,
         })
       }
+      const inThread = kinds.some(entry => entry.kind === input.kind && entry.worksInThread === true)
+      const project = projectOf === undefined ? yield* projectOfStart(inThread ? input.threadId : undefined) : projectOf
       const runId = input.runId ?? WallClock.randomId()
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)

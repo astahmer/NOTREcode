@@ -589,6 +589,8 @@ export const RunKindInfo = Schema.Struct({
   ownerOnly: Schema.optionalKey(Schema.Boolean),
   /** `true`: recovery continues a stranded run of this kind on the current plugins even when a plugin it pinned is gone. */
   repinOnDrift: Schema.optionalKey(Schema.Boolean),
+  /** `true`: a run of this kind belongs to its thread's project, whichever folder its caller works in. */
+  worksInThread: Schema.optionalKey(Schema.Boolean),
 })
 
 export const runsKinds = defineOperation({
