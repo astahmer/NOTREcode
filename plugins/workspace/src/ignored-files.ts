@@ -20,6 +20,15 @@ const regenerableFolders: ReadonlySet<string> = new Set([
   '.venv',
 ])
 
+/** What an install puts back, wherever it lies: the packages' own files, never something a person or an agent made. */
+const installedFolders: ReadonlySet<string> = new Set(['node_modules', '.venv', '__pycache__'])
+
+/**
+ * Whether the walk may pass a folder by. Under an agent's `.tmp` a folder called `build` or `coverage` is a name it chose
+ * for its own pictures and notes, and no build puts those back, so only installed packages are passed by there.
+ */
+const isRegenerable = (prefix: string, name: string) => (prefix.split('/').includes('.tmp') ? installedFolders.has(name) : regenerableFolders.has(name))
+
 /** JJ's own bookkeeping, and the colocated git pointer: neither is tracked, neither is a file a person would miss. */
 const jjInternals: ReadonlySet<string> = new Set(['.jj', '.git'])
 
@@ -69,7 +78,7 @@ const walk = Effect.fn('workspace walk')(function* (
       }
       paths.push(...files.map(entry => relative(prefix, entry.name)))
       yield* Effect.forEach(
-        entries.filter(entry => entry.type === 'Directory' && !regenerableFolders.has(entry.name)),
+        entries.filter(entry => entry.type === 'Directory' && !isRegenerable(prefix, entry.name)),
         entry => visit(deps.path.join(directory, entry.name), relative(prefix, entry.name)),
         { concurrency: 8, discard: true },
       )

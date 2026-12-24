@@ -53,4 +53,26 @@ describe('ignored files of a stale workspace', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
+
+  it.live('a picture an agent kept in a build folder of its .tmp notes counts, an installed package there does not', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-ignored-notes-' })
+      const jj = yield* makeJj({ environment: { JJ_CONFIG: '/dev/null', JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' } })
+      yield* jj.text(['git', 'init'], { cwd: root })
+      const write = (file: string) =>
+        fs
+          .makeDirectory(path.join(root, path.dirname(file)), { recursive: true })
+          .pipe(Effect.andThen(fs.writeFileString(path.join(root, file), file.startsWith('.gitignore') ? '.tmp/\nbuild/\nnode_modules/\n' : 'x')))
+      yield* Effect.forEach(
+        ['.gitignore', '.tmp/card/build/before.png', '.tmp/coverage/after.png', '.tmp/card/node_modules/icons/logo.png', 'build/logo.png'],
+        write,
+        { discard: true },
+      )
+
+      const found = yield* Ignored.inFolder({ jj, fs, path }, root)
+      assert.deepStrictEqual(found, { _tag: 'Checked', ignored: ['.tmp/card/build/before.png', '.tmp/coverage/after.png'] })
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })
