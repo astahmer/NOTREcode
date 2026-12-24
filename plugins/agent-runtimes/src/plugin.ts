@@ -49,6 +49,7 @@ import { PiCommandLimit, piDefaultCommandLimitMs } from './pi-command-limit.ts'
 import { ClaudeCliPolicy, cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
 import { codexGuardHook } from './codex-hook-trust.ts'
+import type { StartedCli } from './process.ts'
 import { artifactScheme, decodeArtifactBytes, externalTurnBody, quotaResetWait, type TurnDeps } from './turn.ts'
 import { ExternalReceipt, warmStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
@@ -416,6 +417,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : []
           const text = ExternalThreadHistory.steerLine(read ?? message, handed && protocol.images === true)
           const line = ClaudeSessions.takenInput({ text, images, uuid: message.id })
+          const posted = { runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const }
+          // A person stopped the turn meanwhile: the message is on its way to the queue and must not reach the CLI too.
+          if (input.warm.stopping()) return Option.some(posted)
           yield* input.warm.keepLine(message.id, line)
           yield* input.warm.write(
             ClaudeSessions.steerInput({
@@ -453,7 +457,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             Effect.forkIn(forkScope),
           )
 
-          return Option.some({ runId: input.runId, messageSeq: message.seq, messageId: message.id, mode: input.mode, delivered: 'next-step' as const })
+          return Option.some(posted)
         })
       /** Where a pending wake waits on disk, so a server that restarts while the task runs follows it again. */
       const wakeFile = (wake: { readonly keeperId: string; readonly after: number }) =>
@@ -714,9 +718,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         )
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the pending wakes of warm Claude Code sessions were not re-armed', { cause })))
       /** How to stop each CLI this process started, by run. */
-      const kills = new Map<string, Effect.Effect<void>>()
-      /** Runs cancelled before their CLI registered a way to stop it: that CLI is stopped as soon as it registers. */
-      const stopOnRegister = new Set<string>()
+      const kills = new Map<string, Pick<StartedCli, 'kill' | 'interrupt' | 'background'>>()
+      /** Runs cancelled before their CLI registered a way to stop it, and whether by force: stopped as soon as it registers. */
+      const stopOnRegister = new Map<string, boolean>()
       const runStop = yield* FiberSet.makeRuntime()
       /** Each CLI this process runs on this machine, by run: `harness.processes` names its thread to the host dashboard. */
       const cliProcesses = new Map<string, (typeof harnessProcesses.output.Type)[number]>()
@@ -938,8 +942,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         fileSystem,
         path,
         register: run => {
-          kills.set(run.runId, run.started.kill)
-          if (stopOnRegister.delete(run.runId)) runStop(run.started.kill)
+          const { kill, interrupt } = run.started
+          kills.set(run.runId, run.started)
+          const forced = stopOnRegister.get(run.runId)
+          stopOnRegister.delete(run.runId)
+          if (forced !== undefined) runStop(forced ? kill : (interrupt ?? kill))
           if (run.started.pid === null) return
           cliProcesses.set(run.runId, { pid: run.started.pid, agent: definition.id, thread: run.thread, runId: run.runId })
           // A keeper's CLI outlives this server on purpose: the next boot re-attaches to it, never stops it.
@@ -1442,8 +1449,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         commandsMakeWay: (options.protocol === claudeCodeProtocolId && definition.claudeDetachAfterMs !== 0) || protocol.steerServer !== undefined,
         resuming,
         kills,
-        stopOnRegister: runId => {
-          stopOnRegister.add(runId)
+        stopOnRegister: (runId, forced) => {
+          stopOnRegister.set(runId, forced)
         },
         keeperHome,
         fileSystem,

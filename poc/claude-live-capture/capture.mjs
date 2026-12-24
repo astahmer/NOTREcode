@@ -6,7 +6,7 @@
 //
 // usage: node capture.mjs <scenario> <outDir> [--real]   (--real: no loopback, the profile in CLAUDE_CONFIG_DIR pays)
 import http from 'node:http'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -132,8 +132,11 @@ let toolId = 0
 const tool = (name, input) => ({ type: 'tool_use', id: `toolu_loop_${++toolId}`, name, input })
 const text = value => ({ type: 'text', text: value })
 
+/** Answers a scenario lined up itself: the next requests that carry the Bash tool take them in order. */
+const linedUp = []
 /** What the scripted model answers, and the gate it waits on first. */
 const script = body => {
+  if (linedUp.length > 0 && (body.tools ?? []).some(each => each.name === 'Bash')) return { blocks: linedUp.shift() }
   const user = lastUser(body)
   const said = textOf(user?.content)
   const all = (body.messages ?? []).map(message => textOf(message.content)).join('\n')
@@ -357,7 +360,103 @@ const waitFile = (file, ms) =>
     tick()
   })
 
+// ---------- the commands a turn starts, watched as processes ----------
+const watched = new Map()
+/** A command that writes its shell's pid to `<role>.pid`, then runs `body`. */
+const command = (role, body, options = {}) => tool('Bash', { command: `echo $$ > ${path.join(work, `${role}.pid`)}; ${body}`, description: role, ...options })
+const commandStarted = async role => {
+  const file = path.join(work, `${role}.pid`)
+  await waitFile(file, 60_000)
+  await waitUntil(() => fs.readFileSync(file, 'utf8').trim() !== '', 5_000)
+  watched.set(role, Number(fs.readFileSync(file, 'utf8').trim()))
+}
+const waitUntil = async (test, ms) => {
+  const until = Date.now() + ms
+  while (!test() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20))
+  return test()
+}
+/** Every watched command with its parent and process group; a command that ended has no row. */
+const processes = when => {
+  const rows = execFileSync('ps', ['-axo', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8' })
+    .split('\n')
+    .map(line => line.trim().split(/\s+/))
+  const alive = [...watched].flatMap(([role, pid]) =>
+    rows.filter(row => Number(row[0]) === pid && !row[3].startsWith('Z')).map(row => ({ role, pid, ppid: Number(row[1]), pgid: Number(row[2]) })),
+  )
+  record('note', { processes: when, alive })
+  return new Set(alive.map(each => each.role))
+}
+const gone = pid => {
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch {
+    return true
+  }
+}
+/** Notes when each watched command ended, looking for `ms`. */
+const noteEnds = ms =>
+  Promise.all(
+    [...watched].map(async ([role, pid]) => {
+      const ended = await waitUntil(() => gone(pid), ms)
+      record('note', ended ? { ended: role } : { stillRunning: role, afterMs: ms })
+    }),
+  )
+/**
+ * One background command from an earlier turn, one from this turn, and a step running `step` in the foreground; then an
+ * interrupt, a look at who lives, a follow-up message, and a SIGTERM to the CLI (what ending the process ends).
+ */
+const interruptBesideBackground = step => async () => {
+  const forever = 'while :; do sleep 0.2; done'
+  const me = await start(['--permission-mode', 'bypassPermissions'])
+  watched.set('cli', me.pid)
+  linedUp.push([command('background-earlier', forever, { run_in_background: true })], [text('started')])
+  send('start a background command')
+  await waitFor(resultAfter(0), 60_000, 'first result')
+  await commandStarted('background-earlier')
+  linedUp.push([command('background-this-turn', forever, { run_in_background: true })], [command('step', step)])
+  send('start another, then run the slow command')
+  await commandStarted('background-this-turn')
+  await commandStarted('step')
+  // The step's shell has set its trap and started its loop by now.
+  await new Promise(resolve => setTimeout(resolve, 1_000))
+  processes('before the interrupt')
+  const requestId = interrupt()
+  const ends = noteEnds(12_000)
+  await soft(
+    waitFor(
+      event => event.kind === 'stdout' && event.line.type === 'control_response' && JSON.stringify(event.line).includes(requestId),
+      10_000,
+      'interrupt ack',
+    ),
+  )
+  await soft(waitFor(resultAfter(1), 20_000, 'interrupted result'))
+  processes('at the interrupted result')
+  await ends
+  processes('12 s after the interrupt')
+  send('after the interrupt')
+  await soft(waitFor(resultAfter(2), 60_000, 'follow-up result'))
+  processes('after the follow-up')
+  record('note', { signal: 'SIGTERM', to: 'cli' })
+  me.kill('SIGTERM')
+  await soft(waitFor(exited(me.pid), 15_000, 'exit'))
+  await noteEnds(3_000)
+  processes('after the CLI ended')
+  // Whatever outlived the CLI is this capture's own: end it by the pid it wrote.
+  for (const [role, pid] of watched)
+    if (role !== 'cli' && !gone(pid)) {
+      process.kill(pid, 'SIGKILL')
+      record('note', { cleanedUp: role })
+    }
+}
+
 const scenarios = {
+  // Does an interrupt end the background commands with the step?
+  'interrupt-beside-background-commands': interruptBesideBackground('echo first line; sleep 45; echo slept'),
+  // The same while the step's command ignores the signals a program can ignore.
+  'interrupt-step-ignores-signals': interruptBesideBackground(
+    "echo first line; trap '' INT TERM HUP; i=0; while [ $i -lt 200 ]; do sleep 0.2; i=$((i+1)); done; echo slept",
+  ),
   'probe-tools': async () => {
     const me = await start(['--permission-mode', 'bypassPermissions'])
     send('hello')

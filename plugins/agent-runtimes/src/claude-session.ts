@@ -264,6 +264,8 @@ export interface WarmTurn {
   readonly movement: (requestId: string) => Effect.Effect<Deferred.Deferred<CommandMovement>>
   /** Waits until the CLI reads the message `uuid`; at once for one this turn does not know. */
   readonly taken: (uuid: string) => Effect.Effect<void>
+  /** Whether a person stopped this turn: a message that joins it from here on is not written, and goes back to the queue. */
+  readonly stopping: () => boolean
 }
 const turns = processState({ key: '@notrecode/agent-runtimes/claude-session#turns', make: () => new Map<string, WarmTurn>() })
 

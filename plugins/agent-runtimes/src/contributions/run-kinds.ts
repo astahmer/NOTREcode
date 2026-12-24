@@ -80,7 +80,11 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const outcome = yield* sources.awaitEvent(backgroundEventOf(work), {
           key: 'background',
           timeout,
-          reason: { ...plainReason, label: backgroundLabel(work), detail: `${sources.definition.id} reports their end on this thread` },
+          reason: {
+            ...plainReason,
+            label: backgroundLabel(work),
+            detail: `${sources.definition.id} reports their end on this thread. Stop leaves them running; Force stop, offered while a turn runs, ends them.`,
+          },
         })
         let first = waitsFor(outcome)
         // The work reported while another wake reads the session: this one's turn comes when that run has ended.

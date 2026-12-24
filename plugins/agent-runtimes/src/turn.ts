@@ -1907,6 +1907,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: recordWarm,
+              onUnread,
               adopt: adoptWarm,
             }
       return {
@@ -2072,7 +2073,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // leaves one that will never be answered.
         const spool = yield* KeeperClient.readSpool({ home, runId: start.keeperId }).pipe(withPlatform)
         const read = new Set(Option.match(spool, { onNone: () => [], onSome: each => each.lines.flatMap(line => SessionLines.uuidsNamed(line.text)) }))
-        const withdrawn = SessionLines.withdrawn(Option.match(spool, { onNone: () => [], onSome: each => each.lines.map(line => line.text) }))
+        // Only what this turn withdrew: one an earlier turn's Stop took back went to the queue.
+        const withdrawn = SessionLines.withdrawn(
+          Option.match(spool, { onNone: () => [], onSome: each => each.lines.flatMap(line => (line.seq > start.after ? [line.text] : [])) }),
+        )
         const steered = ExternalThreadHistory.steeredFor(history, runId).filter(uuid => read.has(uuid))
         const resume = steered.length === 0 ? start : { ...start, uuids: [...start.uuids, ...steered] }
         // The CLI session the spool names: a turn whose keeper died unanswered resumes it, and never starts a fresh one.
@@ -2127,6 +2131,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   .filter(message => withdrawn.includes(message.id))
                   .map(message => ({ uuid: message.id, text: ExternalThreadHistory.steerLine(message, false) })),
                 onStart: recordWarm,
+                onUnread,
                 // The wakes of this session post what is left of its spool: it stays until the last of them settled.
                 releaseSpool: SessionSpool.release({
                   home,

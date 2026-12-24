@@ -33,7 +33,7 @@ import { SessionLines } from '../src/session-lines.ts'
 import { heldContinuation } from '../src/process.ts'
 import { steeredPartKind } from '../src/history.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
-import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
+import { messagesOf, reapedAtEnd, scratch, session, sessionsOf, textOf, type Scratch, type SessionOptions } from './harness.ts'
 // oxlint-disable-next-line no-restricted-imports -- a heap snapshot of this process: no Effect platform service takes one
 import { writeHeapSnapshot } from 'node:v8'
 
@@ -82,41 +82,6 @@ const turn = (threadId: string, text: string) =>
     yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] })
     const run = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
     return yield* kernel.invoke(runsGet, { runId: run.runId })
-  })
-
-/**
- * Stops every warm session this home still has once the case ends (golden rule 13): a warm keeper otherwise waits out its
- * idle time, minutes after the test. It stops them instead of reaping them: a keeper keeps its session from a reap while a
- * background task works. One that stays fails the case, so the test that left it is named.
- */
-const reapedAtEnd = (home: string) =>
-  Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      const names = yield* sessionsOf(home)
-      const left = yield* Effect.filter(
-        names.map(name => name.slice(0, -'.json'.length)),
-        runId =>
-          Effect.gen(function* () {
-            const record = yield* KeeperClient.find({ home, runId })
-            if (Option.isNone(record)) return false
-            yield* KeeperClient.stop(record.value).pipe(Effect.timeout('15 seconds'), Effect.ignore)
-            yield* KeeperClient.waitLeft(record.value)
-
-            return Option.isSome(yield* KeeperClient.find({ home, runId }))
-          }),
-      )
-      assert.deepStrictEqual(left, [], 'every session this test started has ended')
-    }).pipe(Effect.orDie),
-  )
-
-/** The keeper records of this home's warm sessions. */
-const sessionsOf = (home: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const names = yield* fs.readDirectory(path.join(home, 'agent-runtimes', 'keepers')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-
-    return names.filter(name => name.startsWith('session-') && name.endsWith('.json'))
   })
 
 describe('warm Claude Code sessions', () => {
