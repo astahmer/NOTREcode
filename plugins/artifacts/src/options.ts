@@ -112,6 +112,15 @@ export const ArtifactsOptions = Schema.Struct({
   maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * MiB }))).annotate({
     description: 'Largest single artifact in bytes. Default 200 MiB.',
   }),
+  /**
+   * The web composer sends a file of up to 10 MiB as soon as it is attached, so a send does not wait for it. The server
+   * holds it in memory, never in the store, until the message goes; a file taken out of the draft is dropped. Default true.
+   */
+  uploadEarly: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Send a file of up to 10 MiB to the server as soon as it is attached in the web composer, so sending the message does not wait for it. The server holds it in memory until the message goes and drops it when the file is taken out. Off: files go with the message. Default true.',
+    default: true,
+  }),
   /** Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 10 GiB. */
   maxTotalBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1024 * 1024 * MiB }))).annotate({
     description: 'Bytes all artifacts may take together; a put past it fails until `artifacts.prune` or a removal frees room. Default 10 GiB.',

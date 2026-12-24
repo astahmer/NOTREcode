@@ -2,6 +2,7 @@ import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent, TurnSummary } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
+import { earlyDrops } from '@notrecode/threads/web/attachments'
 import { openThread, Recording, SteerAnswer, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import { timelinePage } from '@notrecode/threads/timeline'
 
@@ -987,6 +988,27 @@ describe('thread view attachments', () => {
     const other = { ...dot, name: 'b.txt', mediaType: 'text/plain' }
     const next = send({ ...threadViewInitial('t1', 'x'), pending: [dot, other] }, { _tag: 'RemovedFile', index: 0 })
     assert.deepStrictEqual(next.model.pending, [other])
+  })
+
+  it('a file taken out of the draft tells the server to let go of its bytes; one sent, queued or kept does not', () => {
+    const dropped: Array<string> = []
+    const early = (upload: string) => {
+      earlyDrops.set(upload, () => dropped.push(upload))
+      return { ...dot, upload }
+    }
+    const first = early('up-1')
+    const second = early('up-2')
+    const drafting = { ...threadViewInitial('t1', 'x'), draft: 'look', pending: [first, second] }
+    const sent = send(drafting, { _tag: 'Submitted' }).model
+    assert.deepStrictEqual(sent.pending, [])
+    assert.deepStrictEqual(dropped, [], 'the send takes both')
+    send({ ...drafting, busy: true, runId: 'r1' }, { _tag: 'SubmittedQueue' })
+    assert.deepStrictEqual(dropped, [], 'the queued message takes both')
+    const removed = send(drafting, { _tag: 'RemovedFile', index: 0 }).model
+    assert.deepStrictEqual(dropped, ['up-1'])
+    send(removed, { _tag: 'RemovedFile', index: 0 })
+    assert.deepStrictEqual(dropped, ['up-1', 'up-2'])
+    earlyDrops.clear()
   })
 })
 

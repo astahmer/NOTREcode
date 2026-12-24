@@ -495,7 +495,7 @@ const program = Effect.gen(function* () {
     })
 
   /** `notre`'s own door, as another client would call it. */
-  const invoke = (operation: string, input: { readonly threadId: string; readonly text: string; readonly comment: string }) =>
+  const invoke = (operation: string, input: { readonly [field: string]: string | boolean }) =>
     Effect.promise(() =>
       fetch(`${url}/invoke/${operation}`, {
         method: 'POST',
@@ -510,9 +510,15 @@ const program = Effect.gen(function* () {
    * call left and when its answer came. `slowed` stops the server's process for 400 ms of every 500 ms meanwhile: a
    * server whose event loop is busy. Ends after 30 s.
    */
-  const sendMessage = (name: string, carries: { readonly annotations: number; readonly picture: boolean }, slowed: boolean, at: number) =>
+  const sendMessage = (
+    name: string,
+    carries: { readonly annotations: number; readonly picture: boolean; readonly atOnce?: boolean; readonly early?: boolean },
+    slowed: boolean,
+    at: number,
+  ) =>
     Effect.gen(function* () {
-      const text = `Bench send ${at} ${name} ${slowed ? 'slowed' : 'idle'}`
+      const text = `Bench send ${at} ${name} ${slowed ? 'slowed' : 'idle'} ${carries.early === false ? 'with' : 'early'}`
+      if (carries.early !== undefined) yield* invoke('config.set', { key: 'artifacts.uploadEarly', value: carries.early })
       for (let index = 1; index <= carries.annotations; index++)
         yield* invoke('annotations.add', { threadId: seeded.long, text: 'of the frame bench', comment: `note ${index}` })
       if (carries.annotations > 0) yield* visible('[data-annotations="chip"]')
@@ -535,7 +541,9 @@ const program = Effect.gen(function* () {
         )
         yield* visible('[data-part="tray-remove"]')
       }
-      yield* settle()
+      // The rest of the message, about 2 s of typing: a picture is pasted while a message is written, not after its last word.
+      if (carries.picture && carries.atOnce !== true) yield* Effect.promise(() => page.keyboard.type(' and here is what I mean by all of that', { delay: 50 }))
+      if (carries.atOnce !== true) yield* settle()
       yield* Effect.promise(() =>
         page.evaluate((words: string) => {
           const seen: Record<string, number> = {}
@@ -604,7 +612,17 @@ const program = Effect.gen(function* () {
       const result = slowed
         ? yield* Effect.scoped(Effect.forkScoped(busy).pipe(Effect.andThen(Effect.sleep('50 millis')), Effect.andThen(pressed)))
         : yield* pressed
-      yield* Console.log(JSON.stringify({ interaction: name, messages, server: slowed ? 'slowed' : 'idle', round: at, ...result.seen, calls: result.calls }))
+      yield* Console.log(
+        JSON.stringify({
+          interaction: name,
+          messages,
+          server: slowed ? 'slowed' : 'idle',
+          ...(carries.early === undefined ? {} : { early: carries.early }),
+          round: at,
+          ...result.seen,
+          calls: result.calls,
+        }),
+      )
       // The turn this send started has answered, so the next press starts one of its own again.
       yield* Effect.promise(() =>
         page.evaluate(
@@ -627,7 +645,11 @@ const program = Effect.gen(function* () {
     for (let round = 1; round <= rounds; round++)
       for (const slowed of [false, true]) {
         yield* sendMessage('send-text', { annotations: 0, picture: false }, slowed, round)
-        yield* sendMessage('send-annotated', { annotations: 3, picture: true }, slowed, round)
+        // The picture goes while the message is written, or with the message: the setting's two values, in turn.
+        for (const early of round % 2 === 0 ? [true, false] : [false, true]) {
+          yield* sendMessage('send-annotated', { annotations: 3, picture: true, early }, slowed, round)
+          yield* sendMessage('send-picture-at-once', { annotations: 0, picture: true, atOnce: true, early }, slowed, round)
+        }
       }
     return
   }

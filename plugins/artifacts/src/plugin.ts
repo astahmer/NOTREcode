@@ -1035,5 +1035,6 @@ const configOf = (options: ArtifactsPluginOptions): ArtifactsOptions => ({
   ...(options.allowRemotePaths === undefined ? {} : { allowRemotePaths: options.allowRemotePaths }),
   ...(options.fetchTimeoutSeconds === undefined ? {} : { fetchTimeoutSeconds: options.fetchTimeoutSeconds }),
   ...(options.toolAttachments === undefined ? {} : { toolAttachments: options.toolAttachments }),
+  ...(options.uploadEarly === undefined ? {} : { uploadEarly: options.uploadEarly }),
   ...(options.materializeUploads === undefined ? {} : { materializeUploads: options.materializeUploads }),
 })

@@ -46,7 +46,10 @@ export const makeUploadParts = (options: { readonly maxBytes: number }) => {
     return total
   }
 
-  /** Adds one part. Parts come in order; the last one sent again (its answer was lost with the connection) changes nothing. */
+  /**
+   * Adds one part. Parts come in order; the last one sent again (its answer was lost with the connection) changes nothing.
+   * An empty part is a word about the upload: at the byte it has reached, keep it waiting; at byte 0, drop it.
+   */
   const append = Effect.fnUntraced(function* (input: UploadPart) {
     const now = yield* Clock.currentTimeMillis
     dropIdle(now)
@@ -56,6 +59,11 @@ export const makeUploadParts = (options: { readonly maxBytes: number }) => {
     const key = keyOf(input)
     const known = held.get(key)
     const received = known?.received ?? 0
+    if (bytes.length === 0) {
+      if (input.offset === 0) held.delete(key)
+      else if (known !== undefined && input.offset === received) known.touchedAt = now
+      return input.offset === 0 ? 0 : received
+    }
     const last = known?.parts.at(-1)
     if (known !== undefined && last !== undefined && input.offset === received - last.length && bytes.length === last.length) {
       known.touchedAt = now
