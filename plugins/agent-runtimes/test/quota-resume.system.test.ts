@@ -5,6 +5,7 @@ import { agentQueueAdd, agentQueueList, agentQueueSend } from '@notrecode/agent-
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
+  agentExternalRoom,
   type ExternalAccountLease,
   ExternalAccountUnavailable,
 } from '@notrecode/agent-runtime-contracts/accounts'
@@ -37,7 +38,7 @@ const spentAccounts = (input: {
   definePlugin({
     id: 'fixture-spent-accounts',
     version: '1.0.0',
-    operations: [agentExternalAccount, agentExternalAccountFailed],
+    operations: [agentExternalAccount, agentExternalAccountFailed, agentExternalRoom],
     setup: Effect.succeed([
       contribute(agentExternalAccount).impl({
         name: 'spent',
@@ -62,6 +63,13 @@ const spentAccounts = (input: {
               return yield* new ExternalAccountUnavailable({ agent: request.agent, message: 'every account refused: exhausted', hint: 'Add another account.' })
 
             return lease('exhausted')
+          }),
+      }),
+      contribute(agentExternalRoom).impl({
+        name: 'room',
+        run: () =>
+          Effect.gen(function* () {
+            return { waitsUntil: (yield* Ref.get(input.spent)) ? yield* Ref.get(input.resetAt) : null }
           }),
       }),
       contribute(agentExternalAccountFailed).impl({ name: 'refused', run: () => Effect.succeed({ retry: true }) }),
@@ -188,8 +196,11 @@ describe.concurrent('a turn every account refused for quota resumes after the re
         )
         assert.strictEqual(waiting.held?.runId, follow.runId)
         assert.strictEqual(waiting.held?.continuesAt, follow.pendingWait?.until, 'the refill sends it, no person has to')
+        assert.strictEqual(waiting.held?.sendWaitsUntil, follow.pendingWait?.until, 'Send now waits for the same refill')
 
         yield* Ref.set(fixture.spent, false)
+        const roomy = yield* kernel.invoke(agentQueueList, { threadId: fixture.threadId })
+        if (roomy.held !== null) assert.isNull(roomy.held.sendWaitsUntil, 'an account has room: Send now sends at once')
         assert.strictEqual((yield* settled(follow.runId)).state, 'completed', 'the queue did not cancel the follow-up')
         const text = yield* messagesOf(fixture.threadId).pipe(
           Effect.map(textOf),
