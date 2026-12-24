@@ -90,6 +90,10 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
 
 export interface FleetOptions {
+  /** The longest `processes.list` waits for the machines that run placed processes, all together; the last known ones stand in after it. 250 by default. */
+  readonly processListWaitMs?: number | undefined
+  /** How long a machine may take over that read before its running processes count as unknown. 30,000 by default. */
+  readonly processReadTimeoutMs?: number | undefined
   /** The coordinator this plugin serves. Build it in the runtime's scope with `makeCoordinator`. */
   readonly coordinator: Coordinator
   /** Overrides the calibrated cost model (`defaultCostModel`). */
@@ -1187,7 +1191,10 @@ export const fleetPlugin = (options: FleetOptions) =>
       }
 
       // A process placed on a worker (processes.start { placement }) and the tunnel a portal reaches its port through.
-      const placedProcesses = yield* remoteProcesses(coordinator)
+      const placedProcesses = yield* remoteProcesses(coordinator, {
+        listWaitMs: options.processListWaitMs ?? 250,
+        readTimeoutMs: options.processReadTimeoutMs ?? 30_000,
+      })
 
       return [
         whenLoaded(exposeTools({ name: 'fleet-catalog', defaults: true, entries: catalogRows })),
