@@ -1,7 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
@@ -546,6 +548,32 @@ describe('Retry of a turn whose delivery is uncertain', () => {
       assert.include(resumed.failed.reason ?? '', 'delivery uncertain', 'the lost run itself stays failed with its reason')
       assert.strictEqual(resumed.done.state, 'completed', resumed.done.reason ?? '')
       assertSentOnce(textOf(resumed.messages))
+    }),
+  )
+
+  live('with handoverRetry auto, a mail queued behind the lost turn goes after its resume, not before', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const lost = yield* interruptedTurn(dirs)
+
+      const text = yield* session(
+        { ...dirs, mode: 'vibe', runtimeOptions: { handoverRetry: 'auto' } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* kernel
+            .invoke(agentQueueAdd, { threadId: lost.threadId, text: 'and the license' })
+            .pipe(withInvocation({ participant: { id: 'agent-a', kind: 'agent' }, scope: {}, correlationId: 'mail-behind-lost' }))
+          yield* kernel.invoke(runsResume, { runId: lost.runId })
+
+          return yield* messagesOf(lost.threadId).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ until: shown => countOf(shown, 'prompt:') === 2, schedule: Schedule.spaced('50 millis') }),
+            Effect.timeout('20 seconds'),
+          )
+        }),
+      )
+      const [resumed, mailed] = [text.indexOf('prompt:'), text.indexOf('and the license')]
+      assert.isTrue(resumed !== -1 && resumed < mailed, `the resume answered first: ${text}`)
     }),
   )
 })
