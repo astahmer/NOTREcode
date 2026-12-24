@@ -468,7 +468,7 @@ export const ThreadViewModel = Schema.Struct({
   others: Schema.NullOr(OthersInput),
   /** A steer held for an answer, drawn inline above the composer: Steer anyway or Queue. `now` dates the line. */
   guard: Schema.NullOr(Schema.Struct({ ...OthersInput.fields, now: Schema.Number, mode: SteerMode })),
-  /** Messages this page queued for after the running turn: each one reads the dock's queue part again. */
+  /** Counts what changes the queue: a message this page queued, a person's message that landed. Each reads the dock's queue part again. */
   queued: Schema.Number,
   /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `notre config set`). */
   foldsOpen: Schema.Boolean,
@@ -2277,6 +2277,35 @@ const takeSteer = (steers: ThreadViewModel['steers'], messageId: string, next: P
   return { ...steers, [messageId]: { ...settledSteer(current), ...next } }
 }
 
+/**
+ * The steers without the queue rows whose message is in the thread and past waiting: with `messageId` that message was
+ * read, without it the turn is over. A row's Send now would otherwise count as on its way for as long as the page is open.
+ */
+const landedRows = (model: ThreadViewModel, messageId?: string): ThreadViewModel['steers'] => {
+  if (!Record.some(model.steers, steer => steer.row === true)) return model.steers
+  const landed = new Set(model.messages.filter(item => messageId === undefined || item.id === messageId).map(item => item.correlationId))
+  return Record.filter(model.steers, (steer, id) => steer.row !== true || !landed.has(id))
+}
+
+/**
+ * The steers as the bubbles draw them. The server that drives the turn posts a queue row under the row's id, also while
+ * this page's Send now on that row waits for its answer: the bubble then shows that press instead of offering a second one.
+ */
+const bubbleSteers = (model: ThreadViewModel): ThreadViewModel['steers'] => {
+  if (!Record.some(model.steers, steer => steer.row === true && steer.taking !== undefined)) return model.steers
+  const pressed = model.messages.flatMap(item => {
+    const row = model.steers[item.correlationId]
+    const own = model.steers[item.id]
+    if (row?.row !== true || row.taking === undefined || own?.state !== 'queued' || own.taking !== undefined || own.refused !== undefined) return []
+    return [[item.id, { ...own, taking: row.taking }] as const]
+  })
+  return { ...model.steers, ...Object.fromEntries(pressed) }
+}
+
+/** Whether a person's message just landed: it may be a queue row another server sent, with no turn starting or ending here. */
+const personLanded = (model: ThreadViewModel, arrived: ReadonlyArray<ThreadMessage>): boolean =>
+  model.snapshotted && arrived.some(item => item.author.kind === 'human' && !model.messages.some(known => known.id === item.id))
+
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
   live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', reasoning: '', calls: [] }
 
@@ -2288,8 +2317,8 @@ const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   stopping: null,
   approvalCallId: '',
   toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
-  // Nothing is left to stop: a Send now of the ended turn is over too. A queued message's own goes on: it starts the next.
-  steers: Record.map(model.steers, steer => (steer.taking === undefined || steer.row === true ? steer : settledSteer(steer))),
+  // Nothing is left to stop: a Send now of the ended turn is over too. A message still in the queue keeps its own: it starts the next.
+  steers: Record.map(landedRows(model), steer => (steer.taking === undefined || steer.row === true ? steer : settledSteer(steer))),
 })
 
 /** The model with its live step kept among the unposted ones, unless it said nothing or its message is already read. */
@@ -2376,7 +2405,13 @@ const afterAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewM
     ApprovalNeeded: (event): ThreadViewModel => ({ ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }),
     TurnFinished: (): ThreadViewModel => idleTurn(model),
     Interrupted: (): ThreadViewModel => idleTurn(model),
-    SteerDelivery: (event): ThreadViewModel => ({ ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }),
+    SteerDelivery: (event): ThreadViewModel => ({
+      ...model,
+      steers: advanceSteer(event.state === 'queued' ? model.steers : landedRows(model, event.messageId), event.messageId, {
+        state: event.state,
+        mode: event.mode,
+      }),
+    }),
     ReasoningDelta: (event): ThreadViewModel => {
       const live = stepOf(model.live, event)
       return { ...model, live: { ...live, reasoning: `${live.reasoning}${event.delta}` } }
@@ -2456,7 +2491,7 @@ const liveItemsOf = (model: ThreadViewModel) => {
     busy: model.busy,
     subagentSince: MirroredWorks.workingSince(model),
     waiting: model.waitingOut,
-    steers: model.steers,
+    steers: bubbleSteers(model),
     names: new Map(
       Object.entries(model.names).map(([participant, profile]) => {
         const picture = profile.avatar == null ? '' : (model.pictures[profile.avatar.hash] ?? '')
@@ -2833,8 +2868,9 @@ const withTurns = (step: ThreadViewStep): ThreadViewStep => {
 const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadViewStep => {
   // A page a jump back loaded (`later`) is not the newest: a message arriving now would be drawn past a hole, so it waits
   // for the reader to come back to the newest message, which reads that page again.
-  if (event._tag === 'Delta' && model.later !== null) return only(model)
   const arrived = event._tag === 'Snapshot' ? event.messages : [event.message]
+  const queued = personLanded(model, arrived) ? model.queued + 1 : model.queued
+  if (event._tag === 'Delta' && model.later !== null) return only(queued === model.queued ? model : { ...model, queued })
   // A bounded snapshot after a reopen can start past the cached rows: keep them only when they reach its page. A snapshot
   // is the newest page again, so it replaces a page a jump loaded instead of leaving a hole under it.
   const pageStart = event._tag === 'Snapshot' ? event.earlier : undefined
@@ -2850,6 +2886,7 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
     {
       ...model,
       messages: upsertAll(kept, arrived),
+      queued,
       unposted: unpostedAfter(model.unposted, event),
       earlier: event._tag === 'Snapshot' && !keepsCursor ? (event.earlier ?? null) : model.earlier,
       later: event._tag === 'Snapshot' ? null : model.later,

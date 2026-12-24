@@ -219,6 +219,62 @@ describe('thread view messages', () => {
       assert.deepStrictEqual(answered.steers, { m1: { state: 'queued', mode: 'next-step', refused: 'It waits for the turn’s end.' } })
     })
 
+    describe('while it is still in the queue and another server drives the turn', () => {
+      // The row's id is the correlation id its message is posted under.
+      const row = { ...message(2), correlationId: 'row-1' }
+      const waiting = send({ ...queued, snapshotted: true, steers: {} }, ThreadViewMessage.SentQueued({ id: 'row-1' })).model
+      const landed = send(waiting, received({ _tag: 'Delta', message: row, cursor: 2 })).model
+      const step = (state: 'queued' | 'delivered', messageId = 'm2') =>
+        Schema.decodeUnknownSync(ThreadViewMessage)({
+          _tag: 'ReceivedAgentEvent',
+          event: { _tag: 'SteerDelivery', runId: 'run-1', threadId: 't1', step: 2, messageId, messageSeq: 2, mode: 'next-step', state },
+        })
+      const steerOf = (model: ThreadViewModel) => {
+        const drawn = ThreadViewPart.rows(model).find(item => item._tag === 'User' && item.messageId === 'm2')
+        return drawn?._tag === 'User' ? drawn.steer : undefined
+      }
+
+      it('its message landing reads the queue again, once, with no turn starting or ending', () => {
+        assert.strictEqual(landed.queued, waiting.queued + 1)
+        assert.strictEqual(landed.runId, waiting.runId)
+        assert.strictEqual(send(landed, received({ _tag: 'Delta', message: row, cursor: 2 })).model.queued, landed.queued, 'the same message told again')
+      })
+
+      it('a message that is not a person’s reads nothing, and neither does the first page', () => {
+        const reply: ThreadMessage = { ...message(3), author: { id: 'default', kind: 'agent', installation: null } }
+        assert.strictEqual(send(landed, received({ _tag: 'Delta', message: reply, cursor: 3 })).model.queued, landed.queued)
+        const opening = { ...waiting, messages: [], snapshotted: false }
+        assert.strictEqual(send(opening, received({ _tag: 'Snapshot', thread: 't1', messages: [row], cursor: 2 })).model.queued, waiting.queued)
+      })
+
+      it('a reader on an older page still gets the queue read again', () => {
+        assert.strictEqual(send({ ...waiting, later: 1 }, received({ _tag: 'Delta', message: row, cursor: 2 })).model.queued, waiting.queued + 1)
+      })
+
+      it('the bubble shows the press on its way instead of a second Send now, until the turn reads it', () => {
+        const held = send(landed, step('queued')).model
+        assert.deepStrictEqual(steerOf(held), { state: 'queued', mode: 'next-step', taking: 'sending' })
+        const slow = send(held, ThreadViewMessage.SteerSlow({ messageId: 'row-1' })).model
+        assert.deepStrictEqual(steerOf(slow), { state: 'queued', mode: 'next-step', taking: 'slow' })
+        const read = send(slow, step('delivered')).model
+        assert.deepStrictEqual(read.steers, { m2: { state: 'delivered', mode: 'next-step' } }, 'nothing is on its way any more')
+      })
+
+      it('another message being read leaves the press alone', () => {
+        const other = send(send(landed, step('queued')).model, step('delivered', 'm1')).model
+        assert.strictEqual(steerOf(other)?.taking, 'sending')
+      })
+
+      it('a running turn that takes it here still gets its Send now', () => {
+        const held = send(landed, step('queued')).model
+        const answered = send(held, ThreadViewMessage.QueuedSent({ id: 'row-1', sent: true, posted: 'm2' }))
+        assert.deepStrictEqual(
+          answered.commands.map(command => command.name),
+          ['TakeSteer', 'AwaitSteer'],
+        )
+      })
+    })
+
     it('without a running turn the row says what to do, and sends nothing', () => {
       const pressed = send({ ...queued, runId: '', busy: false }, pressNow)
       assert.deepStrictEqual(pressed.commands, [])
