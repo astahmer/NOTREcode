@@ -11,31 +11,47 @@ import { UsageStore } from '../src/usage-store.ts'
  */
 const sqlite = SqliteClient.layer({ filename: ':memory:' })
 
+const readsByThread = (groupBy: 'thread' | 'run') =>
+  Effect.gen(function* () {
+    const statements: Array<string> = []
+    const recording = Tracer.make({
+      span: options => {
+        const span = new Tracer.NativeSpan(options)
+        const attribute = span.attribute.bind(span)
+        span.attribute = (key, value) => {
+          if (key === 'db.query.text' && typeof value === 'string' && value.includes('FROM usage_entries')) statements.push(value)
+          attribute(key, value)
+        }
+        return span
+      },
+    })
+    const store = yield* UsageStore
+    yield* store.report({ groupBy, thread: 'th-1' }).pipe(Effect.provideService(Tracer.Tracer, recording))
+    const [statement] = statements
+    assert.isString(statement)
+    const sql = yield* SqlClient.SqlClient
+    const parameters = Array.from({ length: (statement ?? '').split('?').length - 1 }, () => 'th-1')
+    const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, parameters)
+    assert.isTrue(
+      plan.some(step => step.detail.startsWith('SEARCH usage_entries USING') && step.detail.includes('(thread=?')),
+      plan.map(step => step.detail).join('\n'),
+    )
+  }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, sqlite)))
+
 describe('a usage report filtered by one thread', () => {
-  it.effect('reads that thread through its index, not the whole table', () =>
+  it.effect('reads that thread through its index, not the whole table', () => readsByThread('thread'))
+
+  // What a plan's meter asks: the tokens of each run of the plan's thread.
+  it.effect('grouped by run, still finds its calls by the thread', () => readsByThread('run'))
+
+  it.effect('keeps no index of the calls by run, which each recorded call would have to write', () =>
     Effect.gen(function* () {
-      const statements: Array<string> = []
-      const recording = Tracer.make({
-        span: options => {
-          const span = new Tracer.NativeSpan(options)
-          const attribute = span.attribute.bind(span)
-          span.attribute = (key, value) => {
-            if (key === 'db.query.text' && typeof value === 'string' && value.includes('FROM usage_entries')) statements.push(value)
-            attribute(key, value)
-          }
-          return span
-        },
-      })
-      const store = yield* UsageStore
-      yield* store.report({ groupBy: 'thread', thread: 'th-1' }).pipe(Effect.provideService(Tracer.Tracer, recording))
-      const [statement] = statements
-      assert.isString(statement)
+      yield* UsageStore
       const sql = yield* SqlClient.SqlClient
-      const parameters = Array.from({ length: (statement ?? '').split('?').length - 1 }, () => 'th-1')
-      const plan = yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, parameters)
-      assert.isTrue(
-        plan.some(step => step.detail.startsWith('SEARCH usage_entries USING') && step.detail.includes('(thread=?')),
-        plan.map(step => step.detail).join('\n'),
+      const indexes = yield* sql<{ readonly name: string }>`SELECT name FROM pragma_index_list('usage_entries')`
+      assert.notInclude(
+        indexes.map(index => index.name),
+        'usage_entries_run',
       )
     }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, sqlite))),
   )
