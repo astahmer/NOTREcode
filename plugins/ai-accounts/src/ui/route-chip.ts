@@ -124,7 +124,7 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
                     Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
                   )
                 // The routed account that serves this model's provider; else the one the thread was last routed to.
-                const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === entry.account))
+                const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === (entry.standIn ?? entry.account)))
                 const chosen = (views.find(view => view.account.provider === current.provider) ?? views[0])?.account ?? null
                 const models = new Set(model.changes.map(change => change.to.model))
                 models.delete(current.model)

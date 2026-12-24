@@ -694,14 +694,21 @@ export const accountsWorking = defineOperation({
   error: AccountsError,
 })
 
-/** The accounts a thread's turns were last routed to, one per kind (DSH's \"In use by this thread\"). */
+/**
+ * The accounts a thread's turns were last routed to, one per kind (DSH's \"In use by this thread\"). `standIn` is the
+ * account the thread's last turn ran as in place of `account`, the one a person chose: that one was spent, or a session
+ * still open answered on another. Choosing again clears it until the next turn.
+ */
 export const accountsThread = defineOperation({
   id: 'accounts.thread',
   kind: 'query',
   exposure: ['ui'],
-  description: 'The account each kind of turn on `thread` was last routed to (accounts.select with that thread). Read-only; spends nothing.',
+  description:
+    'The account each kind of turn on `thread` was last routed to (accounts.select with that thread), and the one that stood in for a chosen account on its last turn. Read-only; spends nothing.',
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id whose last routed account is read.' }) }),
-  output: Schema.Struct({ accounts: Schema.Array(Schema.Struct({ kind: AccountKind, account: AccountId, pinned: Schema.Boolean })) }),
+  output: Schema.Struct({
+    accounts: Schema.Array(Schema.Struct({ kind: AccountKind, account: AccountId, pinned: Schema.Boolean, standIn: Schema.optionalKey(AccountId) })),
+  }),
   error: AccountsError,
 })
 
