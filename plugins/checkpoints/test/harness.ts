@@ -8,6 +8,7 @@ import { runKind, runsStart } from '@notrecode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { ShellJobs, Workspace } from '@notrecode/tools-core'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -126,6 +127,21 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
     )
   })
 
+const copyRepository = readyFolder(
+  root =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* jj(['git', 'init'], root)
+      yield* withoutMaintenance(path.join(root, '.git', 'config'))
+      yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
+      yield* jj(['describe', '-m', 'base'], root)
+      yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
+      yield* jj(['new'], root)
+    }),
+  { onFirstUse: true },
+)
+
 /** A real JJ repository with a `main` bookmark on its base revision and an empty working copy on top. */
 export const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -139,11 +155,6 @@ export const initRepo = Effect.gen(function* () {
 export const initRepoAt = (root: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
     yield* fs.makeDirectory(root, { recursive: true })
-    yield* jj(['git', 'init'], root)
-    yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
-    yield* jj(['describe', '-m', 'base'], root)
-    yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
-    yield* jj(['new'], root)
+    yield* copyRepository(root)
   })

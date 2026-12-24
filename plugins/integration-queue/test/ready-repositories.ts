@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { readyFolder, withoutMaintenance } from './ready-folder.ts'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 
 /** Runs git in a folder as the test author and answers what it printed. */
 export const gitRunner = Effect.gen(function* () {
