@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Cause, Effect, Exit, FileSystem, Path } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { LanderTriage } from '../src/lander-triage.ts'
 import { callLander } from './call-program.ts'
 
@@ -169,6 +170,27 @@ describe('LanderTriage', () => {
     assert.isTrue(LanderTriage.hostDeath("PlatformError: Unknown: ChildProcess.exitCode (node): Process interrupted due to receipt of signal: 'SIGKILL'\n"))
     assert.isTrue(LanderTriage.hostDeath('PlatformError: Unknown: ChildProcess.spawn (node): spawn ENOMEM\n'))
   })
+
+  it('does not take a child that was asked to stop for a kill by the host', () => {
+    // From a gate on m1 on 24 December 2026 (180511, fork-ready): cut at its time limit, with two reds of its own.
+    const log = [
+      "    pathOrDescriptor: 'node packages/runtime/test/boot-closure-probe.ts',",
+      "    cause: Error: Process interrupted due to receipt of signal: 'SIGTERM'",
+      ' FAIL  plugins/agent-loop/test/queue-boot-wait.test.ts > a server that starts while a row is being sent without a time',
+      ' Test Files  cut by the gate deadline: the reds of the files that finished',
+    ].join('\n')
+    assert.isFalse(LanderTriage.hostDeath(log))
+    assert.deepStrictEqual(LanderTriage.hostRetrySteps([{ step: 'tests', rc: '1', killed: false, log }]), [])
+  })
+
+  it.effect('gives a step whose child was really killed its one retry', () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const died = yield* Effect.exit(spawner.exitCode(ChildProcess.make('sh', ['-c', 'kill -9 $$'])))
+      const log = Exit.isFailure(died) ? Cause.pretty(died.cause) : ''
+      assert.deepStrictEqual(LanderTriage.hostRetrySteps([{ step: 'typecheck', rc: '1', killed: false, log }]), ['typecheck'])
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 
   it('retries a red step once only when the host killed it, and names the host after a second death', () => {
     const killed = "PlatformError: Unknown (signal: 'SIGKILL')\n"

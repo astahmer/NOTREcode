@@ -9,8 +9,9 @@ import { knownMark } from './lander-flakes.ts'
 
 const firstNoteColumns = 120
 // `PlatformError: Unknown` alone is no sign of it: a test that closes a child's input logs one too. A killed process names its
-// signal, and one the host had no memory or place for names ENOMEM or EAGAIN.
-const killedByHost = /signal: 'SIGKILL'|signal: 'SIGTERM'|spawn (?:ENOMEM|EAGAIN)|out of memory|Cannot allocate memory|^Killed$/mu
+// signal, and one the host had no memory or place for names ENOMEM or EAGAIN. SIGTERM is no sign either: the kernel, systemd-oomd
+// and the memory group of a gate all send SIGKILL, while tests stop their own programs with SIGTERM and a time limit does too.
+const killedByHost = /signal: 'SIGKILL'|spawn (?:ENOMEM|EAGAIN)|out of memory|Cannot allocate memory|^Killed$/mu
 
 /** A test that fails alone on the hosts `redOn` (comma-separated) and passes alone on `passesOn`. */
 export interface HostRed {
