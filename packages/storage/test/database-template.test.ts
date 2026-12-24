@@ -4,7 +4,7 @@ import { type Migration, migrate, openStorage } from '@notrecode/storage'
 import { sqliteDriver } from '@notrecode/storage/platform-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { openFromTemplate } from '../src/database-template.ts'
+import { fillFromTemplate, openFromTemplate } from '../src/database-template.ts'
 import type { FreshDatabaseRequest } from '../src/fresh-database.ts'
 
 /** A plugin that counts how often each of its migrations really ran, and writes one row of its own per boot. */
@@ -264,6 +264,88 @@ describe('a home that starts from a migrated copy', () => {
       assert.deepStrictEqual(yield* run(second, yield* home), ['row'])
       assert.strictEqual(first.left, -1, 'the replay ran the first boot’s migration and failed')
       assert.strictEqual(second.left, 0, 'the second home applied its own')
+    }),
+  )
+})
+
+/** One kernel boot on a database the test opened itself: fill it, migrate, write the row a boot writes, answer every row. */
+const fill = Effect.fn('fill')(function* (input: {
+  readonly plugin: string
+  readonly migrations: ReadonlyArray<Migration>
+  readonly body: string
+  readonly filename?: string
+  /** What another kernel migrates on the same client. */
+  readonly second?: { readonly plugin: string; readonly migrations: ReadonlyArray<Migration> }
+}) {
+  return yield* Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* fillFromTemplate([input.plugin])
+    yield* migrate({ plugin: input.plugin, migrations: input.migrations })
+    if (input.second !== undefined) yield* migrate(input.second)
+    yield* sql`INSERT INTO notes (body) VALUES (${input.body})`
+
+    return (yield* sql<{ readonly body: string }>`SELECT body FROM notes ORDER BY id`).map(row => row.body)
+  }).pipe(Effect.scoped, Effect.provide(sqliteDriver.open({ filename: input.filename ?? (yield* home) })))
+})
+
+describe('an open database that is filled from a migrated copy', () => {
+  live(
+    'the third one runs no migration, and none sees a row another boot wrote',
+    Effect.gen(function* () {
+      const { ran, migrations } = notes()
+      const plugin = 'fill-copies'
+      assert.deepStrictEqual(yield* fill({ plugin, migrations, body: 'first' }), ['welcome', 'first'])
+      assert.lengthOf(ran, 2, 'the first one migrates as an installation does')
+      assert.deepStrictEqual(yield* fill({ plugin, migrations, body: 'second' }), ['welcome', 'second'])
+      assert.lengthOf(ran, 4, 'the copy is made once, from the same migrations')
+      assert.deepStrictEqual(yield* fill({ plugin, migrations, body: 'third' }), ['welcome', 'third'])
+      assert.lengthOf(ran, 4)
+    }),
+  )
+
+  live(
+    'one that already holds tables keeps them, and one in memory migrates itself',
+    Effect.gen(function* () {
+      const { ran, migrations } = notes()
+      const plugin = 'fill-reopen'
+      const filename = yield* home
+      yield* fill({ plugin, migrations, filename, body: 'first' })
+      yield* fill({ plugin, migrations, body: 'other' })
+      assert.deepStrictEqual(yield* fill({ plugin, migrations, filename, body: 'again' }), ['welcome', 'first', 'again'])
+      assert.lengthOf(ran, 4)
+      assert.deepStrictEqual(yield* fill({ plugin, migrations, filename: ':memory:', body: 'memory' }), ['welcome', 'memory'])
+      assert.lengthOf(ran, 6)
+    }),
+  )
+
+  live(
+    'the tables of a second kernel on the same client are not in the copy',
+    Effect.gen(function* () {
+      const { migrations } = notes()
+      const plugin = 'fill-second'
+      const second = {
+        plugin: 'fill-other',
+        migrations: [
+          { id: '001-other', run: Effect.flatMap(SqlClient.SqlClient, sql => sql`INSERT INTO notes (body) VALUES (${'by the second'})`) },
+        ] satisfies ReadonlyArray<Migration>,
+      }
+      assert.deepStrictEqual(yield* fill({ plugin, migrations, body: 'first', second }), ['welcome', 'by the second', 'first'])
+      yield* fill({ plugin, migrations, body: 'other' })
+      assert.deepStrictEqual(yield* fill({ plugin, migrations, body: 'third' }), ['welcome', 'third'])
+    }),
+  )
+
+  live(
+    'it refuses a copy made by other migrations',
+    Effect.gen(function* () {
+      const { migrations } = notes()
+      const plugin = 'fill-changed'
+      yield* fill({ plugin, migrations, body: 'first' })
+      yield* fill({ plugin, migrations, body: 'second' })
+      const exit = yield* Effect.exit(
+        fill({ plugin, migrations: migrations.map(step => ({ ...step, run: Effect.andThen(step.run, Effect.void) })), body: 'third' }),
+      )
+      assert.include(String(exit), 'made by other migrations of fill-changed')
     }),
   )
 })

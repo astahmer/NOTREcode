@@ -109,7 +109,8 @@ not in a sandbox.
 
 From the second boot of a plugin set on, a unit test's new home starts from a copy of a database those migrations made
 (`tooling/vitest/database-template.ts`). A test about migrations, backups, setup or the first start never does; it is
-recognised by its path (`migratesItself` in that file), so name such a file after its subject.
+recognised by its path (`migratesItself` in that file), so name such a file after its subject. A test that builds its
+kernel itself with `makeKernelWithBus` gets the copy too, when its database is an empty file (not `:memory:`).
 `NOTRECODE_TEST_DATABASE_COPY=0` turns copies off for a whole run: use it when a boot fails only in a test.
 main-check's run after every push has them off, so a fault a copy would hide is red on main the same day.
 
