@@ -230,6 +230,35 @@ describe('a session whose background task works', () => {
       assert.lengthOf(yield* linesOf(thread.files.spawns), 2)
     }),
   )
+
+  live('stays open while a server follows its waiting command, and that server hears the end', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const dirs = yield* scratch
+      const thread = yield* threadOf(dirs, { idleMs: 600_000, holdsExit: false })
+      assert.strictEqual((yield* thread.turn('BACKGROUND POLLS')).exitCode, 0)
+      const record = yield* thread.keeper
+      const following = yield* Deferred.make<void>()
+      const heard = yield* Deferred.make<void>()
+      yield* KeeperClient.attach({
+        record,
+        authorize: Effect.void,
+        launch: { input: null, end: false },
+        control: false,
+        onAttached: () => Effect.asVoid(Deferred.succeed(following, undefined)),
+        onLine: () => Effect.void,
+        until: text => (text.includes('task_notification') ? Deferred.succeed(heard, undefined) : Effect.succeed(false)),
+      }).pipe(Effect.scoped, Effect.forkScoped)
+      yield* Deferred.await(following).pipe(Effect.timeout('10 seconds'))
+      // Another thread's whole turn passes first, so the first turn's own connection is gone: only the follower is left.
+      assert.strictEqual((yield* thread.turn('other', Effect.void, { threadId: 'other-thread' })).exitCode, 0)
+      assert.strictEqual(yield* KeeperClient.reap(record), 'kept')
+      yield* fs.writeFileString(thread.files.task, '')
+      yield* Deferred.await(heard).pipe(Effect.timeout('10 seconds'))
+      assert.strictEqual((yield* thread.turn('second')).exitCode, 0)
+      assert.lengthOf(yield* linesOf(thread.files.spawns), 2, 'one CLI per thread')
+    }),
+  )
 })
 
 /** A CLI that asks in a turn of its own waits for a person, with no server attached: closing its stdin would lose the request. */
