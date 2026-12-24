@@ -225,11 +225,20 @@ describe('runs.archiveSteps', () => {
       assert.deepStrictEqual(after, before)
       assert.deepStrictEqual(yield* steps('old-a'), hot, 'the replay restored every result')
 
-      yield* restart({
+      const again = yield* restart({
         db: scratch.db,
         runs: quiet,
-        use: session => session.kernel.invoke(runsArchiveSteps, { kind: 'fixture.lines', apply: true }),
+        use: session =>
+          Effect.all([
+            session.kernel.invoke(runsArchiveSteps, { kind: 'fixture.lines', apply: true }),
+            session.kernel.invoke(runsArchiveSteps, { kind: 'fixture.lines' }),
+          ]),
       })
+      assert.deepStrictEqual(
+        again.map(pass => pass.runs),
+        [1, 0],
+        'restored results move again, and only once',
+      )
       const forked = yield* restart({
         db: scratch.db,
         runs: quiet,
@@ -237,6 +246,52 @@ describe('runs.archiveSteps', () => {
       })
       assert.strictEqual(forked.run.state, 'completed')
       assert.deepStrictEqual(yield* steps('old-a'), hot, 'the fork restored every result first')
+    }).pipe(Effect.provide(platform)),
+  )
+
+  // 2026-12-24: every server start read the steps of all 1,437 ended runs older than a week, moved ones too: 3.5 s to find two.
+  it.effect('finds the runs left to move without reading those already moved, and two reads at once restore one', () =>
+    Effect.gen(function* () {
+      const scratch = yield* home
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        yield* migrate({ plugin: 'runs', migrations })
+        const archive = Option.getOrThrow(yield* makeRunArchive())
+        const journal = archive.thawing(yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void }))
+        const row = { kind: 'agent.turn', input: '{}', snapshot: '{}', pin_identity: 'pin', pin_plugins: '[]', created_at: 1, last_activity_at: 1 }
+        const runs = [
+          { run_id: 'moved', state: 'completed', updated_at: 1 },
+          { run_id: 'left', state: 'failed', updated_at: 2 },
+          { run_id: 'open', state: 'paused', updated_at: 3 },
+          { run_id: 'young', state: 'completed', updated_at: 20 },
+        ]
+        yield* Effect.forEach(runs, run =>
+          Effect.andThen(
+            sql`INSERT INTO runs ${sql.insert({ ...row, ...run })}`,
+            sql`INSERT INTO run_activities ${sql.insert({ run_id: run.run_id, name: 'step', result: '"kept"', epoch: 0, committed_at: 1 })}`,
+          ),
+        )
+        yield* archive.freezeSteps('moved')
+
+        const freezable = archive.freezable({ kind: 'agent.turn', before: 10, limit: 10 })
+        assert.deepStrictEqual(yield* freezable, ['left'])
+        const [plan] = yield* statementPlans(sql, freezable, statement => statement.includes('run_activities'))
+        assert.deepStrictEqual(
+          plan?.steps.filter(step => /^(?:SCAN|SEARCH) (?:runs|a) /u.test(step)),
+          [
+            'SCAN runs USING INDEX runs_thread_kind',
+            'SEARCH runs USING INDEX sqlite_autoindex_runs_1 (run_id=?)',
+            'SEARCH a EXISTS USING PRIMARY KEY (run_id=?)',
+          ],
+        )
+
+        const restored = yield* Effect.all([journal.activities('moved'), journal.activities('moved')], { concurrency: 'unbounded' })
+        assert.deepStrictEqual(
+          restored.map(steps => steps.map(step => step.result)),
+          [['"kept"'], ['"kept"']],
+        )
+        assert.deepStrictEqual(yield* freezable, ['moved', 'left'])
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.db })), Effect.scoped)
     }).pipe(Effect.provide(platform)),
   )
 
