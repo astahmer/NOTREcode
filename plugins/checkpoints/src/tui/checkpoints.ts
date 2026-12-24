@@ -97,9 +97,7 @@ const rewindText = (output: Schema.Json): string => {
       ? 'files: unchanged'
       : `files: ${rewind.files.restored} restored, ${rewind.files.removed} removed${rewind.files.conflicted ? ' · conflicted: resolve it with jj status' : ''}`
   const conversation =
-    rewind.conversation === null
-      ? 'conversation: unchanged'
-      : `conversation: forked into ${rewind.conversation.threadId} at seq ${rewind.conversation.messageSeq}`
+    rewind.conversation === null ? 'thread: unchanged' : `thread: forked into ${rewind.conversation.threadId} at seq ${rewind.conversation.messageSeq}`
   return [files, conversation].join('\n')
 }
 

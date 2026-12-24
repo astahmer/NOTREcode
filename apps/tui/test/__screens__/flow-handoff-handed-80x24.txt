@@ -2,7 +2,7 @@
 │/┌─ threads.handoff ────────────────────────────────────────────────────────┐ │
 │ │ summarize handoff → default                                              │ │
 │ │ thread <id>                              │ │
-│ │ New thread <id> holds the brief (699     │ │
+│ │ New thread <id> holds the brief (695     │ │
 │ │ bytes, 0 message(s) left in the source); `notre chat                     │ │
 │ │ <id>` runs it.                           │ │
 │ │ ⏎ on the new row opens it                                                │ │

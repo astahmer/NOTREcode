@@ -1,7 +1,7 @@
 # Make your own animated theme
 
 A theme is data a plugin contributes (`Theme` in `@notrecode/runtime-contracts/ui`): seventeen colour roles per scheme,
-where it comes from, and optionally a **decoration** drawn behind the conversation. A decoration that moves is an
+where it comes from, and optionally a **decoration** drawn behind the messages. A decoration that moves is an
 **animated theme**: a still picture, and a scene a worker draws on a canvas, with Canvas 2D or WebGL2, at most as many
 frames a second as the theme declares. NOTREcode owns the rest: loading the scene only when it may move, the worker, the
 canvas size, pausing while the tab is hidden or unfocused, honouring reduced motion and the person's Motion switch, and

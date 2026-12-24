@@ -172,7 +172,7 @@ const build = (input: BriefInput): HandoffBrief => {
   )
   // What the frame, the omission pointer and the section headings cannot give up, then the shares the sections may
   // spend; the recent conversation takes whatever the sections leave.
-  const budget = Math.max(0, maxBytes - bytesOf(head.join('\n')) - 1 - bytesOf(tail.join('\n')) - sectionBytes('Recent conversation', [omittedLine]) - headings)
+  const budget = Math.max(0, maxBytes - bytesOf(head.join('\n')) - 1 - bytesOf(tail.join('\n')) - sectionBytes('Recent messages', [omittedLine]) - headings)
   // The note is the person's instruction to the next agent, so it is reserved before any section: it is cut only when it
   // alone outgrows what the frame leaves, and the sections share what it does not use.
   const noteText = clipToBytes(input.note?.trim() ?? '', budget)
@@ -203,7 +203,7 @@ const build = (input: BriefInput): HandoffBrief => {
   // Newest first until the budget is spent; the request is already quoted in full above.
   const candidates = messages.filter(message => message !== request).toReversed()
   const recent: Array<string> = []
-  const room = maxBytes - fixed - sectionBytes('Recent conversation', [omittedLine])
+  const room = maxBytes - fixed - sectionBytes('Recent messages', [omittedLine])
   let used = 0
   for (const message of candidates) {
     const left = room - used
@@ -215,7 +215,7 @@ const build = (input: BriefInput): HandoffBrief => {
     used += cost
   }
   const omitted = candidates.length - recent.length
-  const recentSection = section('Recent conversation', [...(omitted === 0 ? [] : [omittedLine]), ...recent.toReversed()])
+  const recentSection = section('Recent messages', [...(omitted === 0 ? [] : [omittedLine]), ...recent.toReversed()])
   const brief = [...body, ...recentSection, ...rest].join('\n')
   return { brief, bytes: bytesOf(brief), throughSeq, recent: recent.length, omitted }
 }

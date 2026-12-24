@@ -169,7 +169,7 @@ describe('the checkpoints screen', () => {
 
         yield* term.type('r')
         const rewound = yield* frameMatching(frames, seen => shows(seen, 'files: 2 restored'), 'the rewind result')
-        assert.include(rewound.text, 'conversation: forked into t-2 at seq 4')
+        assert.include(rewound.text, 'thread: forked into t-2 at seq 4')
         assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), {
           operation: 'checkpoints.rewind',
           input: { checkpointId: 'cp2', files: true, conversation: true, confirm: true },

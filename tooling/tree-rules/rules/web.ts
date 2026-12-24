@@ -7,11 +7,12 @@ const some = <Item>(found: ReadonlyArray<Item>) => (found.length === 0 ? undefin
 /**
  * One word per concept (owner 2026-12-18: "ensure we always use the same vocabulary/terminology for the same
  * concepts/features; should be a golden rule"). The words come from `PRINCIPLES.md` § One word per concept: every term
- * in backticks in its **Never** column is refused in what a person or an agent reads — a `children` text, a label
- * attribute, an announcement, and the value of a `title`, `label`, `description`, `text`, `body`, `placeholder`,
- * `summary`, `reason`, `hint` or `message` key, which covers panel and card titles and operation and field
- * descriptions alike. `keywords` is not read: search may list a synonym so the other word still finds the feature. A
- * span in backticks is a field or command name, the contract's word rather than the label's, and is not read either.
+ * in backticks in its **Never** column is refused in what a person or an agent reads. That is any text of two words or
+ * more, wherever the source writes it (a label a condition picks or a function builds is one too), and a single word
+ * where it is shown: a `children` text, a label attribute, an announcement, and the value of a `title`, `label`,
+ * `description`, `text`, `body`, `placeholder`, `summary`, `reason`, `hint` or `message` key. `keywords` is not read:
+ * search may list a synonym so the other word still finds the feature. Nor is the name of an `Effect.fn`, which only a
+ * trace shows, nor a span in backticks, a field or command name: the contract's word rather than the label's.
  */
 const labelKeys = new Set(['title', 'label', 'description', 'text', 'body', 'placeholder', 'summary', 'reason', 'hint', 'message'])
 const labelAttributes = new Set(['aria-label', 'title', 'data-tip', 'placeholder', 'alt'])
@@ -24,10 +25,19 @@ const textOf = (node: Argument | Expression | null | undefined): string | undefi
   return undefined
 }
 
+/** Whether a text is prose, two words or more: a lone word may be an id, a tag or a key, and is read only where it is shown. */
+const isProse = (text: string) => /\p{L}\S*\s+\S*\p{L}/u.test(text)
+
 const labelsOf = (file: TreeFile): ReadonlyArray<string> => {
-  const labels: Array<string> = []
+  const labels = new Set<string>()
+  const unread: Array<{ readonly start: number; readonly end: number }> = []
+  const prose: Array<{ readonly start: number; readonly text: string }> = []
   const push = (text: string | undefined) => {
-    if (text !== undefined && text.trim() !== '') labels.push(text)
+    if (text !== undefined && text.trim() !== '') labels.add(text)
+  }
+  const pushProse = (node: Expression) => {
+    const text = textOf(node)
+    if (text !== undefined && isProse(text)) prose.push({ start: node.start, text })
   }
   new Visitor({
     CallExpression(node) {
@@ -36,22 +46,28 @@ const labelsOf = (file: TreeFile): ReadonlyArray<string> => {
       if (name === 'children') for (const argument of node.arguments) push(textOf(argument))
       if (name === 'attr' && labelAttributes.has(textOf(node.arguments[0]) ?? '')) push(textOf(node.arguments[1]))
       if (callee.type === 'Identifier' && callee.name === 'announce') push(textOf(node.arguments[0]))
+      const first = node.arguments[0]
+      if (name === 'fn' && first !== undefined) unread.push(first)
     },
+    Literal: pushProse,
+    TemplateLiteral: pushProse,
     Property(node) {
       const key = node.key.type === 'Identifier' ? node.key.name : node.key.type === 'Literal' ? String(node.key.value) : undefined
+      if (key === 'keywords') unread.push(node.value)
       const value = node.value
       const isText = value.type === 'Literal' || value.type === 'TemplateLiteral' || value.type === 'ArrayExpression'
       if (key !== undefined && labelKeys.has(key) && isText) push(textOf(value))
     },
   }).visit(parseOnce(file.path, file.text).program)
+  for (const { start, text } of prose) if (!unread.some(range => start >= range.start && start < range.end)) push(text)
 
-  return labels
+  return [...labels]
 }
 
 /** Every label a source writes; the words PRINCIPLES.md bans are matched against them on each run. */
 export const labels = treeRule({
   id: 'labels',
-  reads: path => /^(?:apps\/web\/src|packages\/[^/]+\/src|plugins\/[^/]+\/(?:src|ui))\/.*\.ts$/u.test(path) && !/\.(?:test|gen|d)\.ts$/u.test(path),
+  reads: path => /^(?:apps\/[^/]+\/src|packages\/[^/]+\/src|plugins\/[^/]+\/(?:src|ui))\/.*\.ts$/u.test(path) && !/\.(?:test|gen|d)\.ts$/u.test(path),
   scan: file => some(labelsOf(file)),
 })
 
@@ -134,6 +150,7 @@ export const cssBindings = treeRule({
 })
 
 export class WebScan {
+  static readonly labels = labelsOf
   static readonly titleCalls = titleCalls
   static readonly missedBindings = missedBindings
 }

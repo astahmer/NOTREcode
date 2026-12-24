@@ -986,7 +986,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
               if (binding === undefined || !mine(on)(binding)) return
               yield* store.remove(binding.thread)
               historyGaps.delete(place)
-              yield* Effect.logWarning('a mirrored conversation moved to another NOTREcode server while this one was away', {
+              yield* Effect.logWarning('a mirrored thread moved to another NOTREcode server while this one was away', {
                 thread: binding.thread,
                 place,
                 hint: 'The relay gave it to a server that was online; this thread keeps its history. Bind it again with `notre chat-bridge bind` to take it back.',

@@ -37,14 +37,44 @@ const readText = Effect.fn('tree verdict read')(function* (root: string, file: s
   return read?.text ?? ''
 })
 
-/** Text a person authored in a fixture, not a label the product draws: the file and the exact text. */
-const authored: ReadonlyArray<readonly [string, string]> = [['plugins/workstream/ui/scenes.ts', 'Diffs: a folder tree or a flat list']]
+/** Text that is no label of the product: the file, and a part of the text that names it (`''` for the whole file). */
+const authored: ReadonlyArray<readonly [string, string]> = [
+  // A commit title a person wrote, in a fixture.
+  ['plugins/workstream/ui/scenes.ts', 'Diffs: a folder tree or a flat list'],
+  // What other products do, in their words.
+  ['plugins/watchtower/src/catalog.ts', ''],
+  // Prompts: a model outside this product knows what a conversation is, and nothing about a thread.
+  ['plugins/agent-loop/src/compaction.ts', 'conversation'],
+  ['plugins/agent-loop/src/history.ts', 'Summary of the earlier conversation'],
+  ['plugins/agent-runtimes/src/history.ts', 'This conversation continues in a new'],
+  ['plugins/share-links/src/plugin.ts', 'You write a short summary of a conversation'],
+]
 
-const bannedWords = (principles: string): ReadonlyArray<string> => {
+/** Each word the glossary bans, with the words to say instead: the **Say** column of every row that bans it. */
+const glossaryOf = (principles: string): ReadonlyMap<string, string> => {
   const section = principles.split('### One word per concept')[1]?.split('\n## ')[0] ?? ''
   const rows = section.split('\n').filter(line => line.startsWith('|') && !line.startsWith('| --'))
+  const glossary = new Map<string, string>()
+  for (const row of rows.slice(1)) {
+    const [, concept = '', say = '', never = ''] = row.split('|').map(cell => cell.trim())
+    for (const [, word = ''] of never.matchAll(/`([^`]+)`/gu)) {
+      const before = glossary.get(word)
+      glossary.set(word, `${before === undefined ? '' : `${before}, or `}"${say}" (${concept})`)
+    }
+  }
+  return glossary
+}
 
-  return rows.slice(1).flatMap(row => [...(row.split('|')[3] ?? '').matchAll(/`([^`]+)`/gu)].map(match => match[1] ?? ''))
+/** What one label says wrong, or nothing: the banned word it holds and the words to say instead. */
+const wordingOf = (glossary: ReadonlyMap<string, string>) => {
+  const words = [...glossary.keys()].map(word => word.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+  // A word inside a CSS variable, a tag or a `{field}` of an output template is a name, not prose.
+  const pattern = new RegExp(`(?<![\\w<-])(${words.join('|')})(?![\\w-])`, 'iu')
+
+  return (label: string): string | undefined => {
+    const word = pattern.exec(label.replaceAll(/`[^`]*`|\{[^{}]*\}/gu, ''))?.[1]
+    return word === undefined ? undefined : `"${word}" in ${JSON.stringify(label.slice(0, 120))}: say ${glossary.get(word.toLowerCase()) ?? 'another word'}`
+  }
 }
 
 /** The fewest files a rule must have read: a scan that reached nothing would pass whatever the tree holds. */
@@ -93,18 +123,16 @@ const vocabulary: TreeVerdict = {
   id: 'vocabulary',
   title: 'no label or description says a word PRINCIPLES.md bans',
   judge: Effect.fn('vocabulary judge')(function* ({ root, tree }) {
-    const banned = bannedWords(yield* readText(root, 'PRINCIPLES.md'))
-    const lost = ['conversation', 'diffs', 'change set'].filter(word => !banned.includes(word))
+    const glossary = glossaryOf(yield* readText(root, 'PRINCIPLES.md'))
+    const lost = ['conversation', 'diffs', 'change set'].filter(word => !glossary.has(word))
     if (!Array.isReadonlyArrayEmpty(lost)) return [{ file: 'PRINCIPLES.md', message: `the glossary table no longer parses: it lost ${lost.join(', ')}` }]
-    const pattern = new RegExp(`\\b(${banned.map(word => word.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')})\\b`, 'iu')
+    const wrong = wordingOf(glossary)
 
     return [...tree.factsOf(labels)].flatMap(([file, found]) =>
       found.flatMap(label => {
-        if (authored.some(([where, text]) => where === file && text === label)) return []
-        const word = pattern.exec(label.replaceAll(/`[^`]*`/gu, ''))?.[1]
-        return word === undefined
-          ? []
-          : [{ file, message: `"${word}" in ${JSON.stringify(label.slice(0, 120))}: say the canonical word from PRINCIPLES.md § One word per concept` }]
+        if (authored.some(([where, text]) => where === file && label.includes(text))) return []
+        const message = wrong(label)
+        return message === undefined ? [] : [{ file, message: `${message}. The words are in PRINCIPLES.md § One word per concept` }]
       }),
     )
   }),
@@ -264,4 +292,6 @@ const redsOf = (verdict: TreeVerdict, options: Judged) =>
 export class TreeVerdicts {
   static readonly all = verdicts
   static readonly redsOf = redsOf
+  static readonly glossaryOf = glossaryOf
+  static readonly wordingOf = wordingOf
 }

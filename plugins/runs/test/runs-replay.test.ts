@@ -52,7 +52,7 @@ describe('notre runs record / replay / diff-records / fork / prune', () => {
         const diff = yield* notre(['runs', 'diff-records', '--a', first, '--b', second])
         assert.isTrue(diff.success, diff.output)
         assert.include(diff.stdout, 'different')
-        assert.include(diff.stdout, 'step:1:model.messages\tthe conversation sent to the model differs')
+        assert.include(diff.stdout, 'step:1:model.messages\tthe messages sent to the model differ')
 
         // A full-copy fork replays every step from the journal: no model call, so the empty script is enough.
         const fork = yield* notre(['runs', 'fork', first, '--through', '4'], true, noModel)

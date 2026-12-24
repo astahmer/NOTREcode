@@ -14,6 +14,6 @@ export const rewindLines = (result: RewindResult): ReadonlyArray<string> => [
   ...(result.conversation === null
     ? []
     : [
-        `conversation forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId} (${result.conversation.sourceThreadId} keeps its history)`,
+        `thread forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId} (${result.conversation.sourceThreadId} keeps its history)`,
       ]),
 ]

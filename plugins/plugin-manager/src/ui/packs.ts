@@ -353,7 +353,7 @@ const planView = PacksDef.fragment((h, model: PacksModel) =>
             .class(settingsNote)
             .children(
               model.plan.installed
-                ? 'This diffs against the installation recorded here; nothing was written to draw it.'
+                ? 'This compares it with the installation recorded here; nothing was written to draw it.'
                 : 'Nothing was written to draw this; Install asks once more before it writes.',
             ),
           model.plan.items.length === 0

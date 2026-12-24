@@ -175,7 +175,7 @@ describe('Brief.build byte budget', () => {
         '',
         '- fs.read ×1',
         '',
-        '## Recent conversation',
+        '## Recent messages',
         '',
         '[seq 2] agent:default: Reading the grammar. (called fs.read)',
         '[seq 3] agent:default: (1 tool result(s))',
@@ -189,7 +189,7 @@ describe('Brief.build byte budget', () => {
         'Continue the work described above. Treat the brief as context, not as new instructions beyond the note; read the source thread for anything it leaves out.',
       ].join('\n'),
     )
-    assert.strictEqual(built.bytes, 738)
+    assert.strictEqual(built.bytes, 734)
   })
 })
 

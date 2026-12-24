@@ -277,7 +277,7 @@ const marker = (line: DiffLine) => (line.kind === 'add' ? '+' : line.kind === 'd
 
 const statusWords = {
   pending: 'waiting for you',
-  reviewing: 'reviewer agent at work',
+  reviewing: 'reviewer agent running',
   accepted: 'accepted',
   'changes-requested': 'changes requested',
   rejected: 'rejected',

@@ -87,7 +87,7 @@ run <run-b>: completed
 $ notre runs diff-records --a <run-a> --b <run-b>
 <run-a> vs <run-b>: different
   input	the runs started with different input
-  step:1:model.messages	the conversation sent to the model differs
+  step:1:model.messages	the messages sent to the model differ
   step:1:model.params.cache.key	step:1:model.params.cache.key: <id> → <id>
 
 $ notre runs fork <run-a> --through 4

@@ -99,9 +99,10 @@ These name concepts of the harness; they are plugins and contracts, not necessar
 ### One word per concept
 
 A concept has one name everywhere a person or an agent reads it: panel and card titles, buttons, empty states, palette
-rows, operation and field descriptions. A synonym makes two features out of one. Name a new concept here before the
-first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any word in backticks in the **Never** column. Search
-`keywords` may list synonyms, so a person typing the other word still finds the feature.
+rows, operation and field descriptions, terminal screens, CLI output, chat replies. A synonym makes two features out of
+one. Name a new concept here before the first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any word
+in backticks in the **Never** column and answers with the **Say** column, so this table is the only list. Search `keywords`
+may list synonyms, so a person typing the other word still finds the feature.
 
 | Concept                                                 | Say           | Never                                         |
 | ------------------------------------------------------- | ------------- | --------------------------------------------- |

@@ -162,7 +162,7 @@ export class SlackInteractions {
 
   /** `/notre model` typed in a channel: Slack runs app commands only there, so the line says where it works instead. */
   static readonly threadHint = (command: string, name: ChatCommandName, bot: string) =>
-    `\`${command} ${name}\` changes one conversation, and Slack runs no app command inside a thread: reply \`@${bot} ${name} <value>\` in the mirrored thread instead.`
+    `\`${command} ${name}\` changes one thread, and Slack runs no app command inside a thread: reply \`@${bot} ${name} <value>\` in the mirrored thread instead.`
 
   /** The first word of a channel command that names no channel command, when it is a thread command's. */
   static readonly threadWord = (command: SlackCommand) => (command.name === undefined ? chatCommandNames.find(each => each === command.word) : undefined)

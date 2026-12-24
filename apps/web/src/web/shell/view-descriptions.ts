@@ -5,7 +5,7 @@
  */
 export const viewDescriptions = new Map(
   Object.entries({
-    thread: 'A conversation with an agent.',
+    thread: 'One agent’s work: its messages, runs and changes.',
     usage: 'Cost, tokens, requests and limits by model, account and project.',
     traces: 'Spans of turns, tool calls and operations, newest first.',
     threads: 'Every thread, searchable and grouped.',

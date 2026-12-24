@@ -117,7 +117,7 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
         _tag: 'Refused',
         reason,
         subject,
-        reply: 'This conversation is no longer connected to notrecode.',
+        reply: 'This thread is no longer connected to notrecode.',
         hint: 'Ask the owner to run chat.bind again for this channel.',
       }
     case 'not-linked':

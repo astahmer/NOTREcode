@@ -31,7 +31,7 @@ The full history stays there: read it with `messages.list { thread: "<id4>" }` (
 
 Why does login fail after the deploy?
 
-## Recent conversation
+## Recent messages
 
 [seq 2] agent:default: The cookie path is wrong.
 
@@ -66,7 +66,7 @@ The full history stays there: read it with `messages.list { thread: "<id4>" }` (
 
 Why does login fail after the deploy?
 
-## Recent conversation
+## Recent messages
 
 [seq 2] agent:default: The cookie path is wrong.
 

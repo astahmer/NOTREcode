@@ -55,7 +55,7 @@ const explain = (path: string, a: Json | undefined, b: Json | undefined): string
   if (path.endsWith('.tools.fingerprint')) return `the tool definitions changed (${short(a)} → ${short(b)})`
   if (path.endsWith('.system.hash')) return `the system prompt changed (${short(a)} → ${short(b)})`
   if (path.endsWith('.system.ref')) return `the system prompt text is stored as ${short(a)} and ${short(b)}`
-  if (path.endsWith('.messages')) return 'the conversation sent to the model differs'
+  if (path.endsWith('.messages')) return 'the messages sent to the model differ'
   if (path.endsWith('.calls')) return `the tool calls resolve to different operations (${short(a)} → ${short(b)})`
   if (path.endsWith('.model')) return `model ${short(a)} → ${short(b)}`
   if (path.includes('.workspace')) return `workspace revision ${short(a)} → ${short(b)}`

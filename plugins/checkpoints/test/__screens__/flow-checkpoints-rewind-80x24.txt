@@ -1,7 +1,7 @@
 ┌─ threads 1 ──────────┐┌─ Fix the watcher test ───────────────────────────────┐
 │/┌─ checkpoints.rewind ─────────────────────────────────────────────────────┐ │
 │●│ files: 2 restored, 1 removed                                             │ │
-│ │ conversation: forked into t-2 at seq 4                                   │ │
+│ │ thread: forked into t-2 at seq 4                                         │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

@@ -1,6 +1,6 @@
 ┌─ threads <n> ──────────┐┌─ the handoff brief drops the last line of every to… ─┐
 │/┌─ handoff.brief ──────────────────────────────────────────────────────────┐ │
-│ │ 699 bytes · through seq 2 · 1 recent message(s) · 0 left in the source   │ │
+│ │ 695 bytes · through seq 2 · 1 recent message(s) · 0 left in the source   │ │
 │ │                                                                          │ │
 │ │ # Handoff: the handoff brief drops the last line of every tool result    │ │
 │ │                                                                          │ │
@@ -16,7 +16,7 @@
 │ │                                                                          │ │
 │ │ the handoff brief drops the last line of every tool result               │ │
 │ │                                                                          │ │
-│ │ ## Recent conversation                                                   │ │
+│ │ ## Recent messages                                                       │ │
 │ │ ↑↓ scroll · c copy · [esc] close                                         │─┘
 │ └──────────────────────────────────────────────────────────────────────────┘─┐
 │                      ││                                                      │

@@ -1906,7 +1906,7 @@ export const ReviewNoDeps = ReviewDef.make({
           PanelParts.empty(h, {
             icon: panelIcons.branch,
             title: 'No workspace yet',
-            text: (diff.note ?? 'This thread has no change set yet.').replaceAll('`', ''),
+            text: (diff.note ?? 'This thread has no changes yet.').replaceAll('`', ''),
             marker: 'data-review-empty',
           }),
         )

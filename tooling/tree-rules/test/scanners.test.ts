@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ImportScan } from '../rules/imports.ts'
 import { islandParams, sharedReaders } from '../rules/island-params.ts'
 import { WebScan } from '../rules/web.ts'
+import { TreeVerdicts } from '../verdicts.ts'
 
 const command = (name: string, reads: string) =>
   `export class ${name} extends Command.Service<${name}>()('x/${name}', { args: {}, success: M }) {
@@ -132,5 +133,32 @@ describe('what a file imports', () => {
   // The compiler refuses `import a = require()` here (`erasableSyntaxOnly`).
   it('leaves out a require call and import = require', () => {
     assert.deepStrictEqual(read(`const c = require('no')\nimport d = require('no')`), [])
+  })
+})
+
+describe('the words a person reads', () => {
+  const read = (text: string) => WebScan.labels({ path: 'fixture.ts', text })
+
+  it('reads a text a condition picks, a function builds or a table holds, and a lone word only where it is shown', () => {
+    assert.deepStrictEqual(read(`const line = open ? 'thread: unchanged' : \`forked into \${id}\``), ['thread: unchanged', 'forked into  '])
+    assert.deepStrictEqual(read(`const words = { reviewing: 'a reviewer reads it' }`), ['a reviewer reads it'])
+    assert.deepStrictEqual(read(`const id = 'thread'; h.p.children('Thread')`), ['Thread'])
+  })
+
+  it('leaves out search keywords and the names of traces', () => {
+    assert.deepStrictEqual(read(`const kind = { keywords: 'conversations history' }; const load = Effect.fn('vcs change set')(function* () {})`), [])
+  })
+})
+
+describe('the glossary', () => {
+  const wrong = TreeVerdicts.wordingOf(
+    TreeVerdicts.glossaryOf(
+      ['### One word per concept', '| Concept | Say | Never |', '| ------- | --- | ----- |', '| The work | thread | `conversation` |', '## Next'].join('\n'),
+    ),
+  )
+
+  it('names the word to say, and leaves names alone', () => {
+    assert.include(wrong('A Conversation with an agent') ?? '', 'say "thread" (The work)')
+    assert.isUndefined(wrong('var(--notre-conversation-text, 14px) and {conversation.count} and `conversation`'))
   })
 })
