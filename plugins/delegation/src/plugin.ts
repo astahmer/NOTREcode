@@ -218,6 +218,12 @@ const migrations: ReadonlyArray<Migration> = [
     id: '007-delegations-run-m43',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`CREATE INDEX IF NOT EXISTS delegations_run ON delegations (run_id)`),
   },
+  {
+    // The place in the run events of the last late failure told for a child. Every server follows the same events, so the
+    // one whose write moves this forward tells it, and a server that comes later tells nothing again.
+    id: '010-delegations-late-after',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE delegations ADD COLUMN late_after INTEGER`),
+  },
 ]
 
 const Row = Schema.Struct({
@@ -2020,8 +2026,18 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 resumed: [],
                 ...(row.parent_run === null ? {} : { turnRunId: row.parent_run }),
               }
-              const posted = yield* deliver({ thread: row.parent_thread, text, results })
-              yield* sql`UPDATE delegations SET stalled_at = ${now} WHERE child_thread = ${row.child_thread}`.pipe(Effect.mapError(storage('record stalled')))
+              // Claimed before it is posted: every server on this database sweeps the same rows.
+              const claimed = yield* sql`UPDATE delegations SET stalled_at = ${now}
+                WHERE child_thread = ${row.child_thread} AND stalled_at IS NULL AND reported_at IS NULL RETURNING child_thread`.pipe(
+                Effect.mapError(storage('record stalled')),
+              )
+              if (claimed.length === 0) return
+              const posted = yield* deliver({ thread: row.parent_thread, text, results }).pipe(
+                // Nothing was posted, so the next sweep may try again.
+                Effect.onError(() =>
+                  Effect.ignore(sql`UPDATE delegations SET stalled_at = NULL WHERE child_thread = ${row.child_thread} AND stalled_at = ${now}`),
+                ),
+              )
               if (latest === undefined) yield* leaveBatch(row)
               yield* wakeReader({ thread: posted.thread, text, results })
             }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation: a stalled child was not reported', { child: row.child_thread, cause }))),
@@ -2163,7 +2179,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        * woken once per run. S1b's child (919494fe) reported `completed`, kept working in later turns, and its last turn
        * failed with nobody told: the report trigger watches only the delegated run (2026-12-20).
        */
-      const reportLate = (runId: string) =>
+      const reportLate = ({ runId, cursor }: { readonly runId: string; readonly cursor: number }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const run = yield* kernel.invoke(runsGet, { runId })
@@ -2173,9 +2189,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const row = found.value
           // An unreported row is the report trigger's (or the stalled sweep's) to tell; an archived child is closed for good.
           if (row.reported_at === null || row.run_id === runId || row.late_run === runId) return
-          yield* sql`UPDATE delegations SET late_run = ${runId}, woken_at = NULL WHERE child_thread = ${row.child_thread}`.pipe(
+          // `late_run` alone cannot claim it: once a later failure took its place, a slower server would tell this one again.
+          const claimed = yield* sql`UPDATE delegations SET late_run = ${runId}, late_after = ${cursor}, woken_at = NULL
+            WHERE child_thread = ${row.child_thread} AND (late_after IS NULL OR late_after < ${cursor}) RETURNING child_thread`.pipe(
             Effect.mapError(storage('record late run')),
           )
+          if (claimed.length === 0) return
           yield* Effect.ensuring(tellLate({ run, row }), wakeTried(sql`child_thread = ${row.child_thread}`))
         }).pipe(
           Effect.catchCause(cause => Effect.logWarning('delegation: a late child failure was not reported', { runId, cause: String(cause) })),
@@ -2195,8 +2214,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           Stream.haltWhen(handle.retired),
           Stream.runForEach(event =>
             Effect.andThen(
-              reportLate(event.runId),
-              sql`INSERT INTO delegation_follow (id, after) VALUES (1, ${event.cursor}) ON CONFLICT (id) DO UPDATE SET after = excluded.after`.pipe(
+              reportLate({ runId: event.runId, cursor: event.cursor }),
+              sql`INSERT INTO delegation_follow (id, after) VALUES (1, ${event.cursor}) ON CONFLICT (id) DO UPDATE SET after = MAX(after, excluded.after)`.pipe(
                 Effect.mapError(storage('record follow cursor')),
               ),
             ),

@@ -29,7 +29,7 @@ import { threadsCounts, threadsFacts } from '@notrecode/threads/facts'
 import { awaitEvent, runKind, runsCancel, runsGet, runsLease, runsList, runsSignal, runsStart, runsWatch, WaitOutcome } from '@notrecode/runs'
 import { type Fire, triggersDisable, triggersHistory, triggersList, triggersPlugin, triggersRun, wakeMe } from '@notrecode/triggers'
 import { KernelClient } from '@notrecode/web-plugin/client'
-import { ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
+import { ConfigProvider, Context, Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schema, type Scope, Stream, Tracer } from 'effect'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { subagentsCard } from '../src/ui-metadata.ts'
@@ -47,6 +47,8 @@ import {
   delegationTurnChildren,
 } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { SqlClient } from 'effect/sql'
 import { ThreadSubagentsSource } from '../src/ui/thread-subagents-source.ts'
 
 const NoConfig = Schema.Struct({})
@@ -2196,6 +2198,81 @@ describe.concurrent('a child nobody waits on', () => {
     20_000,
   )
 
+  it.live(
+    'is left to the other server on the same database that claimed it after the sweep read it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const asked = yield* Ref.make<ReadonlyArray<string>>([])
+        const claimed = yield* Deferred.make<string>()
+        // The other server: its own connection, writing its claim between this server's read of the row and its write.
+        const claimElsewhere = (thread: string) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient
+            yield* sql`UPDATE delegations SET stalled_at = 1 WHERE child_thread = ${thread}`
+          }).pipe(
+            Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'data', 'notrecode.sqlite') })),
+            Effect.provide(NodeServices.layer),
+            Effect.scoped,
+            Effect.orDie,
+          )
+        const otherServer = definePlugin({
+          id: 'fixture.other-server',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(threadsGet).around({
+              name: 'claim the first child',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  const invocation = yield* CurrentInvocation
+                  if (invocation.correlationId === 'delegation-stalled' && (yield* Deferred.succeed(claimed, input.thread))) yield* claimElsewhere(input.thread)
+
+                  return yield* next(input)
+                }),
+            }),
+          ]),
+        })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const parent = yield* kernel.invoke(threadsCreate, { title: 'two children that never started' })
+            const made = yield* kernel
+              .invoke(agentDelegate, {
+                threadId: parent.id,
+                tasks: [
+                  { task: 'Task: review one', model: 'claude-code/claude-opus-5-5', title: 'one' },
+                  { task: 'Task: review two', model: 'claude-code/claude-opus-5-5', title: 'two' },
+                ],
+              })
+              .pipe(Effect.provideService(CurrentInvocation, agent('agent:coordinator', { scope: { thread: parent.id }, correlationId: 'none' })))
+            const taken = yield* Deferred.await(claimed)
+            const left = made.children.find(child => child.threadId !== taken)?.threadId ?? 'missing'
+            // A sweep takes its children one after the other, so the notice of the second says it is done with the first.
+            yield* kernel.stream(messagesWatch, { thread: parent.id }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => textOf(message).includes(`thread ${left}`)),
+              Stream.take(1),
+              Stream.runDrain,
+              Effect.timeout('10 seconds'),
+            )
+            const { messages } = yield* kernel.invoke(messagesList, { thread: parent.id, limit: 50 })
+            assert.lengthOf(
+              messages.filter(message => textOf(message).includes(`thread ${taken}`)),
+              0,
+              'the claimed child is told by the server that claimed it',
+            )
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [claudeRuntime(asked), otherServer],
+          { stalledMinutes: 0.01 },
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, four built-ins).
+    20_000,
+  )
+
   // #63, 2026-12-19: a batch of 8 whose last 2 children never started (the process exited mid-stagger) held 8 of 8 slots
   // and its batch report for good: the open count and the trigger both waited on runs nothing would start.
   it.live(
@@ -2404,6 +2481,86 @@ describe.concurrent('a child that ends badly wakes the thread that delegated it'
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     20_000,
+  )
+
+  // 2026-12-24, 05:05: two servers on one database each posted both of these notices.
+  it.live(
+    'two servers on one database tell each later failure once, also when one of them is behind',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const behindReached = yield* Deferred.make<void>()
+        const behindMayGo = yield* Deferred.make<void>()
+        const firstStops = yield* Deferred.make<void>()
+        /** Runs `before` when this server's follower of late failures looks at a failed run. */
+        const following = (id: string, before: Effect.Effect<void>) =>
+          definePlugin({
+            id,
+            version: '1.0.0',
+            setup: Effect.succeed([
+              contribute(runsGet).around({
+                name: 'follower',
+                wrap: next => input =>
+                  Effect.flatMap(CurrentInvocation, invocation =>
+                    invocation.correlationId === 'delegation-late' ? Effect.andThen(before, next(input)) : next(input),
+                  ),
+              }),
+            ]),
+          })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const first = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(first.stream(triggersRun, {})))
+            const parent = yield* watching('told by two servers')
+            const made = yield* delegateFrom(parent, [{ task: 'Task: count', agent: 'breaker', title: 'later' }])
+            yield* reportOn(parent, '### later — completed')
+            const child = made.children[0]?.threadId ?? ''
+            const failsAgain = Effect.gen(function* () {
+              yield* first.invoke(messagesSend, { thread: child, parts: [{ _tag: 'Text', text: 'Now crash, please.' }] })
+
+              return (yield* first.invoke(agentRun, { threadId: child, agent: 'breaker', wait: true })).runId
+            })
+            const toldByFirst = (runId: string) => Effect.provideService(said(parent, `run ${runId} `, 1), Kernel, first)
+            // The second notice follows the save of the first one's place, which is where the other server starts from.
+            const before = [yield* failsAgain, yield* failsAgain]
+            yield* Effect.forEach(before, toldByFirst)
+            yield* session(
+              home,
+              Effect.gen(function* () {
+                const failed = [yield* failsAgain, yield* failsAgain]
+                yield* Effect.forEach(failed, toldByFirst)
+                yield* Deferred.await(behindReached)
+                yield* Deferred.succeed(firstStops, undefined)
+                // Only the server that was behind can tell this one, and it does so after everything it had to catch up on.
+                const last = yield* failsAgain
+                yield* Deferred.succeed(behindMayGo, undefined)
+                yield* said(parent, `run ${last} `, 1)
+                const { messages } = yield* first.invoke(messagesList, { thread: parent, limit: 200 })
+                const notices = messages.map(textOf).filter(text => text.startsWith('Subagent ended again'))
+                for (const runId of [...before, ...failed, last])
+                  assert.lengthOf(
+                    notices.filter(text => text.includes(`run ${runId} `)),
+                    1,
+                    'each failure is told once',
+                  )
+              }).pipe(Effect.provideService(CurrentInvocation, alice)),
+              [following('fixture.behind', Effect.andThen(Deferred.succeed(behindReached, undefined), Deferred.await(behindMayGo)))],
+              {},
+              { recoverRuns: false, takesRuns: false },
+            )
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [
+            following(
+              'fixture.first',
+              Effect.flatMap(Deferred.isDone(firstStops), stops => (stops ? Effect.never : Effect.void)),
+            ),
+          ],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime twice on one home (SQLite, four built-ins).
+    30_000,
   )
 
   // 2026-12-24, 02:03 and 02:17: `notre runs cancel --force` posted this notice, started the coordinator's turn in its own
