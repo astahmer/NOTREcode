@@ -50,8 +50,8 @@ describe('installation backup staging', () => {
           'the failed attempt leaves no .partial file or stage directory beside the destination',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // Two runtime boots on a real SQLite file (the failed backup, and the assertions after it).
-    10_000,
+    // Two runtime boots on a real SQLite file. 10 s was not enough on a loaded fleet host (landing gate, 2026-12-24).
+    30_000,
   )
 
   it.live(
@@ -82,7 +82,7 @@ describe('installation backup staging', () => {
           'the staging directory is gone once the rename succeeded',
         )
       }).pipe(Effect.scoped, Effect.provide(platform)),
-    // A runtime boot on a real SQLite file, and the archive it writes.
-    10_000,
+    // A runtime boot on a real SQLite file, and the archive it writes. 10 s was not enough on a loaded fleet host (landing gate, 2026-12-24).
+    30_000,
   )
 })
