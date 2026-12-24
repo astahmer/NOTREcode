@@ -104,6 +104,11 @@ export interface KeeperOptions {
         readonly onUnread: (uuids: ReadonlyArray<string>) => Effect.Effect<void>
       }
     | undefined
+  /**
+   * Asked once this turn is known to start a CLI of its own, never when it joins one that runs: brings the session it
+   * resumes to the account it starts on. False when that failed: nothing starts, and the result says `notCarried`.
+   */
+  readonly beforeStart?: Effect.Effect<boolean> | undefined
   /** Run the turn on the thread's warm session (`agent-runtimes.claudeSessions`) instead of a CLI of its own. */
   readonly session?: WarmSession | undefined
 }
@@ -654,6 +659,8 @@ export const runExternalProcess = <E>(
     readonly events: number
     /** The CLI ended by itself in the middle of this warm turn: the caller may resume its session once. */
     readonly cut?: CutTurn | undefined
+    /** No CLI started: the session this turn resumes could not be brought to its account (`KeeperOptions.beforeStart`). */
+    readonly notCarried?: true | undefined
   },
   E | ExternalAgentFailure,
   FileSystem.FileSystem | Path.Path
@@ -723,6 +730,7 @@ export const runExternalProcess = <E>(
       /** The CLI session this process named, and the turn it left unfinished (`CutTurn`). */
       let cliSession: string | undefined
       let cut: CutTurn | undefined
+      let notCarried = false
       /** The event that closes this protocol's turn (`terminalEvents`), or undefined for one whose stream has no such line. */
       const closing = terminalEvents.get(request.protocol.id)
       const answered = yield* Ref.make(false)
@@ -1129,6 +1137,12 @@ export const runExternalProcess = <E>(
           const reused = Option.exists(warm, each => each.childPid !== null)
           const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
           const lines = session === undefined ? null : unsent.map(message => request.protocol.stdin(message.text, message.images, message.uuid) ?? '').join('')
+          // Joining and starting part here, under the thread's start lock: a session that closed since it was found comes
+          // back through `keptUntilRead` and gets its copy then.
+          if (keeper.existing === undefined && Option.isNone(warm) && keeper.beforeStart !== undefined && !(yield* keeper.beforeStart)) {
+            notCarried = true
+            return { exitCode: null, signal: 'the earlier session could not be brought to the account of this turn' }
+          }
           if (session !== undefined && resumedAt === undefined && Option.isNone(warm))
             yield* ClaudeSessions.makeRoom({ home: keeper.home, cap: session.maxWarmIdle })
           if (session !== undefined) {
@@ -1474,6 +1488,7 @@ export const runExternalProcess = <E>(
         unhandledLines,
         events,
         ...(cut === undefined ? {} : { cut }),
+        ...(notCarried ? { notCarried: true as const } : {}),
       }
     }),
   ).pipe(Effect.withSpan('agent external process', { attributes: { binary: request.binary } }))
