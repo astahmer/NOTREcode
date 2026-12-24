@@ -1,7 +1,7 @@
 import { Component } from '@effect/ui'
 import { Effect, Layer, Stream } from 'effect'
 import { slotItemKey } from '@notrecode/docklayout'
-import type { TransportClient } from '@notrecode/transport/client'
+import { EncodedOperations, type TransportClient } from '@notrecode/transport/client'
 import { Connection, isNotExposed } from '@notrecode/web-plugin/client'
 import type { IslandModule } from '@notrecode/web-plugin'
 import { lendComposer } from '../views/composer-loan.ts'
@@ -10,9 +10,9 @@ import type { ShellBodyRequirements } from './shell-layout.ts'
 
 /**
  * The page's connection, telling `onRefused` of each call to the island's own contracts the transport refused as not
- * exposed to this page. A by-id call is left out: an island reaches another plugin's operation by id because that
- * plugin may be off, and a server refuses an operation it does not serve in the same words as one it does not expose,
- * so its refusal says nothing about whether this person may see the item.
+ * exposed to this page. A by-id call (`invokeById`, or one of an `encodedOperation`) is left out: an island reaches
+ * another plugin's operation by id because that plugin may be off, and a server refuses an operation it does not serve
+ * in the same words as one it does not expose, so its refusal says nothing about whether this person may see the item.
  */
 export const reportingNotExposed = (options: { readonly client: TransportClient; readonly onRefused: () => void }): TransportClient => {
   const client = options.client
@@ -21,8 +21,14 @@ export const reportingNotExposed = (options: { readonly client: TransportClient;
     base: client,
     derived: {
       ...client,
-      invoke: (operation, input, request) => client.invoke(operation, input, request).pipe(Effect.tapError(refused)),
-      stream: (operation, input, stream) => client.stream(operation, input, stream).pipe(Stream.tapError(error => refused(error))),
+      invoke: (operation, input, request) => {
+        const answer = client.invoke(operation, input, request)
+        return EncodedOperations.has(operation) ? answer : Effect.tapError(answer, refused)
+      },
+      stream: (operation, input, stream) => {
+        const events = client.stream(operation, input, stream)
+        return EncodedOperations.has(operation) ? events : Stream.tapError(events, error => refused(error))
+      },
     },
   })
 }

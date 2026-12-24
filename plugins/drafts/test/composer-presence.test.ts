@@ -2,7 +2,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
-import { resolutionError, type ResolutionError } from '@notrecode/kernel/errors'
+import { OperationDenied, resolutionError, type ResolutionError } from '@notrecode/kernel/errors'
 import { Disconnected } from '@notrecode/transport/client'
 import { bindWhenShared, type PresenceGateClient } from '../src/ui/composer-presence.ts'
 
@@ -90,10 +90,17 @@ const presenceMissing = resolutionError({
   involved: [],
   message: 'presence.changed is not registered in this generation',
 })
+/** What a served page hears of a plugin that is off: the exposure refuses an operation it does not know. */
+const presenceNotExposed = new OperationDenied({
+  operationId: 'presence.changed',
+  by: 'transport',
+  reason: 'presence.changed is not exposed by this server',
+  hint: '',
+})
 const connectionLost = new Disconnected({ message: 'the socket closed' })
 
 /** A page whose `presence.changed` answers `failure` until a later generation registers it, counting each follow. */
-const gateClient = Effect.fn('gate client')(function* (failure: ResolutionError | Disconnected) {
+const gateClient = Effect.fn('gate client')(function* (failure: ResolutionError | OperationDenied | Disconnected) {
   const follows = yield* Ref.make(0)
   const generations = yield* SubscriptionRef.make(generation(1))
   const served = yield* Ref.make(false)
@@ -130,6 +137,19 @@ describe('bindWhenShared without presence', () => {
       yield* TestClock.adjust('60 seconds')
 
       assert.strictEqual(yield* Ref.get(page.follows), 1, 'one presence.changed call, then none')
+      yield* Fiber.interrupt(page.gate)
+    }),
+  )
+
+  it.effect('a served page with presence off follows once too, and again once a new generation registers it', () =>
+    Effect.gen(function* () {
+      const page = yield* gateClient(presenceNotExposed)
+      yield* TestClock.adjust('60 seconds')
+      assert.strictEqual(yield* Ref.get(page.follows), 1, 'one refused presence.changed call, then none')
+      yield* page.registerPresence
+      yield* TestClock.adjust('1 second')
+
+      assert.strictEqual(yield* Ref.get(page.follows), 2, 'the new generation subscribes once more')
       yield* Fiber.interrupt(page.gate)
     }),
   )

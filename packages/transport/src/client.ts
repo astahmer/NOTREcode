@@ -437,6 +437,12 @@ export const encodedOperation = <K extends UnaryKind | StreamKind>(id: string, k
   return operation
 }
 
+/** The stand-ins `encodedOperation` made. */
+export class EncodedOperations {
+  /** Whether `operation` is one of them: a call by id, of an operation the caller does not import. */
+  static readonly has = (operation: AnyOperation): boolean => encodedOperations.has(operation)
+}
+
 const utf8 = new TextEncoder()
 
 const frameTooLarge = (options: { readonly operation: string; readonly bytes: number; readonly limit: number }) =>
