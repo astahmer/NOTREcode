@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { Effect, FileSystem, Layer, Path, Ref } from 'effect'
+import { Deferred, Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { fleetEnroll, fleetPlugin, fleetRun } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
 import { live } from './cluster.ts'
@@ -38,7 +38,7 @@ const makeWideWorkspace = Effect.fn('blob batches fixture')(function* () {
 })
 
 /** A coordinator batching at `blobBatchBytes`, and one in-process worker over a real loopback socket that records its frames. */
-const startOne = Effect.fn('blob batches cluster')(function* () {
+const startOne = Effect.fn('blob batches cluster')(function* (beforeStore: Effect.Effect<void> = Effect.void) {
   const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, blobBatchBytes: batchBytes })
   const setup = yield* Layer.build(Layer.merge(Workspace.layer('/blob-batches-installation'), ShellJobs.layer))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setup))
@@ -60,14 +60,14 @@ const startOne = Effect.fn('blob batches cluster')(function* () {
             ? Ref.update(batches, seen => [
                 ...seen,
                 { bytes: message.blobs.reduce((total, blob) => total + blob.content.byteLength, 0), last: message.final !== false },
-              ])
+              ]).pipe(Effect.andThen(beforeStore))
             : Effect.void,
       }),
     ),
   )
   yield* coordinator.awaitWorkers(1)
 
-  return { coordinator, kernel, batches }
+  return { coordinator, kernel, batches, blobDirectory: path.join(home, 'worker-1', 'blobs') }
 })
 
 /**
@@ -128,6 +128,35 @@ describe('fleet blob batches', () => {
           const second = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
           assert.strictEqual(second.result.stdout.trim(), String(fileCount))
           assert.strictEqual((yield* Ref.get(cluster.batches)).length, cold.length, 'the second command sends no Blobs frame')
+        }),
+      ),
+    deadline,
+  )
+
+  it.live(
+    'a kept folder gets its next batch before the worker stored the one before, and no partial file stays behind',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const root = yield* makeWideWorkspace()
+          // The worker holds its first batch back until a second one is here: sent one at a time, neither would ever move.
+          const secondArrived = yield* Deferred.make<void>()
+          let arrived = 0
+          const cluster = yield* startOne(
+            Effect.suspend(() => {
+              arrived += 1
+              return arrived === 1 ? Deferred.await(secondArrived) : Effect.asVoid(Deferred.succeed(secondArrived, undefined))
+            }),
+          )
+          const ran = yield* cluster.kernel.invoke(fleetRun, { command: 'ls | wc -l', workspace: root, placement: 'remote' })
+          assert.strictEqual(ran.result.stdout.trim(), String(fileCount))
+          const stored = yield* fs.readDirectory(cluster.blobDirectory)
+          assert.strictEqual(stored.length, fileCount)
+          assert.deepStrictEqual(
+            stored.filter(name => name.endsWith('.tmp')),
+            [],
+          )
         }),
       ),
     deadline,

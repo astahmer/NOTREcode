@@ -319,8 +319,14 @@ const folders = Effect.fn('kept folders alone')(function* (
   const blobDirectory = path.join(homeDirectory, 'blobs')
   yield* fs.makeDirectory(blobDirectory)
   const { beforeCopy = () => Effect.void, maxFolders } = options
-  // The real file system, with a point where a test can stop an update between two files.
-  const stoppable: FileSystem.FileSystem = { ...fs, copyFile: (from, to) => Effect.andThen(beforeCopy(path.basename(from)), fs.copyFile(from, to)) }
+  // The real file system, with a point where a test can stop an update between two files, and a count of two calls.
+  const calls = { makeDirectory: 0, remove: 0 }
+  const stoppable: FileSystem.FileSystem = {
+    ...fs,
+    copyFile: (from, to) => Effect.andThen(beforeCopy(path.basename(from)), fs.copyFile(from, to)),
+    makeDirectory: (target, input) => Effect.suspend(() => ((calls.makeDirectory += 1), fs.makeDirectory(target, input))),
+    remove: (target, input) => Effect.suspend(() => ((calls.remove += 1), fs.remove(target, input))),
+  }
   const kept = yield* KeptFolders.make({ homeDirectory, blobDirectory, maxFolders }).pipe(Effect.provideService(FileSystem.FileSystem, stoppable))
   const entry = Effect.fnUntraced(function* (file: string, content: string) {
     const bytes = new TextEncoder().encode(content)
@@ -332,7 +338,7 @@ const folders = Effect.fn('kept folders alone')(function* (
   const use = <A, E, R>(folder: string, target: KeptTarget, program: (directory: string) => Effect.Effect<A, E, R>) =>
     kept.use({ folder, target, settled: Effect.void, program, answer: () => Effect.void })
 
-  return { fs, path, homeDirectory, blobDirectory, entry, use }
+  return { fs, path, homeDirectory, blobDirectory, entry, use, calls }
 })
 
 const whole = (snapshotId: string, manifest: ReadonlyArray<FileEntry>): KeptTarget => ({ _tag: 'Whole', snapshotId, manifest })
@@ -415,6 +421,76 @@ describe('kept folders on the worker', () => {
         )
 
         assert.deepStrictEqual([ran, refused, seen], [false, Option.none(), ['a.txt', 'b.txt', 'pnpm-lock.yaml', 'new a', 'new b', 'v2']])
+      }),
+    ),
+  )
+
+  it.live('the first fill creates each directory once and removes nothing', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, entry, use, calls } = yield* folders()
+        const files = yield* Effect.forEach(
+          Array.from({ length: 30 }, (_, index) => index),
+          index => entry(`src/part-${index % 3}/file-${index}.txt`, `text ${index}`),
+        )
+        const before = { ...calls }
+        const filled = { makeDirectory: 0, remove: 0 }
+        const seen: Array<string> = []
+        yield* use('f', whole('s1', files), directory =>
+          Effect.gen(function* () {
+            filled.makeDirectory = calls.makeDirectory - before.makeDirectory
+            filled.remove = calls.remove - before.remove
+            for (const file of files) seen.push(yield* fs.readFileString(path.join(directory, file.path)))
+          }),
+        )
+
+        assert.deepStrictEqual(
+          seen,
+          files.map((_, index) => `text ${index}`),
+        )
+        // The folder itself, `src` and its three parts.
+        assert.deepStrictEqual(filled, { makeDirectory: 5, remove: 0 })
+      }),
+    ),
+  )
+
+  it.live('a first fill cut short halfway is replaced by what the next command needs', () =>
+    live(
+      Effect.gen(function* () {
+        const halfway = yield* Deferred.make<void>()
+        let stopAt = ''
+        const { fs, path, entry, use } = yield* folders({
+          beforeCopy: blob => (blob === stopAt ? Effect.andThen(Deferred.succeed(halfway, undefined), Effect.never) : Effect.void),
+        })
+        const first = [yield* entry('old/a.txt', 'old a'), yield* entry('same.txt', 'old same'), yield* entry('z.txt', 'z')]
+        stopAt = first[2]?.hash ?? ''
+        const cut = yield* Effect.forkScoped(use('f', whole('s1', first), () => Effect.void))
+        yield* Deferred.await(halfway)
+        yield* Fiber.interrupt(cut)
+        stopAt = ''
+        const next = [yield* entry('same.txt', 'new same'), yield* entry('new/b.txt', 'b')]
+        const seen: Array<string> = []
+        yield* use('f', whole('s2', next), directory =>
+          Effect.gen(function* () {
+            seen.push(...(yield* fs.readDirectory(directory)).sort())
+            for (const file of next) seen.push(yield* fs.readFileString(path.join(directory, file.path)))
+          }),
+        )
+
+        assert.deepStrictEqual(seen, ['new', 'same.txt', 'new same', 'b'])
+      }),
+    ),
+  )
+
+  it.live('a manifest directory outside the folder is refused and not created', () =>
+    live(
+      Effect.gen(function* () {
+        const { fs, path, homeDirectory, entry, use } = yield* folders()
+        const outside = yield* entry('../../outside/a.txt', 'one')
+        let ran = false
+        const refused = yield* use('f', whole('s1', [outside]), () => Effect.sync(() => (ran = true)))
+
+        assert.deepStrictEqual([refused, ran, yield* fs.exists(path.join(homeDirectory, 'outside'))], [Option.some('unavailable'), false, false])
       }),
     ),
   )

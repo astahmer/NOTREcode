@@ -38,6 +38,8 @@ interface Folder {
   readonly staleInstalls: Set<string>
   /** The snapshot `files` is, once a target was accepted. */
   snapshotId: string | undefined
+  /** Nothing was ever written in it, so a fill has nothing to replace or to remove. */
+  empty: boolean
   /** A command may have changed the folder since it was last made equal to `files`. */
   dirty: boolean
   /** The command that owns the next turn: a second one is refused instead of queued behind a run of unknown length. */
@@ -128,13 +130,18 @@ const make = Effect.fn('kept folders open')(function* (options: KeptFoldersOptio
       else folder.written.set(entry.path, { entry, stamp: stamp.value, racy: isRacyStamp(stamp.value, now, racyWindowNanos) })
     })
 
-  /** Replaces whatever is at the path: a copy onto a link a command left there would write through it. */
-  const write = (folder: Folder, entry: FileEntry) =>
+  /**
+   * Replaces whatever is at the path: a copy onto a link a command left there would write through it. A `fresh` folder
+   * has nothing at the path and already has every directory.
+   */
+  const write = (folder: Folder, entry: FileEntry, fresh = false) =>
     Effect.gen(function* () {
       const target = yield* resolveInside(folder.directory, entry.path)
       folder.written.delete(entry.path)
-      yield* fs.makeDirectory(path.dirname(target), { recursive: true })
-      yield* fs.remove(target, { recursive: true, force: true })
+      if (!fresh) {
+        yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+        yield* fs.remove(target, { recursive: true, force: true })
+      }
       yield* fs.copyFile(path.join(options.blobDirectory, entry.hash), target)
       if (entry.executable === true) yield* fs.chmod(target, 0o755)
       yield* remember(folder, entry, yield* stamps.stamp(target))
@@ -201,10 +208,23 @@ const make = Effect.fn('kept folders open')(function* (options: KeptFoldersOptio
       )
     })
 
+  const makeDirectories = (folder: Folder) =>
+    Effect.forEach(
+      [...directoriesOf(folder.files.keys())].filter(directory => directory !== ''),
+      directory =>
+        Effect.flatMap(resolveInside(folder.directory, directory), target =>
+          fs.makeDirectory(target, { recursive: true }).pipe(Effect.mapError(toFolderError)),
+        ),
+      { concurrency: 16, discard: true },
+    )
+
   /** Makes the folder equal to its snapshot, whatever happened in it. */
   const reset = Effect.fn('kept folder reset')(function* (folder: Folder) {
     let rewritten = 0
-    yield* removeStrangers(folder)
+    const fresh = folder.empty
+    // Before the first write: a fill that is cut short leaves files, which the next one must replace.
+    folder.empty = false
+    yield* fresh ? makeDirectories(folder) : removeStrangers(folder)
     yield* Effect.forEach(
       folder.files.values(),
       entry =>
@@ -212,14 +232,14 @@ const make = Effect.fn('kept folders open')(function* (options: KeptFoldersOptio
           if (held) return Effect.void
           rewritten += 1
           lockfileChanged(folder, entry.path)
-          return write(folder, entry)
+          return write(folder, entry, fresh)
         }),
       { concurrency: 16, discard: true },
     )
     for (const file of folder.written.keys()) if (!folder.files.has(file)) folder.written.delete(file)
     yield* removeStaleInstalls(folder)
     folder.dirty = false
-    yield* Effect.annotateCurrentSpan({ files: folder.files.size, rewritten })
+    yield* Effect.annotateCurrentSpan({ files: folder.files.size, rewritten, fresh })
   })
 
   const applyDifference = Effect.fn('kept folder update')(function* (folder: Folder, changed: ReadonlyArray<FileEntry>, removed: ReadonlyArray<string>) {
@@ -300,6 +320,7 @@ const make = Effect.fn('kept folders open')(function* (options: KeptFoldersOptio
         written: new Map(),
         staleInstalls: new Set(),
         snapshotId: undefined,
+        empty: true,
         dirty: false,
         claim: undefined,
         users: 0,

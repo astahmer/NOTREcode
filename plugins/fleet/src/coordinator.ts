@@ -359,6 +359,9 @@ const unmeteredStreamFrames = 4
 /** The default `blobBatchBytes`: eight times under the frame a cold 130 MB sync would otherwise encode in one go. */
 export const defaultBlobBatchBytes = 8 * 1024 * 1024
 
+/** `Blobs` batches of one kept folder's sync sent before the first is answered: this many times `blobBatchBytes` is held at most. */
+const batchesUnderWay = 3
+
 /**
  * Groups the hashes a worker still needs into frames of at most `cap` bytes, by the sizes the snapshot's manifest
  * reports. A file larger than the cap travels alone: splitting one file is a transport question, not a frame plan.
@@ -1227,11 +1230,19 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       const need = yield* request(session, requestId => ({ _tag: 'Prepare', requestId, snapshotId: snapshot.id, manifest: snapshot.manifest }), admission)
       if (need._tag !== 'Need') return yield* unexpectedReply(session, need)
       const batches = blobBatches(need.missing, sizes, cap)
-      for (const batch of batches.slice(0, -1)) {
-        const sent = yield* read(batch)
-        const ready = yield* request(session, requestId => ({ _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs: sent, final: false }), admission)
-        if (ready._tag !== 'Ready') return yield* unexpectedReply(session, ready)
-      }
+      yield* Effect.annotateCurrentSpan({ batches: batches.length })
+      // A few batches under way at once: the worker stores one while the next is read and travels. All are answered before
+      // the command leaves, since the worker refuses a command whose files it does not hold.
+      yield* Effect.forEach(
+        batches.slice(0, -1),
+        batch =>
+          Effect.gen(function* () {
+            const sent = yield* read(batch)
+            const ready = yield* request(session, requestId => ({ _tag: 'Blobs', requestId, snapshotId: snapshot.id, blobs: sent, final: false }), admission)
+            if (ready._tag !== 'Ready') return yield* unexpectedReply(session, ready)
+          }),
+        { concurrency: batchesUnderWay, discard: true },
+      )
       // The last batch travels with the command, which saves its round trip.
       return yield* run({ blobs: yield* read(batches.at(-1) ?? []) })
     })

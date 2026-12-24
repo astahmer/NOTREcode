@@ -852,9 +852,10 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           const target = path.join(blobDirectory, blob.hash)
           // Atomic rename: a concurrent session reading the same content-addressed blob never sees a partial write.
           const pending = path.join(blobDirectory, `.${blob.hash}.${requestId}.tmp`)
-          return fs
-            .writeFile(pending, blob.content)
-            .pipe(Effect.andThen(fs.rename(pending, target)), Effect.ensuring(fs.remove(pending, { force: true }).pipe(Effect.ignore)))
+          return fs.writeFile(pending, blob.content).pipe(
+            Effect.andThen(fs.rename(pending, target)),
+            Effect.onError(() => fs.remove(pending, { force: true }).pipe(Effect.ignore)),
+          )
         },
         { concurrency: 16, discard: true },
       )

@@ -12,6 +12,7 @@
  * - `no workspace`: `fleet.run` on the worker with nothing to carry: the connection and the program.
  * - `cold`: the first call that names the workspace, on a worker that holds none of it. One sample.
  * - `warm`: the same call again, nothing changed. `warm, one edit`: one file changed before each call.
+ *   `--cold` stops after the `cold` row, to repeat a first call without paying for the others.
  * - `stream first` / `stream end`: `fleet.exec`, to its first output and to its exit.
  * - `parts` under a row: the median time of each step of those calls, from the spans the fleet plugin opens.
  *
@@ -128,6 +129,7 @@ const bench = Effect.scoped(
     yield* add('local', yield* times(timed(run({ workspace: root, placement: 'local' }))))
     yield* add('no workspace', yield* times(timed(run({ workerId, command: 'true' }))))
     yield* add('cold', yield* times(timed(run({ workspace: root, workerId })), 1))
+    if (argv.includes('--cold')) return yield* Console.log(JSON.stringify({ node: host.nodeVersion, platform: host.platform, remote, command, rows }))
     yield* add('warm', yield* times(timed(run({ workspace: root, workerId }))))
     let edit = 0
     const change = Effect.suspend(() => fs.writeFileString(edited, `edit ${++edit}\n`))

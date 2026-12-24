@@ -114,3 +114,14 @@ runs on a shared host with a load of 13 to 41):
 | with kept folders     | 52 ms            | 73 ms               | 23.2 s     | 0.90 s (0.89 to 2.94) | 0.90 s (0.71 to 1.05) |
 
 Of the 0.90 s, 0.73 s is the listing of the workspace on the sending side and 0.26 s the worker's part.
+
+The first call of a workspace, alone: `warm.ts --tree <checkout> --cold` on emi with its worker on the same host and nothing
+of the workspace on it (2026-12-24, 16,785 files, three alternating pairs, load 13 to 21; medians, all runs in brackets):
+
+| Commit                              | Whole call                | Listing here | The worker's part         |
+| ----------------------------------- | ------------------------- | ------------ | ------------------------- |
+| before (f6ac4befb76c)               | 34.8 s (29.6, 34.8, 40.5) | 8.7 s        | 27.1 s (20.9, 27.1, 30.5) |
+| three batches at once, a plain fill | 23.7 s (14.4, 23.7, 29.4) | 9.8 s        | 13.9 s (8.7, 13.9, 19.0)  |
+
+The network is not in these numbers. A host that holds none of the files also has to receive them, about 380 MB for this
+repository.
