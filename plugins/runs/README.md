@@ -507,7 +507,7 @@ applies an answer or a timer written down while the run was held.
 
 1. **Leases bound recovery, not explicit takeovers.** After a crash someone must resume (`recoverRuns` at boot), at the earliest once the lease lapsed (Design 10). `runs.resume` still takes over a `running` run another live process drives; fencing stops the old driver from committing, not from performing its in-flight side effect.
 2. **Pin covers every plugin.** Adding a guard-only or test plugin is drift (the tests boot the same plugin set on both sides of a restart). Kernel change wanted: guards (or plugins marked `guardOnly`) out of the pinned identity.
-3. Cancellation and pause are cooperative at activity boundaries; an in-flight activity is not interrupted.
+3. Cancellation and pause are cooperative at activity boundaries; an in-flight activity is not interrupted, unless its body watches `stopRequested` (an agent turn cuts its model call and its running command).
 4. A signal for a parked run that arrives while another call in this process holds the run's lock waits for that call (e.g. a cancel racing an approve-triggered drive).
 5. `approve` on drifted plugins records the approval, moves the run to `running` and fails with `PlanDrift`; `runs.resume { rePin: true }` (or reinstalling the pinned versions) continues it.
 6. `runs.skip` needs the body to reach the skipped activity again: a body that fails earlier on retry leaves the skip pending.

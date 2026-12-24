@@ -614,6 +614,8 @@ describe('web: the boxes of menus checked in process', () => {
           for (const [key, value] of [
             ['agent-loop.agents', [{ id: 'default', tools: ['shell.run'] }]],
             ['approvals.mode', 'full-access'],
+            // A command ends with a plain Stop; Force stop shows on a turn that has to finish its call first.
+            ['agent-loop.steering', { interruptibleTools: [] }],
             ['web.forceStopAfter', 1],
           ] as const)
             yield* invoke('config.set', { key, value })
