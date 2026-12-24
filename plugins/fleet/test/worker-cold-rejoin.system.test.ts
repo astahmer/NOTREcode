@@ -352,7 +352,9 @@ describe('fleet worker cold rejoin', () => {
           const write = (home: string, record: RecordFixture, mode: number) =>
             Effect.gen(function* () {
               yield* fs.makeDirectory(home, { recursive: true })
-              yield* fs.writeFileString(credentialPath(path, home), JSON.stringify(record), { mode })
+              yield* fs.writeFileString(credentialPath(path, home), JSON.stringify(record))
+              // Set afterwards: the mode of a new file is cut by the umask, and a fleet test run has 077.
+              yield* fs.chmod(credentialPath(path, home), mode)
             })
 
           // No record at all: the machine has never joined, so a token is the only way in and the hint says how.
