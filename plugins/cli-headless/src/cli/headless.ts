@@ -8,6 +8,7 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { type RunSummary, runsGet } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@notrecode/threads/contracts'
 import { Clock, Effect, FileSystem, Option, Schema, SchemaRepresentation, Scope, Stdio, Stream } from 'effect'
+import { answerFromThread } from './thread-answer.ts'
 
 const outputFormats = ['text', 'json', 'stream-json'] as const
 type OutputFormat = (typeof outputFormats)[number]
@@ -146,23 +147,6 @@ const subtypeOf = (state: string) => {
 
 /** Runs whose kind says an external CLI agent: their answer lands in the thread, never in the agent event stream. */
 const externalRunPrefix = 'agent.external.'
-
-/**
- * What an external agent answered in this turn: the text parts of the messages it posted to the thread since the turn
- * started (`author.kind` agent, so the prompt and the run's journal stay out). `runs.watch` carries its lifecycle, and
- * agent-runtimes posts each CLI answer as a message, so the stream alone is empty for these runs.
- */
-const answerFromThread = (caller: CallerShape, threadId: string, since: number) =>
-  caller.invoke(messagesList, { thread: threadId, limit: 500 }).pipe(
-    Effect.map(page =>
-      page.messages
-        .filter(message => message.author.kind === 'agent' && message.at >= since)
-        .flatMap(message => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
-        .join('\n')
-        .trim(),
-    ),
-    Effect.orElseSucceed(() => ''),
-  )
 
 /** What `--workspace` reads of `workspaces.get`/`workspaces.create`, called by id so `-p` runs with the workspace plugin off. */
 const decodeWorkspace = Schema.decodeUnknownEffect(Schema.Struct({ path: Schema.String }))
@@ -441,7 +425,7 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
 
   if (turn._tag === 'Failure') {
     // A failed turn can still have answered before it failed: the thread holds it.
-    const partial = yield* answerFromThread(caller, thread.id, startedAt)
+    const partial = yield* answerFromThread(input => caller.invoke(messagesList, input), thread.id, startedAt)
     if (format === 'json') yield* out.line(JSON.stringify(yield* result(undefined, turn.failure, undefined, partial)))
     if (format === 'stream-json')
       yield* out.line(
@@ -470,9 +454,9 @@ const runHeadless = Effect.fn('headless run')(function* (options: HeadlessOption
   // cut before delivery) still posted its answer as thread messages, so the printer reads it back there; a woken
   // coordinator's answer is the thread's last word, whatever part of its stream the follow caught.
   const answer = Option.isSome(woken)
-    ? yield* answerFromThread(caller, thread.id, woken.value.createdAt)
+    ? yield* answerFromThread(input => caller.invoke(messagesList, input), thread.id, woken.value.createdAt)
     : transcript.text() === '' && outcome.run.kind.startsWith(externalRunPrefix)
-      ? yield* answerFromThread(caller, thread.id, startedAt)
+      ? yield* answerFromThread(input => caller.invoke(messagesList, input), thread.id, startedAt)
       : transcript.text()
   const structured =
     schema !== undefined && outcome.run.state === 'completed'
