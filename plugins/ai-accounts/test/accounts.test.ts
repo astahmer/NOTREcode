@@ -475,6 +475,7 @@ describe('external agent turns', () => {
         account: 'cc-a',
         environment: { CLAUDE_CONFIG_DIR: `${profilesRoot}/claude/cc-a`, ANTHROPIC_API_KEY: null, ANTHROPIC_AUTH_TOKEN: null, CLAUDE_CODE_OAUTH_TOKEN: null },
         ownsHome: true,
+        pick: { by: 'ranked', strategy: 'priority', skipped: [] },
       })
       const answer = yield* kernel.invoke(agentExternalAccountFailed, {
         agent: 'claude-code',
@@ -843,6 +844,7 @@ describe('turns on the worker that holds the account', () => {
           CLAUDE_CODE_OAUTH_TOKEN: null,
         },
         host: 'w1',
+        pick: { by: 'ranked', strategy: 'priority', skipped: [] },
       })
       // The local kind still wins when it has a usable account: remote is a fallback, not a preference.
       yield* kernel.invoke(accountsAdd, { id: 'claude-local', kind: 'claude' })
@@ -856,6 +858,7 @@ describe('turns on the worker that holds the account', () => {
           CLAUDE_CODE_OAUTH_TOKEN: null,
         },
         ownsHome: true,
+        pick: { by: 'ranked', strategy: 'priority', skipped: [] },
       })
     }),
   )

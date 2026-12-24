@@ -221,6 +221,11 @@ A subscription is not a model route: its turns run through the official CLI as a
    Claude Code, counted from the keep-warm ping when one renewed it). Once it has expired nothing holds the thread, and it
    goes where the strategy sends it. A plugin that wants every turn ranked afresh drops the field with a `prepare` on
    `agent.external.account`.
+   **Why this account.** The lease says it (`pick`), and the run keeps it: `notre runs record <run>`, entry `account-pick`,
+   with the account, the one the thread's session ran as before (`from`), `by` (`named`, `pinned`, `warm`, `ranked` with its
+   `strategy`) and each account it could not use with the reason. A `ranked` pick that left `from` without listing it as
+   skipped is a thread whose cache had expired. The run's own account is the one that answered: a turn that joins a session
+   still open on another account runs there.
 2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
 3. An account is exhausted when every lane its reading names is spent, and the user did not allow billed extra usage
