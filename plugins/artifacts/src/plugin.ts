@@ -30,6 +30,7 @@ import {
   ArtifactNotFound,
   ArtifactRejected,
   artifactsCopyNamed,
+  artifactsDeliver,
   artifactsGet,
   artifactsList,
   artifactsMaterialize,
@@ -47,12 +48,15 @@ import {
   ArtifactRevealRefused,
   ArtifactStorageFailure,
   type ArtifactPutInput,
+  type DeliveredFile,
+  type DeliverInputFile,
   type MediaInput,
   type MediaItem,
   artifactIdOf,
   artifactUri,
   operations,
 } from './contracts.ts'
+import { readDelivery } from './deliver.ts'
 import { makeHandles } from './handles.ts'
 import { imageSizeOf } from './image-size.ts'
 import { makeThumbnails, previewCopy, thumbnailCopy } from './thumbnails.ts'
@@ -72,13 +76,27 @@ import { type Loaded, loadSource } from './sources.ts'
 import { makeUploadParts } from './upload-parts.ts'
 import { namedMedia } from './message-media.ts'
 import { threadsAttachments } from './thread-attachments.ts'
-import { allMediaCommand, deliverablesPanel, mediaCommand, mediaMenuItem, mediaPanel, renderCardSlot } from './ui-metadata.ts'
+import {
+  allMediaCommand,
+  deliverablesPanel,
+  fileCardSlot,
+  deliverToolView,
+  filePreviewCommand,
+  filePreviewPanel,
+  mediaCommand,
+  mediaMenuItem,
+  mediaPanel,
+  renderCardSlot,
+} from './ui-metadata.ts'
 
 /**
  * The Deliverables panel's kind, as data (`src/ui-metadata.ts`): the page lists it in `ui.contributions`, so the palette
  * opens it and the layout keeps its tab, while the panel's code loads only when it first draws.
  */
-const artifactsUi = contributeUi({ plugin: 'artifacts', entries: [deliverablesPanel, mediaPanel, mediaCommand, allMediaCommand, mediaMenuItem] })
+const artifactsUi = contributeUi({
+  plugin: 'artifacts',
+  entries: [deliverablesPanel, mediaPanel, filePreviewPanel, mediaCommand, allMediaCommand, filePreviewCommand, mediaMenuItem, deliverToolView],
+})
 
 /** Resolves `secret:ALIAS` server-side; the runtime passes its Secrets service (`compute-hetzner`'s contract). */
 type ResolveSecret = (ref: string) => Effect.Effect<Redacted.Redacted<string>, { readonly message: string }>
@@ -199,6 +217,23 @@ const exposures = exposeTools({
       title: 'Store a file',
       cli: { capabilities: [] },
       render: { _tag: 'Text', lines: ['{id}', { status: '{mediaType} · {size} bytes[[ · {name}]][[ · {pinned|yes:pinned}]][[ · expires {expiresAt|time}]]' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: artifactsDeliver.id,
+      title: 'Hand over files',
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'files',
+        columns: [
+          { label: 'ID', value: '{id|head:19}' },
+          { label: 'NAME', value: '{name}' },
+          { label: 'TYPE', value: '{mediaType}' },
+          { label: 'SIZE', value: '{size}' },
+        ],
+        empty: 'no file was delivered',
+      },
     },
     {
       _tag: 'Tool',
@@ -579,6 +614,37 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         return yield* keep(loaded, input)
       })
 
+      /** Every file is read and checked before the first is stored; what is stored is pinned, so an old card still downloads. */
+      const deliver = Effect.fn('artifacts deliver')(function* (input: { readonly files: ReadonlyArray<DeliverInputFile>; readonly thread?: string }) {
+        const files = yield* readDelivery({ files: input.files, maxBytes: settings.maxBytes, read: localSource?.read })
+        const bytes = files.reduce((sum, file) => sum + file.bytes.length, 0)
+        yield* Effect.annotateCurrentSpan({ 'deliver.files': files.length, 'deliver.bytes': bytes })
+        const used = yield* entries.totalBytes()
+        if (used + bytes > settings.maxTotalBytes)
+          return yield* new ArtifactRejected({
+            reason: 'store-full',
+            message: `storing ${bytes} bytes would exceed the ${settings.maxTotalBytes}-byte total (${used} used); nothing was delivered`,
+            hint: 'Run artifacts.prune, remove artifacts you no longer need (artifacts.list), or raise plugins.builtin.artifacts.config.maxTotalBytes.',
+          })
+        const thread = input.thread ?? (yield* CurrentInvocation).scope.thread
+        const delivered = yield* Effect.forEach(files, file =>
+          Effect.map(
+            keep({ bytes: file.bytes, name: file.name, declared: file.mediaType }, { pinned: true, ...(thread === undefined ? {} : { thread }) }),
+            (artifact): DeliveredFile => ({
+              id: artifact.id,
+              uri: artifact.uri,
+              name: file.name,
+              mediaType: file.mediaType,
+              size: file.bytes.length,
+              note: file.note,
+              source: file.source,
+            }),
+          ),
+        )
+
+        return { files: delivered }
+      })
+
       // The pictures an agent's message names, copied as it is posted: they need a filesystem to read them from.
       const named = settings.namedMedia
       const namedCopies =
@@ -764,12 +830,13 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         return { items: (yield* Effect.forEach(page.items, filled)).flatMap(Option.toArray), next: page.next, threads: threads.length }
       })
 
-      const cards = options.cards === false ? [] : [contributeUi({ plugin: 'artifacts', entries: [renderCardSlot] })]
+      const cards = options.cards === false ? [] : [contributeUi({ plugin: 'artifacts', entries: [renderCardSlot, fileCardSlot] })]
 
       return [
         ...cards,
         artifactsUi,
         contribute(artifactsPut).impl({ name: 'store', strength: 'default', run: put }),
+        contribute(artifactsDeliver).impl({ name: 'store', strength: 'default', run: deliver }),
         contribute(artifactsPutPart).impl({
           name: 'store',
           strength: 'default',

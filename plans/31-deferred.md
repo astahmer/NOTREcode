@@ -1327,3 +1327,16 @@ Counted by replaying ten landing gates of 2026-12-24 (1,755 to 3,200 test files 
 | -------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | The files of an answer not sent yet survive a page reload (ask `ask00077`) | DEFERRED | The unsent answer lives in the page, so a reload loses its files. Keeping them needs the answer's draft stored as a message's is | 2026-12-26 |
 | Enter in an empty answer field sends the files alone (ask `ask00077`)      | DEFERRED | The Send button sends them. Enter in an empty field does nothing today, and changing that was not asked                          | 2026-12-26 |
+
+## Files handed over in a thread (2026-12-24)
+
+Source: [research/chat-file-delivery-2026-12-24.md](../research/chat-file-delivery-2026-12-24.md). Work items: [web-thread-ux.md](work/web-thread-ux.md).
+
+| Item                                                                    | Status    | Why                                                                                                               | Date       |
+| ----------------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------- | ---------- |
+| A CSV file previews as a table                                          | DEFERRED  | It shows as text today; both council seats asked for it, neither as a condition                                   | 2026-12-24 |
+| An older card says a newer copy of the file was delivered               | DEFERRED  | Each card keeps its own copy and still downloads; the hint needs a read across the thread's deliveries            | 2026-12-24 |
+| PDF pages drawn on a phone (pdf.js)                                     | DEFERRED  | Phone browsers have no viewer inside a page; Download is offered instead, and the library is large                | 2026-12-24 |
+| Download all files of a card as one zip                                 | DEFERRED  | At most ten files a call, and an agent can deliver a zip                                                          | 2026-12-24 |
+| A NOTREui `File(id)` that places a delivered file inside an answer card | CANDIDATE | The card under the call covers the request; it needs a component that names a stored file and never carries bytes | 2026-12-24 |
+| What happens to delivered files when their thread is deleted            | OPEN      | They are pinned like message attachments; whether deleting a thread should release them was not examined          | 2026-12-24 |

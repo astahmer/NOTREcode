@@ -811,6 +811,48 @@ const drawn = {
             onEvent: () => {},
           })
         }
+        const stored = `sha256:${'c'.repeat(64)}`
+        if (scene.startsWith('artifacts-files-')) {
+          const card = yield* loading(() => import('@notrecode/artifacts/ui/file-card'))
+          const file = (name: string, mediaType: string, size: number, note: string | null) => ({
+            id: stored,
+            uri: `artifact:${stored}`,
+            name,
+            mediaType,
+            size,
+            note,
+            source: name,
+          })
+          const files = [
+            file('README.md', 'text/markdown', 4_120, 'How to install and run the header fix'),
+            file('header-report.pdf', 'application/pdf', 182_400, null),
+            file('header-after.png', 'image/png', 96_300, 'The header at 390 px'),
+            file('header-screens.zip', 'application/zip', 2_840_000, null),
+            file('header.css', 'text/css', 1_830, null),
+            file('timings.csv', 'text/csv', 640, null),
+          ]
+          const output = JSON.stringify({ files: scene === 'artifacts-files-one' ? files.slice(0, 1) : files })
+          return yield* mountIsland({
+            component: card.FileCard,
+            events: card.default.events,
+            props: {},
+            element,
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, callId: 'call-card', output })),
+            onEvent: () => {},
+          })
+        }
+        if (scene.startsWith('artifacts-preview-')) {
+          const panel = yield* loading(() => import('@notrecode/artifacts/ui/file-preview'))
+          const name = scene === 'artifacts-preview-none' ? 'header-screens.zip' : 'README.md'
+          return yield* mountIsland({
+            component: panel.FilePreview,
+            events: panel.default.events,
+            props: {},
+            element: panelBox(element, scene === 'artifacts-preview-phone' ? '100dvh' : '640px'),
+            layer: Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { threadId: sceneThread, id: stored, name })),
+            onEvent: () => {},
+          })
+        }
         const module = yield* loading(() => import('@notrecode/artifacts/ui/media'))
         yield* mountIsland({
           component: module.Media,

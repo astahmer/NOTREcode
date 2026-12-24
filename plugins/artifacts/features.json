@@ -274,6 +274,80 @@
           "phone": "plugins/artifacts/artifacts/cards-phone-01-page.png"
         }
       ]
+    },
+    {
+      "id": "deliver",
+      "title": "Files handed over in the thread, ready to download, with a preview at the side",
+      "summary": "An agent calls artifacts.deliver with one to ten files, each a workspace path or a text with a name. The thread shows a card with one row per file: its kind, size and note, and Download. Pressing the row opens the File preview panel beside the thread: Markdown and HTML rendered or as source, images, PDF, text and code. Every file is checked before any is stored, and one that looks like a credential refuses the call. Turn the card off with the artifacts `cards` setting.",
+      "surfaces": ["web", "agent", "mcp", "cli"],
+      "operations": ["artifacts.deliver", "artifacts.get", "artifacts.open"],
+      "settings": ["artifacts.cards", "artifacts.maxBytes"],
+      "evidence": {
+        "web": {
+          "scenes": [
+            "artifacts-files-one",
+            "artifacts-files-many",
+            "artifacts-files-phone",
+            "artifacts-preview-readme",
+            "artifacts-preview-none",
+            "artifacts-preview-error",
+            "artifacts-preview-phone"
+          ],
+          "screenshots": [
+            "apps/web/artifacts/scene-artifacts-files-many-1280-dark.webp",
+            "apps/web/artifacts/scene-artifacts-files-phone-390-dark.webp",
+            "apps/web/artifacts/scene-artifacts-preview-readme-1280-dark.webp",
+            "apps/web/artifacts/scene-artifacts-preview-phone-390-dark.webp"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/artifacts/artifacts/artifacts-deliver.txt"]
+        }
+      },
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/deliver.test.ts",
+          "test": "stores files from disk and text pinned to the thread, and lists each in its media"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/deliver.test.ts",
+          "test": "refuses the whole call, stores nothing and names every file it could not take"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/deliver.test.ts",
+          "test": "knows the names credentials live under, and leaves ordinary ones alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/file-card.effect.test.ts",
+          "test": "names each file, its kind and size; a press on the row opens the preview beside the thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/file-card.effect.test.ts",
+          "test": "Download saves that file and opens nothing; a refused one says which file and why"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/artifacts/test/file-card.effect.test.ts",
+          "test": "two panels keep their own view: one on Source leaves the other rendered"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/artifacts/artifacts/deliver-desktop-01-readme.png",
+          "phone": "plugins/artifacts/artifacts/deliver-phone-01-readme.png"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/artifacts/artifacts/artifacts-deliver.txt"
+        }
+      ]
     }
   ]
 }

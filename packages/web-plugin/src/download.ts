@@ -6,8 +6,11 @@ import { Effect } from 'effect'
  * connection, so a file of any size arrives with the browser's progress and its usual place on disk.
  */
 
-/** Where every plugin byte stream lives on the app's origin (`contributeHttpStream`): the only links a page downloads this way. */
-const pluginStreams = '/plugins/'
+/**
+ * Where the server's bytes live on the app's origin: every plugin byte stream (`contributeHttpStream`), and the stored
+ * files a read handle opens (`artifacts.get`). The only links a page downloads this way.
+ */
+const byteRoutes: ReadonlyArray<string> = ['/plugins/', '/artifacts/']
 
 /**
  * `url` on the server this page is connected to. A served page and its server share one address; `pnpm dev` and a page
@@ -19,12 +22,12 @@ const onServer = (url: string): string => {
 }
 
 /**
- * Starts the download of `url`, a link of this page's server under `/plugins/`, saved under the name its last segment
- * spells; `false` for any other link, which this never follows.
+ * Starts the download of `url`, a link of this page's server under one of `byteRoutes`, saved under the name the
+ * server gives it, else the one its last segment spells; `false` for any other link, which this never follows.
  */
 export const startDownload = (url: string): Effect.Effect<boolean> =>
   Effect.sync(() => {
-    if (!url.startsWith(pluginStreams)) return false
+    if (!byteRoutes.some(route => url.startsWith(route))) return false
     const link = document.createElement('a')
     link.href = onServer(url)
     link.download = ''
@@ -34,4 +37,14 @@ export const startDownload = (url: string): Effect.Effect<boolean> =>
     link.click()
     link.remove()
     return true
+  })
+
+/** Saves bytes the page already holds (a `data:` URL, a picture it draws) under `name`. */
+export const saveData = (input: { readonly src: string; readonly name: string }): Effect.Effect<void> =>
+  Effect.sync(() => {
+    const link = document.createElement('a')
+    link.href = input.src
+    link.download = input.name
+    link.rel = 'noopener'
+    link.click()
   })

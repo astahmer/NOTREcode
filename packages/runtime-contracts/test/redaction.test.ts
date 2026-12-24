@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { redactText } from '../src/text.ts'
+import { credentialKindsIn, redactText } from '../src/text.ts'
 
 describe('redaction', () => {
   it('removes common credential shapes', () => {
@@ -18,6 +18,14 @@ describe('redaction', () => {
       expect(result.text).not.toContain(secret)
     expect(result.text).toContain('password = "[REDACTED:secret]"')
     expect(result.count).toBe(7)
+  })
+
+  it('names the kinds of credential a text holds, and none for a documented password', () => {
+    expect(credentialKindsIn('aws AKIAABCDEFGHIJKLMNOP and AKIAABCDEFGHIJKLMNOQ\ngh ghp_abcdefghijklmnopqrstuvwxyz0123456789').toSorted()).toEqual([
+      'aws-key',
+      'github-token',
+    ])
+    expect(credentialKindsIn('Set `password: "hunter22hunter"` in config.yml.')).toEqual([])
   })
 
   it('redacts caller-supplied literals and ignores too-short ones', () => {

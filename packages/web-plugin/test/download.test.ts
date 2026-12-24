@@ -23,6 +23,21 @@ describe('startDownload', () => {
     }),
   )
 
+  it.effect('downloads a stored file through its read handle', () =>
+    Effect.gen(function* () {
+      const hrefs: Array<string | null> = []
+      const onClick = (event: MouseEvent) => {
+        event.preventDefault()
+        if (event.target instanceof HTMLAnchorElement) hrefs.push(event.target.getAttribute('href'))
+      }
+      document.addEventListener('click', onClick)
+      const started = yield* startDownload('/artifacts/sha256%3Aab?token=1.aa&download=1')
+      document.removeEventListener('click', onClick)
+      assert.isTrue(started)
+      assert.deepStrictEqual(hrefs, ['/artifacts/sha256%3Aab?token=1.aa&download=1'])
+    }),
+  )
+
   // A page can run on another address than its server (`pnpm dev`, another machine's server): there `/plugins/…` is the page's own
   // HTML, which the browser saved under the file's name.
   it.effect('downloads from the server the page is connected to when the page runs on another address', () =>
@@ -47,7 +62,7 @@ describe('startDownload', () => {
     }),
   )
 
-  it.effect('follows no link outside the plugin streams, another origin included', () =>
+  it.effect("follows no link outside the server's byte routes, another origin included", () =>
     Effect.gen(function* () {
       let clicks = 0
       const onClick = (event: MouseEvent) => {

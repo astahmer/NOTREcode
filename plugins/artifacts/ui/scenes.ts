@@ -5,7 +5,9 @@ import type { MediaItem } from '../src/contracts.ts'
  * The Media panel's scenes (`plugins/artifacts/src/ui/media.ts`, owner round 43): a thread with nothing sent yet, the read
  * in flight, a refused read, a three-day thread (a busy day with hour dividers, a before/after pair, a page card, a file
  * and an image the agent only named by path), the same on a phone, and the all-threads panel. The `artifacts-card-*` scenes
- * are the page and diagram card under an `artifacts.put` tool row (`plugins/artifacts/src/ui/render-card.ts`).
+ * are the page and diagram card under an `artifacts.put` tool row (`plugins/artifacts/src/ui/render-card.ts`), the
+ * `artifacts-files-*` scenes the delivered files under an `artifacts.deliver` row (`src/ui/file-card.ts`), and the
+ * `artifacts-preview-*` scenes the File preview panel (`src/ui/file-preview.ts`).
  */
 
 /** 2026-12-05T17:00:00Z: the scene clock (`apps/web/test/scene-captures.ts`). */
@@ -235,6 +237,62 @@ const releasePage =
 
 const releaseDiagram = 'graph TD\n  A[Report] --> B{Phone?}\n  B -- yes --> C[Collapse nav]\n  B -- no --> D[Keep bar]\n  C --> E[Ship]\n  D --> E'
 
+/** What the File preview panel reads: one stored file, its bytes as text or none. */
+const storedFile = (file: { readonly mediaType: string; readonly name: string; readonly size: number; readonly text: string | null }) => {
+  const id = `sha256:${'c'.repeat(64)}`
+  return {
+    operation: 'artifacts.get',
+    reply: {
+      ok: true as const,
+      output: {
+        artifact: {
+          id,
+          uri: `artifact:${id}`,
+          mediaType: file.mediaType,
+          size: file.size,
+          name: file.name,
+          createdAt: now - hour,
+          createdBy: agent,
+          thread: 't1',
+          pinned: true,
+          expiresAt: null,
+        },
+        handle: { token: 'scene', path: `/artifacts/${id}?token=scene`, expiresAt: now + hour },
+        text: file.text,
+        truncated: false,
+        base64: null,
+        thumbnail: null,
+      },
+    },
+  }
+}
+
+const readme = `# Header fix
+
+The header collapses under 640 px and keeps the search field 44 px tall.
+
+## Install
+
+\`\`\`sh
+pnpm install
+pnpm run dev
+\`\`\`
+
+## What changed
+
+| Part | Before | After |
+| --- | --- | --- |
+| Nav | overflowed at 390 px | one menu button |
+| Search | 32 px tall | 44 px tall |
+
+- [x] Phone, tablet and desktop checked
+- [ ] Remove the flag after a week
+
+> The flag is \`header.compact\`, on by default.
+`
+
+const readmeFile = storedFile({ mediaType: 'text/markdown', name: 'README.md', size: 4_120, text: readme })
+
 export default defineScenes({
   plugin: 'artifacts',
   scenes: [
@@ -288,6 +346,25 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: cardFixtures({ mediaType: 'text/html', name: 'release-plan.html', text: releasePage }),
+    },
+    { id: 'artifacts-files-one', label: 'One delivered file under an artifacts.deliver tool row', state: 'populated', viewport: 'desktop', fixtures: [] },
+    { id: 'artifacts-files-many', label: 'Six delivered files: four rows, the rest behind Show 2 more', state: 'populated', viewport: 'desktop', fixtures: [] },
+    { id: 'artifacts-files-phone', label: 'Six delivered files on a phone', state: 'phone', viewport: 'phone', fixtures: [] },
+    { id: 'artifacts-preview-readme', label: 'The File preview panel on a README', state: 'populated', viewport: 'desktop', fixtures: [readmeFile] },
+    {
+      id: 'artifacts-preview-none',
+      label: 'The File preview panel on a file nothing previews',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [storedFile({ mediaType: 'application/zip', name: 'header-screens.zip', size: 2_840_000, text: null })],
+    },
+    { id: 'artifacts-preview-phone', label: 'The README on a phone', state: 'phone', viewport: 'phone', fixtures: [readmeFile] },
+    {
+      id: 'artifacts-preview-error',
+      label: 'The file was deleted',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'artifacts.get', reply: { ok: false, error: 'ArtifactNotFound: this file is no longer stored' } }],
     },
   ],
 })

@@ -8,8 +8,8 @@ import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import type { Artifact } from '../src/contracts.ts'
 import { deliverablesPanel, mediaPanel } from '../src/ui-metadata.ts'
+import type { ArtifactPreview } from '../src/ui/file-preview-content.ts'
 import deliverablesIsland, {
-  ArtifactPreview,
   Deliverables,
   DeliverablesEvents,
   DeliverablesMessage,

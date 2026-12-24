@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect'
 import { attachmentReads } from '@notrecode/web-plugin/attachment-reads'
 import type { KernelClient } from '@notrecode/web-plugin/client'
+import { saveData } from '@notrecode/web-plugin/download'
 
 /**
  * What an image's right-click menu runs (DSH's Copy image / Download / Show in Finder, owner round 12): loaded with the
@@ -51,14 +52,7 @@ export class ImageActions {
   })
 
   /** Saves the image under its own name, through the browser's download (a data URL or a same-origin address). */
-  static readonly download = (input: { readonly src: string; readonly name: string }) =>
-    Effect.sync(() => {
-      const link = document.createElement('a')
-      link.href = input.src
-      link.download = input.name
-      link.rel = 'noopener'
-      link.click()
-    })
+  static readonly download = saveData
 
   /** Shows a stored image in the file manager of the machine notrecode runs on (`artifacts.reveal`). */
   static readonly reveal = Effect.fn('image reveal')(function* (client: KernelClient['Service'], uri: string) {

@@ -28,6 +28,7 @@ const threadSlots: ReadonlyArray<string> = [
   'thread.rail',
   'thread.replay',
   'thread.context',
+  'timeline.card:artifacts.deliver',
   'timeline.card:artifacts.put',
   'timeline.card:checks.run',
   'timeline.card:questions.ask',

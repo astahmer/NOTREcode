@@ -55,7 +55,7 @@ export class ArtifactNotFound extends Schema.TaggedError<ArtifactNotFound>()('Ar
 }) {}
 
 export class ArtifactRejected extends Schema.TaggedError<ArtifactRejected>()('ArtifactRejected', {
-  reason: Schema.Literals(['too-large', 'store-full', 'invalid-source', 'unreadable', 'fetch-failed', 'blocked-url', 'blocked-path']),
+  reason: Schema.Literals(['too-large', 'store-full', 'invalid-source', 'unreadable', 'fetch-failed', 'blocked-url', 'blocked-path', 'secret']),
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -128,6 +128,46 @@ export const artifactsPut = defineOperation({
     'Store a file as a content-addressed artifact from exactly one of `path` (read on the server; refused for remote callers, and limited to the workspace for agents), `url` (fetched by the server; public addresses only), `base64` or `text`; returns its id and `artifact:` URI. Storing the same bytes again returns the same artifact. To show the user instead of telling them — charts, mockups, tables, diagrams — store `text` with `mediaType: "text/html"` (self-contained: inline every style, script and image as data:, no network) and `thread`: the web timeline draws it as a sandboxed card whose CSS can read the page theme as `--notre-color-bg`, `--notre-color-bg-raised`, `--notre-color-bg-muted`, `--notre-color-fg`, `--notre-color-fg-muted`, `--notre-color-border`, `--notre-color-border-strong`, `--notre-color-accent`, `--notre-color-accent-subtle`, `--notre-color-success`, `--notre-color-warning`, `--notre-color-danger`, `--notre-font-sans` and `--notre-font-mono`; leave the page background to the theme. `"text/vnd.mermaid"` draws a diagram instead. To show a picture or video already on disk, name each one in your message by its absolute path (`![shot](/abs/path/shot.png)`), never a bare file name: it is copied for every page; a bare name is only guessed, under the folder of the last absolute path before it. Runs only when the user asked, to show the user a page or diagram that explains the work, or to keep a file a tool produced (a screenshot).',
   input: ArtifactPutInput,
   output: Artifact,
+  error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
+})
+
+/** One file to hand over: a file on disk, or text the caller just wrote and names. */
+const DeliverInputFile = Schema.Struct({
+  path: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'A file in the workspace. Give this or `text`.' }),
+  text: Schema.optionalKey(Schema.String).annotate({ description: 'The whole content of a text file that is not on disk; `name` is then required.' }),
+  name: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(255), Schema.isPattern(/^[^/\\]+$/u))).annotate({
+    description: "The file name to save it under, with its extension and no folder. Default: the path's own name.",
+  }),
+  note: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))).annotate({
+    description: 'One short line that says what the file is, shown under its name.',
+  }),
+})
+export type DeliverInputFile = typeof DeliverInputFile.Type
+
+/** One delivered file, under the name and type of this delivery: the store keeps one row per content, whoever stored it first. */
+export const DeliveredFile = Schema.Struct({
+  id: ArtifactId,
+  uri: Schema.String,
+  name: Schema.String,
+  mediaType: Schema.String,
+  size: Bytes,
+  note: Schema.NullOr(Schema.String),
+  /** The path the caller named, so a reader sees where the file came from; null for text. */
+  source: Schema.NullOr(Schema.String),
+})
+export type DeliveredFile = typeof DeliveredFile.Type
+
+export const artifactsDeliver = defineOperation({
+  id: 'artifacts.deliver',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Hand one to ten files to the person reading the thread: each shows in the thread as a card with a Download button and, for Markdown, pages, images, PDF, text and code, a preview that opens beside the thread. Give each file as a workspace `path`, or as `text` with a `name`. It copies the files as they are now, so call it once each file is finished, and again after a change. Every file is checked before any is stored: a missing one, one too large, or one that looks like a credential refuses the whole call and names each problem. Runs only when the user asked for a file, or to hand over a file the work was meant to produce; never for the source files a code change touches.',
+  input: Schema.Struct({
+    files: Schema.Array(DeliverInputFile).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
+    thread: Schema.optionalKey(Schema.String).annotate({ description: 'The thread the files belong to. Default: the calling thread.' }),
+  }),
+  output: Schema.Struct({ files: Schema.Array(DeliveredFile) }),
   error: Schema.Union([ArtifactRejected, ArtifactStorageFailure]),
 })
 
@@ -362,7 +402,7 @@ export const artifactsMedia = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "Every picture, page card and file one thread's messages carry or name, or every thread's with no `thread`, newest first: attachments, files a tool stored (an `artifacts.put` result), and images the text only names (a Markdown link, a code span, a path or URL). Each says who sent it, the turn and the time, and carries a read handle path for stored files. Messages are read through `messages.list`, so the caller sees only threads it may read, with its redaction applied.",
+    "Every picture, page card and file one thread's messages carry or name, or every thread's with no `thread`, newest first: attachments, files a tool stored or delivered (an `artifacts.put` or `artifacts.deliver` result), and images the text only names (a Markdown link, a code span, a path or URL). Each says who sent it, the turn and the time, and carries a read handle path for stored files. Messages are read through `messages.list`, so the caller sees only threads it may read, with its redaction applied.",
   input: MediaInput,
   output: Schema.Struct({
     items: Schema.Array(MediaItem),
@@ -396,6 +436,7 @@ export const artifactsCopyNamed = defineOperation({
 
 export const operations = [
   artifactsPut,
+  artifactsDeliver,
   artifactsPutPart,
   artifactsGet,
   artifactsMaterialize,

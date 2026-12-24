@@ -22,10 +22,17 @@ describe('the Media panel scenes', () => {
       'artifacts-card-phone',
       'artifacts-empty',
       'artifacts-error',
+      'artifacts-files-many',
+      'artifacts-files-one',
+      'artifacts-files-phone',
       'artifacts-loading',
       'artifacts-phone',
       'artifacts-populated',
       'artifacts-populated-all',
+      'artifacts-preview-error',
+      'artifacts-preview-none',
+      'artifacts-preview-phone',
+      'artifacts-preview-readme',
     ])
   })
 

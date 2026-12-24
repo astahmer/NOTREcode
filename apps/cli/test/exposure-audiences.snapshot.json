@@ -20,6 +20,7 @@
     "annotations.update",
     "annotations.watch",
     "artifacts.copyNamed",
+    "artifacts.deliver",
     "artifacts.get",
     "artifacts.list",
     "artifacts.media",

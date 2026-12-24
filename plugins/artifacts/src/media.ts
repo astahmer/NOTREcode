@@ -5,7 +5,7 @@ import type { MediaItem, MediaKind, MediaSender } from './contracts.ts'
 
 /**
  * The media index behind `artifacts.media`, as pure functions over the messages `messages.list` returned: what each
- * message carries (attachments), what its tools stored (an `artifacts.put` result), and the images its text names (the
+ * message carries (attachments), what its tools stored or delivered (an `artifacts.put` or `artifacts.deliver` result), and the images its text names (the
  * same reading the timeline's gallery does, `InlineRefs.imagesOf`). The plugin adds pixel sizes and read handles.
  */
 
@@ -40,7 +40,14 @@ const StoredResult = Schema.Struct({
   mediaType: Schema.String,
   name: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
-const storedResult = Schema.decodeUnknownOption(StoredResult)
+/** An `artifacts.deliver` result: the files it handed over, each under its own name. */
+const DeliveredResult = Schema.Struct({ files: Schema.Array(StoredResult) })
+const FileResult = Schema.Union([StoredResult, DeliveredResult])
+const decodeFiles = Schema.decodeUnknownOption(FileResult)
+
+/** Every stored file one tool result names. */
+const storedResults = (result: Option.Option<typeof FileResult.Type>): ReadonlyArray<typeof StoredResult.Type> =>
+  Option.match(result, { onNone: () => [], onSome: found => ('files' in found ? found.files : [found]) })
 
 /** One item before the plugin fills in its size and handle. */
 export type MediaDraft = Omit<MediaItem, 'width' | 'height' | 'src'>
@@ -107,7 +114,8 @@ const itemsOf = (input: {
   for (const part of message.parts) {
     if (part._tag === 'AttachmentRef') add({ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, source: 'attachment' })
     if (part._tag === 'ToolResult' && !part.isError)
-      Option.map(storedResult(part.output), stored => add({ uri: stored.uri, mediaType: stored.mediaType, name: stored.name ?? stored.uri, source: 'stored' }))
+      for (const stored of storedResults(decodeFiles(part.output)))
+        add({ uri: stored.uri, mediaType: stored.mediaType, name: stored.name ?? stored.uri, source: 'stored' })
     if (part._tag === 'Text') {
       for (const image of InlineRefs.imagesOf(part.text).filter(each => !copied.has(each.uri)))
         add({ uri: image.uri, name: image.name, mediaType: null, source: 'named' })
@@ -130,7 +138,7 @@ export interface MediaMessage {
 
 const namesMedia = (part: Message['parts'][number]) =>
   part._tag === 'AttachmentRef' ||
-  (part._tag === 'ToolResult' && !part.isError && Option.isSome(storedResult(part.output))) ||
+  (part._tag === 'ToolResult' && !part.isError && storedResults(decodeFiles(part.output)).length > 0) ||
   (part._tag === 'Text' && (InlineRefs.imagesOf(part.text).length > 0 || InlineRefs.imagePatternsOf(part.text).length > 0))
 
 /**

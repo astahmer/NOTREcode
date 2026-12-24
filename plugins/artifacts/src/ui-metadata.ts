@@ -108,3 +108,67 @@ export const mediaMenuItem = {
   command: 'page.artifacts.media',
   input: { threadId: '{threadId}' },
 } satisfies UiContribution
+
+/**
+ * The files an agent handed over, under each `artifacts.deliver` tool row: a row a file with its name, kind, size and
+ * Download; a press on the row opens the File preview panel. The slot hands it the call's result as `output`.
+ */
+export const fileCardSlot = {
+  _tag: 'SlotItem',
+  plugin: 'artifacts',
+  slot: 'timeline.card:artifacts.deliver',
+  id: 'artifacts.file-card',
+  title: 'Delivered files',
+  source: { _tag: 'Island', module: '@notrecode/artifacts/ui/file-card' },
+} satisfies UiContribution
+
+/** A delivery's own timeline row: how many files, since the card under it names each one. */
+export const deliverToolView = {
+  _tag: 'ToolView',
+  plugin: 'artifacts',
+  id: 'artifacts.view.artifacts.deliver',
+  tool: 'artifacts.deliver',
+  label: 'Files delivered',
+  summary: ['{input.files.length}'],
+} satisfies UiContribution
+
+/** What the File preview panel reads (`IslandParams`): the thread it opened from, the stored file and the name it was delivered under. */
+export const filePreviewParams = { thread: 'threadId', id: 'id', name: 'name' } as const
+
+/**
+ * One stored file beside the thread that delivered it, as Claude's artifact pane: rendered Markdown, a page, an image, a
+ * PDF or text, with Copy and Download. One per thread (`threadId` is its key), so the next file pressed replaces the one
+ * shown instead of stacking tabs; two threads keep their own.
+ */
+export const filePreviewPanel = {
+  _tag: 'PanelKind',
+  plugin: 'artifacts',
+  id: 'file-preview',
+  title: 'File preview',
+  category: 'work',
+  description: 'One file an agent handed over, rendered, with Copy and Download.',
+  icon: 'file',
+  multiple: true,
+  // The file fills the pane: a page, a PDF and code are as wide as the room they get.
+  pageColumn: false,
+  params: [filePreviewParams.thread, filePreviewParams.id, filePreviewParams.name],
+  needs: [filePreviewParams.id],
+  instanceKey: filePreviewParams.thread,
+  opensIn: 'beside',
+  keywords: 'download readme document markdown pdf',
+  source: { _tag: 'Island', module: '@notrecode/artifacts/ui/file-preview' },
+} satisfies UiContribution
+
+/** Opens the File preview panel on one stored file: the card's rows, an agent and WebMCP all run it. */
+export const filePreviewCommand = {
+  _tag: 'PageCommand',
+  plugin: 'artifacts',
+  id: 'page.artifacts.preview',
+  title: 'Preview file',
+  description:
+    'Show one stored file in the File preview panel beside a thread: `id` is the artifact id `artifacts.deliver` or `artifacts.put` answered, `name` the file name to show. The panel of that thread loads the new file.',
+  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, id: Schema.NonEmptyString, name: Schema.String })),
+  authority: 'any',
+  readOnly: true,
+  run: { _tag: 'OpenPanel', kind: 'file-preview', params: { threadId: '{input.threadId}', id: '{input.id}', name: '{input.name}' } },
+} satisfies UiContribution

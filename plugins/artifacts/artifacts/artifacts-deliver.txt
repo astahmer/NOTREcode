@@ -1,0 +1,8 @@
+$ notre artifacts deliver --files '[{"path":"README.md","note":"How to install and run the header fix"},{"path":"report.pdf"}]'
+ID                   NAME        TYPE             SIZE
+sha256:dc73a9231e7d  README.md   text/markdown    269
+sha256:8e4d3681e491  report.pdf  application/pdf  549
+
+$ notre artifacts deliver --files '[{"path":"README.md"},{"path":".env"}]'
+error: nothing was delivered. .env: its name is one that holds credentials
+hint: Deliver a copy without the credential. The person can copy the original on the machine itself.

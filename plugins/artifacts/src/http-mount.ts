@@ -23,6 +23,16 @@ const refusals: Refusals = {
 /** Types a browser may render inline; anything else downloads, so a stored HTML or SVG file never runs on this origin. */
 const inlineTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain'])
 
+/**
+ * `Content-Disposition` for a stored name: a header carries ASCII, so any other character is `_` in the plain form and
+ * the whole name goes in `filename*` (RFC 6266), which every browser reads first.
+ */
+const disposition = (kind: 'inline' | 'attachment', name: string) => {
+  const plain = name.replace(/[^\x20-\x7e]|["\\]/gu, '_')
+  const encoded = encodeURIComponent(name.toWellFormed()).replace(/['()*]/gu, each => `%${each.charCodeAt(0).toString(16).toUpperCase()}`)
+  return `${kind}; filename="${plain}"${plain === name ? '' : `; filename*=UTF-8''${encoded}`}`
+}
+
 /** A single `bytes=N-M`, `N-` or `-N`, clamped to the body; anything malformed or unsatisfiable is refused, never guessed. */
 const parseRange = (header: string | undefined, size: number): { readonly start: number; readonly end: number } | 'unsatisfiable' | undefined => {
   if (header === undefined) return undefined
@@ -47,8 +57,10 @@ const parseRange = (header: string | undefined, size: number): { readonly start:
 
 /**
  * `GET /artifacts/<id>?token=<token>`: the bytes a read handle from `artifacts.get` grants (an `<img src>` in the web
- * app, a link an agent hands over). A verified video answers `Range` with a 206 slice, so a browser can seek without
- * downloading the whole file. `&size=preview` asks for the smaller copy a page draws first.
+ * app, a link an agent hands over). `&download=1` saves them whatever their type, and `&name=` under the name one
+ * delivery gave them, since the store keeps the first name its bytes came with. A verified video answers `Range` with a
+ * 206 slice, so a browser can seek without downloading the whole file. `&size=preview` asks for the smaller copy a page
+ * draws first.
  */
 const artifactsRoute = (options: { readonly kernel: KernelShape; readonly prefix: string }): MountedRoute => ({
   prefix: options.prefix,
@@ -60,6 +72,8 @@ const artifactsRoute = (options: { readonly kernel: KernelShape; readonly prefix
     const params = new URLSearchParams(query)
     const token = params.get('token') ?? ''
     const size = params.get('size') === 'preview' ? { size: 'preview' as const } : {}
+    const download = params.get('download') === '1'
+    const given = params.get('name') ?? ''
     if (id === '' || token === '')
       return HttpServerResponse.jsonUnsafe({ error: `GET ${options.prefix}<id>?token=<token> from artifacts.get` }, { status: 400 })
     return yield* options.kernel.invoke(artifactsOpen, { id, token, ...size }).pipe(
@@ -74,7 +88,7 @@ const artifactsRoute = (options: { readonly kernel: KernelShape; readonly prefix
           'cache-control': 'private, max-age=86400, immutable',
           'x-content-type-options': 'nosniff',
           'content-security-policy': "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'",
-          'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${(opened.artifact.name ?? 'artifact').replace(/["\\\r\n]/g, '_')}"`,
+          'content-disposition': disposition(inline && !download ? 'inline' : 'attachment', given === '' ? (opened.artifact.name ?? 'artifact') : given),
         }
         if (video === undefined)
           return HttpServerResponse.uint8Array(opened.bytes, { contentType: inline ? opened.mediaType : 'application/octet-stream', headers })

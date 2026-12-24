@@ -15,10 +15,9 @@ import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { type Artifact, Artifact as ArtifactSchema, artifactsGet, artifactsList, artifactsMedia, type MediaItem } from '../contracts.ts'
-import { isTextual } from '../sniff.ts'
 import { deliverablesThreadParam } from '../ui-metadata.ts'
+import { ArtifactPreview, FileFacts, previewChars, previewContent, type PreviewKind, readPreview } from './file-preview-content.ts'
 import { threadChanges } from './thread-changes.ts'
-import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
  * The Deliverables panel (`VISION.md` line 118, "a view of deliverables"): the stored files of one thread, or of the
@@ -43,9 +42,6 @@ const pageSize = 60
 
 /** How many items `artifacts.media` reads to find each stored file's source message. */
 const mediaLimit = 2000
-
-/** How much text a lightbox preview reads: a page or a long note, not a download through the connection. */
-const previewChars = 200_000
 
 /** How much of a Markdown note the card reads for its excerpt. */
 const excerptChars = 1_200
@@ -97,38 +93,6 @@ const DeliverableSource = Schema.Struct({
   at: Schema.Int,
 })
 type DeliverableSource = typeof DeliverableSource.Type
-
-/** What a lightbox preview draws: an image, rendered Markdown, a sandboxed page, text, or no preview. */
-export const ArtifactPreview = Schema.Struct({
-  id: Schema.String,
-  kind: Schema.Literals(['image', 'markdown', 'html', 'text', 'file']),
-  name: Schema.String,
-  /** The artifact itself: a deep link can open it before its page of `artifacts.list` is loaded. */
-  artifact: ArtifactSchema,
-  /** The read handle's path: `artifacts.open` redeems it on the server, so no byte reaches the page unauthorized. */
-  href: Schema.String,
-  /** An image's bytes as a `data:` URL, read through `artifacts.get`: authorized, and no route the page must reach. */
-  src: Schema.NullOr(Schema.String),
-  text: Schema.NullOr(Schema.String),
-  truncated: Schema.Boolean,
-})
-export type ArtifactPreview = typeof ArtifactPreview.Type
-
-/** The image types the artifacts route serves inline (`../http-mount.ts`): no other one is an image. */
-const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
-
-type PreviewKind = ArtifactPreview['kind']
-
-const baseType = (mediaType: string): string => (mediaType.split(';')[0] ?? '').trim().toLowerCase()
-
-const kindOf = (artifact: Pick<Artifact, 'mediaType' | 'name'>): PreviewKind => {
-  const type = baseType(artifact.mediaType)
-  const name = (artifact.name ?? '').toLowerCase()
-  if (imageTypes.has(type)) return 'image'
-  if (type === 'text/markdown' || type === 'text/x-markdown' || name.endsWith('.md') || name.endsWith('.markdown')) return 'markdown'
-  if (type === 'text/html' || name.endsWith('.html') || name.endsWith('.htm')) return 'html'
-  return isTextual(artifact.mediaType) ? 'text' : 'file'
-}
 
 /** The four type buckets the filter offers: every image, every Markdown note, every HTML page, everything else. */
 const bucketOf = (kind: PreviewKind): Exclude<KindFilter, ''> => {
@@ -401,47 +365,10 @@ export class LoadPreview extends Command.Service<LoadPreview>()('deliverables-is
       const client = yield* KernelClient
 
       return ({ id }: { readonly id: string }) =>
-        Effect.gen(function* () {
-          const read = yield* client.invoke(artifactsGet, { id, include: 'none' })
-          const kind = kindOf(read.artifact)
-          const name = read.artifact.name ?? read.artifact.id
-          const href = read.handle.path
-          if (kind === 'image') {
-            const image = yield* client.invoke(artifactsGet, { id, include: 'base64' })
-            return DeliverablesMessage.LoadedPreview({
-              preview: {
-                id: read.artifact.id,
-                kind,
-                name,
-                artifact: read.artifact,
-                href,
-                src: image.base64 === null ? null : `data:${read.artifact.mediaType};base64,${image.base64}`,
-                text: null,
-                truncated: false,
-              },
-            })
-          }
-          if (kind === 'file')
-            return DeliverablesMessage.LoadedPreview({
-              preview: { id: read.artifact.id, kind, name, artifact: read.artifact, href, src: null, text: null, truncated: false },
-            })
-          const text = yield* client.invoke(artifactsGet, { id, include: 'text', maxChars: previewChars })
-
-          return DeliverablesMessage.LoadedPreview({
-            preview: {
-              id: read.artifact.id,
-              kind,
-              name,
-              artifact: read.artifact,
-              href,
-              src: null,
-              text: text.text ?? '',
-              truncated: text.truncated,
-            },
-          })
-        }).pipe(
+        readPreview({ id }).pipe(
+          Effect.provideService(KernelClient, client),
           Effect.match({
-            onSuccess: message => message,
+            onSuccess: preview => DeliverablesMessage.LoadedPreview({ preview }),
             onFailure: error => DeliverablesMessage.PreviewFailed({ id, message: describeError(error) }),
           }),
         )
@@ -849,13 +776,6 @@ const dayKey = (at: number): string => {
 
 const clock = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
 
-/** Bytes as a person reads them: `9.4 kB`, the way a file manager shows a deliverable's size. */
-const size = (bytes: number): string => {
-  if (bytes < 1_000) return `${bytes} B`
-  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} kB`
-  return `${(bytes / 1_000_000).toFixed(1)} MB`
-}
-
 const sourceOf = (model: Model, row: Artifact): DeliverableSource | undefined => model.sources[row.uri]
 
 const threadOf = (row: Artifact, source: DeliverableSource | undefined): string => source?.thread ?? row.thread ?? ''
@@ -870,7 +790,7 @@ const sourceLabelOf = (row: Artifact, source: DeliverableSource | undefined): st
 const visibleOf = (model: Model): ReadonlyArray<Artifact> => {
   const query = model.query.trim().toLowerCase()
   return model.rows.filter(row => {
-    const kind = kindOf(row)
+    const kind = FileFacts.kindOf(row)
     if (model.kind !== '' && bucketOf(kind) !== model.kind) return false
     const source = sourceOf(model, row)
     if (model.thread === '' && model.threadFilter !== '' && (source?.thread ?? row.thread ?? '') !== model.threadFilter) return false
@@ -886,12 +806,12 @@ const hasFilters = (model: Model): boolean => model.kind !== '' || (model.thread
 const wantedOf = (model: Model) => {
   const visible = visibleOf(model)
   const wantedThumbs = visible
-    .filter(row => kindOf(row) === 'image')
+    .filter(row => FileFacts.kindOf(row) === 'image')
     .filter(row => model.thumbs[row.id] === undefined && model.thumbsFailed[row.id] === undefined && !model.askedThumbs.includes(row.id))
     .slice(0, thumbBatch)
     .map(row => ({ id: row.id }))
   const wantedExcerpts = visible
-    .filter(row => kindOf(row) === 'markdown')
+    .filter(row => FileFacts.kindOf(row) === 'markdown')
     .filter(row => model.excerpts[row.id] === undefined && model.excerptsFailed[row.id] === undefined && !model.askedExcerpts.includes(row.id))
     .slice(0, excerptBatch)
     .map(row => row.id)
@@ -1154,7 +1074,7 @@ export const DeliverablesNoDeps = DeliverablesDef.make({
 
 /** The card's preview area: the thumbnail, the rendered Markdown start, or the file kind's icon. */
 const thumbView = DeliverablesDef.fragment((h, model: Model, row: Artifact) => {
-  const kind = kindOf(row)
+  const kind = FileFacts.kindOf(row)
   if (kind === 'image') {
     const src = model.thumbs[row.id]
     if (src === undefined)
@@ -1185,7 +1105,7 @@ const cardView = DeliverablesDef.fragment((h, model: Model, row: Artifact) => {
   const source = sourceOf(model, row)
   const label = row.name ?? row.id
   const sourceLabel = sourceLabelOf(row, source)
-  const kind = kindOf(row)
+  const kind = FileFacts.kindOf(row)
   return h.li
     .key(row.id)
     .attr('data-artifact', row.id)
@@ -1307,7 +1227,7 @@ const filtersView = DeliverablesDef.fragment((h, model: Model) => {
 
 const factsOf = (model: Model, row: Artifact): string => {
   const source = sourceOf(model, row)
-  const where = `${row.mediaType} · ${size(row.size)}${row.pinned ? ' · kept' : ''} · ${dayLabel(row.createdAt)} ${clock(row.createdAt)}`
+  const where = `${row.mediaType} · ${FileFacts.size(row.size)}${row.pinned ? ' · kept' : ''} · ${dayLabel(row.createdAt)} ${clock(row.createdAt)}`
   if (source === undefined) return row.thread === null ? where : `${where} · ${row.thread}`
   const title = source.threadTitle === '' ? source.thread : source.threadTitle
   const sender = source.senderKind === 'human' ? 'person' : source.senderId
@@ -1326,34 +1246,20 @@ const previewBody = DeliverablesDef.fragment((h, model: Model, preview: Artifact
           .children('Retry'),
       )
   if (preview === null) return h.p.class(styles.loading).children('Reading…')
-  switch (preview.kind) {
-    case 'image':
-      return h.img
-        .attr('data-deliverables-image', '')
-        .attr('src', preview.src ?? '')
-        .attr('alt', preview.name)
-        .class(styles.full)
-    case 'markdown':
-      return h.div.class(styles.sheet).children(
-        h.div
-          .attr('data-deliverables-markdown', '')
-          .class(classes(markdownProse, styles.markdown))
-          .children(...markdownNodes(h, preview.text ?? '')),
-      )
-    case 'html':
-      return SandboxedPage.frame(h, { label: `${preview.name}, a stored page`, html: preview.text ?? '' })
-        .attr('data-deliverables-frame', '')
-        .class(styles.frame)
-    case 'text':
-      return h.div.class(styles.sheet).children(
-        h.pre
-          .attr('data-deliverables-preview-text', '')
-          .class(styles.text)
-          .children(preview.text ?? ''),
-      )
-    case 'file':
-      return h.div.attr('data-deliverables-no-preview', '').class(styles.fileCard).children(h.span.class(iconMasks.file).attr('aria-hidden', 'true'))
-  }
+  if (preview.kind === 'text')
+    return h.div.class(styles.sheet).children(
+      h.pre
+        .attr('data-deliverables-preview-text', '')
+        .class(styles.text)
+        .children(preview.text ?? ''),
+    )
+  const drawn = previewContent(h, preview, {
+    marker: 'data-deliverables',
+    classes: { image: styles.full, markdown: styles.markdown, frame: styles.frame },
+  })
+  if (drawn === undefined)
+    return h.div.attr('data-deliverables-no-preview', '').class(styles.fileCard).children(h.span.class(iconMasks.file).attr('aria-hidden', 'true'))
+  return preview.kind === 'markdown' ? h.div.class(styles.sheet).children(drawn) : drawn
 })
 
 const lightboxView = DeliverablesDef.fragment((h, model: Model) => {

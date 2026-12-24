@@ -4505,6 +4505,162 @@
             }
           }
         ]
+      },
+      {
+        "id": "artifacts-files-one",
+        "label": "One delivered file under an artifacts.deliver tool row",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "artifacts-files-many",
+        "label": "Six delivered files: four rows, the rest behind Show 2 more",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "artifacts-files-phone",
+        "label": "Six delivered files on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": []
+      },
+      {
+        "id": "artifacts-preview-readme",
+        "label": "The File preview panel on a README",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "artifact": {
+                  "id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "uri": "artifact:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "mediaType": "text/markdown",
+                  "size": 4120,
+                  "name": "README.md",
+                  "createdAt": 1796486400000,
+                  "createdBy": {
+                    "id": "claude",
+                    "kind": "agent"
+                  },
+                  "thread": "t1",
+                  "pinned": true,
+                  "expiresAt": null
+                },
+                "handle": {
+                  "token": "scene",
+                  "path": "/artifacts/sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc?token=scene",
+                  "expiresAt": 1796493600000
+                },
+                "text": "# Header fix\n\nThe header collapses under 640 px and keeps the search field 44 px tall.\n\n## Install\n\n```sh\npnpm install\npnpm run dev\n```\n\n## What changed\n\n| Part | Before | After |\n| --- | --- | --- |\n| Nav | overflowed at 390 px | one menu button |\n| Search | 32 px tall | 44 px tall |\n\n- [x] Phone, tablet and desktop checked\n- [ ] Remove the flag after a week\n\n> The flag is `header.compact`, on by default.\n",
+                "truncated": false,
+                "base64": null,
+                "thumbnail": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "artifacts-preview-none",
+        "label": "The File preview panel on a file nothing previews",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "artifact": {
+                  "id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "uri": "artifact:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "mediaType": "application/zip",
+                  "size": 2840000,
+                  "name": "header-screens.zip",
+                  "createdAt": 1796486400000,
+                  "createdBy": {
+                    "id": "claude",
+                    "kind": "agent"
+                  },
+                  "thread": "t1",
+                  "pinned": true,
+                  "expiresAt": null
+                },
+                "handle": {
+                  "token": "scene",
+                  "path": "/artifacts/sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc?token=scene",
+                  "expiresAt": 1796493600000
+                },
+                "text": null,
+                "truncated": false,
+                "base64": null,
+                "thumbnail": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "artifacts-preview-phone",
+        "label": "The README on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": true,
+              "output": {
+                "artifact": {
+                  "id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "uri": "artifact:sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "mediaType": "text/markdown",
+                  "size": 4120,
+                  "name": "README.md",
+                  "createdAt": 1796486400000,
+                  "createdBy": {
+                    "id": "claude",
+                    "kind": "agent"
+                  },
+                  "thread": "t1",
+                  "pinned": true,
+                  "expiresAt": null
+                },
+                "handle": {
+                  "token": "scene",
+                  "path": "/artifacts/sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc?token=scene",
+                  "expiresAt": 1796493600000
+                },
+                "text": "# Header fix\n\nThe header collapses under 640 px and keeps the search field 44 px tall.\n\n## Install\n\n```sh\npnpm install\npnpm run dev\n```\n\n## What changed\n\n| Part | Before | After |\n| --- | --- | --- |\n| Nav | overflowed at 390 px | one menu button |\n| Search | 32 px tall | 44 px tall |\n\n- [x] Phone, tablet and desktop checked\n- [ ] Remove the flag after a week\n\n> The flag is `header.compact`, on by default.\n",
+                "truncated": false,
+                "base64": null,
+                "thumbnail": null
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "artifacts-preview-error",
+        "label": "The file was deleted",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "artifacts.get",
+            "reply": {
+              "ok": false,
+              "error": "ArtifactNotFound: this file is no longer stored"
+            }
+          }
+        ]
       }
     ]
   },
@@ -4561,8 +4717,7 @@
         "label": "Reading the board",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": [],
-        "drawsNothing": "the board stays hidden until its first read"
+        "fixtures": []
       },
       {
         "id": "backlog-error",
@@ -13967,6 +14122,30 @@
                         },
                         "killable": true
                       }
+                    ],
+                    "leftAlone": []
+                  },
+                  {
+                    "command": "claude",
+                    "max": 1,
+                    "running": 2,
+                    "surplus": [],
+                    "leftAlone": [
+                      {
+                        "pid": 900,
+                        "ppid": 1,
+                        "name": "claude",
+                        "command": "/usr/local/bin/claude --long-flag value",
+                        "cpuPercent": 58.3,
+                        "memoryBytes": 536870912,
+                        "cpuTimeMs": 125400,
+                        "owner": {
+                          "kind": "harness",
+                          "label": "claude",
+                          "thread": null
+                        },
+                        "killable": true
+                      }
                     ]
                   }
                 ]
@@ -14287,6 +14466,30 @@
                         "owner": {
                           "kind": "child",
                           "label": "tsrs",
+                          "thread": null
+                        },
+                        "killable": true
+                      }
+                    ],
+                    "leftAlone": []
+                  },
+                  {
+                    "command": "claude",
+                    "max": 1,
+                    "running": 2,
+                    "surplus": [],
+                    "leftAlone": [
+                      {
+                        "pid": 900,
+                        "ppid": 1,
+                        "name": "claude",
+                        "command": "/usr/local/bin/claude --long-flag value",
+                        "cpuPercent": 58.3,
+                        "memoryBytes": 536870912,
+                        "cpuTimeMs": 125400,
+                        "owner": {
+                          "kind": "harness",
+                          "label": "claude",
                           "thread": null
                         },
                         "killable": true
@@ -23825,8 +24028,7 @@
         "label": "Reading the changes",
         "state": "loading",
         "viewport": "desktop",
-        "fixtures": [],
-        "drawsNothing": "the panel stays empty until its first read"
+        "fixtures": []
       },
       {
         "id": "reviews-thread-diff-error",
@@ -34328,6 +34530,12 @@
                         "code": ""
                       },
                       {
+                        "id": "failed-read",
+                        "label": "Failed read: plain words first, why below, Retry beside",
+                        "states": ["error"],
+                        "code": ""
+                      },
+                      {
                         "id": "loading",
                         "label": "Loading: skeleton rows",
                         "states": ["loading"],
@@ -37565,6 +37773,12 @@
                         "code": ""
                       },
                       {
+                        "id": "failed-read",
+                        "label": "Failed read: plain words first, why below, Retry beside",
+                        "states": ["error"],
+                        "code": ""
+                      },
+                      {
                         "id": "loading",
                         "label": "Loading: skeleton rows",
                         "states": ["loading"],
@@ -40775,6 +40989,12 @@
                       {
                         "id": "error",
                         "label": "Failed: what failed, how to recover, Retry",
+                        "states": ["error"],
+                        "code": ""
+                      },
+                      {
+                        "id": "failed-read",
+                        "label": "Failed read: plain words first, why below, Retry beside",
                         "states": ["error"],
                         "code": ""
                       },
@@ -45175,6 +45395,11 @@
                         "description": "A failed read and how to recover."
                       },
                       {
+                        "name": "PanelParts.failedRead",
+                        "type": "(h, { title, reason, retry, tone? })",
+                        "description": "A read that failed: plain words, why, and Retry."
+                      },
+                      {
                         "name": "PanelParts.loading",
                         "type": "(h, { label, rows? })",
                         "description": "Skeleton rows while reading."
@@ -45222,6 +45447,12 @@
                         "label": "Failed: what failed, how to recover, Retry",
                         "states": ["error"],
                         "code": "PanelParts.error(h, { message: 'The boards could not be read.', recovery: 'Run `notre doctor`, then retry.', action: { label: 'Retry', onPress } })"
+                      },
+                      {
+                        "id": "failed-read",
+                        "label": "Failed read: plain words first, why below, Retry beside",
+                        "states": ["error"],
+                        "code": "PanelParts.failedRead(h, { title: 'Couldn’t read the boards. Your drawings are kept.', reason: 'the server restarted', retry: Message.Retried() })"
                       },
                       {
                         "id": "loading",
@@ -47450,7 +47681,8 @@
                 "uncachedInputTokens": 0,
                 "cachedInputTokens": 0,
                 "cacheWriteTokens": 0,
-                "outputTokens": 0
+                "outputTokens": 0,
+                "tokensPerSecond": null
               }
             }
           },
@@ -47521,7 +47753,8 @@
                 "uncachedInputTokens": 10902,
                 "cachedInputTokens": 2897202208,
                 "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
+                "outputTokens": 3879465,
+                "tokensPerSecond": 78.4
               }
             }
           },
@@ -47560,7 +47793,8 @@
                 "uncachedInputTokens": 10902,
                 "cachedInputTokens": 2897202208,
                 "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
+                "outputTokens": 3879465,
+                "tokensPerSecond": 78.4
               }
             }
           },
@@ -47599,7 +47833,8 @@
                 "uncachedInputTokens": 10902,
                 "cachedInputTokens": 2897202208,
                 "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
+                "outputTokens": 3879465,
+                "tokensPerSecond": 78.4
               }
             }
           },
@@ -47638,7 +47873,8 @@
                 "uncachedInputTokens": 10902,
                 "cachedInputTokens": 2897202208,
                 "cacheWriteTokens": 103976176,
-                "outputTokens": 3879465
+                "outputTokens": 3879465,
+                "tokensPerSecond": 78.4
               }
             }
           },

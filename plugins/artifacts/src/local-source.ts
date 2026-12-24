@@ -5,13 +5,18 @@ import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Context, Effect, FileSystem, Path, type PlatformError, Stream } from 'effect'
 import { type Artifact, ArtifactRejected } from './contracts.ts'
 
+/** A file read from this machine. */
+export interface LocalFile {
+  readonly bytes: Uint8Array
+  readonly name: string
+  /** Where the bytes really are once links are followed: what a check on the path reads, never what a caller is shown. */
+  readonly real: string
+}
+
 export class ArtifactLocalSource extends Context.Service<
   ArtifactLocalSource,
   {
-    readonly read: (input: {
-      readonly path: string
-      readonly maxBytes: number
-    }) => Effect.Effect<{ readonly bytes: Uint8Array; readonly name: string }, ArtifactRejected, Kernel>
+    readonly read: (input: { readonly path: string; readonly maxBytes: number }) => Effect.Effect<LocalFile, ArtifactRejected, Kernel>
   }
 >()('notrecode/artifacts/ArtifactLocalSource') {}
 
@@ -81,7 +86,9 @@ export const makeLocalSource = Effect.fn('local source make')(function* (options
         hint: 'Attach a smaller file, or raise plugins.builtin.artifacts.config.maxBytes.',
       })
 
-    return { bytes, name: path.basename(file) }
+    const real = yield* fs.realPath(file).pipe(Effect.mapError(error => unreadable(error.message)))
+
+    return { bytes, name: path.basename(file), real }
   })
   return ArtifactLocalSource.of({ read })
 })

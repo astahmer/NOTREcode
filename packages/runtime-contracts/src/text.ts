@@ -277,6 +277,14 @@ const secretPatterns: ReadonlyArray<{ readonly label: string; readonly pattern: 
   { label: 'npm-token', pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
 ]
 
+/**
+ * The kinds of credential whose own shape shows in `text` (`private-key`, `github-token`…), each once. Unlike `redactText`
+ * it leaves out the `password: …` assignments and codes, which ordinary source and documentation are full of: a caller
+ * refuses on what this finds, it does not rewrite.
+ */
+export const credentialKindsIn = (text: string): ReadonlyArray<string> =>
+  secretPatterns.filter(({ pattern }) => text.search(pattern) >= 0).map(({ label }) => label)
+
 const bearerPattern = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/g
 const assignmentPattern =
   /\b((?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|client[_-]?secret)["']?\s*[:=]\s*)(["']?)([^\s"',;]{4,})\2/gi

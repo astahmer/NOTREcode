@@ -104,25 +104,26 @@ rows, operation and field descriptions. A synonym makes two features out of one.
 first label ships; `tooling/tree-rules/test/tree-rules.test.ts` fails on any word in backticks in the **Never** column. Search
 `keywords` may list synonyms, so a person typing the other word still finds the feature.
 
-| Concept                                                 | Say           | Never                                         |
-| ------------------------------------------------------- | ------------- | --------------------------------------------- |
-| One agent's line of work: its messages, runs and folder | thread        | `conversation`, `conversations`               |
-| What a thread said, in order                            | messages      | `conversation`                                |
-| What a thread changed in its workspace, file by file    | changes       | `diffs`, `change set`, `change sets`          |
-| A run held for a person to accept or send back          | review        | changes (that is what a review looks at)      |
-| Pictures of a visible change a person judges by eye     | visual review | review alone (that is a held run)             |
-| What an agent asks a person and waits on                | question      | ask, asks (as nouns)                          |
-| What a person asked for, tracked until it is done       | ask           | question (that is the agent's side)           |
-| An ask or item whose work is finished, not on main yet  | built         | landed (on main), closed (by the person)      |
-| A subagent whose work ended well                        | finished      | succeeded, completed, done                    |
-| A turn that waits for a free slot to start              | in line       | queued (that is a message)                    |
-| A message that waits until the agent can take it        | queued        | in line (that is a turn)                      |
-| The isolated checkout a thread works in                 | workspace     | worktree, except git's own "New worktree"     |
-| A workspace no process uses and nobody wrote to lately  | quiet         | stale, safe (nobody checked what it holds)    |
-| A capability package installed into the harness         | plugin        | extension (of the harness), `add-on`, `addon` |
-| A browser signed in until revoked or long unused        | paired device | `trusted device`, `remembered device`         |
-| The phone corner button's bound shortcuts               | quick actions | `fast actions`, `speed dial`                  |
-| A thread that cannot change anything (a setting)        | only reads    | a mode; read-only (that is an operation)      |
+| Concept                                                 | Say            | Never                                         |
+| ------------------------------------------------------- | -------------- | --------------------------------------------- |
+| One agent's line of work: its messages, runs and folder | thread         | `conversation`, `conversations`               |
+| What a thread said, in order                            | messages       | `conversation`                                |
+| What a thread changed in its workspace, file by file    | changes        | `diffs`, `change set`, `change sets`          |
+| A run held for a person to accept or send back          | review         | changes (that is what a review looks at)      |
+| Pictures of a visible change a person judges by eye     | visual review  | review alone (that is a held run)             |
+| What an agent asks a person and waits on                | question       | ask, asks (as nouns)                          |
+| What a person asked for, tracked until it is done       | ask            | question (that is the agent's side)           |
+| An ask or item whose work is finished, not on main yet  | built          | landed (on main), closed (by the person)      |
+| A subagent whose work ended well                        | finished       | succeeded, completed, done                    |
+| A turn that waits for a free slot to start              | in line        | queued (that is a message)                    |
+| A message that waits until the agent can take it        | queued         | in line (that is a turn)                      |
+| The isolated checkout a thread works in                 | workspace      | worktree, except git's own "New worktree"     |
+| A workspace no process uses and nobody wrote to lately  | quiet          | stale, safe (nobody checked what it holds)    |
+| A capability package installed into the harness         | plugin         | extension (of the harness), `add-on`, `addon` |
+| A browser signed in until revoked or long unused        | paired device  | `trusted device`, `remembered device`         |
+| The phone corner button's bound shortcuts               | quick actions  | `fast actions`, `speed dial`                  |
+| A file an agent hands over in a thread, to download     | delivered file | attachment (that is what a message carries)   |
+| A thread that cannot change anything (a setting)        | only reads     | a mode; read-only (that is an operation)      |
 
 ## Decision test
 
