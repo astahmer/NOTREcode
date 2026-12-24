@@ -18,7 +18,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Duration, Effect, Exit, FileSystem, Layer, Option, Path, PubSub, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
-import type { Digest, SecureRandom } from 'effect/crypto'
+import { Digest, type SecureRandom } from 'effect/crypto'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
   type CommandPlacement,
@@ -118,6 +118,8 @@ export interface FleetOptions {
   readonly secretLeaseCheckMs?: number | undefined
   /** How long a host may be away before the owner gets a notice (`fleet.awayNoticeMs`). Default five minutes; 0 sends none. */
   readonly awayNoticeMs?: number | undefined
+  /** Run a `fleet.run` command in the workspace folder its worker keeps ready (`fleet.keepFolders`). Default true. */
+  readonly keepFolders?: boolean | undefined
   /**
    * Where the fleet keeps what it has to remember across a restart, under `<stateDirectory>/fleet/`: the rejoin tokens
    * it handed out, as SHA-256 hashes (`rejoin-tokens.json`), the host list, the processes running on workers and the notes of test runs over ssh. Unset
@@ -605,6 +607,8 @@ export const fleetPlugin = (options: FleetOptions) =>
       const commandTimeoutMs = options.commandTimeoutMs ?? 120_000
       const secretLeaseCheckMs = options.secretLeaseCheckMs ?? 30_000
       const awayNoticeMs = options.awayNoticeMs ?? 5 * 60_000
+      const keepFolders = options.keepFolders ?? true
+      const digest = yield* Digest.Digest
       const megabytes = 1024 * 1024
       // Transfer caps: unset means no cap, so a workspace that ships today keeps shipping.
       const snapshotCapBytes = options.maxSnapshotMb === undefined ? undefined : Math.round(options.maxSnapshotMb * megabytes)
@@ -946,10 +950,15 @@ export const fleetPlugin = (options: FleetOptions) =>
         const placement: CommandPlacement = { chosen: 'remote', reason: decided.reason, summary: decided.summary, workerId }
         return yield* Effect.gen(function* () {
           const snapshot = yield* commandSnapshot(input)
+          const request = { workerId, command: input.command, cwd, timeoutMs, admission, arch }
+          if (keepFolders && input.fresh !== true && snapshot.root !== '') {
+            // The same root on this machine is the same folder there; its path itself stays here.
+            const folder = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(snapshot.root)).pipe(Effect.orDie)
+            const kept = yield* coordinator.runInKeptFolder({ ...request, folder, snapshot }).pipe(Effect.mapError(workerFailure))
+            if (Option.isSome(kept)) return { placement, result: kept.value }
+          }
           yield* coordinator.syncSnapshot(workerId, snapshot, admission).pipe(Effect.mapError(workerFailure))
-          const result = yield* coordinator
-            .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs, admission, arch })
-            .pipe(Effect.mapError(workerFailure))
+          const result = yield* coordinator.runCommand({ ...request, snapshotId: snapshot.id }).pipe(Effect.mapError(workerFailure))
 
           return { placement, result }
         }).pipe(

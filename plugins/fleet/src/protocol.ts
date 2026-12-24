@@ -56,6 +56,11 @@ export const WorkerCapabilities = Schema.Struct({
    * outbound session. Absent on a worker from before tunnels, which is never sent the frame.
    */
   tunnels: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether this worker runs a command in a workspace folder it keeps ready between commands (`RunKept`). Absent on a
+   * worker from before kept folders, which gets a new copy per command.
+   */
+  keepsFolders: Schema.optionalKey(Schema.Boolean),
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
 
@@ -63,6 +68,9 @@ export type WorkerCapabilities = typeof WorkerCapabilities.Type
 const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 const Blob = Schema.Struct({ hash: Schema.String, content: Schema.Uint8Array })
+
+/** Names a kept folder on the worker: a hash of the workspace it mirrors, so it is always one safe path segment. */
+const KeptFolderId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{16,64}$/u))
 
 /** One file a program changed: the content it left, or null when it deleted the path. */
 export const ChangedFile = Schema.Struct({ path: Schema.String, content: Schema.NullOr(Schema.Uint8Array) })
@@ -107,7 +115,7 @@ export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
  * the `processes` and `tunnels` capabilities, and the coordinator sends neither to a worker without them. Tunnel credit
  * stays within version 2 the same way: a worker sends `Credit` only for a `TunnelOpen` whose optional `credit` asked for
  * it, and a `Credit` the coordinator sends for a tunnel is one a version 2 worker already reads (and drops when it
- * predates tunnel credit). A side sends every
+ * predates tunnel credit). `RunKept` goes only to a worker with the `keepsFolders` capability. A side sends every
  * version it speaks in its `Hello` or answers with the one both speak in its `Welcome`, so a pair with no common version
  * is refused at the join, with an upgrade hint, instead of failing on the first frame one side cannot read.
  */
@@ -208,6 +216,11 @@ export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('Ready', { requestId: Schema.String }),
   Schema.TaggedStruct('ShardDone', { requestId: Schema.String, results: Schema.Array(TestResult) }),
   Schema.TaggedStruct('CommandDone', { requestId: Schema.String, result: CommandResult }),
+  /**
+   * A `RunKept` that ran nothing. `unknown`: the folder does not hold the base, or a blob is missing, so send the whole
+   * snapshot. `unavailable`: another command is in the folder, so run in a new copy.
+   */
+  Schema.TaggedStruct('KeptRefused', { requestId: Schema.String, reason: Schema.Literals(['unknown', 'unavailable']) }),
   /** One decoded text chunk of a `RunStream` program: stdout and stderr arrive interleaved as they are produced. */
   Schema.TaggedStruct('Output', { requestId: Schema.String, stream: Schema.Literals(['stdout', 'stderr']), text: Schema.String }),
   /** The program ended. `exitCode` is null when a signal killed it or the timeout fired (`timedOut`). */
@@ -302,6 +315,23 @@ export const CoordinatorMessage = Schema.Union([
     command: Schema.String,
     cwd: Schema.String,
     timeoutMs: Schema.optional(Schema.Number),
+  }),
+  /**
+   * One shell command in the folder this worker keeps for a workspace. With `base`, the folder is brought from that
+   * snapshot to `snapshotId` by `changed` and `removed`, and `blobs` carries the content the worker lacks: one round
+   * trip. Without `base`, the manifest is the one a `Prepare` announced. Sent only to a worker advertising `keepsFolders`.
+   */
+  Schema.TaggedStruct('RunKept', {
+    requestId: Schema.String,
+    folder: KeptFolderId,
+    snapshotId: Schema.String,
+    base: Schema.optionalKey(Schema.String),
+    changed: Schema.optionalKey(Schema.Array(FileEntry)),
+    removed: Schema.optionalKey(Schema.Array(Schema.String)),
+    blobs: Schema.Array(Blob),
+    command: Schema.String,
+    cwd: Schema.String,
+    timeoutMs: Schema.optionalKey(Schema.Number),
   }),
   /** One program, no shell, inside a synced snapshot; its output comes back as `Output`/`StreamDone` frames. */
   Schema.TaggedStruct('RunStream', {

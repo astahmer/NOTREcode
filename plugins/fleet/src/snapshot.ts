@@ -55,7 +55,7 @@ export interface SnapshotOptions {
   readonly memo?: SnapshotMemo | undefined
 }
 
-const ignoredDirectories = new Set(['node_modules'])
+const dependencyDirectories = new Set(['node_modules'])
 /** VCS internals, as directories and as the `.git` file a worktree has. */
 const vcsNames = new Set(['.git', '.jj', '.hg', '.svn'])
 /** Credential stores that live in directories of their own. */
@@ -85,7 +85,7 @@ export const deniedFile = (name: string) =>
   vcsNames.has(name) || credentialNames.has(name) || credentialExtensions.test(name) || sqliteDatabase.test(name) || envFile.test(name)
 
 /** A directory a snapshot never descends into; the same names a run's changes are read back without. */
-export const deniedDirectory = (name: string) => ignoredDirectories.has(name) || vcsNames.has(name) || credentialDirectories.has(name)
+export const deniedDirectory = (name: string) => dependencyDirectories.has(name) || vcsNames.has(name) || credentialDirectories.has(name)
 
 const textEncoder = new TextEncoder()
 
@@ -302,3 +302,32 @@ export const takeSnapshot = Effect.fn('snapshot take')(function* (root: string, 
 
   return snapshot
 })
+
+const lockfileNames = new Set(['pnpm-lock.yaml', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lock', 'bun.lockb'])
+
+/** What a folder that outlives one snapshot has to know about the files of the next. */
+export class SnapshotFiles {
+  /** An install, such as `node_modules`: a snapshot never carries it. */
+  static isInstall(name: string) {
+    return dependencyDirectories.has(name)
+  }
+
+  /** The directory whose install the file at `file` describes, or none when it is no lockfile. `''` is the workspace itself. */
+  static lockfileRoot(file: string): Option.Option<string> {
+    const cut = file.lastIndexOf('/')
+    return lockfileNames.has(file.slice(cut + 1)) ? Option.some(cut === -1 ? '' : file.slice(0, cut)) : Option.none()
+  }
+
+  /** What turns the files of one manifest into those of another: entries to write, and paths to remove. */
+  static difference(from: ReadonlyArray<FileEntry>, to: ReadonlyArray<FileEntry>) {
+    const before = new Map(from.map(entry => [entry.path, entry]))
+    const changed: Array<FileEntry> = []
+    for (const entry of to) {
+      const old = before.get(entry.path)
+      before.delete(entry.path)
+      if (old === undefined || old.hash !== entry.hash || old.executable !== entry.executable) changed.push(entry)
+    }
+
+    return { changed, removed: [...before.keys()] }
+  }
+}

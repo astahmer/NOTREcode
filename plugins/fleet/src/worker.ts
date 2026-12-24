@@ -48,6 +48,7 @@ import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
 import { makeFrameDecoder, makeFrameEncoder, type UnreadableFrame } from './wire.ts'
 import { WorkerClaudeProfile } from './worker-claude-profile.ts'
+import { KeptFolders, type KeptFoldersShape, type KeptTarget } from './kept-folder.ts'
 import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 import { WorkspaceRefusal } from './workspace-transport.ts'
 import { makeWorkerProcesses } from './worker-processes.ts'
@@ -166,6 +167,11 @@ export interface WorkerOptions {
   /** Keep each run's materialized snapshot after it ends, for debugging. Default false: the run directory is deleted. */
   readonly keepRunDirectories?: boolean | undefined
   /**
+   * The workspace folders this worker keeps ready between commands. `notre worker join` owns them, so they outlive a lost
+   * connection; a session without them opens its own, which end with it.
+   */
+  readonly keptFolders?: KeptFoldersShape | undefined
+  /**
    * Keep this machine awake while a shard, a command or a remote turn runs here. Default true: work does not die with a
    * laptop's lid. `false` is `notre worker join --no-keep-awake`.
    */
@@ -253,6 +259,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   const manifests = new Map<string, ReadonlyArray<FileEntry>>()
   /** Snapshots between `Prepare` and the final `Blobs`: a cache pass must not delete a blob one of them is about to need. */
   const syncing = new Set<string>()
+  /**
+   * Absent when every run directory is kept for debugging (a folder that is reset would hide what a run left), and when
+   * the old folders cannot be removed: such a worker does not advertise `keepsFolders` and gets a new copy per command.
+   */
+  const kept =
+    options.keepRunDirectories === true
+      ? undefined
+      : (options.keptFolders ?? Option.getOrUndefined(yield* Effect.option(KeptFolders.make({ homeDirectory: options.homeDirectory, blobDirectory }))))
   /** Snapshots whose run directory is materialized but no run has started in it yet: only this record keeps it on disk. */
   const materialized = new Set<string>()
 
@@ -343,6 +357,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       readsStatus: true,
       processes: true,
       tunnels: true,
+      ...(kept === undefined ? {} : { keepsFolders: true }),
       sealKey: sealing.publicKey,
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
@@ -600,6 +615,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
    * tells the coordinator what it dropped, so that side's estimate follows this worker's own cache.
    */
   const cachePass = Effect.fn('fleet worker cache gc')(function* () {
+    if (kept !== undefined) yield* kept.prune
     if (syncing.size > 0) return
     const pass = yield* pruneWorkerCache({
       blobDirectory,
@@ -834,6 +850,90 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         ? tunnels.data(message.tunnelId, message.data)
         : tunnels.close(message.tunnelId)
 
+  /** Checks each blob against its hash and adds it to the cache. */
+  const storeBlobs = (requestId: string, blobs: Extract<CoordinatorMessage, { _tag: 'Blobs' }>['blobs']) =>
+    Effect.gen(function* () {
+      const hashed = yield* Effect.forEach(blobs, blob => Effect.map(digest.digestHex(Digest.sha256, blob.content), hash => ({ blob, hash })), {
+        concurrency: 16,
+      })
+      const first = hashed.find(entry => entry.hash !== entry.blob.hash)
+      if (first !== undefined) return yield* new WorkerError({ message: `blob ${first.blob.hash} does not match its hash` })
+      yield* Effect.forEach(
+        blobs,
+        blob => {
+          const target = path.join(blobDirectory, blob.hash)
+          // Atomic rename: a concurrent session reading the same content-addressed blob never sees a partial write.
+          const pending = path.join(blobDirectory, `.${blob.hash}.${requestId}.tmp`)
+          return fs
+            .writeFile(pending, blob.content)
+            .pipe(Effect.andThen(fs.rename(pending, target)), Effect.ensuring(fs.remove(pending, { force: true }).pipe(Effect.ignore)))
+        },
+        { concurrency: 16, discard: true },
+      )
+      for (const blob of blobs) cached.add(blob.hash)
+    }).pipe(Effect.catchTag('PlatformError', error => Effect.fail(toWorkerError(error))))
+
+  /** Ends a snapshot's sync: a cache pass may drop its blobs again, and a cleanup asked for meanwhile runs now. */
+  const endSync = (snapshotId: string) =>
+    Effect.suspend(() => {
+      syncing.delete(snapshotId)
+      return cleanupPending.has(snapshotId) ? requestCleanup(snapshotId).pipe(Effect.ignore) : Effect.void
+    })
+
+  /** One `fleet.run` command under `directory`, answered with what the caller reads. */
+  const commandIn = (directory: string, message: { readonly command: string; readonly cwd: string; readonly timeoutMs?: number | undefined }) =>
+    runProcess({ command: message.command, directory, shell: true, timeoutMs: message.timeoutMs, outputLimit: commandOutputLimit }).pipe(
+      Effect.map((outcome): CommandResult => ({
+        command: message.command,
+        cwd: message.cwd,
+        status: outcome.status,
+        exitCode: outcome.exitCode,
+        stdout: outcome.stdout,
+        stderr: outcome.stderr,
+        durationMs: outcome.durationMs,
+        ranOn: options.workerId,
+      })),
+    )
+
+  const outsideSnapshot = (cwd: string) => `cwd ${cwd} is outside the workspace snapshot; use a relative path inside it`
+
+  const runKept = (message: Extract<CoordinatorMessage, { _tag: 'RunKept' }>) =>
+    Effect.gen(function* () {
+      const refuse = (reason: 'unknown' | 'unavailable') => send({ _tag: 'KeptRefused', requestId: message.requestId, reason })
+      // A whole snapshot has been syncing since its `Prepare`; a difference starts here, under a name of its own.
+      const sync = message.base === undefined ? message.snapshotId : `kept.${message.requestId}`
+      let open = true
+      const settled = Effect.suspend(() => {
+        if (!open) return Effect.void
+        open = false
+        return endSync(sync)
+      })
+
+      yield* Effect.gen(function* () {
+        if (kept === undefined) return yield* refuse('unavailable')
+        const cwd = message.cwd
+        if (resolveInside(runDirectory, cwd) === undefined) return yield* send({ _tag: 'Failed', requestId: message.requestId, message: outsideSnapshot(cwd) })
+        syncing.add(sync)
+        yield* storeBlobs(message.requestId, message.blobs)
+        const manifest = message.base === undefined ? manifests.get(message.snapshotId) : message.changed
+        if (manifest === undefined || manifest.some(entry => !cached.has(entry.hash))) return yield* refuse('unknown')
+        const target: KeptTarget =
+          message.base === undefined
+            ? { _tag: 'Whole', snapshotId: message.snapshotId, manifest }
+            : { _tag: 'Difference', snapshotId: message.snapshotId, base: message.base, changed: manifest, removed: message.removed ?? [] }
+        const refused = yield* kept
+          .use({
+            folder: message.folder,
+            target,
+            settled,
+            program: directory => commandIn(path.join(directory, cwd), message),
+            answer: result => send({ _tag: 'CommandDone', requestId: message.requestId, result }),
+          })
+          .pipe(Effect.catchTag('KeptFolderError', error => Effect.fail(new WorkerError({ message: `${error.message}. ${error.hint}` }))))
+        if (Option.isSome(refused)) yield* refuse(refused.value)
+      }).pipe(Effect.ensuring(settled))
+    })
+
   const handleFrame = (
     message: CoordinatorMessage,
   ): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path> => {
@@ -851,28 +951,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         Effect.gen(function* () {
           const manifest = manifests.get(message.snapshotId)
           if (manifest === undefined) return yield* new WorkerError({ message: `Blobs for unknown snapshot ${message.snapshotId}; send Prepare first` })
-          const hashed = yield* Effect.forEach(message.blobs, blob => Effect.map(digest.digestHex(Digest.sha256, blob.content), hash => ({ blob, hash })), {
-            concurrency: 16,
-          })
-          const first = hashed.find(entry => entry.hash !== entry.blob.hash)
-          if (first !== undefined) return yield* new WorkerError({ message: `blob ${first.blob.hash} does not match its hash` })
-          yield* Effect.forEach(
-            message.blobs,
-            blob => {
-              const target = path.join(blobDirectory, blob.hash)
-              // Atomic rename: a concurrent session reading the same content-addressed blob never sees a partial write.
-              const pending = path.join(blobDirectory, `.${blob.hash}.${message.requestId}.tmp`)
-              return fs
-                .writeFile(pending, blob.content)
-                .pipe(
-                  Effect.andThen(fs.rename(pending, target)),
-                  Effect.ensuring(fs.remove(pending, { force: true }).pipe(Effect.ignore)),
-                  Effect.mapError(toWorkerError),
-                )
-            },
-            { concurrency: 16, discard: true },
-          )
-          for (const blob of message.blobs) cached.add(blob.hash)
+          yield* storeBlobs(message.requestId, message.blobs)
           // A batch that is not the last one stores its blobs and answers at once: materializing there would keep this
           // daemon busy — and silent — for the whole sync, while the coordinator waits on the same reply.
           if (message.final === false) {
@@ -883,13 +962,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           yield* send({ _tag: 'Ready', requestId: message.requestId })
         }).pipe(
           // Only the final batch ends a sync, and a failed one ends it too: the coordinator reads `Failed`, no `Ready`.
-          Effect.ensuring(
-            Effect.suspend(() => {
-              if (message.final === false) return Effect.void
-              syncing.delete(message.snapshotId)
-              return cleanupPending.has(message.snapshotId) ? requestCleanup(message.snapshotId).pipe(Effect.ignore) : Effect.void
-            }),
-          ),
+          Effect.ensuring(Effect.suspend(() => (message.final === false ? Effect.void : endSync(message.snapshotId)))),
         ),
       RunShard: message =>
         Effect.acquireUseRelease(
@@ -916,32 +989,11 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             Effect.gen(function* () {
               const directory = commandDirectory(message.snapshotId, message.cwd)
               if (directory === undefined) {
-                yield* send({
-                  _tag: 'Failed',
-                  requestId: message.requestId,
-                  message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it`,
-                })
+                yield* send({ _tag: 'Failed', requestId: message.requestId, message: outsideSnapshot(message.cwd) })
                 return Option.none<CommandResult>()
               }
-              const outcome = yield* runProcess({
-                command: message.command,
-                directory,
-                shell: true,
-                timeoutMs: message.timeoutMs,
-                outputLimit: commandOutputLimit,
-              })
 
-              const result: CommandResult = {
-                command: message.command,
-                cwd: message.cwd,
-                status: outcome.status,
-                exitCode: outcome.exitCode,
-                stdout: outcome.stdout,
-                stderr: outcome.stderr,
-                durationMs: outcome.durationMs,
-                ranOn: options.workerId,
-              }
-              return Option.some(result)
+              return Option.some(yield* commandIn(directory, message))
             }),
           () => endRun(message.snapshotId, true).pipe(Effect.catch(error => noteCleanup(message.requestId, error))),
         ).pipe(
@@ -952,6 +1004,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             }),
           ),
         ),
+      RunKept: runKept,
       RunStream: message =>
         Effect.scoped(
           Effect.gen(function* () {

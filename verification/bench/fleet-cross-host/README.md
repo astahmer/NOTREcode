@@ -87,3 +87,30 @@ node verification/bench/fleet-cross-host/run.ts --worker remote --listen <this b
 and record both hosts' CPU model, load and the JSON line in this section. Two things to expect, both unfixed by this
 bench: a WSL2 or NAT'd box needs a port proxy before another machine can dial its coordinator URL, and the coordinator
 URL is `ws://<host>:<port>`, so `--listen` must name the address the other machine can reach rather than `0.0.0.0`.
+
+## A short command, again and again
+
+`warm.ts` asks what `fleet.run` costs over the same command here when the workspace is a real checkout and the worker
+has seen it before. `--tree` names a scratch checkout, because one row edits a file in it.
+
+```sh
+node verification/bench/fleet-cross-host/warm.ts --tree ~/scratch/checkout
+```
+
+Before kept folders, on the live server, `ls | wc -l` in this repository (about 16,600 files, nothing changed since the last
+call; 2026-12-24, one call each, both hosts shared with other work):
+
+| Worker  | Whole call | Snapshot here | Sending the file list, a new copy there | Command frame | The program |
+| ------- | ---------- | ------------- | --------------------------------------- | ------------- | ----------- |
+| cachyos | 15.5 s     | 4.5 s         | 9.7 s                                   | 1.4 s         | 31 ms       |
+| m1      | 12.0 s     | 2.5 s         | 8.0 s                                   | 1.5 s         | 11 ms       |
+
+Kept folders alone, without a network: `warm.ts` on cachyos with its worker on the same host (2026-12-24, medians, both
+runs on a shared host with a load of 13 to 41):
+
+| Commit                | The command here | Without a workspace | First call | Again                 | After one edit        |
+| --------------------- | ---------------- | ------------------- | ---------- | --------------------- | --------------------- |
+| before (93e44996c493) | 41 ms            | 247 ms              | 68.0 s     | 39.9 s (33.6 to 42.7) | cut off               |
+| with kept folders     | 52 ms            | 73 ms               | 23.2 s     | 0.90 s (0.89 to 2.94) | 0.90 s (0.71 to 1.05) |
+
+Of the 0.90 s, 0.73 s is the listing of the workspace on the sending side and 0.26 s the worker's part.
