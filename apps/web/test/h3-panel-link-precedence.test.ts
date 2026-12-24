@@ -84,4 +84,20 @@ describe('a shared thread link', () => {
     const notAThread = applyThreadUrl(documentOf(odd), { ...PageUrl.initial, thread: 't7', panel: 'p8' })
     assert.strictEqual(notAThread.layout.active, 'g1', 'a hint naming another panel does not outrank the thread')
   })
+
+  it('keeps a panel of the thread in front when the link names the panel, its view and its thread', () => {
+    const beside: Layout = {
+      ...duplicated,
+      groups: { ...duplicated.groups, g1: { id: 'g1', panels: ['p6', 'p8', 'p9'], active: 'p6' } },
+      panels: {
+        ...duplicated.panels,
+        p8: { id: 'p8', kind: 'file-preview', params: { threadId: 't7' } },
+        p9: { id: 'p9', kind: 'file-preview', params: { threadId: 'another' } },
+      },
+    }
+    const link = { ...PageUrl.initial, thread: 't7', view: 'file-preview' }
+    assert.strictEqual(applyThreadUrl(documentOf(beside), { ...link, panel: 'p8' }).layout.groups['g1']?.active, 'p8', 'a reload keeps the open file in front')
+    const stranger = applyThreadUrl(documentOf(beside), { ...link, panel: 'p9' })
+    assert.strictEqual(stranger.layout.groups['g1']?.active, 'p6', "another thread's file never stands in for this thread")
+  })
 })

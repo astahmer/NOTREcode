@@ -69,7 +69,8 @@ const viewGroup = (layout: Layout): Group | undefined => {
 
 /**
  * A link's state applied to a restored layout: `thread` focuses a tab already showing that thread — the duplicate its
- * `panel` hint names when the thread is open more than once — or opens one for it, then `panel` focuses a named tab
+ * `panel` hint names when the thread is open more than once — or opens one for it, unless `panel` and `view` name a tab
+ * that belongs to that thread, which then stays in front. With no thread, `panel` focuses a named tab
  * (a shared link's hint, since panel ids are per device) as long as its kind agrees with `view`; otherwise `view` is
  * the kind it lands on, opened in the main area when this layout has no tab of it. A returned document is a copy; the
  * same document comes back untouched when the URL names none of them.
@@ -85,6 +86,10 @@ export const applyThreadUrl = (
   const view = url.view
   if (threadId === '' && panelId === '' && view === '') return document
   if (threadId !== '') {
+    // The panel this very link was written from: a file opened from its thread names both. It stands only when this
+    // device's tab agrees on the kind and on the thread, so a reload keeps it in front and a stranger's id never does.
+    const beside = document.layout.panels[panelId]
+    if (beside !== undefined && beside.kind !== 'thread' && beside.kind === view && threadOf(beside) === threadId) return focusPanel(document, beside.id)
     const open = Object.values(document.layout.panels).filter(panel => panel.kind === 'thread' && threadOf(panel) === threadId)
     const hinted = open.find(panel => panel.id === panelId) ?? open[0]
     if (hinted !== undefined) return focusPanel(document, hinted.id)
