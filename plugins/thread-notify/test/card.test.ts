@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
+import { threadsGet } from '@notrecode/threads/contracts'
+import { Schema } from 'effect'
 import { subscriptionsCard, subscriptionsCommand, unsubscribeCommand } from '../src/ui-metadata.ts'
 import { WatchModel } from '../src/watch-model.ts'
 
@@ -34,6 +36,11 @@ describe('the Subscriptions card', () => {
 
   it('shows no card on a thread that hears nothing and is heard by nobody', () => {
     assert.isNull(ContextCards.view({ card: subscriptionsCard, answer: { thread: 'th-lead', watching: [], watchers: [] }, threadId: 'th-lead', now: 0 }))
+  })
+
+  it('is opened from the thread’s ⋯ by a call the operation takes: a refused one opens the palette over the page', () => {
+    assert.strictEqual(subscriptionsCommand.run.operation, threadsGet.id)
+    assert.doesNotThrow(() => Schema.decodeUnknownSync(threadsGet.input)(subscriptionsCommand.run.input))
   })
 
   it('is the plugin’s only subscription surface in the page: a card, the two commands around it, and its menu entry', () => {

@@ -49,7 +49,7 @@ export const subscriptionsCommand = {
   input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString })),
   authority: 'any',
   readOnly: true,
-  run: { _tag: 'Operation', operation: 'threads.get', input: { threadId: '{input.threadId}' } },
+  run: { _tag: 'Operation', operation: 'threads.get', input: { thread: '{input.threadId}' } },
 } satisfies UiContribution
 
 /** Stops one thread hearing another, from its card's Stop button. A page calls outside any thread, so it names both. */
