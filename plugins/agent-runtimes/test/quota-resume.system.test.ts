@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@notrecode/agent-loop'
+import { agentEvents, agentRun, isAgentProgress } from '@notrecode/agent-loop'
 import { agentQueueAdd, agentQueueList, agentQueueSend } from '@notrecode/agent-loop/queue'
 import {
   agentExternalAccount,
@@ -14,7 +14,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsList, runsWatch } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Clock, Effect, Ref, Schedule, type Scope, Stream } from 'effect'
+import { Clock, Effect, Fiber, Option, Ref, Schedule, type Scope, Stream } from 'effect'
 import { messagesOf, scratch, session, textOf } from './harness.ts'
 
 const timeout = 25_000
@@ -136,6 +136,36 @@ describe.concurrent('a turn every account refused for quota resumes after the re
         assert.include(text, `profile:${fixture.profiles}/ok`)
         const turns = yield* kernel.invoke(runsList, { threadId: fixture.threadId, limit: 10 })
         assert.strictEqual(turns.length, 2, 'one failure starts one follow-up')
+      }),
+    ),
+  )
+
+  live('the follow-up announces itself while it waits, so an open page leaves the failed turn for it', () =>
+    boot({ quotaResume: true, resetAfter: 600_000 }, fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const announced = yield* Effect.forkChild(
+          kernel.stream(agentEvents, { threadId: fixture.threadId }).pipe(
+            Stream.filter(isAgentProgress),
+            Stream.map(delivery => delivery.event),
+            Stream.filter(event => event._tag === 'StepStarted' && event.runId.startsWith('quota-resume-')),
+            Stream.runHead,
+          ),
+          { startImmediately: true },
+        )
+        yield* post(fixture.threadId, 'first')
+        const first = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+        const reason = (yield* kernel.invoke(runsGet, { runId: first.runId })).reason ?? ''
+        assert.include(reason, 'goes on by itself')
+        assert.notInclude(reason, 'agent-runtimes.quotaResume')
+
+        const step = yield* Fiber.join(announced).pipe(Effect.timeout('10 seconds'))
+        assert.strictEqual(Option.getOrUndefined(step)?.runId, `quota-resume-1-${first.runId}`)
+        assert.strictEqual(
+          (yield* followUpOf(first.runId)).activities.some(activity => activity.name === 'external'),
+          false,
+          'no CLI started',
+        )
       }),
     ),
   )

@@ -208,7 +208,7 @@ const failureHint = (input: {
 const quotaHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
   input.goesOn
     ? `${capitalized(spentPlans(input))}. It ${goesOnText(input)} To run it sooner, ${switchRoute(input)}`
-    : `${capitalized(spentPlans(input))}. Wait for the reset and call agent.run again (\`agent-runtimes.quotaResume\` on runs it then on its own), or ${switchRoute(input)}`
+    : `${capitalized(spentPlans(input))}. With Auto-retry on (under the message box) it continues by itself at the reset. To go on before that, ${switchRoute(input)}`
 
 /** What a turn stopped by quota does next when its thread lets it go on: nobody has to restart it. */
 const goesOnText = (input: SpentTurn) =>
@@ -2635,6 +2635,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               hint: 'Add another account with accounts.add, or wait for a reset and call agent.run again.',
             })
           holds.add(admission.until)
+          // An open page follows the wait from here: without this it stays on the turn that failed, whose text knows no refill.
+          if (scope.mode !== 'replay') yield* deps.publish({ _tag: 'StepStarted', runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 })
           yield* scope.wait(`${quotaResetWait}${check}`, quotaWaitSpec({ ...spentTurnOf(input), until: admission.until }))
           check += 1
         }
