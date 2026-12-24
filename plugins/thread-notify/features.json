@@ -13,7 +13,7 @@
         {
           "kind": "unit",
           "file": "plugins/thread-notify/test/notify.test.ts",
-          "test": "each turn end of a thread an agent created sends its creator exactly one notice"
+          "test": "each turn end of a thread an agent created sends its creator exactly one notification"
         },
         {
           "kind": "unit",
@@ -33,12 +33,12 @@
         {
           "kind": "unit",
           "file": "plugins/thread-notify/test/notify.test.ts",
-          "test": "unsubscribing stops the notices, and only that thread can remove its own subscription"
+          "test": "unsubscribing stops the notifications, and only that thread can remove its own subscription"
         },
         {
           "kind": "unit",
           "file": "plugins/thread-notify/test/notify.test.ts",
-          "test": "a delegated child reports through delegation alone, never a second creator notice"
+          "test": "a delegated child reports through delegation alone, never a second creator notification"
         },
         {
           "kind": "unit",
