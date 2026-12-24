@@ -1,9 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Clock, Deferred, Effect, Fiber, FileSystem, Schema } from 'effect'
+import { Clock, Deferred, Effect, Fiber, FileSystem, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { runKind } from '../src/authoring.ts'
+import { makeDatabaseVacuum, makeVacuumOperations } from '../src/database-vacuum.ts'
 import { runsCompactDatabase, runsReclaimSpace, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
@@ -58,6 +62,21 @@ const heldKind = (held: { readonly reached: Deferred.Deferred<void>; readonly re
       }),
     ),
   })
+
+const recentBackup = defineOperation({
+  id: 'installation.recentBackup',
+  kind: 'mutation',
+  description: 'Answers a backup taken now.',
+  input: Schema.Struct({ maxAgeHours: Schema.Number }),
+  output: Schema.Struct({ archive: Schema.String, createdAt: Schema.Int, taken: Schema.Boolean }),
+})
+
+const backupFixture = definePlugin({
+  id: 'fixture-recent-backup',
+  version: '1.0.0',
+  operations: [recentBackup],
+  setup: Effect.succeed([contribute(recentBackup).impl({ name: 'taken', run: () => Effect.succeed({ archive: 'backup.tar.gz', createdAt: 0, taken: true }) })]),
+})
 
 describe('runs.reclaimSpace', () => {
   it.effect('skips before the one-time switch and never rewrites the file on its own', () =>
@@ -158,6 +177,27 @@ describe('runs.compactDatabase', () => {
       assert.deepInclude(yield* kernel.invoke(runsCompactDatabase, { confirm: true }), { compacted: true })
       const fs = yield* FileSystem.FileSystem
       assert.strictEqual(Number((yield* fs.stat(`${dirs.db}-wal`)).size), 0)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('refuses when the backup it takes first leaves too little room, and says how much is missing', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const kernel = yield* bootKernel({ db: dirs.db, plugins: [backupFixture] })
+      yield* freePages(dirs.db)
+      const refused = yield* Effect.gen(function* () {
+        const real = Option.getOrThrow(yield* makeDatabaseVacuum())
+        const bytes = yield* real.databaseBytes
+        // Read for the report, before the backup, and after it.
+        const room = [2 * bytes, 2 * bytes, 2 * bytes - 3 * 1024 * 1024]
+        const vacuum = { ...real, freeDiskBytes: Effect.sync(() => room.shift() ?? 0) }
+        const operations = yield* makeVacuumOperations({ vacuum: Option.some(vacuum), requireBackup: true })
+
+        return yield* Effect.flip(operations.compact({ confirm: true }))
+      }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(SqlitePlatform.node({ filename: dirs.db })), Effect.scoped)
+      assert.include(refused.message, `so ${3 * 1024 * 1024} are missing`)
+      assert.include(refused.hint, 'Free at least 3 MiB')
+      assert.deepInclude(yield* kernel.invoke(runsCompactDatabase, {}), { incremental: false, compacted: false })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

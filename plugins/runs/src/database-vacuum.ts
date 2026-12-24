@@ -108,8 +108,13 @@ const defaultPagesPerStep = 2048
 /** The full rewrite writes a second copy of the file before it drops the first. */
 const roomFactor = 2
 
-const failed = (operation: string) => (cause: { readonly message: string }) =>
-  new JournalError({ operation, message: cause.message, hint: 'Check that the database file and its directory are writable, then retry.' })
+const mebibyte = 1024 * 1024
+
+/** A refusal keeps its own next step; anything else is the database or its disk failing. */
+const failed = (operation: string) => (cause: Error) =>
+  cause instanceof JournalError
+    ? cause
+    : new JournalError({ operation, message: cause.message, hint: 'Check that the database file and its directory are writable, then retry.' })
 
 /** `runs.compactDatabase` and `runs.reclaimSpace` over the database this plugin's journal lives in. */
 export const makeVacuumOperations = Effect.fn('runs vacuum operations make')(function* (options: {
@@ -121,6 +126,27 @@ export const makeVacuumOperations = Effect.fn('runs vacuum operations make')(fun
     Option.fromUndefinedOr(row?.run_id),
   )
 
+  /** Refuses the rewrite while a run is live or the disk has no room for the second copy. */
+  const ready = (vacuum: DatabaseVacuum) =>
+    Effect.gen(function* () {
+      const running = yield* active
+      if (Option.isSome(running))
+        return yield* new JournalError({
+          operation: 'compactDatabase',
+          message: `run ${running.value} is running, and the rewrite would hold the database for its whole length`,
+          hint: 'Retry once runs.list shows no queued or running run.',
+        })
+      const free = yield* vacuum.freeDiskBytes
+      const bytes = yield* vacuum.databaseBytes
+      const missing = roomFactor * bytes - free
+      if (missing > 0)
+        return yield* new JournalError({
+          operation: 'compactDatabase',
+          message: `only ${free} bytes are free beside the ${bytes}-byte database; the rewrite needs ${roomFactor * bytes}, so ${missing} are missing`,
+          hint: `Free at least ${Math.ceil(missing / mebibyte)} MiB on that disk, then retry.`,
+        })
+    })
+
   const compact = (input: typeof runsCompactDatabase.input.Type) =>
     Effect.gen(function* () {
       if (Option.isNone(options.vacuum)) return { incremental: false, compacted: false, bytesBefore: 0, bytesAfter: 0, freeDiskBytes: 0, millis: 0 }
@@ -130,24 +156,14 @@ export const makeVacuumOperations = Effect.fn('runs vacuum operations make')(fun
       const freeDiskBytes = yield* vacuum.freeDiskBytes
       const unchanged = { incremental, compacted: false, bytesBefore, bytesAfter: bytesBefore, freeDiskBytes, millis: 0 }
       if (input.confirm !== true || incremental) return unchanged
-      const running = yield* active
-      if (Option.isSome(running))
-        return yield* new JournalError({
-          operation: 'compactDatabase',
-          message: `run ${running.value} is running, and the rewrite would hold the database for its whole length`,
-          hint: 'Retry once runs.list shows no queued or running run.',
-        })
-      if (freeDiskBytes < roomFactor * bytesBefore)
-        return yield* new JournalError({
-          operation: 'compactDatabase',
-          message: `only ${freeDiskBytes} bytes are free beside the ${bytesBefore}-byte database; the rewrite needs ${roomFactor * bytesBefore}`,
-          hint: 'Free disk space, then retry.',
-        })
+      yield* ready(vacuum)
       if (options.requireBackup) {
         const backup = yield* ensureRecentBackup({ maxAgeHours: 24 }).pipe(
           Effect.mapError(refused => new JournalError({ operation: 'compactDatabase', message: refused.message, hint: refused.hint })),
         )
         yield* Effect.logInfo(`runs: compacting the database, backed up in ${backup.archive}${backup.taken ? ' (taken now)' : ''}`)
+        // A backup taken now ran for minutes and left its archive on this disk.
+        yield* ready(vacuum)
       }
       const started = yield* Clock.currentTimeMillis
       yield* vacuum.switchToIncremental
