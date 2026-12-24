@@ -32,7 +32,8 @@ describe('a page whose shell failed', () => {
       assert.include(stopped.textContent, 'Failed to fetch dynamically imported module')
       const reload = stopped.querySelector('a')
       assert.strictEqual(reload?.textContent, 'Reload the page')
-      assert.strictEqual(reload?.getAttribute('href'), location.pathname + location.search)
+      assert.strictEqual(reload?.getAttribute('href'), '')
+      assert.strictEqual(reload?.getAttribute('target'), '_self')
     }).pipe(Effect.scoped),
   )
 })
