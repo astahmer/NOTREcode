@@ -1459,8 +1459,8 @@ const ReadNamedImages = Command.make('ReadNamedImages', { args: { texts: Schema.
 )
 
 /**
- * The local paths `texts` show in place (`![](path)`) that their message holds no copy of and no reason for (`skip`):
- * a person's message, or an answer posted where the copy is off. The page reads those through `fs.readImage`.
+ * The local paths `texts` show in place (`![](path)`) that their message holds no copy of (`skip`): a person's message,
+ * an answer posted where the copy is off, or one whose copy was refused. The page reads those through `fs.readImage`.
  */
 /**
  * Every image path the texts name, checked in one `fs.checkImages` call: a broken link then looks broken before anyone
@@ -2203,11 +2203,12 @@ const missingThumbs = (thumbs: ThreadViewModel['thumbs'], messages: ReadonlyArra
   ),
 ]
 
-/** The paths a message names that it carries a copy of or a reason for: the page never reads those itself. */
-const coveredPaths = (message: ThreadMessage): ReadonlyArray<string> => [
-  ...message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [part.named] : [])),
-  ...TimelineRead.unshown(message).map(item => item.path),
-]
+/**
+ * The paths a message names that it carries a copy of: the page never reads those itself. A path posted with a reason
+ * instead of a copy is read: the reason is what the agent's post was refused, and its reader may see more.
+ */
+const coveredPaths = (message: ThreadMessage): ReadonlyArray<string> =>
+  message.parts.flatMap(part => (part._tag === 'AttachmentRef' && part.named !== undefined ? [part.named] : []))
 
 /** Only a text that names an image file is parsed for its paths. */
 const imagePathHint = /\.(?:png|jpe?g|webp|gif|svg|avif|bmp)\b/iu
@@ -3474,7 +3475,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ReceivedNamedImages: (message): ThreadViewStep => {
       const next = { ...model, named: message.images }
       const open = next.gallery === '' && imagesOf(next).some(image => image.uri === message.open) ? { ...next, gallery: message.open } : next
-      // A path a message carries a copy of, or a reason for, is never read by the page itself.
+      // A path a message carries a copy of is never read by the page itself.
       const covered = new Set(model.messages.flatMap(coveredPaths))
       const opened = withFull(open)
       const read = readNamed(

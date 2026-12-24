@@ -144,7 +144,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 ## 4. Tools and code intelligence
 
-1. ◐ File tools (read, write, edit, patch, find, search) and a shell. Writes, edits and the shell stay in the thread's workspace; a read also reaches the folders `tools.readRoots` names (the home folder by default, never its hidden top folders or a .env file), so an image or a file of another project shows in the thread by its absolute path. missing: a write outside the workspace.
+1. ◐ File tools (read, write, edit, patch, find, search) and a shell. Writes, edits and the shell stay in the thread's workspace; a read also reaches the folders `tools.readRoots` names (the home folder by default, never its hidden top folders or a .env file), so an image or a file of another project shows in the thread by its absolute path; the owner also sees any picture in another workspace of the same project. missing: a write outside the workspace.
 2. ✓ Language-server diagnostics come back with the edit that caused them, plus symbol navigation.
 3. ✓ Files are formatted on write (oxfmt, prettier, biome, gofmt, rustfmt, ruff).
 4. ✓ Rename and code actions through the language server, previewed as a diff and applied through the same patch path and approvals as file edits.

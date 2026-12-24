@@ -75,6 +75,25 @@ describe('the image links a thread names', () => {
     )
   })
 
+  // Owner, 2026-12-24: a picture in another workspace of the project stayed refused, because the page took the reason
+  // recorded for the agent's post as the last word and never asked for its reader.
+  it('shown in place are read by the page even when the post was refused them, and never when it carries a copy', () => {
+    const text = '![](/w/other/a.png) ![](/tmp/b.png)'
+    const posted = Schema.decodeUnknownSync(Message)({
+      ...Schema.encodeUnknownSync(Message)(said('t1', { text })),
+      parts: [
+        { _tag: 'Text', text },
+        { _tag: 'AttachmentRef', uri: 'artifact:sha256:bb', mediaType: 'image/png', name: 'b.png', named: '/tmp/b.png' },
+        { _tag: 'Extension', kind: 'artifacts.unshown-media', data: { items: [{ path: '/w/other/a.png', reason: 'outside this thread’s workspace' }] } },
+      ],
+    })
+    const reads = snapshot([posted]).commands.filter(command => command.name === 'ReadEmbeds')
+    assert.deepStrictEqual(
+      reads.map(command => argsOf(command)),
+      [{ entries: [{ text, skip: ['/tmp/b.png'] }] }],
+    )
+  })
+
   it('mark each path the server refused, and nothing an agent names or a read already drew', () => {
     const opened = snapshot([said('t1', { seq: 1, kind: 'human', text: '/etc/a.png docs/b.jpg' }), said('t1', { seq: 2, text: 'shot.png' })])
     const drawn = { ...opened.model, thumbs: { ...opened.model.thumbs, 'docs/b.jpg': 'data:image/jpeg;base64,AA' } }

@@ -1055,7 +1055,6 @@ export class TimelineRead {
   static readonly kernelTool = (tool: string): string => (tool.startsWith(codexSpelling) ? tool.slice(codexSpelling.length) : tool)
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
-  static readonly unshown = unshownOf
   /** The call the running turn is in, or the one it is parked on (`SteerWait`). */
   static readonly inFlight = callInFlight
   /** Whether a human message is this page's own send coming back (`TimelineInput.sending`). */
