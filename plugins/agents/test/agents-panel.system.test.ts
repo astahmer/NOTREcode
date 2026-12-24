@@ -4,6 +4,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   fill,
   liveTimeout,
+  notreCli,
   openLiveSession,
   openSession,
   paletteRow,
@@ -125,7 +126,7 @@ describe('web: the Agents panel', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, open, pageErrors, invoke } = yield* openSession(script, {
+          const { paths, open, pageErrors, home, invoke } = yield* openSession(script, {
             artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
           })
           yield* invoke('config.set', { key: 'ai-accounts.enabled', value: true })
@@ -135,6 +136,8 @@ describe('web: the Agents panel', () => {
           yield* invoke('accounts.add', { id: 'go-1', kind: 'api', provider: 'opencode-go', displayName: 'OpenCode Go', secret: 'secret:SCRATCH_GO_KEY' })
           yield* invoke('accounts.add', { id: 'mistral-1', kind: 'api', provider: 'mistral', displayName: 'Mistral API', secret: 'secret:SCRATCH_MISTRAL_KEY' })
           yield* invoke('accounts.add', { id: 'vibe-cli-1', kind: 'vibe', displayName: 'Mistral plan' })
+          // What a turn reports when the CLI's sign-in ended: a page may not call it.
+          yield* notreCli(home, ['ops', 'run', 'accounts.markRefused', JSON.stringify({ account: 'vibe-cli-1', refusal: 'auth', message: 'sign in again' })])
           const model = 'vibe/deepseek-v4-1-flash-1017'
           yield* invoke('config.set', {
             key: 'agent-loop.agents',
@@ -163,15 +166,16 @@ describe('web: the Agents panel', () => {
           // Every row says who pays and which harness runs it, and a row that cannot run now says why itself.
           const rowsRead = (page: Page) =>
             Effect.gen(function* () {
-              for (const [index, account, harness] of [
-                ['0', 'OpenCode Go', 'NOTREcode'],
-                ['1', 'Mistral API', 'NOTREcode'],
-                ['2', 'Mistral plan', 'Mistral Vibe'],
+              for (const [index, account, harness, name] of [
+                ['0', 'OpenCode Go', 'NOTREcode', 'opencode-go/deepseek-v4.1-flash'],
+                ['1', 'Mistral API', 'NOTREcode', 'mistral/deepseek-v4-1-flash-1017'],
+                ['2', 'Mistral plan', 'Mistral Vibe', model],
               ] as const) {
                 yield* seeText(page, `#agents-panel [data-route-account-chip="${index}"]`, account)
                 yield* seeText(page, `#agents-panel [data-route-harness="${index}"]`, harness)
+                yield* seeText(page, `#agents-panel [data-route-name="${index}"]`, name)
+                yield* seeText(page, `#agents-panel [data-route-skips="${index}"]`, `${account}: signed out`)
               }
-              yield* seeText(page, `${route} [data-route-skips="2"]`, 'not usable now')
               yield* seeText(page, `${route}`, 'Fallback')
             })
 
@@ -180,9 +184,18 @@ describe('web: the Agents panel', () => {
           yield* clickOn(large, '#agents-panel [data-agent-row="executor"] [aria-current]')
           yield* seeAttached(large, route)
           yield* rowsRead(large)
-          yield* seeText(large, `${route} [data-route-name]`, 'deepseek-v4-1-flash-1017')
           yield* Effect.promise(() => large.locator('#agents-panel [data-agent-action="add-model"]').scrollIntoViewIfNeeded())
           assert.deepStrictEqual(yield* cutNames(large), [], 'every model and account name reads in full on a desktop')
+          // The primary's harness is a control like the others, and Remove stands apart from the move beside it.
+          const primary = '#agents-panel [data-agent-route="0"]'
+          const gapBefore = (page: Page, row: string) =>
+            Effect.promise(async () => {
+              const down = await page.locator(`${row} [data-route-down]`).boundingBox()
+              const remove = await page.locator(`${row} [data-route-remove]`).boundingBox()
+              return down === null || remove === null ? null : remove.x - (down.x + down.width)
+            })
+          yield* seeVisible(large, `${primary} [data-route-harness="0"] button`)
+          assert.strictEqual(yield* gapBefore(large, primary), 8, 'space before Remove on a desktop')
           yield* paths.shoot(large, 'cli-fallback-desktop.png')
 
           const small = yield* open(phone)
@@ -190,9 +203,17 @@ describe('web: the Agents panel', () => {
           yield* seeVisible(small, '#agents-panel [data-agents-list]')
           yield* clickOn(small, '#agents-panel [data-agent-row="executor"] [aria-current]')
           yield* rowsRead(small)
-          yield* seeText(small, `${route} [data-route-name]`, 'deepseek-v4-1-flash-1017')
           yield* Effect.promise(() => small.locator('#agents-panel [data-agent-action="add-model"]').scrollIntoViewIfNeeded())
           assert.deepStrictEqual(yield* cutNames(small), [], 'every model and account name reads in full on a phone')
+          const boxOf = (selector: string) =>
+            Effect.map(
+              Effect.promise(() => small.locator(selector).boundingBox()),
+              box => [box?.width, box?.height],
+            )
+          assert.deepStrictEqual(yield* boxOf(`${route} [data-route-switch="2"]`), [44, 44], 'a thumb hits the switch')
+          assert.deepStrictEqual(yield* boxOf(`${route} [data-route-switch="2"] > span`), [44, 26], 'and sees one its own size')
+          assert.deepStrictEqual(yield* boxOf(`${route} [data-route-remove="2"]`), [44, 44], 'a thumb hits Remove')
+          assert.strictEqual(yield* gapBefore(small, primary), 8, 'space before Remove on a phone')
           yield* paths.shoot(small, 'cli-fallback-phone.png')
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
         }).pipe(Effect.scoped),

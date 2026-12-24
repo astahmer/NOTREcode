@@ -241,7 +241,7 @@ const shortWhy = (view: AccountView, selection: string | undefined, now: number)
   if (blocked !== null) return { reason: 'spent', until: blocked.until } satisfies SkipWhy
   if (view.auth?.state === 'unauthenticated') return { reason: 'signed out', until: null } satisfies SkipWhy
   // `accounts.select` words a skip as `<state>: <detail>`; the state is what a chip shows.
-  return { reason: selection?.split(':')[0]?.trim() || 'not usable now', until: null } satisfies SkipWhy
+  return { reason: selection?.split(':')[0]?.trim() || 'could not be checked', until: null } satisfies SkipWhy
 }
 
 /** The local accounts of one CLI runtime (`vibe`): a route a CLI runs is paid by the plan its CLI is signed in to. */
@@ -269,6 +269,8 @@ const payersFor = Effect.fn('accounts payers')(function* (provider: string, cliK
 
   const ranked = Result.isSuccess(selected) ? [selected.success.account.id, ...selected.success.alternatives] : []
   const skipped = Result.isSuccess(selected) ? selected.success.skipped : selected.failure._tag === 'NoAccountAvailable' ? selected.failure.skipped : []
+  // A paired device or a guest may not lease the owner's plan (`owner-subscription`): the row says so, as its turn would.
+  const refused = Result.isFailure(selected) && selected.failure._tag === 'OperationDenied' ? 'only the owner can use it' : undefined
   const usable = ranked.flatMap(id => {
     const row = rows.find(each => each.account.id === id)
     return row === undefined ? [] : [{ id, usable: true, reason: null, until: null, left: row.quota?.remainingPercent ?? null }]
@@ -281,7 +283,7 @@ const payersFor = Effect.fn('accounts payers')(function* (provider: string, cliK
             id: row.account.id,
             usable: false,
             left: row.quota?.remainingPercent ?? null,
-            ...shortWhy(row, skipped.find(entry => entry.account === row.account.id)?.reason, now),
+            ...shortWhy(row, skipped.find(entry => entry.account === row.account.id)?.reason ?? refused, now),
           },
         ],
   )

@@ -1028,7 +1028,7 @@ const styles = {
   // name is never cut. A phone gives the place and the move buttons a line of their own, at a thumb's size.
   route: css.class({
     display: 'grid',
-    gridTemplateColumns: '16px minmax(0, 1fr) auto minmax(0, 1fr) 100px',
+    gridTemplateColumns: '16px minmax(0, 1fr) auto minmax(0, 1fr) 104px',
     alignItems: 'center',
     columnGap: 0.75,
     rowGap: 0.25,
@@ -1070,8 +1070,6 @@ const styles = {
   // With no account to name, the words take its column and the harness keeps its own.
   routeRunsOn: css.class({ gridColumn: '2 / 4', gridRow: '2', color: 'fg-muted', fontSize: 'sm' }),
   routeHarness: css.class({ gridColumn: '4', gridRow: '2', minWidth: 0, fontSize: 'sm' }),
-  // The agent's own harness is set by the form's Harness field: plain words, at the inset of the selects under them.
-  routeOwnHarness: css.class({ paddingInline: 1.25 }),
   // Its place in the list, at the same spot on every row: Primary, or Fallback beside its switch.
   routePlace: css.class({
     gridColumn: '5',
@@ -1185,6 +1183,28 @@ const styles = {
     phone: { width: '44px', height: '44px' },
     touch: { width: '44px', height: '44px' },
   }),
+  // A route row's move and remove: larger than a header's icon buttons, because three of them stand side by side.
+  routeButton: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:disabled': { color: 'fg-subtle', cursor: 'default', _hover: { backgroundColor: 'transparent' } },
+    '& > span': { width: '20px', height: '20px', phone: { width: '24px', height: '24px' }, touch: { width: '24px', height: '24px' } },
+    phone: { width: '44px', height: '44px' },
+    touch: { width: '44px', height: '44px' },
+  }),
+  // Remove stands apart from the move beside it, so a thumb that misses one does not hit the other.
+  routeRemove: css.class({ display: 'inline-flex', marginInlineStart: '8px' }),
   modelMenu: css.class({ display: 'flex', flexDirection: 'column', width: '320px', maxHeight: 'min(360px, 60vh)', phone: { width: 'calc(100vw - 24px)' } }),
   routeSearch: css.class({
     boxSizing: 'border-box',
@@ -1689,7 +1709,7 @@ const routeButton = AgentsDef.fragment(
       .attr('aria-label', label)
       .attr('data-tip', label)
       .attr('disabled', disabled ? '' : undefined)
-      .class(styles.iconButton)
+      .class(styles.routeButton)
       .on('click', message)
       .children(chromeIcon(h, icon)),
 )
@@ -2006,7 +2026,6 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
               const accounts = model.accounts.filter(account => account.provider === providerOf(route.model))
               const primary = index === 0
               const paying = pickOf(route.account)
-              const severalPay = paying.ids.length > 1
               const skipped = paying.ids.flatMap(id => {
                 const why = skipOf(model, index, id)
                 return why === '' ? [] : [{ id, why }]
@@ -2020,28 +2039,21 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                 .children(
                   h.span.class(styles.routeOrder).children(String(index + 1)),
                   h.div.class(styles.routeName).children(
-                    // With an account chip naming the provider's accounts, the row keeps the model's own name; the tip has the id.
-                    h.span
-                      .class(styles.routeModel)
-                      .attr('data-route-name', String(index))
-                      .attr('data-tip', accounts.length === 0 ? undefined : route.model)
-                      .children(accounts.length === 0 ? route.model : shortModel(route.model)),
-                    // One paying account is named by its chip already; several each say which one it is about.
+                    // The whole id, provider included: two providers can serve a model of the same name.
+                    h.span.class(styles.routeModel).attr('data-route-name', String(index)).children(route.model),
+                    // The account by name, so a person knows which one to sign in to.
                     skipped.length > 0 &&
                       h.span
                         .attr('data-route-skips', String(index))
                         .class(styles.routeSkips)
-                        .children(skipped.map(({ id, why }) => (severalPay ? `${accountNameOf(model)(id)}: ${why}` : why)).join(' · ')),
+                        .children(skipped.map(({ id, why }) => `${accountNameOf(model)(id)}: ${why}`).join(' · ')),
                   ),
                   // Who pays, then which harness runs it, in words: "OpenCode Go on NOTREcode".
                   accounts.length === 0 ? [] : accountChip(h, model, route, index, accounts),
                   h.span.class(accounts.length === 0 ? styles.routeRunsOn : styles.routeOn).children(accounts.length === 0 ? 'Runs on' : 'on'),
                   ...(primary
                     ? [
-                        h.span
-                          .attr('data-route-harness', String(index))
-                          .class(classes(styles.routeHarness, styles.routeOwnHarness))
-                          .children(harnessName(model, model.draft.harness)),
+                        h.span.attr('data-route-harness', String(index)).class(styles.routeHarness).children(agentHarness(h, model)),
                         h.span.attr('data-route-primary', '').class(styles.routePlace).children('Primary'),
                       ]
                     : [
@@ -2054,6 +2066,7 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                             checked: route.enabled,
                             onToggle: AgentsMessage.ToggledRoute({ index }),
                             showLabel: false,
+                            size: 'touch',
                           }).attr('data-route-switch', String(index)),
                         ),
                       ]),
@@ -2070,7 +2083,9 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                         AgentsMessage.MovedRoute({ index, delta: 1 }),
                         index === routes.length - 1,
                       ),
-                      routeButton(h, 'data-route-remove', index, `Remove ${route.model}`, 'close', AgentsMessage.RemovedRoute({ index }), false),
+                      h.span
+                        .class(styles.routeRemove)
+                        .children(routeButton(h, 'data-route-remove', index, `Remove ${route.model}`, 'close', AgentsMessage.RemovedRoute({ index }), false)),
                     ),
                 )
             }),
@@ -2115,26 +2130,24 @@ const routeHarness = AgentsDef.fragment((h, model: AgentsModel, route: Route, in
     )
 })
 
-/** The harness that runs it: notrecode's own loop, or an installed CLI runtime (Settings › Harnesses lists them). */
-const harnessRow = AgentsDef.fragment((h, model: AgentsModel) => {
-  const draft = model.draft
-  return formRow(
-    h,
-    h.span.children('Harness'),
-    SelectField(h, {
-      key: 'agent-harness',
-      props: {
-        id: 'agent-harness',
-        label: 'Harness',
-        value: draft.harness,
-        placeholder: 'NOTREcode',
-        options: [{ value: '', label: 'NOTREcode' }, ...cliOptions(model, draft.harness)],
-        wide: true,
-      },
-      onEmit: ({ value }) => AgentsMessage.PickedHarness({ value }),
-    }),
-  )
-})
+/** The harness that runs the agent: notrecode's own loop, or an installed CLI runtime (Settings › Harnesses lists them). */
+const agentHarness = AgentsDef.fragment((h, model: AgentsModel) =>
+  SelectField(h, {
+    key: 'agent-harness',
+    props: {
+      id: 'agent-harness',
+      label: 'Harness',
+      value: model.draft.harness,
+      placeholder: 'NOTREcode',
+      options: [{ value: '', label: 'NOTREcode' }, ...cliOptions(model, model.draft.harness)],
+      wide: true,
+    },
+    onEmit: ({ value }) => AgentsMessage.PickedHarness({ value }),
+  }),
+)
+
+/** The agent's harness on its own row while no model is picked; the primary model's row holds it from then on. */
+const harnessRow = AgentsDef.fragment((h, model: AgentsModel) => formRow(h, h.span.children('Harness'), agentHarness(h, model)))
 
 /** Its reasoning effort and its policy (the agent preset that limits its tools), side by side. */
 const runRow = AgentsDef.fragment((h, model: AgentsModel) => {
@@ -2525,7 +2538,7 @@ const agentSettingsPanel = AgentsDef.fragment((h, model: AgentsModel) =>
       ...identityRows(h, model),
       briefRow(h, model),
       routesRow(h, model),
-      harnessRow(h, model),
+      model.draft.routes.length === 0 ? harnessRow(h, model) : [],
       runRow(h, model),
       isDirty(model) ? saveBar(h, model) : [],
     ),
