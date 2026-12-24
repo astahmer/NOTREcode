@@ -146,7 +146,15 @@
       "operations": ["fleet.enroll"],
       "evidence": {
         "web": {
-          "scenes": ["fleet-hosts-populated", "fleet-hosts-phone", "fleet-hosts-empty", "fleet-hosts-loading", "fleet-hosts-error"],
+          "scenes": [
+            "fleet-hosts-populated",
+            "fleet-hosts-phone",
+            "fleet-hosts-offline",
+            "fleet-hosts-offline-phone",
+            "fleet-hosts-empty",
+            "fleet-hosts-loading",
+            "fleet-hosts-error"
+          ],
           "screenshots": [
             "plugins/fleet/artifacts/fleet-desktop-01-hosts.png",
             "plugins/fleet/artifacts/fleet-phone-01-hosts.png",
