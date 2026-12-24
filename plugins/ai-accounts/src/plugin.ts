@@ -92,7 +92,7 @@ import { carryClaudeTrust } from './claude-trust.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withExtraModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
 import { CliRunners } from './cli-runner.ts'
-import { workingChanges, workingNow } from './working.ts'
+import { AccountUse } from './working.ts'
 import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
@@ -1336,21 +1336,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: () =>
             Stream.unwrap(
               Effect.map(PubSub.subscribe(store.changes), changes =>
-                Stream.mergeAll([Stream.fromSubscription(changes), otherServerChanges, workingChanges(store, agents)], { concurrency: 'unbounded' }),
+                Stream.mergeAll([Stream.fromSubscription(changes), otherServerChanges, AccountUse.changes(store, agents)], { concurrency: 'unbounded' }),
               ),
             ),
         }),
         threadFactsContribution,
         contribute(accountsThread).impl({
           name: 'sqlite',
-          run: input =>
-            store.routedFor(input.thread).pipe(
-              Effect.map(rows => ({
-                accounts: rows.flatMap(row =>
-                  Schema.is(AccountKind)(row.kind) ? [{ kind: row.kind, account: row.account_id, pinned: row.pinned === 1 }] : [],
-                ),
-              })),
-            ),
+          run: input => Effect.map(AccountUse.ofThread(store, agents, input.thread), found => ({ accounts: found })),
         }),
         contribute(accountsUseForThread).impl({
           name: 'sqlite',
@@ -1379,7 +1372,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         }),
         contribute(accountsWorking).impl({
           name: 'sqlite',
-          run: () => Effect.map(workingNow(store, agents), byAccount => [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))),
+          run: () => Effect.map(AccountUse.working(store, agents), byAccount => [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))),
         }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),

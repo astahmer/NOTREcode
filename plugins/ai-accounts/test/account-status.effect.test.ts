@@ -140,6 +140,9 @@ describe('the status bar account chips', () => {
     assert.isTrue(inUseBy({ account: { id: 'claude-r', enabled: true }, routed }))
     assert.isFalse(inUseBy({ account: { id: 'claude-r', enabled: false }, routed }))
     assert.isFalse(inUseBy({ account: { id: 'claude-w', enabled: true }, routed }))
+    const stoodIn = [{ account: 'claude-r', standIn: 'claude-w' }]
+    assert.isTrue(inUseBy({ account: { id: 'claude-w', enabled: true }, routed: stoodIn }), 'the stand-in is the one in use')
+    assert.isFalse(inUseBy({ account: { id: 'claude-r', enabled: true }, routed: stoodIn }))
   })
 
   // Owner 2026-12-11: DSH's usage popover is resizable from its corner; ours had one fixed size.
