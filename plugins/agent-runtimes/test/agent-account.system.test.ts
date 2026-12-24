@@ -67,40 +67,54 @@ const accountsAsked = (asked: Ref.Ref<ReadonlyArray<Pick<Request, 'requiredAccou
     ]),
   })
 
+type Asked = Pick<Request, 'requiredAccount' | 'accounts'>
+type Named = Pick<typeof agentRun.input.Type, 'profile' | 'route'>
+
+/** Each turn, on a thread of its own, first asks the account plugin for what its agent and its route name. */
+const eachAsks = (turns: ReadonlyArray<readonly [Named, Asked]>) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+    yield* session(
+      { ...dirs, mode: 'claude', plugins: [accountsAsked(asked)] },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        for (const [named, expected] of turns) {
+          yield* Ref.set(asked, [])
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'pinned' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+          const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true, ...named })
+          assert.strictEqual(turn.state, 'completed')
+          assert.deepStrictEqual((yield* Ref.get(asked))[0], expected)
+        }
+      }),
+    )
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
 describe('a CLI turn that carries an agent', () => {
   it.live(
-    'runs as the accounts the agent is set to use, an account named for the turn first, another CLI’s account never',
+    'runs as the accounts the agent is set to use, another CLI’s account never',
     () =>
-      Effect.gen(function* () {
-        const dirs = yield* scratch
-        const asked = yield* Ref.make<ReadonlyArray<Pick<Request, 'requiredAccount' | 'accounts'>>>([])
-        yield* session(
-          { ...dirs, mode: 'claude', plugins: [accountsAsked(asked)] },
-          Effect.gen(function* () {
-            const kernel = yield* Kernel
-            const askedBy = (run: Pick<typeof agentRun.input.Type, 'profile' | 'route'>) =>
-              Effect.gen(function* () {
-                yield* Ref.set(asked, [])
-                const thread = yield* kernel.invoke(threadsCreate, { title: 'pinned' })
-                yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
-                const turn = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true, ...run })
-                assert.strictEqual(turn.state, 'completed')
+      eachAsks([
+        [{ profile: 'one-account' }, { requiredAccount: 'work' }],
+        [{ profile: 'two-accounts' }, { accounts: { ids: ['work', 'spare'], rest: 'stop' } }],
+        [{ profile: 'codex-account' }, {}],
+      ]),
+    // Three fake CLI starts, plus the first boot of a worker.
+    30_000,
+  )
 
-                return (yield* Ref.get(asked))[0]
-              })
-            assert.deepStrictEqual(yield* askedBy({ profile: 'one-account' }), { requiredAccount: 'work' })
-            assert.deepStrictEqual(yield* askedBy({ profile: 'two-accounts' }), { accounts: { ids: ['work', 'spare'], rest: 'stop' } })
-            assert.deepStrictEqual(yield* askedBy({ profile: 'codex-account' }), {})
-            const model = 'claude-code/claude-opus-5-5'
-            // A model picked with no account of its own is no reason to leave the agent's.
-            assert.deepStrictEqual(yield* askedBy({ profile: 'one-account', route: { model, account: null, effort: null } }), { requiredAccount: 'work' })
-            assert.deepStrictEqual(yield* askedBy({ profile: 'one-account', route: { model, account: 'spare', effort: null } }), {
-              requiredAccount: 'spare',
-            })
-          }),
-        )
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Five fake CLI starts, plus the first boot of a worker.
+  it.live(
+    'runs as the account named for the turn before the agent’s; a model picked with no account keeps the agent’s',
+    () => {
+      const model = 'claude-code/claude-opus-5-5'
+
+      return eachAsks([
+        [{ profile: 'one-account', route: { model, account: null, effort: null } }, { requiredAccount: 'work' }],
+        [{ profile: 'one-account', route: { model, account: 'spare', effort: null } }, { requiredAccount: 'spare' }],
+      ])
+    },
+    // Two fake CLI starts, plus the first boot of a worker.
     30_000,
   )
 
