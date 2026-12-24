@@ -264,7 +264,7 @@ export const processesList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every process this installation has started, running ones first, then by name; `thread` keeps only the ones that thread started. One that was running on a fleet machine that no longer answers has the status `unknown`. Read-only.',
+    'Every process this installation has started, running ones first, then by name; `thread` keeps only the ones that thread started. One that was running on a fleet machine that no longer answers has the status `unknown`; one on a machine that is slow to answer is as last read, and its `note` says how old that is. Read-only.',
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only the processes this thread started.' }),
   }),
