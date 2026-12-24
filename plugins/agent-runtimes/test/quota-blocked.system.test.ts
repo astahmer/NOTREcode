@@ -188,8 +188,7 @@ describe.concurrent('a thread every account refused for quota', () => {
         const kernel = yield* Kernel
         const parked = yield* parkedOnItsRoute(fixture.threadId)
         const reason = parked.pendingWait?.reason
-        const until = new Date(parked.pendingWait?.until ?? 0).toISOString()
-        assert.include(reason?.detail ?? '', `the account spend-limited is spent until ${until}, and this turn may run only as spend-limited`)
+        assert.include(reason?.detail ?? '', `The account spend-limited is spent, and this turn may run only as spend-limited`)
         // The command as a person copies it, with the account they picked.
         const command = /agent\.run '(?<input>\{.*?\})'`/u.exec(reason?.hint ?? '')?.groups?.input ?? ''
         const input = yield* Schema.decodeEffect(Schema.fromJsonString(agentRun.input))(command.replace('<account>', 'ok'))

@@ -147,6 +147,7 @@ export const builtinContributors: Contributors = {
   "agent.external.accountFailed": null,
   "agent.external.planCheck": null,
   "agent.external.rateLimits": null,
+  "agent.external.room": null,
   "agent.external.session.carry": null,
   "agent.interrupt": ["mcp","members"],
   "agent.mode": ["mcp","members"],

@@ -434,6 +434,12 @@ export const entries: ReadonlyArray<Exposure> = [
     reason: 'agent runtimes ask it while a wrapped official CLI runs; accounts.quota is the exposed read',
   },
 
+  {
+    _tag: 'Internal',
+    operation: 'agent.external.room',
+    reason: 'agent runtimes ask it for the message queue; accounts.quota is the exposed read',
+  },
+
   { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent runtimes report a refused account; accounts.status is the exposed read' },
 
   {

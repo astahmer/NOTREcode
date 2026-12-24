@@ -150,6 +150,29 @@ export const agentExternalPlanCheck = defineOperation({
   matchKey: input => input.agent,
 })
 
+/**
+ * Asked before a turn starts, for a person who reads whether it would start now: until when does it wait, because the
+ * recorded readings prove that no account it may run as has room? Null when one has room and when nobody can say. Reads no
+ * quota, leases nothing and records nothing, so a page may ask it again and again.
+ */
+export const agentExternalRoom = defineOperation({
+  id: 'agent.external.room',
+  kind: 'query',
+  description:
+    'Answers until when a new turn of an external agent CLI would wait, because every account it may run as is spent by the recorded readings; null when one has room or nobody can say. Reads no quota, leases no account and spends no tokens.',
+  seam: true,
+  input: Schema.Struct({
+    agent: Schema.String,
+    threadId: Schema.String,
+    /** The model the turn would run on, null for the CLI's own default: a provider limits one model's week too. */
+    model: Schema.NullOr(Schema.String),
+    /** The one account the turn may run as, when the thread names it. */
+    requiredAccount: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({ waitsUntil: Schema.NullOr(Schema.Finite) }),
+  matchKey: input => input.agent,
+})
+
 /** Reported when a turn's CLI refused the account for quota or sign-in before producing anything; `retry` asks for another account. */
 export const agentExternalAccountFailed = defineOperation({
   id: 'agent.external.accountFailed',
