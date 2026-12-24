@@ -73,6 +73,8 @@ describe('the thread automations dock item', () => {
       const toggle = Locator.attr('data-reminders-action', 'toggle')
       const s = yield* started('t1')
       s.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1')] }))
+      const untouched = yield* started('t1', 'p2')
+      untouched.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1')] }))
       s.click(toggle)
       const again = yield* started('t1')
       again.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1'), armed('w2')] }))
@@ -83,6 +85,9 @@ describe('the thread automations dock item', () => {
       const otherTab = yield* started('t1', 'p2')
       otherTab.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1')] }))
       otherTab.expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      const newTab = yield* started('t1', 'p3')
+      newTab.resolve(LoadReminders, ThreadRemindersMessage.Loaded({ reminders: [armed('w1')] }))
+      newTab.expect(toggle).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 

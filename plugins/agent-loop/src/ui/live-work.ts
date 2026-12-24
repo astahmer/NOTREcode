@@ -498,7 +498,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
         runId,
         panel,
         // The row mounts again at every turn: the thread keeps whether its steps show.
-        working: StripFold.read('working', [{ panel, thread: threadId }]) ?? false,
+        working: StripFold.mount('working', [{ panel, thread: threadId }]),
         ...(mode === undefined ? {} : { mode }),
         ...(workingSince === undefined ? {} : { workingSince }),
       }),

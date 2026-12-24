@@ -292,7 +292,7 @@ export const GoalRowNoDeps = Def.make({
     ),
   subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('goal', model.threadId, watchGoal)],
   update: {
-    Started: ($, { threadId, panel }) => $.evolve({ threadId, panel, open: StripFold.read('goal', [{ panel, thread: threadId }]) ?? false }),
+    Started: ($, { threadId, panel }) => $.evolve({ threadId, panel, open: StripFold.mount('goal', [{ panel, thread: threadId }]) }),
     Watched: ($, { goal }) => {
       const next = $.evolve({ goal, busy: false })
       return goal === null || !$.model.open ? next : next.run(ReadGoalHistory.make({ id: goal.id }))

@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
@@ -78,8 +79,10 @@ const cli: TurnChild = {
 const row = (id: string) => Locator.attr('data-turn-subagent', id)
 const part = (id: string, value: string) => Locator.inside(row(id), Locator.attr('data-part', value))
 
+/** A turn's list whose header the person opened: one nobody pressed shows its header alone. */
 const loaded = (rows: ReadonlyArray<TurnChild>, ended = false) =>
   Effect.gen(function* () {
+    StripFold.press('subagents', [{ panel: 'p1', thread: 'parent', turn: 'turn-1' }], true)
     const s = yield* HtmlScene.make(TurnSubagentsNoDeps, {})
     s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
 
@@ -113,11 +116,20 @@ const banner = (input: {
     s.expectHas(RecallTurnSubagents.make()).resolve(RecallTurnSubagents, TurnSubagentsMessage.Missed())
     s.expectHas(LoadTurnSubagents.make()).resolve(LoadTurnSubagents, loadedWith(input.rows))
 
-    return { s, reads: (rows: ReadonlyArray<TurnChild>) => s.subscription('poll', TurnSubagentsMessage.Refresh()).resolve(LoadTurnSubagents, loadedWith(rows)) }
+    // The thread's own signal asks for a read whether or not one is working; the poll runs only while one is.
+    const changed = `thread:${JSON.stringify(input.threadId)}`
+
+    return {
+      s,
+      reads: (rows: ReadonlyArray<TurnChild>) => s.subscription(changed, TurnSubagentsMessage.Refresh()).resolve(LoadTurnSubagents, loadedWith(rows)),
+    }
   })
 
-// The page's memory outlives a scene: each test starts as a fresh page.
-beforeEach(() => StripFold.forgetPage())
+// The page and this browser keep a strip's fold: each test starts with neither.
+beforeEach(() => {
+  StripFold.forgetPage()
+  globalThis.localStorage.clear()
+})
 
 describe('the subagents under a turn', () => {
   it.effect("its slot items are a turn footer and a running turn's line, and the module is the provided component", () =>
@@ -573,16 +585,17 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  // Owner 2026-12-11: "2 subagents · 2 succeeded" stayed under the Working line for the rest of a long turn.
-  it.effect('under a running turn, subagents that all succeeded leave its line; a failed or running one keeps it', () =>
-    Effect.gen(function* () {
-      const settled = yield* loaded([delegated, { ...delegated, id: 'run-c', threadId: 'child-c', name: 'plums' }])
-      settled.expect(Locator.attr('data-turn-subagents', '2')).toHaveAttribute('hidden', '')
-      settled.expect(Locator.attr('data-part', 'summary')).toBeAbsent()
-      const failing = yield* loaded([delegated, crashed])
-      failing.expect(Locator.attr('data-part', 'summary')).toExist()
-      const working = yield* loaded([delegated, cli])
-      working.expect(Locator.attr('data-part', 'summary')).toExist()
+  it.effect("a running turn's list keeps an earlier turn's subagent it listed once that one settles, and adds no other settled one", () =>
+    Effect.sync(() => {
+      const working: TurnChild = { ...delegated, id: 'run-a2', state: 'running', finishedAt: null, result: null, detail: null }
+      const rows = TurnSubagentRows.withRunning({ turn: [cli], thread: [crashed, delegated], listed: [cli, working] })
+      assert.deepStrictEqual(
+        rows.map(each => [each.id, each.state]),
+        [
+          ['toolu_1', 'running'],
+          ['run-a', 'finished'],
+        ],
+      )
     }),
   )
 
@@ -603,20 +616,7 @@ describe('the subagents under a turn', () => {
     }),
   )
 
-  it.effect('under a finished turn, a list whose subagents all succeeded starts folded to its line, and opens on a press', () =>
-    Effect.gen(function* () {
-      const s = yield* loaded([delegated], true)
-      const head = Locator.attr('data-part', 'summary')
-      s.expect(head).toHaveAttribute('aria-expanded', 'false')
-      s.expect(row('run-a')).toBeAbsent()
-      s.click(head)
-      s.expect(row('run-a')).toHaveAttribute('data-state', 'finished')
-      const failed = yield* loaded([delegated, crashed], true)
-      failed.expect(head).toHaveAttribute('aria-expanded', 'true')
-    }),
-  )
-
-  // Owner 2026-12-23: "the subagents panel keeps re-opening/closing seemingly randomly".
+  // Owner 2026-12-24: "it should just be closed if i closed it and opened if i opened it its rly that simple".
   const child = (id: string, seed: Partial<TurnChild> = {}): TurnChild => ({ ...cli, id, callId: id, name: id, ...seed })
   const done = (id: string) => child(id, { state: 'finished', result: 'done', finishedAt: 9_000 })
   const waiting = (id: string) => child(id, { waitingOn: 'Wakes in 30m' })
@@ -625,72 +625,91 @@ describe('the subagents under a turn', () => {
     [child('a'), waiting('b')],
     [done('a'), waiting('b'), child('c')],
     [done('a'), child('b', { state: 'failed', result: 'Failed', finishedAt: 9_000 }), child('c')],
-    // The last to end: with nothing running the list stops reading.
     [done('a'), done('b'), done('c')],
+    // Woken after all had succeeded, then done again.
+    [done('a'), done('b'), child('c2')],
+    [done('a'), done('b'), done('c2')],
   ]
   const head = Locator.attr('data-part', 'summary')
 
-  it.effect('children starting, waiting, failing and ending never open or close the banner, untouched, closed or opened again', () =>
+  it.effect('subagents starting, waiting, failing, ending and waking never open or close the list, nor does a reload or the turn ending', () =>
     Effect.gen(function* () {
       for (const presses of [0, 1, 2]) {
         const threadId = `replay-${String(presses)}`
-        const { s, reads } = yield* banner({ threadId, runId: 'turn-1', ended: true, rows: replay[0] ?? [] })
+        const turn = { threadId, runId: 'turn-1', ended: false }
+        const { s, reads } = yield* banner({ ...turn, rows: replay[0] ?? [] })
         for (let press = 0; press < presses; press++) s.click(head)
-        const expanded = presses === 1 ? 'false' : 'true'
+        const expanded = String(presses === 1)
         s.expect(head).toHaveAttribute('aria-expanded', expanded)
         for (const rows of replay.slice(1)) {
           reads(rows)
           s.expect(head).toHaveAttribute('aria-expanded', expanded)
         }
+        for (const rows of replay) {
+          for (const reload of [false, true]) {
+            if (reload) StripFold.forgetPage()
+            for (const mounted of [turn, { ...turn, ended: true }, { ...turn, runId: 'turn-2' }]) {
+              const again = yield* banner({ ...mounted, rows })
+              again.s.expect(head).toHaveAttribute('aria-expanded', expanded)
+            }
+          }
+        }
       }
     }),
   )
 
-  it.effect("a new turn's banner and that turn's footer keep what the person chose, per thread", () =>
+  it.effect("a thread's choice holds in a new tab after a reload, and is that thread's alone", () =>
     Effect.gen(function* () {
       const first = yield* banner({ threadId: 'coordinator', runId: 'turn-1', ended: false, rows: [child('a')] })
       first.s.click(head)
-      const footer = yield* banner({ threadId: 'coordinator', runId: 'turn-1', ended: true, rows: [child('a')] })
-      footer.s.expect(head).toHaveAttribute('aria-expanded', 'false')
-      const next = yield* banner({ threadId: 'coordinator', runId: 'turn-2', ended: false, rows: [child('a'), child('b')] })
-      next.s.expect(head).toHaveAttribute('aria-expanded', 'false')
-      next.s.click(head)
-      const settled = yield* banner({ threadId: 'coordinator', runId: 'turn-2', ended: true, rows: [done('a'), done('b')] })
-      settled.s.expect(head).toHaveAttribute('aria-expanded', 'true')
-      const other = yield* banner({ threadId: 'another', runId: 'turn-1', ended: false, rows: [child('a')] })
-      other.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      StripFold.forgetPage()
+      const tab = yield* banner({ threadId: 'coordinator', runId: 'turn-2', ended: true, rows: [done('a')], panel: 'p7' })
+      tab.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      const other = yield* banner({ threadId: 'another', runId: 'turn-1', ended: false, rows: [child('a'), crashed] })
+      other.s.expect(head).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 
-  it.effect('two tabs on one thread open and close the banner apart, over a new turn too', () =>
+  it.effect('two tabs on one thread open and close the list apart, over a new turn too', () =>
     Effect.gen(function* () {
       const drawn = (panel: string, runId: string) => banner({ threadId: 'shared', runId, ended: false, rows: [child('a')], panel })
       const left = yield* drawn('p1', 'turn-1')
       const right = yield* drawn('p2', 'turn-1')
       left.s.click(head)
-      right.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      right.s.expect(head).toHaveAttribute('aria-expanded', 'false')
       const leftNext = yield* drawn('p1', 'turn-2')
       const rightNext = yield* drawn('p2', 'turn-2')
-      leftNext.s.expect(head).toHaveAttribute('aria-expanded', 'false')
-      rightNext.s.expect(head).toHaveAttribute('aria-expanded', 'true')
-    }),
-  )
-
-  it.effect('an untouched banner stays as it was drawn when its turn ends and its subagents are all done', () =>
-    Effect.gen(function* () {
-      const live = yield* banner({ threadId: 'untouched', runId: 'turn-1', ended: false, rows: [child('a')] })
-      live.s.expect(head).toHaveAttribute('aria-expanded', 'true')
-      const footer = yield* banner({ threadId: 'untouched', runId: 'turn-1', ended: true, rows: [done('a')] })
-      footer.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      leftNext.s.expect(head).toHaveAttribute('aria-expanded', 'true')
+      rightNext.s.expect(head).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 
   // A delegation's row takes its child's newest run as its id, so the id a person opened is gone after a wake.
   const awake = (id: string): TurnChild => ({ ...delegated, id, startedAt: 10_000, state: 'running', result: null, detail: null, finishedAt: null })
 
+  it.effect('a subagent woken after all had succeeded is read again, on the running turn and on the last footer', () =>
+    Effect.gen(function* () {
+      for (const ended of [false, true]) {
+        const threadId = `woken-late-${String(ended)}`
+        const { s } = yield* banner({ threadId, runId: 'turn-1', ended, rows: [delegated] })
+        const follows = Subscription.keyOf('subagents', threadId)
+        s.subscription(follows, TurnSubagentsMessage.Followed({ rows: [delegated, crashed] }))
+        assert.strictEqual(s.pending.length, 0, 'the same states, and a settled one of an earlier turn, ask for no read')
+        s.subscription(follows, TurnSubagentsMessage.Followed({ rows: [awake('run-a2')] })).resolve(
+          LoadTurnSubagents,
+          TurnSubagentsMessage.Loaded({ threadId, runId: 'turn-1', rows: [awake('run-a2')], now: 66_000, ended, banner: true, panel: 'p1' }),
+        )
+        s.expect(head).toHaveAttribute('aria-label', '1 subagent · 1 running')
+        s.subscription(follows, TurnSubagentsMessage.Followed({ rows: [awake('run-a2')] }))
+        assert.strictEqual(s.pending.length, 0, 'its own read, handed back by the source, asks for nothing')
+      }
+    }),
+  )
+
   it.effect('an opened row stays open when its subagent is woken, and closes on a press', () =>
     Effect.gen(function* () {
       const { s, reads } = yield* banner({ threadId: 'woken', runId: 'turn-1', ended: false, rows: [awake('run-a'), crashed] })
+      s.click(head)
       s.click(row('run-a'))
       reads([awake('run-a2'), crashed])
       s.expect(row('run-a2')).toHaveAttribute('aria-expanded', 'true')
@@ -706,6 +725,7 @@ describe('the subagents under a turn', () => {
       const drawn = (panel: string, runId: string, ended: boolean, id: string) =>
         banner({ threadId: 'kept-rows', runId, ended, rows: [awake(id), crashed], panel })
       const live = yield* drawn('p1', 'turn-1', false, 'run-a')
+      live.s.click(head)
       live.s.click(row('run-a'))
       const footer = yield* drawn('p1', 'turn-1', true, 'run-a')
       footer.s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'true')
@@ -722,6 +742,17 @@ describe('the subagents under a turn', () => {
       assert.deepStrictEqual(
         rows.map(each => each.id),
         ['run-a2'],
+      )
+    }),
+  )
+
+  it.effect('a woken subagent that keeps its first run is listed as running, not as the turn last read it', () =>
+    Effect.sync(() => {
+      const again = awake('run-a')
+      const rows = TurnSubagentRows.withRunning({ turn: [{ ...again, state: 'finished', finishedAt: again.startedAt + 1_000 }], thread: [again] })
+      assert.deepStrictEqual(
+        rows.map(each => [each.id, each.state]),
+        [['run-a', 'running']],
       )
     }),
   )
@@ -830,11 +861,6 @@ describe('the subagents under a turn', () => {
       const body = Locator.attr('id', 'turn-subagent-body-run-g')
       s.expect(Locator.inside(body, Locator.attr('data-part', 'retry-reason'))).toBeAbsent()
       s.click(Locator.inside(body, Locator.attr('data-part', 'redo'))).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
-      // Redone and succeeded is a settled list: an ended turn's footer, first drawn on a fresh page, starts folded like an
-      // all-succeeded one.
-      StripFold.forgetPage()
-      const settled = yield* loaded([gone, delegated], true)
-      settled.expect(Locator.attr('data-part', 'summary')).toHaveAttribute('aria-expanded', 'false')
     }),
   )
 

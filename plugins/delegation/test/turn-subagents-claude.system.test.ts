@@ -131,6 +131,10 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
             const page = pages[index]
             if (page === undefined) continue
             yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(thread)}`))
+            // A list nobody pressed shows its header alone.
+            const untouched = '[data-turn-subagents-run] [data-part="summary"][aria-expanded="false"]'
+            yield* see(page, untouched)
+            yield* pressEnter(page, untouched)
             // Held on the inner subagent's Bash call: the outer row runs, with the live step of the subagent under it.
             yield* see(page, `${row(outer)}[data-state="running"]`)
             assert.strictEqual(yield* Effect.promise(() => page.locator(row(inner)).count()), 0, 'the nested row waits for its parent to open')
@@ -145,7 +149,7 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
           for (const [index, viewport] of viewports.entries()) {
             const page = pages[index]
             if (page === undefined) continue
-            // The page drew the list open while the turn ran, so its end leaves it open (owner 2026-12-23): only a press folds it.
+            // The person opened the list while the turn ran, so its end leaves it open: only a press folds it.
             const summary = (open: boolean) => `[data-turn-subagents-run] [data-part="summary"][aria-label="1 subagent · 1 succeeded"][aria-expanded="${open}"]`
             yield* see(page, summary(true))
             yield* see(page, `${row(outer)}[data-state="finished"]`)

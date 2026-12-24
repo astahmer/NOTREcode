@@ -518,7 +518,7 @@ export const Queue = QueueDef.make({
       paused: false,
       held: null,
       error: '',
-      folded: StripFold.read('queue', [{ panel: $.props.panel, thread: $.props.threadId }]) === false,
+      folded: !StripFold.mount('queue', [{ panel: $.props.panel, thread: $.props.threadId }]),
       drag: null,
     }),
   subscriptions: $ => [Subscription.make('queue', [$.props.threadId, $.props.version] as const, watchQueue)],

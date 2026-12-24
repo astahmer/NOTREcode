@@ -181,6 +181,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
   it.effect('mounted again, it stays as the person left it and reads its last progress', () =>
     Effect.gen(function* () {
       const s = yield* withGoal()
+      yield* startedIn('p2')
       s.click(action('fold')).resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
       const again = yield* withGoal()
       again.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
@@ -188,6 +189,10 @@ describe('the Ongoing Goal row of the composer stack', () => {
       const otherTab = yield* startedIn('p2')
       otherTab.subscription(watched, GoalRowMessage.Watched({ goal: goal() }))
       otherTab.expect(action('fold')).toHaveAttribute('aria-expanded', 'false')
+      const newTab = yield* startedIn('p3')
+      newTab.subscription(watched, GoalRowMessage.Watched({ goal: goal() }))
+      newTab.expect(action('fold')).toHaveAttribute('aria-expanded', 'true')
+      newTab.expectHas(ReadGoalHistory.make({ id: 'g1' })).resolve(ReadGoalHistory, GoalRowMessage.ReadHistory({ last: null, evidence: null }))
     }),
   )
 

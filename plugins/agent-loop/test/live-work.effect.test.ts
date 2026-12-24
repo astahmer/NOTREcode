@@ -80,11 +80,14 @@ describe('the Working row', () => {
         })
       const first = yield* working('r1')
       first.expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      yield* working('r1', 'p2')
       first.click(toggle)
       const next = yield* working('r2')
       next.expect(toggle).toHaveAttribute('aria-expanded', 'true')
       const otherTab = yield* working('r2', 'p2')
       otherTab.expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      const newTab = yield* working('r2', 'p3')
+      newTab.expect(toggle).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 

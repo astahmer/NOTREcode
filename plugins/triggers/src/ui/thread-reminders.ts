@@ -190,7 +190,7 @@ export const ThreadRemindersNoDeps = Def.make({
     Started: ($, { threadId, panel }) =>
       threadId === ''
         ? $.evolve({ threadId })
-        : $.evolve({ threadId, panel, open: StripFold.read('automations', [{ panel, thread: threadId }]) ?? false }).run(LoadReminders.make({ threadId })),
+        : $.evolve({ threadId, panel, open: StripFold.mount('automations', [{ panel, thread: threadId }]) }).run(LoadReminders.make({ threadId })),
     Loaded: ($, { reminders }) => $.evolve({ reminders, error: '' }),
     Changed: $ => $.run(LoadReminders.make({ threadId: $.model.threadId })),
     Failed: ($, { message }) => $.evolve({ error: message }),
