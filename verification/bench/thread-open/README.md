@@ -5,7 +5,7 @@ in one `Snapshot`, and the transport puts one element in one WebSocket frame, so
 frame no matter how much of it the view drew.
 
 ```sh
-node verification/bench/thread-open/open.ts [messages=2000] [tail=0]
+node verification/bench/thread-open/open.ts [messages=2000] [tail]
 ```
 
 Seeds a scratch home in `/tmp` with one thread of `messages` messages — each an agent step with a text part, a tool call
@@ -21,7 +21,8 @@ history — then opens `messages.watch` over the local channel (the kernel bound
 | `deltaEncodeFreshUs`, `deltaEncodeSharedUs` | one live delta encoded with a codec built per element, against one built per operation                         |
 | `cursorDecodeMs`                            | a second decode of the page — what the transport paid per element to read the resume cursor before this change |
 
-Omit `tail` for the unbounded open (the shape an older client asks for), or pass `tail: 80` for the bounded first page.
+Pass `tail` for the size of the first page; without it the watch opens on the newest 50 messages. The "all messages"
+column below was measured when an open without `tail` still answered the whole thread.
 JSON line, no timing assertion. Each configuration is run three times; the medians are below.
 
 Hardware: AMD Ryzen 7 3800X (8 cores, 16 threads), 25 GB RAM, WSL2 on Linux 6.18.58.1-microsoft-standard-WSL2, Node
@@ -62,7 +63,7 @@ last row of the first table — and that decode is gone from the wire path.
 ## What changed
 
 1. `messages.watch` takes `tail` (1…5000). With it the snapshot carries the newest `tail` messages and `earlier`, the
-   seq to page backwards from with `messages.list`; without it, the old unbounded shape. Both new fields are
+   seq to page backwards from with `messages.list`; without it, at that time, the old unbounded shape (since 2026-12-24: the newest 50). Both new fields are
    `optionalKey` and Schema decode ignores an unknown key, so an old client keeps the unbounded shape against a new
    server and a new client draws the last page of an old server's full answer. A replay asks for what its recording
    asked for (the web sends `tail` only on a live open), so archives recorded before paging still replay byte for byte.

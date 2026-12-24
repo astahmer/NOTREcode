@@ -942,9 +942,9 @@ export const messagesList = defineOperation({
 
 export const MessagesEvent = Schema.Union([
   /**
-   * The messages after the input cursor: every one of them, or the newest `tail` when the watch asked for a page.
-   * `cursor` is the seq to resume from. `earlier` is the seq to page backwards from (`messages.list` with
-   * `order: "desc"` and this cursor); null at the thread's first message, absent when the snapshot is unbounded.
+   * The thread's newest page, or the first page after the input cursor when the watch resumes; what is left of a long
+   * absence follows as deltas. `cursor` is the seq to resume from. `earlier` is the seq to page backwards from
+   * (`messages.list` with `order: "desc"` and this cursor); null at the thread's first message, absent on a resume.
    */
   Schema.TaggedStruct('Snapshot', { thread: Schema.String, messages: Schema.Array(Message), cursor: Seq, earlier: Schema.optionalKey(Schema.NullOr(Seq)) }),
   Schema.TaggedStruct('Delta', { message: Message, cursor: Seq }),
@@ -956,14 +956,14 @@ export const messagesWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Live view of a thread: a snapshot of messages after `cursor`, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates. `tail` opens on the newest page only, which is what a view that draws the end of a long thread needs; the snapshot then carries `earlier` to page backwards with `messages.list`.',
+    'Live view of a thread: a snapshot of its newest messages, then one delta per new message. Reconnect with the last `cursor` received to resume without gaps or duplicates; a long absence arrives page by page.',
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),
     tail: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5000 })).annotate({
         description:
-          'Open on the newest N messages instead of every message after `cursor`. The snapshot then carries `earlier`, the seq to page backwards from. Omit it for the whole history.',
+          'Open on the newest N messages (default 50 without `cursor`). The snapshot then carries `earlier`, the seq to page backwards from with `messages.list`.',
       }),
     ),
     view: Schema.optionalKey(Schema.Literals(['full', 'page', 'outline'])).annotate({

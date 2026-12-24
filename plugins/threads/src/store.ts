@@ -1175,6 +1175,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.mapError(storageFailure),
       ),
 
+    /** One page. SQLite reads a limit under 1 as no limit at all, so a caller that passes one has a bug, not a page. */
     listMessages: (input: {
       readonly thread: string
       readonly cursor: number | undefined
@@ -1186,12 +1187,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly comment?: string | undefined
       readonly author?: string | undefined
       readonly within?: number | undefined
-    }) =>
-      messages(
+    }) => {
+      if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
+      return messages(
         input.order === 'asc'
           ? sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} > ${input.cursor ?? 0} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input)} ASC LIMIT ${input.limit}`
           : sql`SELECT ${messageFields} FROM messages WHERE thread_id = ${input.thread} AND ${seqKey(input)} < ${input.cursor ?? Number.MAX_SAFE_INTEGER} ${correlationKey(input.correlationId)} ${extensionKey(input.extension, input.thread)} ${commentKey(input.comment, input.thread)} ${authorKey(input.author)} ${withinKey(input)} ORDER BY ${seqKey(input)} DESC LIMIT ${input.limit}`,
-      ),
+      )
+    },
 
     /** One row per turn of a thread, oldest first, without a message body (`thread-turns.ts`). */
     listTurns: (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) =>

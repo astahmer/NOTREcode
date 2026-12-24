@@ -1,4 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { MessagePages } from './message-pages.ts'
 import { Effect, Schema } from 'effect'
 import { type Message, messagesList, type ReplayMarker, type ThreadReplay } from './contracts.ts'
 import { ModelChanges } from './model-changes.ts'
@@ -88,19 +89,12 @@ const fold = (input: { readonly messages: ReadonlyArray<Message>; readonly edits
  */
 const read = Effect.fn('threads replay read')(function* (input: { readonly thread: string; readonly through?: number }) {
   const kernel = yield* Kernel
-  const newestFirst: Array<Message> = []
-  let cursor = input.through === undefined ? undefined : input.through + 1
-  let truncated = false
-  for (let page = 0; page < pages; page++) {
-    const answer = yield* kernel.invoke(
-      messagesList,
-      cursor === undefined ? { thread: input.thread, order: 'desc', limit: pageSize } : { thread: input.thread, order: 'desc', limit: pageSize, cursor },
-    )
-    newestFirst.push(...answer.messages)
-    if (answer.next === null) break
-    cursor = answer.next
-    truncated = page === pages - 1
-  }
+  const { messages: newestFirst, next } = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+    query: { thread: input.thread, order: 'desc', limit: pageSize },
+    after: input.through === undefined ? undefined : input.through + 1,
+    atMost: pages * pageSize,
+  })
+  const truncated = next !== null
   const operations = yield* kernel.operations
 
   const mutations = new Set(operations.flatMap(operation => (operation.kind === 'mutation' ? [operation.id] : [])))

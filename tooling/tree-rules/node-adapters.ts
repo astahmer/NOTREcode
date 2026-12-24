@@ -323,6 +323,8 @@ export const processReaders: ReadonlyArray<string> = [
   'verification/bench/interactive-under-load/main.ts',
   // The thread-open bench takes its seed size and page from `argv`; it runs through the SDK's own Effect services.
   'verification/bench/thread-open/open.ts',
+  // The thread-reads bench takes its thread size from `argv`; the store it measures is a scratch SQLite file.
+  'verification/bench/thread-reads/reads.ts',
   // The rail bench takes its thread size from `argv`; the store it measures runs in memory through Effect services.
   'verification/bench/rail-turns/turns.ts',
   // The theme frames bench takes its URL, window and profile from `argv` and asks the GPU on the host's platform; it only

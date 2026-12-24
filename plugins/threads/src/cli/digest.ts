@@ -1,12 +1,13 @@
 import { Caller, defineCliCommand, Output, render } from '@notrecode/cli-plugin'
 import { messageText } from './message-text.ts'
-import { type Message, messagesList, threadsGet } from '../contracts.ts'
+import { messagesList, threadsGet } from '../contracts.ts'
+import { MessagePages } from '../message-pages.ts'
 import { Effect, Schema } from 'effect'
 import { runsList } from '@notrecode/runs/contracts'
 import { digestMarkdown, digestThread } from './thread-digest.ts'
 
-/** At most this many pages of 500 messages: a digest stays a bounded read. */
-const digestPages = 20
+/** At most this many messages: a digest stays a bounded read. */
+const digested = 10_000
 
 /** Reads the whole thread (bounded) and its newest run, then derives the digest without a model call. */
 const digest = Effect.fn('runs digest')(function* (thread: string) {
@@ -15,23 +16,15 @@ const digest = Effect.fn('runs digest')(function* (thread: string) {
   const found = yield* caller.invoke(threadsGet, { thread })
   // `threads.get` resolves the short id a list prints; the pages and the run list take the full id it found.
   const id = found.id
-  const readPage = (cursor: number | undefined) =>
-    cursor === undefined ? caller.invoke(messagesList, { thread: id, limit: 500 }) : caller.invoke(messagesList, { thread: id, limit: 500, cursor })
-  let page = yield* readPage(undefined)
-  const collected: Array<Message> = [...page.messages]
-  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page's cursor comes from the previous page
-  for (let read = 1; page.next !== null && read < digestPages; read++) {
-    page = yield* readPage(page.next)
-    collected.push(...page.messages)
-  }
+  const { messages: collected, next } = yield* MessagePages.upTo(input => caller.invoke(messagesList, input), { query: { thread: id }, atMost: digested })
   const [run] = yield* caller.invoke(runsList, { threadId: id, limit: 1 })
-  const result = digestThread({ thread: found, messages: collected, run, truncated: page.next !== null })
+  const result = digestThread({ thread: found, messages: collected, run, truncated: next !== null })
   // The JSON document keeps participant ids (scripts match on them); the Markdown a person reads names them.
   yield* render(
     result,
     Effect.gen(function* () {
       const names = yield* messageText.authorNames(caller, collected)
-      const named = names.size === 0 ? result : digestThread({ thread: found, messages: collected, run, truncated: page.next !== null, names })
+      const named = names.size === 0 ? result : digestThread({ thread: found, messages: collected, run, truncated: next !== null, names })
       yield* out.line(digestMarkdown(named))
     }),
   )

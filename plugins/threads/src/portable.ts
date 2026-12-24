@@ -27,7 +27,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers/contracts'
 import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Schema, Scope, Semaphore, Stream, type Types } from 'effect'
+import { Clock, Context, Duration, Effect, Option, PartitionedSemaphore, Ref, Schema, Scope, Semaphore, Stream, type Tracer, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   ForeignThread,
@@ -95,7 +95,9 @@ import {
 import { ThreadSections } from './thread-sections.ts'
 import { type CountsChange, CountsMoves } from './counts-moves.ts'
 import { ThreadLineage } from './lineage.ts'
+import { DeclaredRead, MessagePages } from './message-pages.ts'
 import { MessageViews } from './message-view.ts'
+import { LongReads } from './long-reads.ts'
 import { ThreadModels } from './thread-model.ts'
 import { ReplayIndex } from './replay-index.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
@@ -110,6 +112,12 @@ import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 
 const defaultPageSize = 50
+
+/** Messages one caller walks page by page before the server names it in its log (`longReadRows`). */
+const defaultLongReadRows = 5_000
+
+/** Messages a watch reads at once while it catches up with what it missed. */
+const catchUpPage = 500
 const defaultSearchLimit = 20
 const defaultPurgeDays = 30
 const defaultPurgeLimit = 200
@@ -210,6 +218,8 @@ export interface ThreadsOptions {
   readonly searchCheckAfter?: Duration.Input
   /** How many thread changes `threads.watch` keeps for a client that resumes with `since`; older ones answer `Gone`. */
   readonly watchHistory?: number
+  /** A caller that walks more messages of one thread than this, page by page, is named in the log. Default 5,000. */
+  readonly longReadRows?: number
   /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
   readonly settleAfter?: Duration.Input
   /**
@@ -223,6 +233,37 @@ export interface ThreadsOptions {
    */
   readonly messageArchive?: ReturnType<typeof makeMessageArchive> | undefined
 }
+
+/** A page of the store in the shape of `messages.list`, for a read that needs every stored message, guards aside. */
+const storedPage = (store: ThreadsStore) => (input: typeof messagesList.input.Type) => {
+  const limit = input.limit ?? defaultPageSize
+
+  return Effect.map(
+    store.listMessages({ thread: input.thread, cursor: input.cursor, order: input.order ?? 'asc', limit }),
+    (messages): typeof messagesList.output.Type => ({ messages, next: messages.length === limit ? (messages.at(-1)?.seq ?? null) : null }),
+  )
+}
+
+/** The nearest span around this one that is not the page read itself: the work that asked for the page. */
+const askedFrom = (span: Tracer.AnySpan): string => {
+  let at: Tracer.AnySpan | undefined = span
+  while (at !== undefined && at._tag === 'Span') {
+    if (!at.name.includes(messagesList.id) && !at.name.includes('messages long read')) return at.name
+    at = Option.getOrUndefined(at.parent)
+  }
+  return at === undefined ? 'a direct call' : 'another process'
+}
+
+/** Names a caller that is walking a long thread, in the log and on the span of the page that passed the bound. */
+const warnLongRead = Effect.fn('messages long read')(function* (thread: string, rows: number) {
+  const { participant } = yield* CurrentInvocation
+  const via = askedFrom(yield* Effect.currentSpan.pipe(Effect.orDie))
+  yield* Effect.annotateCurrentSpan({ thread, rows, caller: participant.id, via })
+  yield* Effect.logWarning(
+    `messages.list: one caller has read ${rows} messages of a thread page by page. Ask for the newest page (order desc), a filter with \`within\`, or threads.turns; code that needs every message says why through MessagePages.`,
+    { thread, rows, caller: participant.id, via },
+  )
+})
 
 const toRef = (participant: Participant): ParticipantRef => ({
   id: participant.id,
@@ -372,6 +413,7 @@ export const makePortableThreadsPlugin = (
         onSome: cold => cold.thawing(makeStore({ sql, fullTextSearch })),
       })
       const live = yield* liveFor(sql)
+      const longReads = LongReads.make({ rows: options.longReadRows ?? defaultLongReadRows })
       const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
       const countsScope = yield* Scope.Scope
       const sharedCounts = new Map<string, Stream.Stream<typeof ThreadCounts.Type, typeof ReadError.Type | InvokeError>>()
@@ -395,18 +437,18 @@ export const makePortableThreadsPlugin = (
         followed.pipe(Stream.runForEach(delivery => (delivery._tag === 'Lagged' ? changes.reset : changes.record(delivery.value.thread)))),
       )
       const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, { thread }), thread)
-      /** Every message of a thread as the caller reads it, oldest first: `messages.list` with its guards and views. */
-      const readableMessages = (thread: string) =>
+      /** A thread's messages up to `through` as the caller reads them, oldest first: `messages.list` with its guards and views. */
+      const readableMessages = (thread: string, through: number | undefined) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
+          const pages = MessagePages.each(input => kernel.invoke(messagesList, input), { query: { thread }, why: 'a fork copies the messages up to its cut' })
           const all: Array<Message> = []
-          let cursor: number | undefined
-          while (true) {
-            const page = yield* kernel.invoke(messagesList, cursor === undefined ? { thread, limit: 500 } : { thread, limit: 500, cursor })
-            all.push(...page.messages)
-            if (page.next === null) return all
-            cursor = page.next
-          }
+          yield* pages.pipe(
+            Stream.takeUntil(page => through !== undefined && (page.messages.at(-1)?.seq ?? 0) >= through),
+            Stream.runForEach(page => Effect.sync(() => page.messages.forEach(message => all.push(message)))),
+          )
+
+          return all
         })
       /**
        * Runs a write under the write order, except inside its caller's transaction. That caller already holds the
@@ -1035,7 +1077,7 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               const thread = yield* store.getThread(input.threadId)
-              const messages = yield* store.listMessages({ thread: thread.id, cursor: undefined, order: 'asc', limit: -1 })
+              const messages = yield* MessagePages.whole(storedPage(store), { query: { thread: thread.id }, why: 'an export is the whole thread' })
 
               return { format: threadExportFormat, version: 1, exportedAt: yield* Clock.currentTimeMillis, thread, messages }
             }),
@@ -1125,7 +1167,7 @@ export const makePortableThreadsPlugin = (
               const vouched = yield* ForkSource
               const foreign = vouched !== undefined && vouched.thread.id === input.threadId ? vouched : undefined
               const source = foreign?.thread ?? (yield* store.getThread(input.threadId))
-              const all = foreign?.messages ?? (yield* readableMessages(source.id))
+              const all = foreign?.messages ?? (yield* readableMessages(source.id, input.atSeq))
               const atSeq = input.atSeq
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
               const forkedAt = kept.at(-1)?.seq ?? 0
@@ -1417,7 +1459,13 @@ export const makePortableThreadsPlugin = (
 
               const messages = rows.slice(0, limit)
               const last = messages.at(-1)
-              return { messages, next: rows.length > limit && last ? last.seq : null }
+              const next = rows.length > limit && last ? last.seq : null
+              if (input.cursor !== undefined || next !== null) {
+                const walked = longReads.page({ thread: input.thread, order: input.order ?? 'asc', cursor: input.cursor, next, rows: messages.length })
+                if (walked !== undefined && !(yield* DeclaredRead)) yield* warnLongRead(input.thread, walked)
+              }
+
+              return { messages, next }
             }),
         }),
         // A page can weigh 1 MB and a burst of views asked for hundreds at once, which held them all in the heap together:
@@ -1471,13 +1519,14 @@ export const makePortableThreadsPlugin = (
                 // A bounded open reads through `latestMessages`, which the list's facts share and which never restores.
                 if (Option.isSome(messageArchive)) yield* messageArchive.value.thaw(input.thread)
                 const after = input.cursor ?? 0
-                // A bounded open reads the newest page only: `desc` from the thread's end, reversed to seq ascending so
-                // every reader still sees one page in the same order. The extra row is the one *below* the page, which
-                // says whether anything older exists without a `COUNT`.
-                const tail = input.tail
+                // A watch with a cursor resumes: its first page is the oldest it missed, and the rest follow as deltas.
+                // Every other watch opens on the thread's end: `desc` from there, reversed to seq ascending so every
+                // reader sees one page in the same order. The extra row is the one *below* the page, which says whether
+                // anything older exists without a `COUNT`.
+                const tail = input.tail ?? (input.cursor === undefined ? defaultPageSize : undefined)
                 const page =
                   tail === undefined
-                    ? { messages: yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: -1 }), earlier: undefined }
+                    ? { messages: yield* store.listMessages({ thread: input.thread, cursor: after, order: 'asc', limit: catchUpPage }), earlier: undefined }
                     : yield* Effect.map(store.latestMessages({ thread: input.thread, after, limit: tail + 1 }), rows => {
                         const kept = rows.slice(0, tail).toReversed()
                         return { messages: kept, earlier: rows.length > tail ? (kept[0]?.seq ?? null) : null }
@@ -1494,27 +1543,39 @@ export const makePortableThreadsPlugin = (
                 // A seq jump means messages this process never saw (another process wrote to the same database without a
                 // shared bus) and a `Lagged` means the bus dropped some for this slow watcher: either way, read them from
                 // the store after the last delivered seq, so deltas stay contiguous and a resume cursor never skips one.
-                const deltas = changes.pipe(
-                  Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === input.thread),
-                  Stream.mapAccumEffect(
-                    () => cursor,
-                    (last, delivery): Effect.Effect<readonly [number, ReadonlyArray<Message>], ThreadsStorageFailure> => {
-                      if (delivery._tag === 'Lagged')
-                        return Effect.map(store.listMessages({ thread: input.thread, cursor: last, order: 'asc', limit: -1 }), missed => [
-                          missed.at(-1)?.seq ?? last,
-                          missed,
-                        ])
+                // They come a page at a time, each read once the reader took the one before: a watch that was away for
+                // 60,000 messages holds one page of them.
+                const delivered = yield* Ref.make(cursor)
+                const missed = (through: number) =>
+                  Stream.paginate(undefined, () =>
+                    Effect.gen(function* () {
+                      const last = yield* Ref.get(delivered)
+                      const limit = Math.min(catchUpPage, through - last)
+                      if (limit < 1) return [[], Option.none()] as const
+                      const rows = yield* store.listMessages({ thread: input.thread, cursor: last, order: 'asc', limit })
+                      yield* Ref.set(delivered, rows.at(-1)?.seq ?? last)
+
+                      return [rows, rows.length === limit ? Option.some(undefined) : Option.none()] as const
+                    }),
+                  )
+                const behind = page.earlier === undefined && messages.length === catchUpPage
+                const deltas = Stream.concat(
+                  behind ? missed(Number.MAX_SAFE_INTEGER) : Stream.empty,
+                  changes.pipe(
+                    Stream.filter(delivery => delivery._tag === 'Lagged' || delivery.value.thread === input.thread),
+                    Stream.flatMap(delivery => {
+                      if (delivery._tag === 'Lagged') return missed(Number.MAX_SAFE_INTEGER)
                       const message = delivery.value
-                      if (message.seq <= last) return Effect.succeed([last, []])
-                      if (message.seq === last + 1) return Effect.succeed([message.seq, [message]])
-                      return Effect.map(store.listMessages({ thread: input.thread, cursor: last, order: 'asc', limit: message.seq - last }), missed => [
-                        missed.at(-1)?.seq ?? last,
-                        missed,
-                      ])
-                    },
+                      return Stream.unwrap(
+                        Effect.map(Ref.get(delivered), (last): Stream.Stream<Message, ThreadsStorageFailure> => {
+                          if (message.seq <= last) return Stream.empty
+                          if (message.seq > last + 1) return missed(message.seq)
+                          return Stream.fromEffect(Effect.as(Ref.set(delivered, message.seq), message))
+                        }),
+                      )
+                    }),
                   ),
-                  Stream.map((message): MessagesEvent => ({ _tag: 'Delta', message, cursor: message.seq })),
-                )
+                ).pipe(Stream.map((message): MessagesEvent => ({ _tag: 'Delta', message, cursor: message.seq })))
                 // Handed over once and forgotten: a watch lives as long as its page, and a whole-thread snapshot held by
                 // the stream that sent it kept 74 MB of one coordinator's messages per open watch.
                 let snapshot: MessagesEvent | undefined =

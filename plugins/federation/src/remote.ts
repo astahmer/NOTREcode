@@ -344,7 +344,7 @@ export class RemoteThreads {
         Effect.gen(function* () {
           // audit-justified unbounded-queue: fed by one remote stream reader that must not block on a slow consumer until the federation protocol has flow control
           const queue = yield* Queue.unbounded<MessagesEvent, RemoteError | Cause.Done>()
-          const cursor = yield* Ref.make(options.input.cursor ?? 0)
+          const cursor = yield* Ref.make(options.input.cursor)
           const resource = options.input.thread
           const consume = (hop: number): Effect.Effect<void, RemoteError, Kernel> =>
             Effect.gen(function* () {
@@ -363,7 +363,9 @@ export class RemoteThreads {
                       hint: 'the newest owner-signed host record names this installation; re-resolve the resource and resubscribe',
                     })
                   }
-                  const encodedInput = encodeWatchInput({ thread: resource, cursor: yield* Ref.get(cursor) })
+                  // Until an event names a cursor, the host opens the watch as the caller asked: on its tail, or on the newest page.
+                  const reached = yield* Ref.get(cursor)
+                  const encodedInput = encodeWatchInput(reached === undefined ? options.input : { thread: resource, cursor: reached })
                   const body = yield* signedRequest(deps, {
                     operation: 'messages.watch',
                     encodedInput,

@@ -134,14 +134,14 @@ describe('messages.watch: the bounded first page', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.live('without `tail` the old shape is unchanged: every message after the cursor, and no `earlier`', () =>
+  it.live('a watch without `tail` opens on its newest page and says nothing older exists; one with a cursor answers what came after it, and no `earlier`', () =>
     Effect.gen(function* () {
       const { kernel, thread } = yield* threadOf(30)
       const watch = yield* watchMessages(kernel, { thread: thread.id })
       const first = watch.first
       if (first._tag !== 'Snapshot') return assert.fail('the first element is a snapshot')
       assert.lengthOf(first.messages, 30)
-      assert.isUndefined(first.earlier)
+      assert.isNull(first.earlier, 'the thread fits the default page')
       const resumed = yield* watchMessages(kernel, { thread: thread.id, cursor: 10 })
       const resumedFirst = resumed.first
       if (resumedFirst._tag !== 'Snapshot') return assert.fail('the resumed watch starts with a snapshot')
@@ -149,6 +149,7 @@ describe('messages.watch: the bounded first page', () => {
         seqs(resumedFirst),
         Array.from({ length: 20 }, (_, index) => 11 + index),
       )
+      assert.isUndefined(resumedFirst.earlier)
     }).pipe(Effect.provide(database)),
   )
 

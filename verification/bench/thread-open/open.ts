@@ -15,8 +15,8 @@
  * - `deltaEncodeFreshUs` against `deltaEncodeSharedUs`: one live delta encoded the way the boundary encodes it, with a
  *   codec built per element (the shape before one shared encoding) against one built once per operation.
  *
- * `tail` is passed as `messages.watch`'s `tail` (the newest N messages only); omit it for the unbounded shape an older
- * client asks for. JSON line, no timing assertion.
+ * `tail` is passed as `messages.watch`'s `tail` (the newest N messages only); without it the watch opens on its default
+ * newest page. JSON line, no timing assertion.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Schema, Stream } from 'effect'
@@ -158,7 +158,7 @@ const program = Effect.gen(function* () {
       at: new Date().toISOString(),
       entry: 'thread open: messages.watch first element, encoded as the transport frames it',
       messages: messageCount,
-      tail: tail > 0 ? tail : 'all',
+      tail: tail > 0 ? tail : 'default',
       seedMs,
       elements: measured.elements,
       openedMessages: measured.messages,

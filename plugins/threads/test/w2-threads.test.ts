@@ -122,6 +122,35 @@ describe.concurrent('threads messages, send and tail', () => {
       }),
     30_000,
   )
+
+  live(
+    'tail without a cursor opens a long thread on its newest 50 messages and names the command that prints them all',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const run = (args: ReadonlyArray<string>, stdin?: string) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args, ...(stdin === undefined ? {} : { stdin }) })
+        const seed = parse<{ id: string }>((yield* run(['threads', 'new', 'long', '--json'])).stdout).id
+        yield* run(['threads', 'send', seed, 'one'])
+        const document = parse<{ readonly messages: ReadonlyArray<object> }>((yield* run(['threads', 'export', seed])).stdout)
+        const messages = Array.from({ length: 120 }, (_, n) => ({ ...document.messages[0], id: `m${n + 1}`, seq: n + 1 }))
+        const imported = yield* run(['threads', 'import', '-', '--json'], JSON.stringify({ ...document, messages }))
+        assert.isTrue(imported.success, imported.output)
+        const thread = parse<{ id: string }>(imported.stdout).id
+
+        const tail = yield* startCli({ home: dirs.home, project: dirs.project, args: ['threads', 'tail', thread, '--poll-ms', '20', '--json'] })
+        const lines = yield* Effect.forEach(Array.from({ length: 50 }), () => tail.nextLine)
+        assert.deepStrictEqual(
+          lines.map(line => parse<MessageJson>(line).seq),
+          Array.from({ length: 50 }, (_, n) => 71 + n),
+        )
+        yield* run(['threads', 'send', thread, 'during'])
+        assert.strictEqual(parse<MessageJson>(yield* tail.nextLine).seq, 121)
+        assert.include((yield* tail.stop).stderr, `notre threads tail ${thread} --cursor 0`)
+      }),
+    // Six CLI runs, one of them following: a loaded worker needs more than the default 10 s.
+    30_000,
+  )
 })
 
 describe.concurrent('threads steer and interrupt', () => {

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { WireError } from '@notrecode/kernel/errors'
-import { Clock, Effect, Schema } from 'effect'
-import { messagesList, messagesSend, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
+import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { messagesList, messagesSend, messagesWatch, threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
 import { threadsArchiveMessages } from '@notrecode/threads/contracts/message-archive'
 import {
   Invitation,
@@ -310,6 +310,25 @@ describe.concurrent('federation: independent installations share one thread thro
       assert.strictEqual(error._tag, 'OperationDenied')
       assert.include(error._tag === 'OperationDenied' ? error.reason : '', 'not federated')
       assert.strictEqual((yield* a.kernel.invoke(resourcesResolve, { resource }))._tag, 'Local')
+    }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+  )
+
+  it.live('a remote watch opens on the tail the caller asked for', () =>
+    Effect.gen(function* () {
+      const { a, b } = yield* startTrio
+      const bob = yield* b.participant('bob')
+      const thread = yield* a.kernel.invoke(threadsCreate, { title: 'watch tail' })
+      const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+      yield* b.kernel.invoke(
+        capabilitiesAccept,
+        yield* a.kernel.invoke(capabilitiesGrant, { resource, grantee: bob.id, operations: allOperations, ttlMs: 60_000 }),
+      )
+      yield* Effect.forEach(['one', 'two', 'three'], said => a.kernel.invoke(messagesSend, { thread: resource, parts: [text(said)] }), { discard: true })
+      const first = yield* b.kernel.stream(messagesWatch, { thread: resource, tail: 1 }).pipe(Stream.runHead, as(bob))
+      assert.deepStrictEqual(
+        Option.map(first, event => (event._tag === 'Snapshot' ? event.messages.map(message => message.seq) : [])),
+        Option.some([3]),
+      )
     }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
   )
 

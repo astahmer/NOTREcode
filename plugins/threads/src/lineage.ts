@@ -159,7 +159,7 @@ const tree = Effect.fn('threads tree')(function* (store: ThreadsStore, input: { 
 /** Same author and same parts: a fork copies both, so the copied prefix compares equal even though ids differ. */
 const sameMessage = (left: Message, right: Message) => left.author.id === right.author.id && JSON.stringify(left.parts) === JSON.stringify(right.parts)
 
-const commonPrefix = (left: ReadonlyArray<Message>, right: ReadonlyArray<Message>) => {
+const samePrefix = (left: ReadonlyArray<Message>, right: ReadonlyArray<Message>) => {
   let index = 0
   while (index < left.length && index < right.length) {
     const a = left[index]
@@ -169,6 +169,25 @@ const commonPrefix = (left: ReadonlyArray<Message>, right: ReadonlyArray<Message
   }
   return index
 }
+
+/** Messages compared at once: two threads that share a long past are walked together, never held whole. */
+const comparedPage = 500
+
+/** How many messages two threads share from their start, and the seq each side's own messages come after. */
+const commonPast = Effect.fn('threads common past')(function* (store: ThreadsStore, left: string, right: string) {
+  let common = 0
+  let leftSeq = 0
+  let rightSeq = 0
+  while (true) {
+    const page = (thread: string, after: number) => store.listMessages({ thread, cursor: after, order: 'asc', limit: comparedPage })
+    const [a, b] = yield* Effect.all([page(left, leftSeq), page(right, rightSeq)])
+    const same = samePrefix(a, b)
+    common += same
+    leftSeq = a[same - 1]?.seq ?? leftSeq
+    rightSeq = b[same - 1]?.seq ?? rightSeq
+    if (same < comparedPage) return { common, leftSeq, rightSeq }
+  }
+})
 
 const relationOf = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): ThreadRelation => {
   const [leftId] = left
@@ -197,25 +216,25 @@ const diff = Effect.fn('threads diff')(function* (
   const rightChain = yield* ancestryWithin(store, otherId, visibility)
   const [leftThread, rightThread] = [leftChain[0]?.linked.thread, rightChain[0]?.linked.thread]
   if (leftThread === undefined || rightThread === undefined) return yield* Effect.die('ancestry of an existing thread is empty')
-  const read = (thread: string) => store.listMessages({ thread, cursor: undefined, order: 'asc', limit: -1 })
-  const [left, right] = yield* Effect.all([read(leftThread.id), read(rightThread.id)])
-  const common = commonPrefix(left, right)
-  const side = (thread: typeof leftThread, messages: ReadonlyArray<Message>) => ({
-    thread,
-    messages: messages.slice(common, common + limit),
-    after: messages.length - common,
-  })
+  const { common, leftSeq, rightSeq } = yield* commonPast(store, leftThread.id, rightThread.id)
+  const counts = yield* store.messageCounts([leftThread.id, rightThread.id])
+  const side = (thread: typeof leftThread, after: number) =>
+    Effect.map(store.listMessages({ thread: thread.id, cursor: after, order: 'asc', limit }), messages => ({
+      messages,
+      after: (counts.get(thread.id)?.messages ?? 0) - common,
+    }))
+  const [left, right] = yield* Effect.all([side(leftThread, leftSeq), side(rightThread, rightSeq)])
   const [leftScoped, rightScoped] = yield* Effect.all([scopedThread(leftThread, visibility), scopedThread(rightThread, visibility)])
 
   const result: ThreadDiff = {
-    left: side(leftScoped, left),
-    right: side(rightScoped, right),
+    left: { thread: leftScoped, ...left },
+    right: { thread: rightScoped, ...right },
     relation: relationOf(
       leftChain.map(entry => entry.linked.thread.id),
       rightChain.map(entry => entry.linked.thread.id),
     ),
     common,
-    commonSeq: common === 0 ? 0 : (left[common - 1]?.seq ?? 0),
+    commonSeq: leftSeq,
   }
   return result
 })

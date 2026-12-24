@@ -40,6 +40,11 @@ export const ThreadsConfig = Schema.Struct({
       "Draw a project's own logo or favicon (logo.svg, icon.png, public/favicon.ico…) in its bubble until a picture is set. Read-only: the folder is never written. Default true.",
     default: true,
   }),
+  longReadRows: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 500, maximum: 10_000_000 }))).annotate({
+    description:
+      'Messages of one thread a caller may read page by page before the server log names it. A read that says why it needs the whole thread is not named. Default 5000.',
+    default: 5_000,
+  }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type
 
@@ -50,11 +55,13 @@ export type ThreadsConfig = typeof ThreadsConfig.Type
 export const threadsOptionsOf = (config: ThreadsConfig) => {
   const settleAfter = Duration.hours(config.settleAfterHours ?? 6)
   const detectProjectImages = config.detectProjectImages !== false
+  const longReadRows = config.longReadRows ?? 5_000
   return config.autoArchive === false
-    ? { settleAfter, detectProjectImages, requireBackup: true }
+    ? { settleAfter, detectProjectImages, longReadRows, requireBackup: true }
     : {
         settleAfter,
         detectProjectImages,
+        longReadRows,
         requireBackup: true,
         housekeeping: {
           settleAfter,
