@@ -46,45 +46,41 @@ const withVps = <A, E, R>(options: { readonly home: string; readonly use: (sessi
 
 describe('VPS profile: runtime `server` on Node', () => {
   it.layer(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer), { excludeTestServices: true })(it => {
-    it.effect(
-      'boots on a temp home, serves the transport and keeps threads across a restart',
-      () =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vps-' })
-          yield* fs.writeFileString(
-            path.join(home, 'config.json'),
-            JSON.stringify({ server: { port: 0, tokens: [{ token: 'secret:VPS', participant: { id: 'alice', kind: 'human' } }] } }),
-          )
+    it.effect('boots on a temp home, serves the transport and keeps threads across a restart', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vps-' })
+        yield* fs.writeFileString(
+          path.join(home, 'config.json'),
+          JSON.stringify({ server: { port: 0, tokens: [{ token: 'secret:VPS', participant: { id: 'alice', kind: 'human' } }] } }),
+        )
 
-          const created = yield* withVps({
-            home,
-            use: ({ url, runtime }) =>
-              Effect.gen(function* () {
-                const info = yield* runtime.info
-                assert.strictEqual(info.profile, 'server')
-                assert.strictEqual(info.home, home)
-                assert.strictEqual(info.server?.url, url)
+        const created = yield* withVps({
+          home,
+          use: ({ url, runtime }) =>
+            Effect.gen(function* () {
+              const info = yield* runtime.info
+              assert.strictEqual(info.profile, 'server')
+              assert.strictEqual(info.home, home)
+              assert.strictEqual(info.server?.url, url)
 
-                assert.strictEqual((yield* post({ url, operation: 'runtime.info', body: {}, token })).status, 200)
-                assert.strictEqual((yield* post({ url, operation: 'threads.list', body: {} })).status, 401, 'no token')
+              assert.strictEqual((yield* post({ url, operation: 'runtime.info', body: {}, token })).status, 200)
+              assert.strictEqual((yield* post({ url, operation: 'threads.list', body: {} })).status, 401, 'no token')
 
-                const first = yield* post({ url, operation: 'threads.create', body: { title: 'Fix login', project: 'p1' }, token })
-                assert.strictEqual(first.status, 200)
-                assert.deepInclude(first.json, { createdBy: { id: 'alice', kind: 'human', installation: null } })
-                return yield* decodeThread(first.json)
-              }),
-          })
+              const first = yield* post({ url, operation: 'threads.create', body: { title: 'Fix login', project: 'p1' }, token })
+              assert.strictEqual(first.status, 200)
+              assert.deepInclude(first.json, { createdBy: { id: 'alice', kind: 'human', installation: null } })
+              return yield* decodeThread(first.json)
+            }),
+        })
 
-          const afterRestart = yield* withVps({
-            home,
-            use: ({ url }) =>
-              Effect.flatMap(post({ url, operation: 'threads.list', body: { project: 'p1' }, token }), response => decodeThreads(response.json)),
-          })
-          assert.deepStrictEqual(afterRestart, [created], 'the SQLite database is reopened from the same home')
-        }).pipe(Effect.scoped),
-      4_000,
+        const afterRestart = yield* withVps({
+          home,
+          use: ({ url }) => Effect.flatMap(post({ url, operation: 'threads.list', body: { project: 'p1' }, token }), response => decodeThreads(response.json)),
+        })
+        assert.deepStrictEqual(afterRestart, [created], 'the SQLite database is reopened from the same home')
+      }).pipe(Effect.scoped),
     )
   })
 })
