@@ -252,6 +252,7 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
                   threadId: input.threadId,
                   since: input.since ?? null,
                   timeoutMillis: input.timeoutMillis,
+                  cards: input.cards,
                 },
               ),
             ),
