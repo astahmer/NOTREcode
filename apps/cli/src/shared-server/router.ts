@@ -2,6 +2,7 @@ import { Cause, Effect, Exit, FileSystem, Option, Path, Schema, type Scope } fro
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { HealthProof } from '@notrecode/transport/health'
 import { ProjectRefused, type ProjectRuntimesShape, type ProjectRuntimeServices } from './projects.ts'
+import { type HandOver, HandOverInput } from './handover.ts'
 import type { ServerInfo } from './server-plugin.ts'
 
 /** `?project=<absolute path>`: every project request names the runtime that serves it. */
@@ -58,8 +59,8 @@ const canonicalProject = Effect.fn('canonical project')(function* (requested: st
   return resolved
 })
 
-/** The daemon-level operations a command with no project of its own may call: `notre server status|stop|restart|reload|unload`. */
-const daemonOperations = new Set(['server.info', 'server.drain', 'server.reload', 'server.unload'])
+/** The daemon-level operations a command with no project of its own may call: `notre server status|stop|restart|reload|unload`, and a newer server. */
+const daemonOperations = new Set(['server.info', 'server.drain', 'server.handover', 'server.reload', 'server.unload'])
 
 const ReloadInput = Schema.Struct({ project: Schema.String, now: Schema.optionalKey(Schema.Boolean) })
 const UnloadInput = Schema.Struct({ project: Schema.String })
@@ -82,6 +83,8 @@ interface SharedServerDaemon {
   /** `server.info` without a project: a status probe must never boot a runtime to answer. */
   readonly info: Effect.Effect<ServerInfo>
   readonly drain: Effect.Effect<void>
+  /** `server.handover`: a newer `notre serve` of this home takes this server's runs (`./handover.ts`). */
+  readonly handOver: HandOver['ask']
 }
 
 export interface SharedServerRouterOptions {
@@ -125,6 +128,18 @@ const daemonRequest = Effect.fn('daemon request')(function* (options: SharedServ
   }
   const body = yield* bodyOf(options.request)
   if (Option.isNone(body)) return invalidBody(operation)
+  if (operation === 'server.handover') {
+    const input = Schema.decodeUnknownOption(HandOverInput)(body.value)
+    if (Option.isNone(input))
+      return respond(400, {
+        error: 'server.handover needs a JSON body',
+        hint: 'Start `notre serve` from the newer build: it sends `after` and `taker` itself.',
+      })
+    return yield* options.daemon.handOver(input.value).pipe(
+      Effect.map(answer => respond(200, answer)),
+      Effect.catchTag('HandOverRefused', refused => Effect.succeed(respond(refused.booting ? 503 : 409, { error: refused.message, hint: refused.hint }))),
+    )
+  }
   if (operation === 'server.reload') {
     const input = Schema.decodeUnknownOption(ReloadInput)(body.value)
     if (Option.isNone(input)) return invalidBody(operation)

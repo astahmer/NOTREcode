@@ -14,8 +14,9 @@ import { environment, platform, scratch } from './harness.ts'
  * waits for one keeps its page or its agent waiting just as long, so it answers from what the server already knows and
  * refreshes behind the answer. The lists below are the reads that waited on 2026-12-24.
  *
- * They only get shorter. Is your read named here as new? Answer with the last known value, or with "not known yet", and
- * let the program run in the background; `landing.history` is an example. Does a listed read answer now? Delete its line.
+ * The lists of reads that wait for a program only get shorter. Is your read named here as new? Answer with the last known
+ * value, or with "not known yet", and let the program run in the background; `landing.history` is an example. Does a
+ * listed read answer now? Delete its line.
  *
  * Not covered: reads that refuse the made-up input before they start a program, reads whose input cannot be made up,
  * programs reached over HTTP, and slow work inside the server itself.
@@ -73,7 +74,10 @@ const couldAnswerAtOnce = [
 /** They start a program on one machine and none on another: the Mac's keychain and `sysctl`, a set-up land queue. */
 const dependsOnTheMachine = ['host.queue', 'landing.scripts', 'secrets.backends', 'secrets.list']
 
-const listed = [...theProgramIsTheAnswer, ...couldAnswerAtOnce]
+/** Held on purpose until there is something to say, so the caller never polls. No program is behind them. */
+const heldUntilThereIsNews = ['runs.handedOver']
+
+const listed = [...theProgramIsTheAnswer, ...couldAnswerAtOnce, ...heldUntilThereIsNews]
 const waiting = new Set([...listed, ...dependsOnTheMachine])
 
 const silentProgram = ChildProcessSpawner.makeHandle({
@@ -208,7 +212,7 @@ describe('reads while no program answers', () => {
           assert.deepStrictEqual(
             { waitsForAProgram: unlisted(), answersNow: listed.filter(id => answered.has(id)) },
             { waitsForAProgram: [], answersNow: [] },
-            'waitsForAProgram: answer with what is known and refresh behind the answer. answersNow: delete their lines, the lists only get shorter',
+            'waitsForAProgram: answer with what is known and refresh behind the answer. answersNow: delete their lines',
           )
         }).pipe(
           Effect.provide(

@@ -57,6 +57,7 @@
     "./redacted-string": "./src/redacted-string.ts",
     "./render": "./src/render.ts",
     "./render-formatter-output": "./src/render-formatter-output.ts",
+    "./run-handover": "./src/run-handover.ts",
     "./run-recorder": "./src/run-recorder.ts",
     "./schema-fields": "./src/schema-fields.ts",
     "./secret-backends": "./src/secret-backends.ts",

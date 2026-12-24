@@ -36,6 +36,7 @@ import { servePriority } from '../serve-priority.ts'
 import { dropTurn, holdStarter, takeHotSince, takeServeSocket, unattended } from '../serve-successor.ts'
 import { serviceUnit } from '../serve-unit.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
+import { takeFromOlderServers } from '../shared-server/handover.ts'
 import { setupLink } from '../setup-link.ts'
 import { CliSettings } from '../settings.ts'
 import { whenStopped } from '../stop.ts'
@@ -635,6 +636,9 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
             yield* out.status(
               `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`notre server stop --yes\` stops it`,
             )
+          // Recorded above, which is what an older shared server checks before it lets go of its runs. The recovery boot
+          // loads core plugins only, so it drives nobody else's.
+          if (!(yield* served.safeBoot)) yield* Effect.forkChild(takeFromOlderServers({ home: runtime.config.home, kernel, draining }))
           yield* announce({ kernel, runtime, url: shownUrl, out, page: options.page ?? 'app', open: options.open === true, opener, logged: takeover })
           // A plain stop (Ctrl-C, SIGTERM) ends this server, not this home's warm sessions: owner 2026-12-11 — they keep
           // working under their keepers, and the next server adopts them and posts what they produced meanwhile.

@@ -79,4 +79,16 @@ export const KeeperTurns = {
     }
     return marked.sort()
   },
+  /**
+   * The server that was to take the CLIs over is gone: a turn that leaves its keeper stops its CLI again. With `runIds`,
+   * only those turns stay here: a keeper one of the others follows too keeps its mark.
+   */
+  takeBack: (options: { readonly runIds?: ReadonlyArray<string> | undefined } = {}) => {
+    const { runIds } = options
+    for (const [keeperId, keeper] of held) {
+      if (runIds !== undefined && (keeper.byRun.size === 0 || ![...keeper.byRun.keys()].every(runId => runIds.includes(runId)))) continue
+      keeper.handedOver = false
+      if (keeper.byRun.size === 0) held.delete(keeperId)
+    }
+  },
 } as const

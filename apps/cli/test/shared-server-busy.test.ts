@@ -103,13 +103,14 @@ const realDaemon = Effect.fn(function* (free: Effect.Effect<void>) {
       acquire: () => noProject,
       release: () => Effect.void,
       list: Effect.succeed([]),
+      hosted: Effect.succeed([]),
       loaded: Effect.succeed([]),
       unload: () => noProject,
       reload: () => noProject,
       unloadIdle: Effect.void,
     },
     token: slotToken,
-    daemon: { info: Effect.succeed(info), drain: Effect.void },
+    daemon: { info: Effect.succeed(info), drain: Effect.void, handOver: () => Effect.die(new Error('no case here hands runs over')) },
   })
   yield* server.serve(Effect.andThen(free, router))
 

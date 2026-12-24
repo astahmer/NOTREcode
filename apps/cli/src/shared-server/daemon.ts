@@ -10,6 +10,7 @@ import { cliErrors, type CliFailure } from '../errors.ts'
 import type { CliRequirements } from '../runtime.ts'
 import { buildKey, builtAtOf } from './build-id.ts'
 import { envKey } from './environment.ts'
+import { makeHandOver } from './handover.ts'
 import { makeProjectRuntimes } from './projects.ts'
 import { makeSharedServerRouter, type SharedServerRouterOptions } from './router.ts'
 import type { ServerInfo } from './server-plugin.ts'
@@ -299,6 +300,7 @@ export const runDaemon = Effect.fn('daemon run')(function* (options: RunDaemonOp
     scriptedModelFile: options.env['NOTRECODE_SCRIPTED_MODEL'],
     drain,
   })
+  const handOver = yield* makeHandOver({ home: options.home, build: options.build, hosted: runtimes.hosted })
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
   // The daemon answers `server.info`, `server.drain`, `server.reload` and `server.unload` itself, so a command with no
   // project of its own (`notre server status|stop|restart|reload|unload`) never boots a runtime to reach them.
@@ -311,7 +313,7 @@ export const runDaemon = Effect.fn('daemon run')(function* (options: RunDaemonOp
       draining: SubscriptionRef.getUnsafe(draining),
     }
   })
-  const router: SharedServerRouterOptions = { runtimes, token, daemon: { info: daemonInfo, drain } }
+  const router: SharedServerRouterOptions = { runtimes, token, daemon: { info: daemonInfo, drain, handOver: handOver.ask } }
   yield* server.serve(makeSharedServerRouter(router))
   const address = HttpServer.formatAddress(server.address)
   const startedAt = yield* Clock.currentTimeMillis
@@ -354,6 +356,7 @@ export const runDaemon = Effect.fn('daemon run')(function* (options: RunDaemonOp
   })
   const tick = Effect.gen(function* () {
     yield* runtimes.unloadIdle.pipe(Effect.catchCause(cause => Effect.logWarning('shared server: idle unload failed; projects stay loaded', cause)))
+    yield* handOver.tick.pipe(Effect.catchCause(cause => Effect.logWarning('shared server: the hand-over to a newer server failed; it tries again', cause)))
     return yield* shouldStop
   })
   yield* Stream.tick(tickIntervalOf(options.settings)).pipe(
@@ -361,7 +364,7 @@ export const runDaemon = Effect.fn('daemon run')(function* (options: RunDaemonOp
     Stream.takeUntil(stop => stop),
     Stream.runDrain,
     // A clean stop: the slot goes, and so does the record that named this daemon a leftover.
-    Effect.ensuring(Effect.all([releaseServer(options.paths), disownDaemon({ home: options.home })], { discard: true })),
+    Effect.ensuring(Effect.all([handOver.end, releaseServer(options.paths), disownDaemon({ home: options.home })], { discard: true })),
   )
 
   return 0

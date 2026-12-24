@@ -19,6 +19,7 @@ import {
   runsCompensate,
   runsDecideMany,
   runsGet,
+  runsHandover,
   runsPlugin,
   runsRecover,
   runsReject,
@@ -1335,6 +1336,36 @@ describe('a command a person watches, beside a live server', () => {
       yield* own.kernel.invoke(runsCompensate, { runId: 'run-1', confirm: true })
       assert.strictEqual((yield* own.kernel.invoke(runsGet, { runId: 'run-1' })).compensation?.state, 'done')
       assert.strictEqual((yield* fileLines(file)).length, 2)
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+describe('a server that hands its runs to a newer one', () => {
+  it.live('keeps a run whose project has settings the newer one does not apply, and hands it over when it does', () =>
+    Effect.gen(function* () {
+      const { pid } = yield* Host
+      /** The older server drives a run of the strict project; the newer one applies the settings of `project`, or never said which. */
+      const handOverTo = (project: string | undefined) =>
+        Effect.gen(function* () {
+          const { db, file } = yield* scratch
+          const gate = yield* gateAtB
+          const older = yield* process({ db, lifetime: { recoverRuns: true }, project: strictProject, plugins: [gate.plugin] })
+          if (project !== undefined) yield* process({ db, lifetime: server, project, plugins: [gate.plugin] })
+          const driving = yield* Effect.forkChild(
+            older.kernel.invoke(runsStart, { kind: 'fixture.lines', input: { path: file, lines: ['A', 'B', 'C'] }, runId: 'run-1' }).pipe(from(strictProject)),
+          )
+          yield* gate.reached.pipe(Effect.timeout('8 seconds'))
+          const pin = yield* Effect.acquireRelease(older.kernel.pin, held => held.release)
+          const handed = yield* older.kernel.invoke(runsHandover, { taker: { pid, plugins: pin.plugins, repins: [] } })
+          yield* gate.open
+          const { state } = yield* Fiber.join(driving)
+
+          return { ...handed, state }
+        }).pipe(Effect.scoped)
+      const stays = { runIds: [], staying: ['run-1'], state: 'completed' as const }
+      assert.deepStrictEqual(yield* handOverTo(plainProject), stays)
+      assert.deepStrictEqual(yield* handOverTo(undefined), stays, 'a server that wrote nothing down is not trusted to apply them')
+      assert.deepStrictEqual(yield* handOverTo(strictProject), { runIds: ['run-1'], staying: [], state: 'running' })
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })

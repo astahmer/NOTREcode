@@ -555,6 +555,7 @@ export const builtinContributors: Contributors = {
   "runs.storage": ["artifacts"],
   "runs.storeLists": ["mcp","self-improve"],
   "runs.takeHeld": ["mcp","self-improve"],
+  "runs.takeOver": ["mcp","self-improve"],
   "runs.timeline": ["members"],
   "runs.watch": ["members"],
   "secrets.backend.get": null,

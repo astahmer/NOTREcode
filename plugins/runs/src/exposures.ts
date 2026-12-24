@@ -349,7 +349,19 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'runs.handover',
-    reason: 'server handoff seam: the draining `notre serve` asks every run it drives to stop at its next step with its lease released',
+    reason: 'server handoff seam: a server that hands its runs to a newer one asks every run it drives to stop at its next step with its lease released',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'runs.handedOver',
+    reason: 'server handoff seam: an older shared server reads which runs it let go of, to name them to the newer server',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'runs.takeOver',
+    reason: 'server handoff seam: the newer server drives exactly the runs an older shared server let go of',
   },
 
   {

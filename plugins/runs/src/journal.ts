@@ -1389,8 +1389,10 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
 
     /** Remembers a handover: the process that takes this run over spends no redrive on it unless it got nowhere. */
-    markHandedOver: (options: { readonly runId: string }) =>
-      query('markHandedOver')(sql`UPDATE runs SET handed_over = 1 WHERE run_id = ${options.runId} AND state = 'running'`),
+    markHandedOver: (options: { readonly runId: string; readonly owner: string }) =>
+      query('markHandedOver')(
+        sql`UPDATE runs SET handed_over = 1 WHERE run_id = ${options.runId} AND owner = ${options.owner} AND state IN ('running', 'waitingApproval')`,
+      ),
 
     /**
      * Running runs nothing heard of for `before` millis or more: no run update and no progress event at or after `before`.

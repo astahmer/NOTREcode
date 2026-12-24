@@ -11,6 +11,7 @@
     "./warm-unposted": "./src/warm-unposted.ts",
     "./keeper/client": "./src/keeper/client.ts",
     "./keeper/keeper-main": "./src/keeper/keeper-main.ts",
+    "./keeper/turns": "./src/keeper/turns.ts",
     "./history": "./src/history.ts",
     "./cli/shell-hook": "./src/cli/shell-hook.ts",
     "./shell-hook": "./src/shell-hook.ts",

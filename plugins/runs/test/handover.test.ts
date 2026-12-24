@@ -1,13 +1,25 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { invoke } from '@notrecode/kernel/kernel-service'
+import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Deferred, Effect, Fiber, Layer, Schema } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { activity, runKind } from '../src/authoring.ts'
-import { runsDriving, runsGet, runsHandover, runsRecover, runsResume, runsStart } from '../src/index.ts'
+import {
+  runsDriving,
+  runsGet,
+  runsHandedOver,
+  runsHandover,
+  runsRecover,
+  runsRested,
+  runsResume,
+  runsStart,
+  runsTakeOver,
+  runsWatch,
+  RunStates,
+} from '../src/index.ts'
 import { fileLines, fixtureAppend, LinesInput, platform, restart, scratch } from './fixtures.ts'
 
 /** The appended lines without the idempotency key each one carries. */
@@ -83,6 +95,15 @@ const repinningPlugin = definePlugin({
   ),
 })
 
+/** What a server that takes runs says of itself: the plugins it loads and the kinds it re-pins. */
+const takerOf = (kernel: KernelShape) =>
+  Effect.gen(function* () {
+    const pin = yield* Effect.acquireRelease(kernel.pin, held => held.release)
+    const { repins = [] } = yield* kernel.invoke(runsTakeOver, { runIds: [] })
+
+    return { pid: 0, plugins: pin.plugins, repins }
+  }).pipe(Effect.scoped)
+
 /**
  * plans/03-harness.md, progressive takeover: a server handing its port over lets each run it drives finish the step it is
  * in, then stop at the next boundary with its lease released and its state still `running`, so the next server's
@@ -100,7 +121,7 @@ describe('runs.handover: a draining server hands its runs over at the next step'
           Effect.gen(function* () {
             const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
             yield* held.reached
-            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'] })
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'], staying: [] })
             yield* held.release
             const stopped = yield* Fiber.join(started)
             assert.strictEqual(stopped.state, 'running', 'the run stays running for the next server: nothing settled it')
@@ -144,7 +165,7 @@ describe('runs.handover: a draining server hands its runs over at the next step'
           Effect.gen(function* () {
             const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C', 'D', 'E')))
             yield* heldB.reached
-            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'] })
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'], staying: [] })
             yield* heldB.release
             const stopped = yield* Fiber.join(started)
             assert.strictEqual(stopped.state, 'running', 'the run stays running for the next server')
@@ -159,7 +180,7 @@ describe('runs.handover: a draining server hands its runs over at the next step'
           Effect.gen(function* () {
             const recovering = yield* Effect.forkChild(session.kernel.invoke(runsRecover, {}))
             yield* heldD.reached
-            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'] })
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandover, {}), { runIds: ['run-1'], staying: [] })
             yield* heldD.release
             yield* Fiber.join(recovering)
             assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C', 'D'])
@@ -370,6 +391,224 @@ describe('runs.handover: a draining server hands its runs over at the next step'
   )
 })
 
+/** The run once this server settled it: `runs.takeOver` answers while the drive it started still runs. */
+const settled = (session: { readonly kernel: KernelShape }, runId: string) =>
+  Effect.gen(function* () {
+    yield* session.kernel.stream(runsWatch, { runId }).pipe(
+      Stream.filter(event => event.event._tag === 'Lifecycle' && RunStates.isTerminal(event.event.state)),
+      Stream.runHead,
+    )
+    const run = yield* session.kernel.invoke(runsGet, { runId })
+    assert.strictEqual(run.state, 'completed')
+
+    return run
+  })
+
+/**
+ * plans/03-harness.md, progressive takeover: an older shared server stays up for its terminals, so nothing restarts and no
+ * `runs.recover` runs. It names each run it let go of, and the newer server drives exactly those while both live.
+ */
+describe('runs.takeOver: a newer server drives what an older one lets go of, while both run', () => {
+  it.live('takes a run only once its step ended and its lease is free, and a second ask starts nothing', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: older =>
+          restart({
+            db,
+            plugins: [held.plugin],
+            use: newer =>
+              Effect.gen(function* () {
+                const started = yield* Effect.forkChild(older.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
+                yield* held.reached
+                yield* older.kernel.invoke(runsHandover, {})
+                assert.deepStrictEqual(yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-1'] }), { taken: [], leased: ['run-1'] })
+                const named = yield* Effect.forkChild(older.kernel.invoke(runsHandedOver, { after: 0 }))
+                yield* held.release
+                assert.deepStrictEqual(yield* Fiber.join(named), { runIds: ['run-1'], next: 1 }, 'the held call answers when the step ended')
+                assert.strictEqual((yield* Fiber.join(started)).state, 'running')
+                assert.deepStrictEqual(yield* written(file), ['A', 'B'])
+                assert.deepStrictEqual(yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-1', 'run-1', 'run-gone'] }), { taken: ['run-1'], leased: [] })
+                assert.strictEqual((yield* settled(newer, 'run-1')).redrives, 0, 'a run handed over spent no redrive budget')
+                assert.deepStrictEqual(yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-1'] }), { taken: [], leased: [] })
+                assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'], 'every step ran once')
+              }),
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('tells whoever follows runs how a run it took over ended, since no call here carries that run', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      const told = yield* Deferred.make<readonly [string, string]>()
+      const follower = definePlugin({
+        id: 'follower',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(runsRested).observe({
+            name: 'follower',
+            tap: event => (event._tag === 'Succeeded' ? Deferred.succeed(told, [event.input.run.runId, event.input.run.state] as const) : Effect.void),
+          }),
+        ]),
+      })
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: older =>
+          restart({
+            db,
+            plugins: [held.plugin, follower],
+            use: newer =>
+              Effect.gen(function* () {
+                const started = yield* Effect.forkChild(older.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
+                yield* held.reached
+                yield* older.kernel.invoke(runsHandover, {})
+                yield* held.release
+                yield* older.kernel.invoke(runsHandedOver, { after: 0 })
+                yield* Fiber.join(started)
+                assert.deepStrictEqual(yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-1'] }), { taken: ['run-1'], leased: [] })
+                assert.deepStrictEqual(yield* Deferred.await(told), ['run-1', 'completed'])
+              }),
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run whose work goes on outside the process moves at once, without waiting for its step', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: older =>
+          restart({
+            db,
+            plugins: [held.plugin],
+            use: newer =>
+              Effect.gen(function* () {
+                yield* Effect.forkChild(older.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
+                yield* held.reached
+                yield* older.kernel.invoke(runsHandover, { detached: ['run-1'] })
+                assert.deepStrictEqual(yield* older.kernel.invoke(runsHandedOver, { after: 0 }), { runIds: ['run-1'], next: 1 })
+                yield* held.release
+                yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-1'] })
+                yield* settled(newer, 'run-1')
+                assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'], 'the step that was cut ran once, in the newer server')
+              }),
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run told to stop stays with its server until its work there has ended', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const reached = yield* Deferred.make<void>()
+      const closing = yield* Deferred.make<void>()
+      const closed = yield* Deferred.make<void>()
+      // Line B never ends by itself, and takes its time to close once it is cut.
+      const slowToClose = definePlugin({
+        id: 'gate',
+        version: '1.0.0',
+        setup: Effect.succeed([
+          contribute(fixtureAppend).around({
+            name: 'gate',
+            band: 'outermost',
+            wrap: next => input =>
+              input.line === 'B'
+                ? Effect.andThen(Deferred.succeed(reached, undefined), Effect.never).pipe(
+                    Effect.onInterrupt(() => Effect.andThen(Deferred.succeed(closing, undefined), Deferred.await(closed))),
+                  )
+                : next(input),
+          }),
+        ]),
+      })
+      // The run pinned the plugin, so the newer server has it too; there it holds no line of this run.
+      const through = yield* gate('no such line')
+      yield* restart({
+        db,
+        plugins: [slowToClose],
+        use: older =>
+          restart({
+            db,
+            plugins: [through.plugin],
+            use: newer =>
+              Effect.gen(function* () {
+                const started = yield* Effect.forkChild(older.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
+                yield* Deferred.await(reached)
+                yield* older.kernel.invoke(runsHandover, { detached: ['run-1'] })
+                yield* Deferred.await(closing)
+                // Several turns of the scheduler: a drive that did not wait would have given its lease up by now.
+                yield* Effect.forEach(Array.from({ length: 50 }), () => older.kernel.invoke(runsGet, { runId: 'run-1' }), { discard: true })
+                assert.deepStrictEqual(yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-1'] }), { taken: [], leased: ['run-1'] })
+                yield* Deferred.succeed(closed, undefined)
+                assert.deepStrictEqual(yield* older.kernel.invoke(runsHandedOver, { after: 0 }), { runIds: ['run-1'], next: 1 })
+                yield* Fiber.join(started)
+                assert.deepStrictEqual(yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-1'] }), { taken: ['run-1'], leased: [] })
+                yield* settled(newer, 'run-1')
+                assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C'])
+              }),
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a run let go of just as the server takes its runs back is still named, so it is driven again', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
+            yield* held.reached
+            // Told to stop while handing over; the hand-over is off again before that drive ended.
+            yield* session.kernel.invoke(runsHandover, { detached: ['run-1'] })
+            yield* session.kernel.invoke(runsHandover, { takeBack: true })
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsHandedOver, { after: 0 }), { runIds: ['run-1'], next: 1 })
+            assert.strictEqual((yield* Fiber.join(started)).state, 'running')
+            yield* held.release
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsTakeOver, { runIds: ['run-1'] }), { taken: ['run-1'], leased: [] })
+            yield* settled(session, 'run-1')
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  it.live('a server that takes its runs back drives them again, and stops handing over', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const held = yield* gate('B')
+      yield* restart({
+        db,
+        plugins: [held.plugin],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, lines(file, 'A', 'B', 'C')))
+            yield* held.reached
+            yield* session.kernel.invoke(runsHandover, {})
+            yield* held.release
+            yield* Fiber.join(started)
+            yield* session.kernel.invoke(runsHandover, { takeBack: true })
+            assert.deepStrictEqual(yield* session.kernel.invoke(runsTakeOver, { runIds: ['run-1'] }), { taken: ['run-1'], leased: [] })
+            yield* settled(session, 'run-1')
+            const next = yield* session.kernel.invoke(runsStart, { ...lines(file, 'D', 'E'), runId: 'run-2' })
+            assert.strictEqual(next.state, 'completed', 'a run started after it was taken back runs to its end here')
+            assert.deepStrictEqual(yield* written(file), ['A', 'B', 'C', 'D', 'E'])
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
 const fixtureStamp = defineOperation({
   id: 'fixture.stamp',
   kind: 'mutation',
@@ -450,6 +689,95 @@ describe('runs.recover: a removed plugin fails only the runs that depend on it',
 
       return { db, file, gate: held.plugin }
     })
+
+  /** The same rule on the side that hands over: the newer server would fail such a run, so the older one keeps it. */
+  it.live('a run that depends on a plugin the newer server does not load stays and ends here; the others move', () =>
+    Effect.gen(function* () {
+      const { db, file } = yield* scratch
+      const project = `${file}.project`
+      const heldB = yield* gate('B', 'gate-b')
+      const heldE = yield* gate('E', 'gate-e')
+      const shared = [heldB.plugin, heldE.plugin, ownerPlugin]
+      yield* restart({
+        db,
+        plugins: [...shared, stampPlugin],
+        use: older =>
+          restart({
+            db,
+            plugins: shared,
+            use: newer =>
+              Effect.gen(function* () {
+                const kept = yield* Effect.forkChild(
+                  older.kernel.invoke(runsStart, { kind: 'fixture.owned', input: { path: project, lines: ['A', 'B', 'C'] }, runId: 'run-1' }),
+                )
+                const moved = yield* Effect.forkChild(older.kernel.invoke(runsStart, { ...lines(file, 'D', 'E', 'F'), runId: 'run-2' }))
+                yield* heldB.reached
+                yield* heldE.reached
+                const taker = yield* takerOf(newer.kernel)
+                // Named as detached: a run that stays is not cut either.
+                assert.deepStrictEqual(yield* older.kernel.invoke(runsHandover, { taker, detached: ['run-1'] }), {
+                  runIds: ['run-2'],
+                  staying: ['run-1'],
+                })
+                yield* heldB.release
+                yield* heldE.release
+                assert.strictEqual((yield* Fiber.join(kept)).state, 'completed', 'it went on to its end where its plugin is')
+                assert.strictEqual((yield* Fiber.join(moved)).state, 'running')
+                assert.deepStrictEqual(yield* older.kernel.invoke(runsHandedOver, { after: 0 }), { runIds: ['run-2'], next: 1 })
+                assert.deepStrictEqual(yield* newer.kernel.invoke(runsTakeOver, { runIds: ['run-2'] }), { taken: ['run-2'], leased: [] })
+                yield* settled(newer, 'run-2')
+                assert.deepStrictEqual(yield* written(project), ['A', 'B', 'C'])
+                assert.deepStrictEqual(yield* written(file), ['D', 'E', 'F'])
+              }),
+          }),
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  /** Whether a kind re-pins is the newer server's to say: a kind only a project's plugin registers is unknown there. */
+  it.live('a kind that re-pins stays when the newer server does not know it, and moves when it does', () =>
+    Effect.gen(function* () {
+      /** One hand-over at line B. The newer server never loads the gate, a plugin the run depends on. */
+      const handOverTo = (newerPlugins: ReadonlyArray<Plugin<never>>) =>
+        Effect.gen(function* () {
+          const { db, file } = yield* scratch
+          const held = yield* gate('B')
+          return yield* restart({
+            db,
+            plugins: [held.plugin, repinningPlugin],
+            use: older =>
+              restart({
+                db,
+                plugins: newerPlugins,
+                use: newer =>
+                  Effect.gen(function* () {
+                    const started = yield* Effect.forkChild(
+                      older.kernel.invoke(runsStart, { kind: 'fixture.repinning', input: { path: file, lines: ['A', 'B', 'C'] }, runId: 'run-1' }),
+                    )
+                    yield* held.reached
+                    const handed = yield* older.kernel.invoke(runsHandover, { taker: yield* takerOf(newer.kernel) })
+                    yield* held.release
+                    const { state } = yield* Fiber.join(started)
+                    if (handed.runIds.length > 0) yield* newer.kernel.invoke(runsTakeOver, handed)
+                    yield* settled(newer, 'run-1')
+
+                    return { handed, state, lines: yield* written(file) }
+                  }),
+              }),
+          })
+        })
+      assert.deepStrictEqual(yield* handOverTo([]), {
+        handed: { runIds: [], staying: ['run-1'] },
+        state: 'completed',
+        lines: ['A', 'B', 'C'],
+      })
+      assert.deepStrictEqual(yield* handOverTo([repinningPlugin]), {
+        handed: { runIds: ['run-1'], staying: [] },
+        state: 'running',
+        lines: ['A', 'B', 'C'],
+      })
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
 
   it.live('a run continues when a pinned plugin it never called is removed', () =>
     Effect.gen(function* () {

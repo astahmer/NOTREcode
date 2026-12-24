@@ -28,6 +28,7 @@ import { served } from '../served.ts'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
+import type { HostedKernel } from './handover.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
 
 /** Why the daemon will not boot a project: over its cap, or the runtime failed to boot (with the reason to show). */
@@ -121,6 +122,8 @@ export interface ProjectRuntimesShape {
   readonly list: Effect.Effect<ReadonlyArray<ProjectRuntimeInfo>>
   /** The projects this daemon hosts, plus the ones it is booting right now (a boot in flight is work it must not abandon). */
   readonly loaded: Effect.Effect<ReadonlyArray<string>>
+  /** The kernels this daemon hosts now, each with the scope that ends when its project unloads. */
+  readonly hosted: Effect.Effect<ReadonlyArray<HostedKernel>>
   /** Closes one project runtime; the next attach boots it again. */
   readonly unload: (project: string) => Effect.Effect<void, ProjectRefused, ProjectRuntimeServices>
   /** Closes and boots it again from disk, after the project went idle (or at once with `now`: it interrupts its runs). */
@@ -476,6 +479,8 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
     return [...new Set([...hosted.keys(), ...inFlight])]
   })
 
+  const hosted = Effect.map(Ref.get(entries), current => [...current.values()])
+
   const unload = (project: string) =>
     Effect.gen(function* () {
       const entry = (yield* Ref.get(entries)).get(project)
@@ -558,5 +563,5 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
     unload: project => inDaemon(unload(project)).pipe(Effect.mapError(error => new SharedServerRefused({ message: error.message, hint: error.hint }))),
   }
 
-  return { acquire, release, list, loaded, unload, reload, unloadIdle } satisfies ProjectRuntimesShape
+  return { acquire, release, list, loaded, hosted, unload, reload, unloadIdle } satisfies ProjectRuntimesShape
 })

@@ -185,7 +185,7 @@ describe('a drive whose run another process took', () => {
       const server = yield* askingOn(db, 50, Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(go)))
       yield* Effect.forkChild(server.kernel.invoke(runsStart, { kind: 'fixture.asks', input: {}, runId: 'handed' }))
       yield* Deferred.await(reached)
-      assert.deepStrictEqual(yield* server.kernel.invoke(runsHandover, {}), { runIds: ['handed'] })
+      assert.deepStrictEqual(yield* server.kernel.invoke(runsHandover, {}), { runIds: ['handed'], staying: [] })
       yield* Deferred.succeed(go, undefined)
       const read = server.kernel.invoke(runsGet, { runId: 'handed' })
       yield* Effect.forEach(Array.from({ length: 50 }), () => read, { discard: true })

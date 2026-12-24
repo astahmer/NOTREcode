@@ -47,7 +47,7 @@ export {
 } from './contracts.ts'
 export { runsChangedSince } from './changed-since.ts'
 export { runsCountByKind } from './count-by-kind.ts'
-export { runsHandover } from './handover.ts'
+export { runsHandedOver, runsHandover, runsTakeOver } from '@notrecode/runtime-contracts/run-handover'
 export { runsRested } from './rested.ts'
 export * from './authoring.ts'
 export { runsPlugin, type RunsOptions } from './runs-plugin.ts'

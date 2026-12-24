@@ -44,6 +44,39 @@ describe('KeeperTurns', () => {
     }),
   )
 
+  it.effect('taking back the turns that stay leaves every other keeper marked', () =>
+    Effect.sync(() => {
+      const stays = 'session-stays-test'
+      const both = 'session-stays-and-moves-test'
+      KeeperTurns.hold({ keeperId: stays, runId: 'run-stays', session: true })
+      KeeperTurns.hold({ keeperId: both, runId: 'run-stays-too', session: true })
+      KeeperTurns.hold({ keeperId: both, runId: 'run-moves', session: true })
+      KeeperTurns.handOver()
+      KeeperTurns.takeBack({ runIds: ['run-stays', 'run-stays-too'] })
+      assert.isFalse(KeeperTurns.handedOver(stays))
+      assert.isTrue(KeeperTurns.handedOver(both), 'the turn that moves needs the CLI both share')
+      KeeperTurns.takeBack()
+      KeeperTurns.release({ keeperId: stays, runId: 'run-stays' })
+      KeeperTurns.release({ keeperId: both, runId: 'run-stays-too' })
+      KeeperTurns.release({ keeperId: both, runId: 'run-moves' })
+    }),
+  )
+
+  it.effect('a hand-over taken back leaves no mark: the last turn to leave stops its CLI again', () =>
+    Effect.sync(() => {
+      const left = 'session-taken-back-left-test'
+      const live = 'session-taken-back-live-test'
+      KeeperTurns.hold({ keeperId: left, runId: 'run-left', session: true })
+      KeeperTurns.hold({ keeperId: live, runId: 'run-live', session: true })
+      KeeperTurns.handOver()
+      KeeperTurns.release({ keeperId: left, runId: 'run-left' })
+      KeeperTurns.takeBack()
+      assert.isFalse(KeeperTurns.handedOver(left))
+      assert.isFalse(KeeperTurns.keepAlive(live, 'run-live'))
+      KeeperTurns.release({ keeperId: live, runId: 'run-live' })
+    }),
+  )
+
   it.effect('a hand-over mark outlives every release and a later hold of the same keeper', () =>
     Effect.sync(() => {
       const keeperId = 'session-handover-sticky-test'

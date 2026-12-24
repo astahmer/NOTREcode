@@ -10,7 +10,7 @@ import { Host } from '@notrecode/host'
 import { processState } from '@notrecode/kernel/process-state'
 import { EventBus, EventTopic } from '@notrecode/events-bus/bus'
 import { migrate } from '@notrecode/storage'
-import { Cause, Clock, Deferred, Duration, Effect, Fiber, Match, Option, PubSub, Schedule, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, Match, Option, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
 import { approvalRequestOf } from './approval-digest.ts'
@@ -77,7 +77,7 @@ import {
 import { type EventTail, makeEventTail } from './event-tail.ts'
 import { runsChangedSince } from './changed-since.ts'
 import { runsCountByKind } from './count-by-kind.ts'
-import { runsHandover } from './handover.ts'
+import { RunHandoverFailed, runsHandedOver, runsHandover, runsTakeOver } from '@notrecode/runtime-contracts/run-handover'
 import { runsRested } from './rested.ts'
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
@@ -415,6 +415,21 @@ interface ProcessDrivers {
   readonly owner: string
   /** Set by `runs.handover`: every drive in this process stops at its next step boundary, leaving the run to another. */
   handingOver: boolean
+  /**
+   * The server that takes the runs: its pid, its plugins as `id@version`, and the kinds it continues although a plugin
+   * they pinned is gone. Undefined when it takes every run (its own successor).
+   */
+  taker: { readonly pid: number; readonly plugins: ReadonlySet<string>; readonly repins: ReadonlySet<string> } | undefined
+  /**
+   * The runs this process let go of while it hands over, in order, so a reader's position in the list is its version;
+   * `grew` ends when the next one is added.
+   */
+  readonly letGo: { readonly runIds: Array<string>; grew: Deferred.Deferred<void> }
+  /**
+   * Runs whose drive was told to stop for a hand-over and has not given its lease up yet: they are named even when this
+   * process stopped handing over in between, or nobody would drive them.
+   */
+  readonly stopping: Set<string>
   /** When this process first opened the journal: a lease that lapsed before it is boot recovery's to redrive. */
   bootedAt: number | undefined
   /**
@@ -462,6 +477,9 @@ const driversOf = (sql: SqlClient.SqlClient) => {
     locks: new Map(),
     owner: WallClock.randomId(),
     handingOver: false,
+    taker: undefined,
+    letGo: { runIds: [], grew: Deferred.makeUnsafe<void>() },
+    stopping: new Set(),
     bootedAt: undefined,
     awaitingRecovery: new Map(),
     recovering: new Set(),
@@ -634,6 +652,8 @@ const makeEngine = (options: {
   readonly differs: (project: string) => Effect.Effect<SettingsDifference>
   /** The servers live on this home now, one entry per generation that still runs. */
   readonly servers: Effect.Effect<ReadonlyArray<LiveServer>, JournalError>
+  /** The same for the server with this pid, from what it wrote down of its settings (`run_takers`). */
+  readonly differsAt: (options: { readonly project: string; readonly pid: number }) => Effect.Effect<SettingsDifference, JournalError>
   /**
    * How many held runs a server lets run in processes of their own projects at once (`runs.hostHeld`); 0 in any other
    * process, and where the installation turned it off.
@@ -660,6 +680,8 @@ const makeEngine = (options: {
   readonly archive: Option.Option<RunArchive>
   /** A prune deletes only behind a verified backup younger than a day (`installation.recentBackup`), else refuses. */
   readonly requireBackup: boolean
+  /** Lives as long as this generation: the drives of runs taken over from another server run in it. */
+  readonly scope: Scope.Scope
 }) => {
   const {
     journal,
@@ -681,11 +703,14 @@ const makeEngine = (options: {
   const isAbsentThread = (failure: WireError) =>
     failureTagOf(failure) === 'ThreadNotFound' || (failure._tag === 'ResolutionError' && failure.kind === 'UnknownOperation')
   /**
-   * Whether the run's project, or its thread's, sets approvals, trust or a sandbox `differs` says are not applied
-   * (by default: by this process). Read by id,
+   * Whether the run's project, or its thread's, sets approvals, trust or a sandbox `differs` says are not applied. Read by id,
    * as `recoveryScope` does: `@notrecode/runs` may not import `@notrecode/threads`.
    */
-  const heldBack = (row: RunRow, differs = options.differs, undo = false): Effect.Effect<HeldBack | undefined, never, Kernel> =>
+  const heldBack = <E>(
+    row: RunRow,
+    differs: (project: string) => Effect.Effect<SettingsDifference, E>,
+    undo = false,
+  ): Effect.Effect<HeldBack | undefined, E, Kernel> =>
     Effect.gen(function* () {
       const hold = (project: string | null, difference: NonNullable<SettingsDifference>) =>
         heldFor({ runId: row.run_id, kind: row.kind, project, difference, undo })
@@ -764,7 +789,11 @@ const makeEngine = (options: {
   /** Runs this process refused because their project's settings could not be read. */
   const heldHere = new Set<string>()
   /** The held runs this process checks again: a command that owns no recovery ends soon, so it takes on its own only. */
-  const heldRunsToCheck = (among: ReadonlyArray<string> | undefined) => (options.recoversRuns && among === undefined ? undefined : [...heldHere])
+  const heldRunsToCheck = (among: ReadonlyArray<string> | undefined) => {
+    // The server that takes the runs over checks them all.
+    if (options.drivers.handingOver) return []
+    return options.recoversRuns && among === undefined ? undefined : [...heldHere]
+  }
   const writeHold = (runId: string, held: HeldBack, { queued = false, ...check }: { readonly queued?: boolean; readonly afterMillis?: number } = {}) =>
     journal.holdBack({
       ...check,
@@ -1080,7 +1109,18 @@ const makeEngine = (options: {
       const boundary = Effect.andThen(
         drain,
         // A handed-over process stops here too: the run stays `running`, the lease goes with this drive, the next server resumes it.
-        Effect.suspend(() => (view().state === 'running' && !options.drivers.handingOver ? Effect.void : Effect.fail(new RunSuspended()))),
+        Effect.suspend(() => {
+          if (view().state !== 'running') return Effect.fail(new RunSuspended())
+          if (!options.drivers.handingOver) return Effect.void
+          // Not known this time: the run goes on here, and its next step asks again.
+          const stays = Effect.orElseSucceed(withKernel(staysHere(runId)), () => true)
+          return Effect.flatMap(stays, staying => {
+            // Read again: the server that was to take the run may have gone meanwhile.
+            if (staying || !options.drivers.handingOver) return Effect.void
+            options.drivers.stopping.add(runId)
+            return Effect.fail(new RunSuspended())
+          })
+        }),
       )
       // The attempts earlier drives made of each activity: a drive after a restart numbers its own after them.
       const earlierStarts = new Map<string, { readonly starts: number; readonly cutOff: boolean }>()
@@ -1645,6 +1685,25 @@ const makeEngine = (options: {
     })
 
   /**
+   * Whether the server that takes the runs would fail this one or hold it back: `driftDecision`'s rule and
+   * `claimToDrive`'s, asked before the run leaves. A project's own plugin is loaded where that project is open, and the
+   * next server may never load it. Whether the kind re-pins is the taker's to say too: a kind only that plugin registers
+   * is unknown there, whatever it declares here. The same goes for a project's own approvals and sandbox.
+   */
+  const staysHere = (runId: string) =>
+    Effect.gen(function* () {
+      const { taker } = options.drivers
+      if (taker === undefined) return false
+      const found = yield* journal.loadRun(runId)
+      if (Option.isNone(found)) return false
+      const row = found.value
+      const missing = row.pin_plugins.filter(key => !taker.plugins.has(key))
+
+      if (removedDependencies(row, missing).length > 0 && !taker.repins.has(row.kind)) return true
+      return (yield* heldBack(row, project => options.differsAt({ project, pid: taker.pid }))) !== undefined
+    })
+
+  /**
    * Keeps the claim's lease live while this process drives; returns once a newer claim superseded it, which ends the
    * drive (`superseded`). A beat that fails
    * (another process held SQLite's write lock past the busy timeout) is retried at the next one: ending here let the
@@ -1672,6 +1731,24 @@ const makeEngine = (options: {
         Effect.annotateLogs({ event: 'runs.drive.superseded', runId: claim.runId, epoch: claim.epoch }),
       ),
     )
+
+  /**
+   * Gives a run up. While this process hands over, the run is marked and named to whoever takes the runs. One not known to
+   * be drivable there is not named, like in `boundary`: once its lease is free, the sweep finds it.
+   */
+  const letGoOf = (held: { readonly runId: string; readonly epoch: number }) =>
+    Effect.gen(function* () {
+      const { handingOver, letGo, stopping } = options.drivers
+      const handsOver = stopping.delete(held.runId) || (handingOver && !(yield* Effect.orElseSucceed(staysHere(held.runId), () => true)))
+      if (handsOver) yield* Effect.ignore(journal.markHandedOver({ runId: held.runId, owner }))
+      // A release that failed leaves the lease to lapse: whoever is told of the run meanwhile leaves it to the sweep.
+      yield* Effect.ignore(journal.releaseLease(held))
+      if (!handsOver) return
+      const { grew } = letGo
+      letGo.runIds.push(held.runId)
+      letGo.grew = Deferred.makeUnsafe<void>()
+      yield* Deferred.succeed(grew, undefined)
+    })
 
   /**
    * Claims the run, applies `event` and pending signals, then drives it if it is running. `steal: false` leaves a
@@ -1730,7 +1807,12 @@ const makeEngine = (options: {
       const lostDependencies = Option.isSome(decision) && decision.value._tag === 'Stop' ? decision.value.removed : []
       // Plugins only the run's own project has are no loss when the run is not this process's to drive: it is held below, and
       // a process of that project, which loads them, takes it.
-      if (lostDependencies.length > 0 && request.redrive !== true && Option.isSome(drift) && (leave !== undefined || (yield* heldBack(row)) === undefined))
+      if (
+        lostDependencies.length > 0 &&
+        request.redrive !== true &&
+        Option.isSome(drift) &&
+        (leave !== undefined || (yield* heldBack(row, options.differs)) === undefined)
+      )
         return yield* Effect.fail(drift.value)
       const rePin = request.rePin || neverDriven || Option.isSome(drift)
       const respectLease = request.respectLease === true || (!request.steal && state === 'queued')
@@ -1749,7 +1831,7 @@ const makeEngine = (options: {
       }
       const epoch = claimed.value
       // Interrupted or done, the drive gives the run up at once; only a crash leaves the lease to lapse.
-      yield* Effect.addFinalizer(() => Effect.ignore(journal.releaseLease({ runId, epoch })))
+      yield* Effect.addFinalizer(() => letGoOf({ runId, epoch }))
       const beating = yield* Effect.forkScoped(heartbeat(runId, epoch))
       const cursor = makeCursor(row, epoch, kernel)
       // A parked pass woken while a newer pass of its key is driven yields to it: driving both would break the
@@ -1779,7 +1861,10 @@ const makeEngine = (options: {
       else if (Option.isSome(drift)) yield* Effect.logInfo(`run ${runId} continues on this server's plugins: the generation it pinned is not loaded here`)
       // A recovery drive counts against the run's cap before it does any work: past it the run fails here, with the
       // reason `runs.get` shows and the command that starts it again, instead of being driven on every restart.
-      if (request.redrive === true && !neverDriven) {
+      // A live wait that was handed over is waiting for a person, so it cannot have got anywhere: moving it counts nothing,
+      // or a question left open over a few server updates would end its run.
+      const movedWait = request.event === 'reask' && handedOver
+      if (request.redrive === true && !neverDriven && !movedWait) {
         const redrives = yield* journal.countRedrive({ runId, epoch, handedOver })
         if (redrives > maxRedrives) {
           // Nobody drives this run again, so what it left running outside this process ends first. A release that breaks
@@ -1824,10 +1909,7 @@ const makeEngine = (options: {
       // A parked run takes the new pin too: its approval is refused on drifted plugins, so rePin is how it moves.
       if (pin.identity !== row.pin_identity) yield* journal.repin({ runId, epoch, pin })
       if (cursor.view().state === 'running')
-        yield* Effect.raceFirst(
-          kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef }),
-          Effect.raceFirst(forceStopped(runId), superseded(beating, { runId, epoch })),
-        )
+        yield* untilStopped(runId, Effect.raceFirst(kernel.invoke(runsDrive, { runId, epoch }, { pin: pinRef }), superseded(beating, { runId, epoch })))
       const settled = yield* load(runId)
       // A newer claim took the run (a force stop, or a resume elsewhere): settling it is that claim's work.
       if (settled.epoch !== epoch) return advanced(summary(settled))
@@ -1888,15 +1970,24 @@ const makeEngine = (options: {
   const exclusiveAdvance = (runId: string, request: { readonly event?: 'resume' | 'retry' | 'reask'; readonly rePin: boolean; readonly steal: boolean }) =>
     Effect.tap(exclusive(runId, advance(runId, request)), notifyParent)
 
-  /** Ends once a force stop took the run from this process's drive, which then stops instead of holding the run's lock. */
-  const forceStopped = (runId: string) =>
-    Effect.acquireUseRelease(
-      Effect.tap(Deferred.make<void>(), stop => Effect.sync(() => options.drivers.forceStops.set(runId, stop))),
-      Deferred.await,
-      stop =>
-        Effect.sync(() => {
-          if (options.drivers.forceStops.get(runId) === stop) options.drivers.forceStops.delete(runId)
-        }),
+  /**
+   * Drives until the run ends or this process is told to stop it: a force stop took the run, or a hand-over gives it up.
+   * The stop is registered before the body's first step, or one that arrives during that step would find no drive. The
+   * race answers once the body it cut has closed, so the lease goes only when nothing here works on the run any more.
+   */
+  const untilStopped = <A, E, R>(runId: string, body: Effect.Effect<A, E, R>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { forceStops } = options.drivers
+        const stop = yield* Effect.acquireRelease(
+          Effect.tap(Deferred.make<void>(), made => Effect.sync(() => forceStops.set(runId, made))),
+          made =>
+            Effect.sync(() => {
+              if (forceStops.get(runId) === made) forceStops.delete(runId)
+            }),
+        )
+        yield* Effect.raceFirst(body, Deferred.await(stop))
+      }),
     )
 
   /**
@@ -2147,7 +2238,7 @@ const makeEngine = (options: {
         const missing = yield* compensationOutOfReach(row)
         // Settling would mark the run cancelled and then refuse its compensation here; the cancel waits for a process
         // that loads the plugins its compensation runs on. One of the run's own project is started below, or named.
-        if (missing.length > 0 && (yield* heldBack(row)) === undefined)
+        if (missing.length > 0 && (yield* heldBack(row, options.differs)) === undefined)
           return {
             ...summary(row),
             reason: `cancel recorded: undoing its finished steps needs ${missing.join(', ')}, which this process does not load; it applies when \`notre serve\` (or the process that started it) runs with them`,
@@ -2487,6 +2578,12 @@ const makeEngine = (options: {
   const takeBack = (listed: RunRow) =>
     Effect.tap(resumeStranded(listed), result => (Option.isSome(result) && result.value._tag !== 'Leased' ? announceRested(listed.run_id) : Effect.void))
 
+  const asksLive = (row: RunRow) => {
+    const view = RunLifecycle.read(row.snapshot)
+
+    return view.state === 'waitingApproval' && view.pendingApproval?.live === true
+  }
+
   /**
    * A run that settled but whose saga was never decided: it is `failed` or `cancelled`, has a committed compensable
    * step and still no compensation state, so the saga pass never looks at it. Claim it like a drive would and let
@@ -2757,17 +2854,47 @@ const makeEngine = (options: {
    */
   const driving = () => Effect.map(journal.drivenBy({ owner }), rows => ({ runIds: rows.map(row => row.run_id) }))
 
+  /** The journal's error under the name the hand-over's contracts declare. */
+  const handoverError = ({ operation, message, hint }: JournalError) => Effect.fail(new RunHandoverFailed({ operation, message, hint }))
+
   /** `runs.handover`: the runs driven now, each to stop at its next step boundary (see `boundary`). */
-  const handover = () =>
+  const handover = (input: typeof runsHandover.input.Type) =>
     Effect.gen(function* () {
+      if (input.takeBack === true) {
+        options.drivers.handingOver = false
+        options.drivers.taker = undefined
+        return { runIds: [...options.drivers.stopping], staying: [] }
+      }
       // Read the driven runs before stopping new work: a drive that reaches its boundary while this query runs releases
       // its lease, and the runs handed over are the ones this process drove at this moment.
       const rows = yield* journal.drivenBy({ owner })
+      options.drivers.taker =
+        input.taker === undefined ? undefined : { pid: input.taker.pid, plugins: new Set(input.taker.plugins), repins: new Set(input.taker.repins) }
       options.drivers.handingOver = true
-      const runIds = rows.map(row => row.run_id)
-      yield* Effect.forEach(runIds, runId => journal.markHandedOver({ runId }), { discard: true })
+      const driven = rows.map(row => row.run_id)
+      // A check that fails keeps that one run here; the others still move.
+      const staying = yield* Effect.filter(driven, runId => Effect.orElseSucceed(staysHere(runId), () => true))
+      const runIds = driven.filter(runId => !staying.includes(runId))
+      yield* Effect.forEach(runIds, runId => journal.markHandedOver({ runId, owner }), { discard: true })
+      // Without a newer claim the drive ends with the run as it is, and gives it up like one that reached its next step.
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each run is marked as stopping right before its own drive is told to end
+      for (const runId of input.detached ?? []) {
+        const drive = options.drivers.forceStops.get(runId)
+        if (drive === undefined || staying.includes(runId)) continue
+        options.drivers.stopping.add(runId)
+        yield* Deferred.succeed(drive, undefined)
+      }
 
-      return { runIds }
+      return { runIds, staying }
+    }).pipe(Effect.catchTag('JournalError', handoverError))
+
+  /** `runs.handedOver`: the runs let go of past `after`, as soon as there is one. */
+  const handedOver = (input: typeof runsHandedOver.input.Type) =>
+    Effect.gen(function* () {
+      const { letGo } = options.drivers
+      while (letGo.runIds.length <= input.after) yield* Deferred.await(letGo.grew)
+
+      return { runIds: letGo.runIds.slice(input.after), next: letGo.runIds.length }
     })
 
   const start = (input: typeof runsStart.input.Type) => startSeeded(input, Effect.void)
@@ -3107,6 +3234,9 @@ const makeEngine = (options: {
     })
   }
 
+  /** Drives a run its driver left: a live approval wait is asked again, any other goes on from its journal. */
+  const driveLeft = (row: RunRow) => (asksLive(row) ? Effect.asVoid(askAgain(row.run_id)) : Effect.asVoid(takeBack(row)))
+
   /**
    * A run whose driving process ended while this one runs: its lease lapsed after this process booted, or its drive
    * released the lease without settling it, so no boot recovery saw it. A `queued` run whose starter ended before it drove
@@ -3118,7 +3248,8 @@ const makeEngine = (options: {
   const settleLapsed = (now: number) =>
     Effect.gen(function* () {
       if (!options.recoversRuns || options.drivers.handingOver) return
-      const lapsed = yield* journal.lapsedRuns({ since: options.drivers.bootedAt ?? now, at: now, graceMillis: leaseMillis, limit: 100 })
+      const since = options.drivers.bootedAt ?? now
+      const lapsed = yield* journal.lapsedRuns({ since, at: now, graceMillis: leaseMillis, limit: 100 })
       const leftToRecovery = (runId: string) => {
         const awaiting = options.drivers.awaitingRecovery.get(runId)
         if (awaiting === undefined) return false
@@ -3147,7 +3278,7 @@ const makeEngine = (options: {
           ),
         { concurrency: 8, discard: true },
       )
-      const unasked = yield* journal.lapsedAsks({ since: options.drivers.bootedAt ?? now, at: now, limit: 100 })
+      const unasked = yield* journal.lapsedAsks({ since, at: now, limit: 100 })
       yield* Effect.forEach(
         unasked,
         runId =>
@@ -3188,7 +3319,7 @@ const makeEngine = (options: {
   const lookAtHeld = (row: RunRow) =>
     Effect.gen(function* () {
       const needsSlot = row.state === 'queued' && options.drivers.slots.limit !== undefined && (yield* turnKinds).includes(row.kind)
-      if (needsSlot && (yield* heldBack(row)) === undefined) {
+      if (needsSlot && (yield* heldBack(row, options.differs)) === undefined) {
         yield* journal.releaseHold(row.run_id)
         yield* tellHoldOver(row.run_id)
       }
@@ -3262,6 +3393,43 @@ const makeEngine = (options: {
     )
 
   const waitId = (wait: { readonly run_id: string; readonly key: string }) => `${wait.run_id} ${wait.key}`
+
+  /** `runs.takeOver`: what the lapse sweep does for a run nobody drives, for the named runs and at once. */
+  const takeOver = (input: typeof runsTakeOver.input.Type) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      if (input.runIds.length === 0) {
+        const kinds = yield* (yield* Kernel).invoke(runsKinds, {})
+
+        return { taken: [], leased: [], repins: kinds.filter(kind => kind.repinOnDrift === true).map(kind => kind.kind) }
+      }
+      const taken: Array<string> = []
+      const leased: Array<string> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- the caller's order is the order the runs take their slots in
+      for (const runId of new Set(input.runIds)) {
+        const found = yield* journal.loadRun(runId)
+        if (Option.isNone(found)) continue
+        const row = found.value
+        const { state } = RunLifecycle.read(row.snapshot)
+        if (state !== 'queued' && state !== 'running' && !asksLive(row)) continue
+        if (row.lease_until !== null && row.lease_until > now) {
+          if (row.owner !== owner) leased.push(runId)
+          continue
+        }
+        // A recovery pass that found the other server's lease on it waits for that lease to end; it just did.
+        options.drivers.awaitingRecovery.delete(runId)
+        taken.push(runId)
+        yield* driveLeft(row).pipe(
+          Effect.catchCause(cause =>
+            Effect.logWarning(`run ${runId} was handed over and could not be resumed; run it again with \`notre runs resume ${runId}\``, cause),
+          ),
+          Effect.forkIn(options.scope),
+        )
+      }
+
+      return { taken, leased }
+    }).pipe(Effect.catchTag('JournalError', handoverError))
+
   const timerLoop = Effect.gen(function* () {
     /** Runs whose due wait did not move them, each with when it is tried again. */
     const stuckWaits = new Map<string, number>()
@@ -3551,6 +3719,8 @@ const makeEngine = (options: {
     reconcile,
     driving,
     handover,
+    handedOver,
+    takeOver,
     start,
     get,
     lease,
@@ -3704,6 +3874,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsCountByKind,
       runsChangedSince,
       runsRested,
+      runsHandedOver,
+      runsTakeOver,
       runsSignal,
       runsCompensate,
       runsSkip,
@@ -3755,8 +3927,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const takes = lifetime.takesRuns === true && recoversRuns && bus !== undefined
       const driving = Option.getOrUndefined(yield* Effect.serviceOption(DrivingSettings))
       const differs = (project: string) => (driving === undefined ? Effect.succeed(undefined) : driving.differs({ project }))
+      const seenTakers = Effect.flatMap(Clock.currentTimeMillis, now => journal.takers(now - takerSeenWithinMillis))
       const servers = Effect.gen(function* () {
-        const seen = yield* journal.takers((yield* Clock.currentTimeMillis) - takerSeenWithinMillis)
+        const seen = yield* seenTakers
         const live = yield* Effect.filter(seen, taker => host.isAlive(taker.pid))
 
         return live.map((taker): LiveServer => ({
@@ -3764,6 +3937,15 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           pin: taker.pin,
         }))
       })
+      const differsAt = (server: { readonly project: string; readonly pid: number }) =>
+        Effect.gen(function* () {
+          if (driving === undefined) return undefined
+          const live = yield* seenTakers
+          const said = live.filter(taker => taker.pid === server.pid).map(taker => taker.settings)
+          const answers = yield* Effect.forEach(said.length === 0 ? [null] : said, applied => driving.differs({ project: server.project, applied }))
+
+          return answers.includes(undefined) ? undefined : answers[0]
+        })
       const toServer = bus === undefined ? undefined : (run: LeftToServer) => bus.publish(leftToServer, run)
       // Asked once: a process that leaves its runs lives for a call or for the turn that started it.
       // What each live server says to a run of this command's project: nothing when it takes it, else why it does not.
@@ -3944,9 +4126,11 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         trusted: project => (driving === undefined ? Effect.succeed(false) : driving.trusted(project)),
         bootedIn: driving?.project ?? null,
         guest,
+        differsAt,
         startRefusal,
         archive,
         requireBackup: options.requireBackup ?? false,
+        scope: yield* Effect.scope,
       })
       const listForm = options.shareLists === true ? 'once' : 'perRun'
       const vacuum = yield* makeDatabaseVacuum()
@@ -4180,6 +4364,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         contribute(runsAsked).impl({ name: 'journal', run: () => Effect.succeed({}) }),
         contribute(runsHandover).impl({ name: 'journal', run: engine.handover }),
         contribute(runsRested).impl({ name: 'journal', run: () => Effect.succeed({}) }),
+        contribute(runsHandedOver).impl({ name: 'journal', run: engine.handedOver }),
+        contribute(runsTakeOver).impl({ name: 'journal', run: engine.takeOver }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
         contribute(runsCompensate).impl({
           name: 'journal',

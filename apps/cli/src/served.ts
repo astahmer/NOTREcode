@@ -582,6 +582,7 @@ export const served = {
   record,
   versionOf,
   forget,
+  safeBoot,
   otherServers,
   whereRequestsWait,
   claim,

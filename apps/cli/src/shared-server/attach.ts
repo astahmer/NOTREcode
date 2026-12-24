@@ -213,7 +213,7 @@ const allSlots = (
  * slot looks like now and the wait or refusal that follows, and the `server.info` / daemon-level call a command makes
  * against a daemon it did not boot. One export, so the module's other export stays the single entry point a terminal uses.
  */
-export const sharedServerSlots = { allSlots, daemonCall, daemonInfo, drain, probe, provenToken, unproven, waitOut }
+export const sharedServerSlots = { allSlots, daemonCall, daemonInfo, drain, probe, provenToken, tokenOf, unproven, waitOut }
 
 /**
  * After a start (ours or another terminal's, under the start lock): the slot this attachment is for answers `server.info`

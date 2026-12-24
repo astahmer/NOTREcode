@@ -236,6 +236,9 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    the old server acknowledged without posting, publishing or recording anything (that rebuilds the session, the step
    count and the model), then applies the rest live. An interrupt (`agent.interrupt`, a stop that is not a handover)
    still stops the CLI through the keeper.
+   An older shared server does the same for a newer `notre serve` (`runs.takeOver`), and `takeBack: true` makes it drive
+   its keeper turns again when that server is gone. A CLI a keeper already holds keeps the environment it was started
+   with; one started after the move gets the new server's.
 5. Golden rule 13: a keeper is titled `notre keeper <run> for <home>`, exits once its CLI ended and a server said it is
    done (after the turn's receipt), and stops its CLI and exits when no server attached for `keeperAttachTimeoutMs`; it removes its record and the
    directories the turn handed it (pictures, a long message, an instructions scope). The CLI ledger never records a keeper's CLI, so
