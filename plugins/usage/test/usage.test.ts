@@ -256,7 +256,8 @@ describe('sqlUsageStore', () => {
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
   )
 
-  it.effect('a row written before the account and project columns existed groups under null, never a guess', () =>
+  // Live clock: the old row makes the first fill of the thread totals pause, and a test clock would hold it there.
+  it.live('a row written before the account and project columns existed groups under null, never a guess', () =>
     Effect.gen(function* () {
       // The database as migration 002 left it: the old recorder's row, and the migration ledger that says 001 and 002 ran.
       // It runs on the same in-memory connection the store then builds over, so the store's 003 is what the read sees.

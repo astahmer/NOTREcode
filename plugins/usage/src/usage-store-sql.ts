@@ -1,13 +1,67 @@
 import { Effect, Layer, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
-import { type Migration, migrate } from '@notrecode/storage'
+import { type Migration, migrate, rewriteInBatches } from '@notrecode/storage'
 import { CacheMisses, type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import type { UsageRequestsQuery } from './usage-contracts.ts'
 import { usageArchiveMigrations } from './usage-archive.ts'
 import { type UsageDashboardRead, UsageDashboards, type UsageSlot } from './usage-dashboard.ts'
 import { modelKeySql } from './usage-model-key.ts'
 import { defaultRequestsLimit, type ImportedUsageEntry, UsageStore } from './usage-store.ts'
+
+/** What `usage_thread_totals` sums of a thread's calls, beside their number: each column, and what one call adds to it. */
+const threadSums = {
+  model_calls: 'model_calls',
+  input_tokens: 'input_tokens',
+  output_tokens: 'output_tokens',
+  cached_tokens: 'cached_tokens',
+  cache_write_tokens: 'cache_write_tokens',
+  reasoning_tokens: 'reasoning_tokens',
+  cost_micros: 'cost_micros',
+  estimated_calls: '1 - measured',
+} as const
+const threadSumColumns = Object.keys(threadSums).join(', ')
+
+/** `calls = calls + 1, input_tokens = input_tokens + NEW.input_tokens, …` for the call a trigger names `row`. */
+const threadSumsMoved = (sign: '+' | '-', row: 'NEW' | 'OLD') =>
+  [
+    `calls = calls ${sign} 1`,
+    ...Object.entries(threadSums).map(([column, added]) => `${column} = ${column} ${sign} (${added.replace(/[a-z_]+$/, name => `${row}.${name}`)})`),
+  ].join(', ')
+
+/**
+ * The triggers that keep `usage_thread_totals` equal to the stored calls: recorded, imported, restored, corrected or pruned.
+ * `counted` narrows them to the calls the fill has passed. The row is made with a plain `INSERT … WHERE NOT EXISTS`: an
+ * `OR IGNORE` on the statement that fires a trigger replaces the conflict rule of the statements inside it.
+ */
+const threadTotalTriggers = (counted: (row: 'NEW' | 'OLD') => string = () => '') => {
+  const add = `INSERT INTO usage_thread_totals (thread) SELECT NEW.thread
+        WHERE NEW.thread IS NOT NULL AND NOT EXISTS (SELECT 1 FROM usage_thread_totals WHERE thread = NEW.thread);
+      UPDATE usage_thread_totals SET ${threadSumsMoved('+', 'NEW')} WHERE thread = NEW.thread;`
+  const remove = `UPDATE usage_thread_totals SET ${threadSumsMoved('-', 'OLD')} WHERE thread = OLD.thread;
+      DELETE FROM usage_thread_totals WHERE thread = OLD.thread AND calls = 0;`
+
+  return [
+    `CREATE TRIGGER usage_thread_totals_added AFTER INSERT ON usage_entries ${counted('NEW')} BEGIN ${add} END`,
+    `CREATE TRIGGER usage_thread_totals_removed AFTER DELETE ON usage_entries ${counted('OLD')} BEGIN ${remove} END`,
+    `CREATE TRIGGER usage_thread_totals_changed
+      AFTER UPDATE OF thread, model_calls, input_tokens, output_tokens, cached_tokens, cache_write_tokens, reasoning_tokens, cost_micros, measured
+      ON usage_entries ${counted('OLD')} BEGIN ${remove} ${add} END`,
+  ]
+}
+
+const runStatements = (statements: ReadonlyArray<string>) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.forEach(statements, statement => sql.unsafe(statement), { discard: true }))
+
+/** Adds the calls whose id is in `range` to their threads' totals. `NOT INDEXED` reads them in the order they lie on disk. */
+const addThreadTotals = (range: string) => `INSERT INTO usage_thread_totals (thread, calls, ${threadSumColumns})
+  SELECT thread, COUNT(*), ${Object.values(threadSums)
+    .map(added => `SUM(${added})`)
+    .join(', ')}
+  FROM usage_entries NOT INDEXED WHERE ${range} AND thread IS NOT NULL GROUP BY thread
+  ON CONFLICT (thread) DO UPDATE SET calls = calls + excluded.calls, ${Object.keys(threadSums)
+    .map(column => `${column} = ${column} + excluded.${column}`)
+    .join(', ')}`
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -142,6 +196,35 @@ const migrations: ReadonlyArray<Migration> = [
     // Every recorded call wrote this index and no read used it: a report by run names its thread and finds its calls by that.
     id: '016_usage_run_index_dropped',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`DROP INDEX usage_entries_run`)),
+  },
+  // What each thread spent, one row a thread: opening a thread asks for it, and summing the thread's calls read a page of
+  // the disk for nearly each of them (1.1 s on 2026-12-24). A call counts once: by the fill when it passes the call's id, by
+  // the triggers from then on.
+  rewriteInBatches({
+    id: '017_usage_thread_totals',
+    table: 'usage_entries',
+    batchSize: 2000,
+    prepare: runStatements([
+      `CREATE TABLE usage_thread_totals (thread TEXT NOT NULL PRIMARY KEY, calls INTEGER NOT NULL DEFAULT 0, ${Object.keys(threadSums)
+        .map(column => `${column} INTEGER NOT NULL DEFAULT 0`)
+        .join(', ')}) WITHOUT ROWID`,
+      'CREATE TABLE usage_thread_totals_fill (through INTEGER NOT NULL)',
+      'INSERT INTO usage_thread_totals_fill (through) VALUES (0)',
+      ...threadTotalTriggers(row => `WHEN ${row}.id <= (SELECT through FROM usage_thread_totals_fill)`),
+    ]),
+    rewrite: ({ after, upTo }) => runStatements([addThreadTotals(`id > ${after} AND id <= ${upTo}`), `UPDATE usage_thread_totals_fill SET through = ${upTo}`]),
+  }),
+  {
+    // The calls another process recorded since the last batch, then the triggers count every call.
+    id: '018_usage_thread_totals_filled',
+    run: runStatements([
+      addThreadTotals('id > (SELECT through FROM usage_thread_totals_fill)'),
+      'DROP TRIGGER usage_thread_totals_added',
+      'DROP TRIGGER usage_thread_totals_removed',
+      'DROP TRIGGER usage_thread_totals_changed',
+      'DROP TABLE usage_thread_totals_fill',
+      ...threadTotalTriggers(),
+    ]),
   },
 ]
 
@@ -357,6 +440,18 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           FROM (${calls}) AS calls GROUP BY "key" ORDER BY "key"`
       },
     })
+    const findThreadTotals = SqlSchema.findAll({
+      Request: Schema.String,
+      Result: UsageGroup,
+      execute: thread =>
+        sql`SELECT thread AS "key", calls, model_calls AS "modelCalls", input_tokens AS "inputTokens", output_tokens AS "outputTokens",
+            cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", reasoning_tokens AS "reasoningTokens",
+            cost_micros AS "costMicros", estimated_calls AS "estimatedCalls"
+          FROM usage_thread_totals WHERE thread = ${thread}`,
+    })
+    /** One thread's whole spend is kept summed; any narrower question is summed from the calls. */
+    const wholeThread = ({ groupBy, thread, ...narrower }: UsageQuery) =>
+      groupBy === 'thread' && Object.values(narrower).every(value => value === undefined) ? thread : undefined
     const findCalls = SqlSchema.findAll({
       Request: Schema.Struct({ thread: Schema.String, limit: Schema.Number }),
       Result: UsageCallRow,
@@ -501,7 +596,10 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           return { imported: fresh.length, skipped: input.entries.length - fresh.length }
         }).pipe(Effect.mapError(toStoreError)),
       report: query =>
-        findGroups(query).pipe(
+        Effect.suspend(() => {
+          const thread = wholeThread(query)
+          return thread === undefined ? findGroups(query) : findThreadTotals(thread)
+        }).pipe(
           Effect.map(groups => ({ groups })),
           Effect.mapError(toStoreError),
         ),
