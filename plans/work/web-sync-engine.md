@@ -13,9 +13,10 @@ audience: internal
 
 ## Left by the comparison with the localfirst.fm field (2026-12-24)
 
-[The note](../../research/sync-engine-compare-2026-12-23.md) says keep ours, provisionally. Both lines come from ask `n31anv3z`.
+[The note](../../research/sync-engine-compare-2026-12-23.md) says keep ours, provisionally. The lines come from ask `n31anv3z`.
 
 - [ ] Finish the comparison: outside rounds, server time per read, and a repeat of the scroll-up case (backlog `fj1z`, ask n31anv3z) ^h4kq7wzt
+- [ ] Draw the composer that keeps unsent text as a web scene (`apps/web/sandbox/islands.ts` has no island for `drafts`), then name it as the web evidence of `kept-draft` in `plugins/drafts/features.json` (ask n31anv3z) ^kdraftwb
 - [ ] A plugin stream that fails unexpectedly tells the page instead of leaving it waiting: reproduce it in a test, then fix `packages/transport/src/server.ts` (backlog `r3a8`, ask n31anv3z) ^c9vm3xdp
 
 ### What settles the three parts (council of 2026-12-24, provisional until measured)

@@ -8,6 +8,13 @@
       "surfaces": ["web", "cli", "agent"],
       "operations": ["tasks.publish", "tasks.claim", "tasks.contribute", "tasks.list", "tasks.get", "tasks.cancel"],
       "settings": ["task-collab.maxContributors", "task-collab.leaseMinutes"],
+      "evidence": {
+        "web": {
+          "scenes": ["task-collab-populated", "task-collab-phone"],
+          "screenshots": ["apps/web/artifacts/scene-task-collab-populated-1280-dark.webp", "apps/web/artifacts/scene-task-collab-phone-390-dark.webp"],
+          "recordings": []
+        }
+      },
       "proof": [
         {
           "kind": "unit",
