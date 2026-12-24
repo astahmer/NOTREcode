@@ -541,6 +541,8 @@ export type SelectInput = typeof SelectInput.Type
 export const Selection = Schema.Struct({
   account: Account,
   strategy: Schema.String,
+  /** Why it is first: a person chose it for the thread, its cache holds the conversation, or the strategy ranked it so. */
+  by: Schema.Literals(['pinned', 'warm', 'ranked']),
   /** The other usable accounts, in order: what a quota fallback tries next. */
   alternatives: Schema.Array(AccountId),
   skipped: Schema.Array(Skipped),

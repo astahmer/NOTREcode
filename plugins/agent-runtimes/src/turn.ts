@@ -29,6 +29,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, FileSystem, Match, Option, Path, Queue, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
+  AccountPick,
   agentExternalAccount,
   agentExternalAccountFailed,
   agentExternalPlanCheck,
@@ -50,6 +51,7 @@ import {
 import type { ExternalImage, ExternalProtocol, ExternalProtocolReport, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure, ExternalProcessResult, type ExternalSpent, type ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import {
+  accountPickStep,
   externalStep,
   ExternalReceipt,
   ExternalTurnReceipt,
@@ -349,7 +351,13 @@ const imageFileName = (index: number, name: string | undefined) => `${index + 1}
  * it is read again, by account id, immediately before the CLI starts.
  */
 const QuotaAdmission = Schema.Union([
-  Schema.TaggedStruct('ready', { account: Schema.String, host: Schema.String, quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])) }),
+  Schema.TaggedStruct('ready', {
+    account: Schema.String,
+    host: Schema.String,
+    quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])),
+    // Kept here because the lease before the CLI starts asks for this account by name, which says nothing about the choice.
+    pick: Schema.optionalKey(AccountPick),
+  }),
   Schema.TaggedStruct('held', { until: Schema.Number }),
   Schema.TaggedStruct('refused', {
     // A fixed tag, never the seam's own text: the journal keeps why, and the message it gave, apart.
@@ -2237,6 +2245,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         const withContinuation = (text: string) => [...opening, text].join('\n\n')
         const appended = [input.instructions ?? '', handedOver.system ?? ''].filter(text => text !== '').join('\n\n---\n\n')
         yield* runOn(leased.account)
+        const pick = pinned?.pick ?? leased.pick
+        // A session that only goes on was chosen for by the turn that started it.
+        if (cut === null && leased.account !== null && pick !== undefined)
+          yield* scope.record(accountPickStep, { account: leased.account, from: input.sessionAccount ?? null, ...pick })
         yield* Ref.set(currentHost, leased.host ?? 'local')
         yield* Ref.set(sessionId, resumable)
         // A session this turn already ran keeps the calls it saw; another one starts from what the thread kept of it.
@@ -2599,8 +2611,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 hint: 'Check the account plugin routes this agent to an account (`notre accounts list`), then call agent.run again.',
               }
             // A profile living on a fleet worker is a different host: the turn runs there, so the pin keeps both.
-            const ready = { _tag: 'ready' as const, account: answer.success.account, host: answer.success.host ?? 'local' }
-            return answer.success.quota === undefined ? ready : { ...ready, quota: answer.success.quota }
+            const { account, quota, pick, host = 'local' } = answer.success
+            return { _tag: 'ready' as const, account, host, ...(quota === undefined ? {} : { quota }), ...(pick === undefined ? {} : { pick }) }
           }),
         { output: QuotaAdmission },
       )
