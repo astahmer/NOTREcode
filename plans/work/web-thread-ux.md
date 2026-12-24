@@ -300,6 +300,10 @@ Calls made (the owner asked for DSH's calls, no question form):
 
 **DECIDED (2026-12-11, C7 follow-up):** Keep the turn rail in its named region. Its filter has a one-press User messages lens plus All, Questions, Errors and File edits with counts, borrowing the dshfiles turn map. The scope is a typed page command and per-panel URL value. The stamps stay in their plugin slot; keyboard focus exposes the full date and the phone gets labeled controls.
 
+**PREFERRED (2026-12-24, replaces the C7 follow-up once built):** The turn rail does not earn its place; a list opened on demand replaces it. The owner asked why it hid the night's turns: a turn opens only on a person's message, so about 4,900 agent messages between 00:09 and 10:22 folded into the 00:09 mark, and one mark quoted only the first of 28 turns. A council (Claude Opus 5.5, GPT Astra, DeepSeek Flash; `turn-rail-value`) scored remove 4/5/2, repair 5/6/4, list on demand 8/9/8, strip that opens the list 6/7/6. The list: a labelled button beside jump-to-latest, also on a phone; the owner's own messages first, newest first, by day, each with the start of the answer; between them a row per long stretch of agent work with its time range, counts, errors and last agent message, read from `catchUp.recap`'s fold rather than a second one; a press jumps, closes and offers the way back. The rail, its slot and its tests go in the same change. Opens and jumps are counted, because nobody measured the rail's use. missing: the list, and its visual council.
+
+- [ ] Replace the turn rail with the list on demand decided above, and delete the rail, its slot and its tests in the same change ^r4vhst9k
+
 Resume here: round 3 landed; round 4 below.
 
 ## Owner round 4 (2026-12-03, screenshots r4-img1..10, the owner's text in `r4-brief.md`)
