@@ -231,8 +231,11 @@ const program = Effect.gen(function* () {
   const bound = flags.budget !== undefined || flags.hosts !== undefined
   // The files nothing that moved reaches leave first: cut before that, the budget spent itself on them and deferred files
   // the change does reach (2026-12-23).
-  const reached = flags.related && answer.selection._tag === 'Selected' ? yield* related({ answer, selection: answer.selection, flags }) : answer.selection
-  const selection = bound ? yield* budget({ answer: { ...answer, selection: reached }, flags }) : reached
+  // A refusal becomes its bounded selection before that too, or nobody knows which of its files are direct tests
+  // (2026-12-24, landing 3642: a lockfile patch, 2,921 files deferred and no word on the direct ones).
+  const whole = bound && answer.selection._tag === 'Full' ? yield* boundedOf({ root: answer.root, refused: answer.selection }) : answer.selection
+  const reached = flags.related && whole._tag === 'Selected' ? yield* related({ answer, selection: whole, flags }) : whole
+  const selection = bound && reached._tag === 'Selected' ? yield* budget({ answer, selection: reached, flags }) : reached
   yield* Console.log(flags.json ? JSON.stringify(selection) : summary(selection))
   if (flags.why && !flags.json)
     yield* Console.log(
@@ -310,31 +313,36 @@ const related = Effect.fn('test-select related')(function* (input: {
 })
 
 /**
- * The selection cut to `--budget` and `--wall`, timed by `--durations`. A results file that is missing or does not decode
- * times every file at 3 s: a budget without times still runs the nearest files first, never the whole selection. A
- * refusal (`Full`) is cut the same way from every unit file and says so in `bounded` (owner, 2026-12-13: nothing ever
- * selects the whole project; main-check runs it after the push).
+ * A refusal (`Full`) as a selection the budget can cut: every unit file, with the refusal named in `bounded` (owner,
+ * 2026-12-13: nothing ever selects the whole project; main-check runs it after the push).
  */
-const budget = Effect.fn('test-select budget')(function* (input: { readonly answer: Effect.Success<ReturnType<typeof select>>; readonly flags: Options }) {
+const boundedOf = Effect.fn('test-select bounded')(function* (input: { readonly root: string; readonly refused: Extract<Selection, { _tag: 'Full' }> }) {
+  const universe = yield* TestSelectCore.unitFiles(input.root).pipe(
+    Effect.catchTag('PlatformError', error =>
+      Effect.fail(
+        new TestSelectFailed({
+          message: `test-select could not list the unit files: ${error.message}`,
+          hint: 'Run node node_modules/vitest/vitest.mjs list --project unit --filesOnly in this checkout to see why.',
+        }),
+      ),
+    ),
+  )
+
+  return TestShards.boundedFrom({ refused: input.refused, universe })
+})
+
+/**
+ * The selection cut to `--budget` and `--wall`, timed by `--durations`. A results file that is missing or does not decode
+ * times every file at 3 s: a budget without times still runs the nearest files first, never the whole selection.
+ */
+const budget = Effect.fn('test-select budget')(function* (input: {
+  readonly answer: Effect.Success<ReturnType<typeof select>>
+  readonly selection: Extract<Selection, { _tag: 'Selected' }>
+  readonly flags: Options
+}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const refused = input.answer.selection
-  const selection: Extract<Selection, { _tag: 'Selected' }> =
-    refused._tag === 'Selected'
-      ? refused
-      : yield* Effect.map(
-          TestSelectCore.unitFiles(input.answer.root).pipe(
-            Effect.catchTag('PlatformError', error =>
-              Effect.fail(
-                new TestSelectFailed({
-                  message: `test-select could not list the unit files: ${error.message}`,
-                  hint: 'Run node node_modules/vitest/vitest.mjs list --project unit --filesOnly in this checkout to see why.',
-                }),
-              ),
-            ),
-          ),
-          universe => TestShards.boundedFrom({ refused, universe }),
-        )
+  const { selection } = input
   const hosts = input.flags.hosts === undefined ? [] : TestShards.parseHosts(yield* fs.readFileString(input.flags.hosts).pipe(Effect.orElseSucceed(() => '')))
   const seconds = yield* secondsIn(input.flags.durations)
   const redBefore = input.flags.redBefore === undefined ? '' : yield* fs.readFileString(input.flags.redBefore).pipe(Effect.orElseSucceed(() => ''))

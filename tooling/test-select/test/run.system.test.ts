@@ -374,6 +374,32 @@ describe('node --run test:select', () => {
   )
 
   it.live(
+    'counts the direct tests of a batch that also edits the toolchain',
+    () =>
+      Effect.gen(function* () {
+        yield* fixture.write('vitest.config.ts', `${config}export const edited = 1\n`)
+        yield* fixture.write('pair.ts', `${moduleFile('first', 3)}${moduleFile('second', 2)}`)
+        const answer = yield* fixture.entry(['--json', '--related', '--budget', '900'])
+        const selection = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Selection))(answer.stdout.trim())
+        expect(selection, answer.stderr).toMatchObject({
+          bounded: { reason: 'toolchain', paths: ['vitest.config.ts'] },
+          close: { 'first.test.ts': 1 },
+          direct: { count: 1, left: [] },
+        })
+        // Nothing leaves a bounded sample: what no moved name reaches stays in it.
+        expect(selection._tag === 'Selected' ? selection.files : [], answer.stderr).toContain('second.test.ts')
+      }).pipe(
+        Effect.ensuring(
+          Effect.orDie(
+            Effect.andThen(fixture.write('vitest.config.ts', config), fixture.write('pair.ts', `${moduleFile('first', 1)}${moduleFile('second', 2)}`)),
+          ),
+        ),
+        Effect.provide(NodeServices.layer),
+      ),
+    120_000,
+  )
+
+  it.live(
     'starts no Vitest when the change selects no file, and says so',
     () =>
       Effect.gen(function* () {
