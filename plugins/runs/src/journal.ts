@@ -606,12 +606,15 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
   /**
    * The turns that hold a slot at `at`: every run of `kinds` a server drives, whatever its build, and a `running` one whose
    * server just stopped (`strandedMillis`) and that recovery is about to resume.
+   * `UNION ALL`, and the second part leaves out what the first counts: for a `UNION`, SQLite 3.54 sorts both parts by run
+   * and walks the whole table in that order.
    */
   const atWork = (at: number, options: { readonly kinds: ReadonlyArray<string>; readonly strandedMillis: number }) => sql`(
       SELECT run_id FROM runs WHERE owner IS NOT NULL AND lease_until > ${at} AND ${sql.in('kind', options.kinds)}
-      UNION
+      UNION ALL
       SELECT run_id FROM runs WHERE state = 'running' AND ${sql.in('kind', options.kinds)}
-        AND MAX(COALESCE(lease_until, 0), updated_at, last_activity_at) > ${at - options.strandedMillis})`
+        AND MAX(COALESCE(lease_until, 0), updated_at, last_activity_at) > ${at - options.strandedMillis}
+        AND NOT (owner IS NOT NULL AND COALESCE(lease_until, 0) > ${at}))`
 
   /** A fenced write that returned no row hit a superseded epoch. */
   const fenced = (runId: string, epoch: number) => (rows: ReadonlyArray<unknown>) => (rows.length === 0 ? Effect.fail(stale(runId, epoch)) : Effect.void)

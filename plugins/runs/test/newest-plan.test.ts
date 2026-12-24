@@ -3,9 +3,10 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, Tracer } from 'effect'
+import { Clock, Effect, Layer, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { recoverRuns, runsDriving, runsList, runsStorage } from '../src/index.ts'
+import { makeJournal } from '../src/journal.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /** The statement `read` answers from the `runs` table with, and how SQLite plans it. */
@@ -234,6 +235,62 @@ describe('how many runs are kept', () => {
         [],
         plan.join('\n'),
       )
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+// 2026-12-24: SQLite 3.54 (Node 24.22) walked all of `runs` to count the turns at work, where 3.50 (Node 24.11) read an index.
+describe('the turns at work', () => {
+  it.live('are counted once each, from the driven and the running runs alone', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* bootKernel({ db })
+      const at = yield* Clock.currentTimeMillis
+      const hour = 3_600_000
+      const kinds = ['agent.turn']
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
+        const run = (
+          id: string,
+          row: { readonly state: string; readonly owner?: string; readonly lease?: number; readonly at?: number; readonly kind?: string },
+        ) =>
+          sql`INSERT INTO runs (run_id, kind, input, snapshot, state, pin_identity, pin_plugins, owner, lease_until, created_at, updated_at)
+              VALUES (${id}, ${row.kind ?? 'agent.turn'}, '{}', '{}', ${row.state}, 'pin', '[]', ${row.owner ?? null}, ${row.lease ?? null}, ${at}, ${row.at ?? at})`
+        yield* run('driven and running', { state: 'running', owner: 'here', lease: at + hour })
+        yield* run('driven, not running yet', { state: 'queued', owner: 'here', lease: at + hour })
+        yield* run('its server just stopped', { state: 'running', owner: 'gone', lease: at - 1 })
+        yield* run('released a moment ago', { state: 'running' })
+        yield* run('owned without a lease', { state: 'running', owner: 'here' })
+        yield* run('leased by nobody', { state: 'running', lease: at + hour })
+        yield* run('left long ago', { state: 'running', at: at - hour })
+        yield* run('another kind', { state: 'running', kind: 'other', owner: 'here', lease: at + hour })
+        yield* run('over', { state: 'completed' })
+        yield* run('next', { state: 'queued', at: at - hour })
+        yield* journal.standInLine({ turns: [{ runId: 'next', goesFirst: false, createdAt: at }], forMillis: hour })
+
+        assert.strictEqual((yield* journal.line({ kinds, strandedMillis: 60_000 })).working, 6)
+        const take = (limit: number) =>
+          journal.reserveSlot({ runId: 'next', goesFirst: false, createdAt: at, owner: 'here', leaseMillis: hour, limit, kinds, strandedMillis: 60_000 })
+        const plans = [
+          yield* planOf({ db, read: journal.line({ kinds, strandedMillis: 60_000 }), like: /SELECT COUNT.*FROM runs WHERE owner IS NOT NULL/su }),
+          yield* planOf({ db, read: take(6), like: /^\s*UPDATE runs SET owner/u }),
+        ]
+        for (const plan of plans) {
+          const reads = plan.filter(step => /\bruns\b/u.test(step))
+          assert.isEmpty(
+            reads.filter(step => step.startsWith('SCAN')),
+            plan.join('\n'),
+          )
+          assert.isTrue(
+            reads.some(step => step.startsWith('SEARCH runs USING INDEX runs_state (state=?')),
+            plan.join('\n'),
+          )
+        }
+        assert.strictEqual((yield* take(6))._tag, 'full')
+        assert.strictEqual((yield* take(7))._tag, 'held')
+      }).pipe(Effect.provide(Layer.fresh(SqlitePlatform.node({ filename: db }))))
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
