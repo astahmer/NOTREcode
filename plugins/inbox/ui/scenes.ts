@@ -245,7 +245,7 @@ export default defineScenes({
     },
     {
       id: 'inbox-populated',
-      label: 'A sign-in request with Approve and Deny, a failed run, a mention and two notices',
+      label: 'A sign-in request with Approve and Deny, a failed run, a mention and two notifications',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [{ operation: 'inbox.list', reply: list(populated) }, counts(populated)],

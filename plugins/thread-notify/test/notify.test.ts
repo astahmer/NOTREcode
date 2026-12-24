@@ -16,8 +16,8 @@ const timeout = 8_000
 
 const userText = (request: ModelRequest) => request.messages.flatMap(message => (message.role === 'user' ? [String(message.content)] : [])).join('\n')
 
-/** The scripted agent: it acknowledges a turn-end notice and answers anything else with its standard line. */
-const script = (request: ModelRequest) => (userText(request).includes('[thread notice]') ? { text: ['acknowledged'] } : { text: ['parser fixed'] })
+/** The scripted agent: it acknowledges a turn-end notification and answers anything else with its standard line. */
+const script = (request: ModelRequest) => (userText(request).includes('[thread notification]') ? { text: ['acknowledged'] } : { text: ['parser fixed'] })
 
 /**
  * A coordinator that delegates one task, ends its turn, then summarizes the report; the child answers the task, and the
@@ -34,7 +34,7 @@ const delegateScript = (request: ModelRequest) => {
 
 describe('thread-notify', () => {
   it.live(
-    'each turn end of a thread an agent created sends its creator exactly one notice',
+    'each turn end of a thread an agent created sends its creator exactly one notification',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -54,18 +54,18 @@ describe('thread-notify', () => {
             assert.include(textOf(first), 'answer: parser fixed')
             assert.include(textOf(first), 'threads.unsubscribe')
             const extension = first.parts.find(part => part._tag === 'Extension' && part.kind === 'thread-notify.turn')
-            assert.isDefined(extension, 'the notice carries its typed payload')
-            // The notice is not just posted: the creator's thread is woken to read it.
+            assert.isDefined(extension, 'the notification carries its typed payload')
+            // The notification is not just posted: the creator's thread is woken to read it.
             const wake = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' }).pipe(Effect.repeat({ until: runs => runs.length >= 1 }))
-            assert.isAtLeast(wake.length, 1, 'the creator thread got a turn to read the notice')
+            assert.isAtLeast(wake.length, 1, 'the creator thread got a turn to read the notification')
 
-            // A provider answering plainly: the second turn ends with its own answer, one more notice.
+            // A provider answering plainly: the second turn ends with its own answer, one more notification.
             yield* prompt(kernel, child.id, 'do it again')
             const second = yield* nextNotice(feed)
             assert.include(textOf(second), `(${child.id})`)
 
             const notices = yield* noticesOf(kernel, lead.id)
-            assert.strictEqual(notices.length, 2, 'one notice per turn, never two for one')
+            assert.strictEqual(notices.length, 2, 'one notification per turn, never two for one')
           }),
         )
       }),
@@ -86,14 +86,14 @@ describe('thread-notify', () => {
             const loud = yield* agentThread(kernel, { creator: lead.id, title: 'Loud child' })
             const feed = yield* noticeFeed(kernel, lead.id)
 
-            // Silent settles first: had it recorded a subscription, its notice would arrive before Loud's.
+            // Silent settles first: had it recorded a subscription, its notification would arrive before Loud's.
             yield* prompt(kernel, silent.id, 'work quietly')
             yield* prompt(kernel, loud.id, 'work loudly')
             const notice = yield* nextNotice(feed)
             assert.include(textOf(notice), 'Loud child')
             const notices = yield* noticesOf(kernel, lead.id)
             assert.strictEqual(notices.length, 1)
-            assert.notInclude(textOf(notices[0] ?? assert.fail('no notice')), 'Silent child')
+            assert.notInclude(textOf(notices[0] ?? assert.fail('no notification')), 'Silent child')
           }),
         )
       }),
@@ -121,7 +121,7 @@ describe('thread-notify', () => {
             assert.include(textOf(notice), 'Agent child')
             const notices = yield* noticesOf(kernel, lead.id)
             assert.strictEqual(notices.length, 1)
-            assert.notInclude(textOf(notices[0] ?? assert.fail('no notice')), 'Human child')
+            assert.notInclude(textOf(notices[0] ?? assert.fail('no notification')), 'Human child')
           }),
         )
       }),
@@ -147,7 +147,7 @@ describe('thread-notify', () => {
             yield* kernel
               .invoke(messagesSend, { thread: watched.id, parts: [{ _tag: 'Text', text: 'status?' }], watch: true })
               .pipe(withInvocation(agentOn(lead.id)))
-            // Plain settles first: had watch leaked to it, its notice would arrive first.
+            // Plain settles first: had watch leaked to it, its notification would arrive first.
             yield* kernel.invoke(agentRun, { threadId: plain.id, wait: true })
             yield* kernel.invoke(agentRun, { threadId: watched.id, wait: true })
 
@@ -162,7 +162,7 @@ describe('thread-notify', () => {
   )
 
   it.live(
-    'unsubscribing stops the notices, and only that thread can remove its own subscription',
+    'unsubscribing stops the notifications, and only that thread can remove its own subscription',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -201,7 +201,7 @@ describe('thread-notify', () => {
   )
 
   it.live(
-    'a delegated child reports through delegation alone, never a second creator notice',
+    'a delegated child reports through delegation alone, never a second creator notification',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -221,8 +221,8 @@ describe('thread-notify', () => {
             const notice = yield* nextNotice(notices)
             assert.include(textOf(notice), 'Control child')
             const all = yield* noticesOf(kernel, lead.id)
-            assert.strictEqual(all.length, 1, 'the delegated child produced no generic notice on top of delegation.report')
-            assert.notInclude(textOf(all[0] ?? assert.fail('no notice')), 'apples')
+            assert.strictEqual(all.length, 1, 'the delegated child produced no generic notification on top of delegation.report')
+            assert.notInclude(textOf(all[0] ?? assert.fail('no notification')), 'apples')
           }),
         )
       }),

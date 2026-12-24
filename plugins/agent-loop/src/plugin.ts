@@ -180,7 +180,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         queue: { enabled: decoded.queue?.enabled !== false, retryMillis: decoded.queue?.retryMillis, claimMillis: decoded.queue?.claimMillis },
       }
       yield* Effect.forkScoped(
-        followInterrupts(publish).pipe(Effect.catchCause(cause => Effect.logWarning(`the stop notices stopped: ${Cause.pretty(cause)}`))),
+        followInterrupts(publish).pipe(Effect.catchCause(cause => Effect.logWarning(`stopped turns are no longer reported: ${Cause.pretty(cause)}`))),
       )
 
       const composed = yield* Effect.forEach(

@@ -576,7 +576,7 @@ export const set = defineCliCommand({
     window: Schema.optionalKey(BudgetWindow.annotate({ description: `${choices(budgetWindows)} (calendar windows are UTC).` })),
     rollingMinutes: integer('Length of a rolling window.'),
     limit: integer('In the metric unit: micro-dollars, tokens, calls, milliseconds or percent.'),
-    alert: integer('Percent of the limit that sends one inbox alert per window (default 80).'),
+    alert: integer('Percent of the limit that sends one inbox notification per window (default 80).'),
     pause: integer('Percent of the limit that pauses running runs in scope (default 100).'),
     onExceed: Schema.optionalKey(
       Schema.Literals(['deny', 'ask']).annotate({ description: 'A call over the limit is refused (deny, default) or held for approval (ask).' }),
@@ -584,7 +584,7 @@ export const set = defineCliCommand({
     account: text('quotaPercent or quotaShare: the ai-accounts account whose quota counts.'),
     quotaWindow: text('quotaPercent or quotaShare: a window id (five_hour) or kind (session, weekly).'),
     windows: integer('quotaPercent or quotaShare: how many windows the rule covers, the one current at --from counting as the first. Needs --from.'),
-    notify: text('Who gets alerts (default: the person behind the call).'),
+    notify: text('Who gets the notifications (default: the person behind the call).'),
     from: text('When the rule starts holding: an ISO date or time (2026-12-07T09:00Z); omitted, now.'),
     until: text('When the rule stops holding: an ISO date or time; omitted, never. Dated rules combine into a schedule.'),
     disable: toggle('Keep the budget but stop enforcing it.'),

@@ -479,7 +479,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const as = asMailer(input.from, input.invocation)
           const text = [
             `Message ${input.mail.id} to this thread was refused by the rate limit: ${input.why}.`,
-            'Later messages from that sender are refused until the window passes; this is the only notice.',
+            'Later messages from that sender are refused until the window passes; this is the only notification.',
             '',
             input.mail.body,
           ].join('\n')
@@ -567,13 +567,13 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             title: `Message from ${input.mail.from.id}`,
             body: input.mail.body,
           }).pipe(Effect.provideService(Kernel, kernel))
-          // A receiver that refused the notice leaves the person nothing to read, so the mail failed with the receipt's
+          // A receiver that refused the notification leaves the person nothing to read, so the mail failed with the receipt's
           // reason instead of claiming a delivery. `NoAdapter` (no center loaded) still delivers: messaging a person never
           // depends on an inbox.
           if (notice._tag === 'Failed')
             return yield* store.failed({
               id: input.mail.id,
-              reason: `the notification receiver refused the notice: ${notice.message}`,
+              reason: `the notification receiver refused the notification: ${notice.message}`,
             })
           // The notice is the message: a person reading that row (inbox.markRead / markAllRead) reads the mail through the
           // committed-read signal's provenance, so neither side stores the other's id.
@@ -594,7 +594,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           ? Effect.void
           : store.receipt({ id: receipt.notice.subject.id, recipient: `human:${receipt.participant.id}`, at: receipt.readAt }).pipe(
               Effect.asVoid,
-              Effect.catch(error => Effect.logWarning('agent-mail: settling a read failed; the notice keeps its inbox state', { error: String(error) })),
+              Effect.catch(error => Effect.logWarning('agent-mail: settling a read failed; the notification keeps its inbox state', { error: String(error) })),
             )
 
       /** Where a reply goes: the thread the original came from, else the person's inbox. */

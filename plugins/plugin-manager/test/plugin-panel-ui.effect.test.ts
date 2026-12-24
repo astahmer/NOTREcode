@@ -62,7 +62,7 @@ const inbox = PluginPanelMessage.Loaded({
   detail: detail('inbox', { configurable: true }),
   anatomy: anatomy('inbox', {
     operations: ['inbox.list'],
-    ui: [{ plugin: 'inbox', kind: 'slot', id: 'inbox.badge', title: 'Unread notices', slot: 'thread.row.badges' }],
+    ui: [{ plugin: 'inbox', kind: 'slot', id: 'inbox.badge', title: 'Unread notifications', slot: 'thread.row.badges' }],
     settings: ['inbox.directory'],
     requires: [{ id: 'threads', range: null, found: '0.3.0', on: true }],
   }),
@@ -183,7 +183,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .expect(Locator.attr('data-anatomy-column', 'plugin'))
         .toHaveText('inboxinbox.list')
         .expect(Locator.attr('data-anatomy-column', 'reaches'))
-        .toHaveText('ReachesUIUnread notices · thread.row.badges')
+        .toHaveText('ReachesUIUnread notifications · thread.row.badges')
     }),
   )
 

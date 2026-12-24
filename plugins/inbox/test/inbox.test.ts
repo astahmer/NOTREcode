@@ -814,7 +814,7 @@ describe('attention inbox', () => {
         .invoke(notificationsSend, {
           participant: aliceRef,
           title: 'Test notification: Runs failed',
-          body: 'This is a test notice from Settings › Notification rules. Nothing else happened.',
+          body: 'This is a test notification from Settings › Notification rules. Nothing else happened.',
           source: { kind: 'test', id: 'runs.failed:1' },
           route: { category: 'test', channels: ['inApp'], sound: null },
         })

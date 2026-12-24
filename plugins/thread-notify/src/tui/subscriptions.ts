@@ -2,7 +2,7 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plu
 import { Schema } from 'effect'
 
 /**
- * The Subscriptions screen (work order RR20, the TUI half of VISION 5.27): the turn-end notices of the open thread, both
+ * The Subscriptions screen (work order RR20, the TUI half of VISION 5.27): the turn-end notifications of the open thread, both
  * directions — the threads it hears under `hears`, the threads hearing it under `heard by` — each with whether it wakes
  * its subscriber. Until now those watches were only a table: a person could stop one with `threads.unsubscribe` from the
  * CLI, and could not see the rest at all.

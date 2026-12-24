@@ -41,7 +41,7 @@ export interface InboxTabRow {
 /**
  * The inbox's three tabs (multiplayer M10): For you holds mentions, replies in a discussion the human is in and mail
  * addressed to them, Needs action holds only what waits on the owner's decision (`needsApproval`), and Agents holds
- * finished and failed runs plus agent and system notices. Every kind sits in exactly one tab, so the three lists cover
+ * finished and failed runs plus agent and system notifications. Every kind sits in exactly one tab, so the three lists cover
  * the inbox and the pill counts every unread row.
  */
 export const inInboxTab = (tab: InboxTab, row: InboxTabRow): boolean => {
@@ -122,7 +122,7 @@ export type NotificationCategory = typeof NotificationCategory.Type
 export const NotificationRoute = Schema.Struct({
   category: Schema.String.annotate({ description: 'The notification category this route belongs to, as `notifications.route` names it.' }),
   channels: Schema.Array(NotificationChannel),
-  sound: Schema.NullOr(Schema.String).annotate({ description: 'The sound the notice plays, or null for none.' }),
+  sound: Schema.NullOr(Schema.String).annotate({ description: 'The sound the notification plays, or null for none.' }),
 })
 export type NotificationRoute = typeof NotificationRoute.Type
 
@@ -390,7 +390,7 @@ export const inboxList = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'The calling participant’s inbox, "needs you" items first (approvals, questions and decide asks) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions, replies in your discussions and mail addressed to you, `needs-action`: approvals, questions and decide asks waiting on your decision, `agents`: finished and failed runs plus agent and system notices), `needs-you`, `unread`, `snoozed`, `archived`, or `answered` (requests someone already answered, each saying who). Narrow to one thread with `thread`.',
+    'The calling participant’s inbox, "needs you" items first (approvals, questions and decide asks) then newest: unread rows by default, or every row with `status: "all"`. `view` picks one list instead: a tab (`for-you`: mentions, replies in your discussions and mail addressed to you, `needs-action`: approvals, questions and decide asks waiting on your decision, `agents`: finished and failed runs plus agent and system notifications), `needs-you`, `unread`, `snoozed`, `archived`, or `answered` (requests someone already answered, each saying who). Narrow to one thread with `thread`.',
   input: Schema.Struct({ ...filters, limit: Limit, cursor: Schema.optionalKey(Schema.String), group: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({
     items: Schema.Array(InboxItem),
@@ -563,7 +563,7 @@ export const inboxReadCommitted = defineOperation({
   id: 'inbox.readCommitted',
   kind: 'mutation',
   description:
-    'Internal to the inbox plugin: the read transitions the inbox just committed, one receipt per changed row with its full recipient key and its notice’s provenance. Contribute a finalize tap to settle what a read means for a source. Runs only when the recipient marks items read.',
+    'Internal to the inbox plugin: the read transitions the inbox just committed, one receipt per changed row with its full recipient key and its notification’s provenance. Contribute a finalize tap to settle what a read means for a source. Runs only when the recipient marks items read.',
   input: Schema.Struct({ receipts: Schema.Array(InboxReadReceipt) }),
   output: Schema.Struct({ receipts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
 })
@@ -583,7 +583,7 @@ export const notificationsSend = defineOperation({
     source: Schema.optionalKey(NotificationSource),
     /**
      * The channels and sound this one notice uses, instead of the category a kind and source match: what a settings
-     * surface's test notice needs, so it reaches exactly the channels that row has checked.
+     * surface's test notification needs, so it reaches exactly the channels that row has checked.
      */
     route: Schema.optionalKey(NotificationRoute),
   }),

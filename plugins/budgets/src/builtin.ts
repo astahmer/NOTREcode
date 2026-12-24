@@ -8,7 +8,7 @@ const hasBudgets = Schema.is(Schema.Struct({ budgets: Schema.NonEmptyArray(Schem
 /** The `budgets` built-in entry, as data (the runtime builds the registry entry from it, `distribution-entries.ts`). */
 export const budgetsBuiltin = {
   id: 'budgets',
-  description: 'Budgets: refuse calls before they overspend, alert at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota).',
+  description: 'Budgets: refuse calls before they overspend, notify at 80 %, pause runs at 100 % (cost, tokens, calls, wall time, subscription quota).',
   enabledByDefault: false,
   // Defining a budget is the opt-in: no separate `plugins enable budgets` step.
   enabledWhen: (config: Schema.Json) => hasBudgets(config),

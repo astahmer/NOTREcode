@@ -10,7 +10,7 @@ import { agentOn, agentThread, nextNotice, noticeFeed, noticesOf, prompt, scratc
 
 /**
  * A thread's own view of its subscriptions (VISION 5.27): the threads it hears and the threads hearing it, each with
- * whether it wakes anybody. Muting keeps the watch — the notice still lands in the thread — and stops the wake, so a lead
+ * whether it wakes anybody. Muting keeps the watch — the notification still lands in the thread — and stops the wake, so a lead
  * reads a child's turns when it looks rather than every time one ends.
  */
 
@@ -19,8 +19,8 @@ const timeout = 10_000
 
 const userText = (request: ModelRequest) => request.messages.flatMap(message => (message.role === 'user' ? [String(message.content)] : [])).join('\n')
 
-/** The scripted agent: it acknowledges a turn-end notice and answers anything else with its standard line. */
-const script = (request: ModelRequest) => (userText(request).includes('[thread notice]') ? { text: ['acknowledged'] } : { text: ['parser fixed'] })
+/** The scripted agent: it acknowledges a turn-end notification and answers anything else with its standard line. */
+const script = (request: ModelRequest) => (userText(request).includes('[thread notification]') ? { text: ['acknowledged'] } : { text: ['parser fixed'] })
 
 /** The first runtime a worker boots loads every built-in, 3.5 s alone and more on a loaded host; it is paid here, not by the first case. */
 const firstStart = Effect.gen(function* () {
@@ -49,12 +49,12 @@ describe('thread-notify: muting one subscription', () => {
             assert.isTrue(muted.changed, 'the recorded watch was muted')
             assert.isTrue(muted.muted)
 
-            // The child's turn ends: the notice is recorded in the lead's thread, and no turn starts to read it.
+            // The child's turn ends: the notification is recorded in the lead's thread, and no turn starts to read it.
             yield* prompt(kernel, child.id, 'fix it')
             const recorded = yield* nextNotice(feed)
             assert.include(textOf(recorded), 'status: completed')
             const wokenByMuted = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' })
-            assert.strictEqual(wokenByMuted.length, 0, 'a muted watch posts the notice but starts no turn')
+            assert.strictEqual(wokenByMuted.length, 0, 'a muted watch posts the notification but starts no turn')
 
             // Unmuted again, the next turn end both records and wakes — once, because the first one never did.
             const unmuted = yield* kernel.invoke(threadsMute, { target: child.id, muted: false }).pipe(withInvocation(agentOn(lead.id)))
@@ -63,7 +63,7 @@ describe('thread-notify: muting one subscription', () => {
             yield* prompt(kernel, child.id, 'do it again')
             const woken = yield* nextNotice(feed)
             assert.include(textOf(woken), 'status: completed')
-            // The notice is posted first and the turn that reads it starts after: wait for that run, not for the notice.
+            // The notification is posted first and the turn that reads it starts after: wait for that run, not for the notification.
             yield* kernel.stream(runsWatch, { threadId: lead.id }).pipe(Stream.runHead, Effect.timeout('6 seconds'))
             const wokenByUnmuted = yield* kernel.invoke(runsList, { threadId: lead.id, kind: 'agent.turn' })
             assert.strictEqual(wokenByUnmuted.length, 1, 'the unmuted turn end started exactly one turn')
@@ -86,7 +86,7 @@ describe('thread-notify: muting one subscription', () => {
             const kernel = yield* Kernel
             const lead = yield* kernel.invoke(threadsCreate, { title: 'Lead' })
             const child = yield* agentThread(kernel, { creator: lead.id, title: 'Fix the parser' })
-            // The subscription is recorded by an observer the kernel runs detached: the first turn's notice proves it landed.
+            // The subscription is recorded by an observer the kernel runs detached: the first turn's notification proves it landed.
             const feed = yield* noticeFeed(kernel, lead.id)
             yield* prompt(kernel, child.id, 'fix it')
             yield* nextNotice(feed)

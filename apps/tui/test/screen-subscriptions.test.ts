@@ -12,7 +12,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { callsUntil, frameMatching } from './screen-frames.ts'
 
 /**
- * The Subscriptions screen (work order RR20, the TUI half of VISION 5.27): the turn-end notices of the open thread, both
+ * The Subscriptions screen (work order RR20, the TUI half of VISION 5.27): the turn-end notifications of the open thread, both
  * directions — what it hears under `hears`, who hears it under `heard by` — with whether each pair wakes its subscriber.
  * `m` flips the mute (`threads.mute`) and reloads, `x` unsubscribes after a second press. The frames here are the screen's
  * only rendering proof; the plugin test covers what a mute does to a real turn.

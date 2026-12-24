@@ -25,7 +25,7 @@ const channelNames = new Map([
   ['email', 'Email'],
 ])
 
-/** Why the router held a channel back, in the words a person reads in the Send test notice. */
+/** Why the router held a channel back, in the words a person reads in the Send test notification. */
 const heldReasons = {
   'quiet-hours': 'quiet hours',
   mute: 'muted',
@@ -63,7 +63,7 @@ export class SettingsText {
   static readonly channelLabel = (channel: string): string => channelNames.get(channel) ?? channel
 
   /**
-   * The Send test notice: where the test went, what the router held back and why, and what became of the mail. The
+   * The Send test notification: where the test went, what the router held back and why, and what became of the mail. The
    * router answers the test as it would a real notification (M51), so a held channel is named rather than silently
    * missing, and a relay's refusal reads here instead of in a log nobody opens.
    */

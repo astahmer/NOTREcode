@@ -1,9 +1,9 @@
 import { Schema } from 'effect'
 
 const ThreadNotifyConfig = Schema.Struct({
-  /** How much of a finished turn's last answer one notice quotes. Default 320 characters. */
+  /** How much of a finished turn's last answer one notification quotes. Default 320 characters. */
   previewChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 80, maximum: 2_000 }))).annotate({
-    description: 'How much of a finished turn’s last answer one turn-end notice quotes. Default 320 characters.',
+    description: 'How much of a finished turn’s last answer one turn-end notification quotes. Default 320 characters.',
     default: 320,
   }),
   questions: Schema.optionalKey(Schema.Boolean).annotate({

@@ -27,7 +27,7 @@ serves: notify.act, inbox.act, notify.publish, notify.resolve, inbox.get, inbox.
   observe  runs.reject
   observe  runs.recover
   finalize ui.contributions
-  ui slot             Unread notices in thread.row.badges
+  ui slot             Unread notifications in thread.row.badges
   ui slot             Notifications in shell.rail-foot
   ui panel            Notifications
 settings: inbox.directory, inbox.desktopNotifications, inbox.terminalNotifications, inbox.categories, inbox.webPush

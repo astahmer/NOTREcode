@@ -874,7 +874,7 @@ export const messagesSend = defineOperation({
     watch: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
+          'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notification (the thread-notify plugin records the subscription).',
       }),
     ),
     annotations: Schema.optionalKey(

@@ -84,7 +84,7 @@ export const threadsFacts = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "A thread list row's facts for up to 100 threads at once: unread for the caller, state and activity, the caller's notices, running jobs and subagents. Read-only.",
+    "A thread list row's facts for up to 100 threads at once: unread for the caller, state and activity, the caller's notifications, running jobs and subagents. Read-only.",
   input: Schema.Struct({ threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
   output: Schema.Struct({ facts: Schema.Array(ThreadFacts) }),
   error: ReadError,

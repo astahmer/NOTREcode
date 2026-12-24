@@ -43,7 +43,7 @@ export const NotificationRulesMessage = UiSchema.TaggedEnum({
   BreakthroughToggled: {},
   AdviceToggled: {},
   CellToggled: { kind: Schema.String, channel: Schema.String },
-  /** A settings surface's test notice: one kind row, or `*` for every kind. */
+  /** A settings surface's test notification: one kind row, or `*` for every kind. */
   TestAsked: { kind: Schema.String },
   TestSent: { notice: Schema.String },
   SubjectUnmuted: { subject: NotificationSubjectRef },
@@ -125,7 +125,7 @@ export class SetChannelRule extends Command.Service<SetChannelRule>()('notificat
   )
 }
 
-/** `notifications.sendTest`: a labelled test notice to the channels one kind's row has checked (every kind with none). */
+/** `notifications.sendTest`: a labelled test notification to the channels one kind's row has checked (every kind with none). */
 export class SendTestNotification extends Command.Service<SendTestNotification>()('notification-rules/SendTest', {
   args: { kind: Schema.String },
   success: NotificationRulesMessage,
@@ -166,7 +166,7 @@ const Model = Schema.Struct({
   /** A read answered: until then a refusal shows alone, never controls drawn over a view nobody read. */
   read: Schema.Boolean,
   error: Schema.String,
-  /** The last test notice's outcome, under the grid. */
+  /** The last test notification's outcome, under the grid. */
   notice: Schema.String,
   view: PreferencesView,
   zones: Schema.Array(Schema.String),

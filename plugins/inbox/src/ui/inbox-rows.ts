@@ -50,7 +50,7 @@ export const kinds = {
   mentioned: { mark: '@', label: 'Mentioned you', tone: 'accent' },
   replied: { mark: '↩', label: 'Replied', tone: 'accent' },
   finished: { mark: '✓', label: 'Finished', tone: 'success' },
-  notification: { mark: '•', label: 'Notice', tone: 'neutral' },
+  notification: { mark: '•', label: 'Notification', tone: 'neutral' },
 } as const satisfies Record<AttentionKind, { readonly mark: string; readonly label: string; readonly tone: string }>
 
 const iconMask = {

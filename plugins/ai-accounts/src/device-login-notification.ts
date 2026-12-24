@@ -92,7 +92,7 @@ export const notifyDeviceLoginWaiting = Effect.fn('accounts device login notify'
     body:
       notice.where === undefined
         ? `Account ${notice.account} is signing in on another machine with the ${notice.provider} CLI, and its one-time code waits for your approval. Receipt ${notice.receipt}. Run \`${command}\` on that machine to read the page and the code: they are shown there and nowhere else.`
-        : `Account ${notice.account} is signing in ${notice.where} with the ${notice.provider} CLI, and its one-time code waits for your approval. Receipt ${notice.receipt}. Run \`${command}\` to read the page and the code again: this notice never carries them.`,
+        : `Account ${notice.account} is signing in ${notice.where} with the ${notice.provider} CLI, and its one-time code waits for your approval. Receipt ${notice.receipt}. Run \`${command}\` to read the page and the code again: this notification never carries them.`,
     occurredAt: yield* Clock.currentTimeMillis,
   }).pipe(asProducer(`device-login-waiting:${notice.receipt}`))
 })

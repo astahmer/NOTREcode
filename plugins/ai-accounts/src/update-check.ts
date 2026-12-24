@@ -66,7 +66,7 @@ export const checkHarnessUpdates = Effect.fn('harness update check')(function* (
     const receipt: PublishReceipt = yield* receiptOf(target)
     // A receiver that failed keeps its diagnostic in the log; the next pass retries the same deduped occurrence.
     if (receipt._tag === 'Failed')
-      yield* Effect.logWarning('ai-accounts: the harness update notice was not recorded; the Settings panel still shows the release', {
+      yield* Effect.logWarning('ai-accounts: the harness update notification was not recorded; the Settings panel still shows the release', {
         provider: target.provider,
         message: receipt.message,
       })
@@ -93,7 +93,7 @@ export const closeHarnessUpdateNotices = (report: HarnessUpdateReport) =>
       ).pipe(
         Effect.flatMap(receipt =>
           receipt._tag === 'Failed'
-            ? Effect.logWarning('ai-accounts: the update succeeded, but its notice stayed open in the inbox', { message: receipt.message })
+            ? Effect.logWarning('ai-accounts: the update succeeded, but its notification stayed open in the inbox', { message: receipt.message })
             : Effect.void,
         ),
       ),

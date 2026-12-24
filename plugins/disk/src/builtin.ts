@@ -19,7 +19,7 @@ const DiskConfig = Schema.Struct({
   percentFloor: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
     description: 'Free-space percentage below which the warning fires. Default 5.',
   }),
-  warn: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Publish a notice when free space crosses the floor. Default on.' }),
+  warn: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Publish a notification when free space crosses the floor. Default on.' }),
   scan: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Walk the roots in the background while somebody reads. Default on.' }),
   staleAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description: 'Show the snapshot as stale after this long. Default 10 minutes.',

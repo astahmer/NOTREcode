@@ -333,7 +333,7 @@ const inboxCommand = {
   id: 'inbox.open',
   slash: 'inbox',
   title: 'Inbox',
-  description: 'What needs you: notices and questions that wait.',
+  description: 'What needs you: notifications and questions that wait.',
   icon: 'bell',
   section: 'commands',
   run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'notification-inbox' } },
@@ -531,7 +531,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly anchor?: InboxAnchor | undefined
         /** Who wrote what the row is about (a mention's or a reply's author), whose picture it shows. */
         readonly from?: ParticipantRef | undefined
-        /** The route this notice takes instead of the category it matches (a settings surface's test notice). */
+        /** The route this notice takes instead of the category it matches (a settings surface's test notification). */
         readonly route?: NotificationRoute | null
         readonly dedupeKey: string
         readonly notify: boolean
@@ -558,7 +558,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const item = input.from === undefined ? anchored : { ...anchored, from: input.from }
           const change = yield* store.insert({ item, dedupeKey: input.dedupeKey })
           yield* publish(change)
-          // A route the caller named (a settings surface's test notice) is that test's own; every other row is the
+          // A route the caller named (a settings surface's test notification) is that test's own; every other row is the
           // inbox's own interruption, which the person's rules and quiet hours decide like any event's.
           yield* input.route === undefined || input.route === null ? deliverOwn(change.item, input.notify, route) : deliver(change.item, input.notify, route)
 

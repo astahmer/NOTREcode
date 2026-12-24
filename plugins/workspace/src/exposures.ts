@@ -80,13 +80,13 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Internal',
     operation: 'workspaces.base',
-    reason: 'thread notice read: whether local main needs attention before the first send; workspaces.status is the exposed status read',
+    reason: 'read for the notice above a thread: whether local main needs attention before the first send; workspaces.status is the exposed status read',
   },
 
   {
     _tag: 'Internal',
     operation: 'workspaces.repairBase',
-    reason: 'one-press base repair from the thread notice; the exposed landing write is landing.enqueue',
+    reason: 'one-press base repair from the notice above a thread; the exposed landing write is landing.enqueue',
   },
 
   {

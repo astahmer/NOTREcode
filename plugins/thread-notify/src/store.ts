@@ -86,7 +86,7 @@ export interface WatchStore {
   }) => Effect.Effect<{ readonly changed: boolean; readonly muted: boolean }, ThreadNotifyStorageFailed>
   /** Remove one edge; false when there was none. */
   readonly unsubscribe: (input: { readonly subscriber: string; readonly target: string }) => Effect.Effect<boolean, ThreadNotifyStorageFailed>
-  /** Claim the one notice one subscriber gets for one turn: false when another process already claimed it. */
+  /** Claim the one notification one subscriber gets for one turn: false when another process already claimed it. */
   readonly claimNotice: (input: {
     readonly runId: string
     readonly subscriber: string
@@ -98,13 +98,13 @@ export interface WatchStore {
     readonly subscriber: string
     readonly messageId: string
   }) => Effect.Effect<void, ThreadNotifyStorageFailed>
-  /** Drop notice claims older than `before`: the table is bookkeeping, not history. */
+  /** Drop notification claims older than `before`: the table is bookkeeping, not history. */
   readonly pruneNotices: (before: number) => Effect.Effect<void, ThreadNotifyStorageFailed>
   readonly cursor: Effect.Effect<number | undefined, ThreadNotifyStorageFailed>
   readonly saveCursor: (cursor: number) => Effect.Effect<void, ThreadNotifyStorageFailed>
 }
 
-/** The subscriptions and notice claims this plugin owns; no other plugin reads these tables. */
+/** The subscriptions and notification claims this plugin owns; no other plugin reads these tables. */
 export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
   edges: Effect.flatMap(sql`SELECT subscriber_thread, target_thread FROM thread_turn_watches`, decodeEdges).pipe(
     Effect.map(rows => rows.map(row => ({ subscriber: row.subscriber_thread, target: row.target_thread }))),
@@ -187,26 +187,26 @@ export const makeWatchStore = (sql: SqlClient.SqlClient): WatchStore => ({
       decodeInserted,
     ).pipe(
       Effect.map(rows => rows.length > 0),
-      Effect.mapError(failure('claim a turn-end notice')),
+      Effect.mapError(failure('claim a turn-end notification')),
     ),
   noticeSent: input =>
     sql`UPDATE thread_turn_notices SET message_id = ${input.messageId} WHERE run_id = ${input.runId} AND subscriber_thread = ${input.subscriber}`.pipe(
       Effect.asVoid,
-      Effect.mapError(failure('record the sent notice')),
+      Effect.mapError(failure('record the sent notification')),
     ),
   // Read first: a DELETE takes the write lock even when it removes nothing, which stalls a boot behind another writer.
   pruneNotices: before =>
     sql`SELECT 1 FROM thread_turn_notices WHERE claimed_at < ${before} LIMIT 1`.pipe(
       Effect.flatMap(stale => (stale.length === 0 ? Effect.void : Effect.asVoid(sql`DELETE FROM thread_turn_notices WHERE claimed_at < ${before}`))),
-      Effect.mapError(failure('prune notice claims')),
+      Effect.mapError(failure('prune notification claims')),
     ),
   cursor: sql<{ readonly cursor: number }>`SELECT cursor FROM thread_notify_state WHERE id = 1`.pipe(
     Effect.map(rows => rows[0]?.cursor),
-    Effect.mapError(failure('read the notice cursor')),
+    Effect.mapError(failure('read the notification cursor')),
   ),
   saveCursor: cursor =>
     sql`INSERT INTO thread_notify_state (id, cursor) VALUES (1, ${cursor}) ON CONFLICT (id) DO UPDATE SET cursor = excluded.cursor`.pipe(
       Effect.asVoid,
-      Effect.mapError(failure('save the notice cursor')),
+      Effect.mapError(failure('save the notification cursor')),
     ),
 })

@@ -72,7 +72,7 @@ describe('the Tools table callers', () => {
       assert.deepStrictEqual(legend, [
         ['human', 'human', 'A person, on the web page, the CLI or the TUI'],
         ['agent', 'agent', 'An agent’s turn: its tools, and the CLI calls its shell makes'],
-        ['service', 'service', 'A plugin’s own background work: timers, housekeeping, notices'],
+        ['service', 'service', 'A plugin’s own background work: timers, housekeeping, notifications'],
       ])
     }),
   )

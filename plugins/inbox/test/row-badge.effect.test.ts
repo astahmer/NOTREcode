@@ -60,7 +60,7 @@ describe('the inbox row badge', () => {
       plugin: 'inbox',
       slot: 'thread.row.badges',
       id: 'inbox.row-badge',
-      title: 'Unread notices',
+      title: 'Unread notifications',
       source: { _tag: 'Island', module: '@notrecode/inbox/ui/row-badge' },
     })
   })

@@ -18,7 +18,8 @@ export const BudgetsConfig = Schema.Struct({
     description: 'How long cached spend totals, definitions and prices are trusted before they are read again. Default 5000.',
   }),
   alertRecipients: Schema.optionalKey(AlertRecipients).annotate({
-    description: 'Who gets an alert for an installation- or project-scoped budget: caller, owner or both. Scoped budgets always alert their person only.',
+    description:
+      'Who gets the notification of an installation- or project-scoped budget: caller, owner or both. A scoped budget always notifies its own person only.',
     default: 'both',
   }),
 })

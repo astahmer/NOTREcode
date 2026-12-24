@@ -478,7 +478,7 @@ const callerIcons = new Map([
 const callerMeanings = new Map([
   ['human', 'A person, on the web page, the CLI or the TUI'],
   ['agent', 'An agent’s turn: its tools, and the CLI calls its shell makes'],
-  ['service', 'A plugin’s own background work: timers, housekeeping, notices'],
+  ['service', 'A plugin’s own background work: timers, housekeeping, notifications'],
   ['mcp', 'An outside MCP client, such as another coding agent, on a person’s behalf'],
   ['automation', 'A scheduled job'],
   ['worker', 'A remote worker running a run'],

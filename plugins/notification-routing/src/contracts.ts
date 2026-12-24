@@ -248,7 +248,7 @@ export const notificationsUnmute = defineOperation({
   error: NotificationSettingRefused,
 })
 
-/** One test notice's outcome: for which kind row it was sent, and the channels that row has switched on. */
+/** One test notification's outcome: for which kind row it was sent, and the channels that row has switched on. */
 export const SentTest = Schema.Struct({
   kind: BoundedId,
   title: Schema.String,
@@ -266,8 +266,8 @@ export const SentTest = Schema.Struct({
 export type SentTest = typeof SentTest.Type
 
 /**
- * A settings surface's test notice: one clearly labelled notification, published through the real path so it lands in
- * the inbox and fires the desktop notice, to exactly the channels one kind's row has checked (every kind `*` with none).
+ * A settings surface's test notification: one clearly labelled notification, published through the real path so it lands in
+ * the inbox and fires the desktop notification, to exactly the channels one kind's row has checked (every kind `*` with none).
  */
 export const notificationsSendTest = defineOperation({
   id: 'notifications.sendTest',
@@ -275,7 +275,7 @@ export const notificationsSendTest = defineOperation({
   kind: 'mutation',
   version: '1',
   description:
-    'Send one clearly labelled test notice through the real notification path, to the channels the router lets through for this person and one notification kind now (or every kind when none is named): it appears in the inbox marked as a test, fires the desktop notice and the push where they are on, mails it where email is on, and names each channel held back (quiet hours, a mute, email left off). Runs only when the user asked.',
+    'Send one clearly labelled test notification through the real notification path, to the channels the router lets through for this person and one notification kind now (or every kind when none is named): it appears in the inbox marked as a test, fires the desktop notification and the push where they are on, mails it where email is on, and names each channel held back (quiet hours, a mute, email left off). Runs only when the user asked.',
   input: Schema.Struct({
     kind: Schema.optionalKey(
       BoundedId.annotate({ description: 'The notification kind whose row to test, as Settings › Notification rules lists it; omitted tests every kind.' }),

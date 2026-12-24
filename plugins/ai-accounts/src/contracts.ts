@@ -335,7 +335,7 @@ export const accountsLogin = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status; `device` (codex, copilot) runs the CLI's documented device flow on this machine for a caller anywhere, answers them the page and one-time code, and raises a blocking notice in their inbox while it waits. notrecode never sees or stores the resulting tokens. Runs only when the user asked.",
+    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status; `device` (codex, copilot) runs the CLI's documented device flow on this machine for a caller anywhere, answers them the page and one-time code, and raises a blocking notification in their inbox while it waits. notrecode never sees or stores the resulting tokens. Runs only when the user asked.",
   input: Schema.Struct({ account: AccountId, mode: Schema.optionalKey(Schema.Literals(['instructions', 'interactive', 'device'])) }),
   output: LoginInstructions,
   error: AccountsError,

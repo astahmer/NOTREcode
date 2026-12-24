@@ -125,7 +125,7 @@ const refusalText = (cause: Cause.Cause<unknown>): string => {
 export const sendTestRender: RenderSpec = {
   _tag: 'Text',
   lines: [
-    'test notice sent for {kind}',
+    'test notification sent for {kind}',
     '{title}',
     'channels {channels|join:,|default:in-app only: every channel is off for that row}',
     { each: 'held', lines: ['held {channel}: {reason}'] },
@@ -488,7 +488,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
       /**
        * The test mail, through the email plugin's `inbox.email.test` (reached by id: this plugin imports no inbox). A
        * refusal (no address for this person, the relay saying no) is the answer's `failed` line, never the test's failure:
-       * the inbox row and the desktop notice already went.
+       * the inbox row and the desktop notification already went.
        */
       const mailTest = (kind: string) =>
         Effect.gen(function* () {
@@ -639,7 +639,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
             }),
         }),
         /**
-         * The settings surface's test notice, answered by the router as a real notification of that kind would be (M51):
+         * The settings surface's test notification, answered by the router as a real notification of that kind would be (M51):
          * the person's rules, their quiet hours and the channels this installation dispatches all decide it, so a test
          * never claims a channel that would stay silent. It goes through `notifications.send`, so it lands in the inbox
          * (marked as a test by its source) and the desktop and push fire through the real delivery plugins; email the
@@ -679,7 +679,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                     installation: invocation.participant.installation ?? null,
                   },
                   title,
-                  body: 'This is a test notice from Settings › Notification rules. Nothing else happened.',
+                  body: 'This is a test notification from Settings › Notification rules. Nothing else happened.',
                   source: { kind: 'test', id: `${kind}:${String(now)}` },
                   route: { category: 'test', channels: inboxChannels.length === 0 ? ['inApp'] : inboxChannels, sound: null },
                 })
@@ -688,7 +688,7 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
                   Effect.mapError(
                     () =>
                       new RoutingStorageFailure({
-                        message: 'the test notice could not be recorded: the inbox refused it',
+                        message: 'the test notification could not be recorded: the inbox refused it',
                         hint: 'Enable the inbox plugin (plugins.builtin.inbox), then send the test again.',
                       }),
                   ),

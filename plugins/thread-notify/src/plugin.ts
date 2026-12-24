@@ -28,7 +28,7 @@ import { subscriptionsCard, subscriptionsCommand, subscriptionsMenuItem, unsubsc
 import { defaultPreviewChars, notifyGoalExtension, notifyQuestionExtension, type NotifyTurnData, notifyTurnExtension, WatchModel } from './watch-model.ts'
 
 export interface ThreadNotifyOptions {
-  /** How much of the turn's last answer a notice quotes, in characters. Default 320. */
+  /** How much of the turn's last answer a notification quotes, in characters. Default 320. */
   readonly previewChars?: number
   /** Tell subscribers when the thread asks a question and waits for the answer. Default true. */
   readonly questions?: boolean
@@ -87,14 +87,14 @@ const migrations: ReadonlyArray<Migration> = [
 /** A turn's messages are read newest first, bounded: the answer this turn posted is in the last few. */
 const answerScanLimit = 30
 
-/** Notice claims older than this are pruned at boot: the table is an idempotency key, not a history. */
+/** Notification claims older than this are pruned at boot: the table is an idempotency key, not a history. */
 const noticeRetentionMillis = 30 * 24 * 3_600_000
 
 /** What a failure says in a log line, without leaking the whole cause into one sentence. */
 const failureMessage = (error: { readonly _tag: string; readonly message?: string }) =>
   `${error._tag}${error.message === undefined ? '' : `: ${error.message}`}`
 
-/** The notice is posted and the turn woken as this installation's notifier, never as the person driving the process. */
+/** The notification is posted and the turn woken as this installation's notifier, never as the person driving the process. */
 const notifierInvocation = (subscriber: string, runId: string): Invocation => ({
   participant: { id: 'thread-notify', kind: 'automation' },
   scope: { thread: subscriber },
@@ -113,10 +113,10 @@ const subscriptionsUi = contributeUi({
 
 /**
  * Turns of threads an agent created or asked to watch report back to the creator: each `agent.turn` run end sends one
- * notice (status and a bounded answer) to every subscribed thread and wakes it. Delegation children are excluded by
+ * notification (status and a bounded answer) to every subscribed thread and wakes it. Delegation children are excluded by
  * their creator passing `notifyCreator: false`, because `delegation.report` already wakes the coordinator with results.
  *
- * Delivery is the typed context-injection path, not `notify.publish`: the subscriber is an agent turn, so the notice is
+ * Delivery is the typed context-injection path, not `notify.publish`: the subscriber is an agent turn, so the notification is
  * a thread message (a `Text` part plus the typed `Extension` part `thread-notify.turn`) that the agent loop reads as
  * input, followed by `agent.run` on that thread. `notify.publish` reaches a person's inbox and would never wake it.
  */
@@ -136,7 +136,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         .pruneNotices((yield* Clock.currentTimeMillis) - noticeRetentionMillis)
         .pipe(
           Effect.catchTag('ThreadNotifyStorageFailed', error =>
-            Effect.logWarning(`the stale turn-end notices were not pruned: ${failureMessage(error)}; ${error.hint}`),
+            Effect.logWarning(`the stale turn-end notifications were not pruned: ${failureMessage(error)}; ${error.hint}`),
           ),
         )
 
@@ -148,7 +148,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         Effect.gen(function* () {
           const refusal = WatchModel.refusalOf({ ...input, edges: yield* store.edges })
           if (refusal !== undefined) {
-            yield* Effect.logWarning(`no turn-end notice was recorded: ${refusal.message}`, {
+            yield* Effect.logWarning(`no turn-end notification was recorded: ${refusal.message}`, {
               subscriber: input.subscriber,
               target: input.target,
               hint: refusal.hint,
@@ -306,7 +306,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
             if (subscriber === undefined)
               return yield* new ThreadWatchRefused({
                 message: 'threads.unsubscribe has no subscriber thread',
-                hint: 'Call it inside a thread, or pass subscriberThreadId (the thread that was hearing the notices).',
+                hint: 'Call it inside a thread, or pass subscriberThreadId (the thread that was hearing the notifications).',
               })
 
             return { removed: yield* store.unsubscribe({ subscriber, target: input.threadId }) }
@@ -351,7 +351,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           {
             _tag: 'Tool',
             operation: threadsUnsubscribe.id,
-            render: { _tag: 'Text', lines: ['{removed|yes:stopped the turn-end notices for that thread}{removed|no:that thread was not watching it}'] },
+            render: { _tag: 'Text', lines: ['{removed|yes:stopped the turn-end notifications for that thread}{removed|no:that thread was not watching it}'] },
           },
         ],
       })
@@ -372,7 +372,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         })
 
       /**
-       * Post the one notice a subscriber gets for one event (`key`: a run id, a question call, a goal revision), then wake
+       * Post the one notification a subscriber gets for one event (`key`: a run id, a question call, a goal revision), then wake
        * its thread so the creator reads it — unless the subscription is muted, which records the turn and wakes nobody.
        */
       const deliver = (
@@ -420,20 +420,22 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           }
           yield* kernel.invoke(agentRun, { threadId: input.subscriber }).pipe(
             withInvocation(notifierInvocation(input.subscriber, input.key)),
-            Effect.catchTag('ThreadArchived', error => Effect.logDebug(`the notice was posted but the creator thread was archived: ${failureMessage(error)}`)),
-            Effect.catchTag('ThreadNotFound', error => Effect.logDebug(`the notice was posted but the creator thread is gone: ${failureMessage(error)}`)),
+            Effect.catchTag('ThreadArchived', error =>
+              Effect.logDebug(`the notification was posted but the creator thread was archived: ${failureMessage(error)}`),
+            ),
+            Effect.catchTag('ThreadNotFound', error => Effect.logDebug(`the notification was posted but the creator thread is gone: ${failureMessage(error)}`)),
             Effect.catchTag('NothingToRun', error =>
-              Effect.logDebug(`the notice was posted but the creator thread has nothing to run: ${failureMessage(error)}`),
+              Effect.logDebug(`the notification was posted but the creator thread has nothing to run: ${failureMessage(error)}`),
             ),
             Effect.catchTag('AgentNotFound', error =>
-              Effect.logWarning(`the notice was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
+              Effect.logWarning(`the notification was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
             ),
             Effect.catchTag('AgentModelMissing', error =>
-              Effect.logWarning(`the notice was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
+              Effect.logWarning(`the notification was posted but no agent turn started: ${failureMessage(error)}; ${error.hint}`),
             ),
-            // A notice wakes only a thread that names what it runs on: one with no route keeps the notice unread for a person.
+            // A notification wakes only a thread that names what it runs on: one with no route keeps the notification unread for a person.
             Effect.catchTag('TurnRouteMissing', error =>
-              Effect.logInfo(`the notice was posted but ${input.subscriber} has no model or agent to wake on; ${error.hint}`),
+              Effect.logInfo(`the notification was posted but ${input.subscriber} has no model or agent to wake on; ${error.hint}`),
             ),
           )
         })
@@ -442,7 +444,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         Effect.gen(function* () {
           const notice = yield* noticeOf(kernel, runId)
           if (notice === null) return
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notification per subscriber, in recorded order
           for (const { subscriber, muted } of notice.wakes.filter(wake => wake.events.includes('turn'))) {
             const data: NotifyTurnData = { runId, target: notice.target, subscriber, status: notice.run.state }
             yield* deliver(kernel, {
@@ -460,7 +462,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               }),
               kind: notifyTurnExtension,
               data,
-            }).pipe(Effect.catchCause(cause => Effect.logWarning(`the turn-end notice for thread ${subscriber} failed: ${Cause.pretty(cause)}`)))
+            }).pipe(Effect.catchCause(cause => Effect.logWarning(`the turn-end notification for thread ${subscriber} failed: ${Cause.pretty(cause)}`)))
           }
         })
 
@@ -480,7 +482,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           if (wakes.length === 0) return
           const targetThread = yield* kernel.invoke(threadsGet, { thread: input.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
           if (targetThread === null || targetThread.archivedAt !== null) return
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notification per subscriber, in recorded order
           for (const { subscriber, muted } of wakes) {
             yield* deliver(kernel, {
               key: input.key,
@@ -492,7 +494,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
               data: { ...input.data, target: input.target, subscriber },
             })
           }
-        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the ${input.kind} notice for thread ${input.target} failed: ${Cause.pretty(cause)}`)))
+        }).pipe(Effect.catchCause(cause => Effect.logWarning(`the ${input.kind} notification for thread ${input.target} failed: ${Cause.pretty(cause)}`)))
 
       /**
        * A question parks the asking turn until a person answers: tell the subscribers when it is asked, not when the turn
@@ -573,7 +575,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
                 const kernel = yield* handle.ready
                 const found = yield* kernel.invoke(goalsGet, { id: goalId })
                 if (found.goal !== null) yield* goalStopped(found.goal)
-              }).pipe(Effect.catchCause(cause => Effect.logWarning(`the goal notice for goal ${goalId} failed: ${Cause.pretty(cause)}`)))
+              }).pipe(Effect.catchCause(cause => Effect.logWarning(`the goal notification for goal ${goalId} failed: ${Cause.pretty(cause)}`)))
             },
           }),
         ),
@@ -591,7 +593,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           Stream.runForEach(event =>
             reportRun(kernel, event.runId).pipe(
               Effect.andThen(store.saveCursor(event.cursor)),
-              Effect.catchCause(cause => Effect.logWarning(`a turn-end notice pass failed: ${Cause.pretty(cause)}`)),
+              Effect.catchCause(cause => Effect.logWarning(`a turn-end notification pass failed: ${Cause.pretty(cause)}`)),
             ),
           ),
         )

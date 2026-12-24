@@ -58,7 +58,7 @@ export const unsubscribeCommand = {
   plugin: 'thread-notify',
   id: 'page.threadnotify.unsubscribe',
   title: 'Stop hearing a thread',
-  description: 'Stop the turn-end notices `subscriberThreadId` receives from `threadId`, as the Subscriptions card’s Stop button does.',
+  description: 'Stop the turn-end notifications `subscriberThreadId` receives from `threadId`, as the Subscriptions card’s Stop button does.',
   input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, subscriberThreadId: Schema.NonEmptyString })),
   authority: 'any',
   readOnly: false,

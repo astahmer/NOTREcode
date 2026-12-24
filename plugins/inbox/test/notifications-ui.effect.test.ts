@@ -107,7 +107,7 @@ describe('the Notifications panel', () => {
       s.expect(Locator.text('- Concise: short pages')).toBeAbsent()
       s.expect(Locator.inside(row, Locator.attr('data-part', 'choices'))).toHaveText('ConciseShort pagesDetailedSkip')
       // Codex-ask15: the page is titled once, with no helper line under it (the inbox's own term, the bell's word).
-      s.expect(Locator.text('Notices and questions that wait for you.')).toBeAbsent()
+      s.expect(Locator.text('Notifications and questions that wait for you.')).toBeAbsent()
       s.click(Locator.attr('data-choice', 'Concise'))
       s.expectHas(RunAnswer.make({ operation: 'questions.answer', input: { id: 'q-1', selected: ['Concise'] }, notice: '' }))
       s.resolve(RunAnswer, InboxMessage.Decided({ notice: '' }))

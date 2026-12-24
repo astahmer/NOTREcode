@@ -13,10 +13,10 @@ const timeout = 10_000
 
 const userText = (request: ModelRequest) => request.messages.flatMap(message => (message.role === 'user' ? [String(message.content)] : [])).join('\n')
 
-/** Fails a turn on `break it`, asks a question on `ask me`, acknowledges notices, and answers anything else. */
+/** Fails a turn on `break it`, asks a question on `ask me`, acknowledges notifications, and answers anything else. */
 const script = (request: ModelRequest) => {
   const text = userText(request)
-  if (text.includes('[thread notice]')) return { text: ['acknowledged'] }
+  if (text.includes('[thread notification]')) return { text: ['acknowledged'] }
   if (text.includes('break it')) return { fail: 'auth' as const }
   if (request.messages.at(-1)?.role === 'tool') return { text: ['asked'] }
   if (text.includes('ask me'))
@@ -26,10 +26,10 @@ const script = (request: ModelRequest) => {
 
 const kindOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Extension' ? [part.kind] : []))[0]
 
-/** The next notice of one kind; turn-end notices of the same thread arrive in between and are skipped. */
+/** The next notification of one kind; turn-end notifications of the same thread arrive in between and are skipped. */
 const nextOfKind = (queue: Queue.Queue<Message>, kind: string) =>
   Effect.gen(function* () {
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice at a time, in arrival order
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notification at a time, in arrival order
     while (true) {
       const message = yield* Queue.take(queue)
       if (kindOf(message) === kind) return message
@@ -81,7 +81,7 @@ describe('thread-notify: what a lead hears besides a clean turn end', () => {
             assert.include(textOf(notice), 'Which parser should I fix?')
             assert.include(textOf(notice), 'questions answer')
             const pending = yield* kernel.invoke(questionsList, { threadId: child.id })
-            assert.strictEqual(pending.length, 1, 'the notice arrives before the answer, not after it')
+            assert.strictEqual(pending.length, 1, 'the notification arrives before the answer, not after it')
             yield* kernel.invoke(questionsAnswer, { id: pending[0]?.id ?? '', selected: ['json'] })
           }),
         )
@@ -118,7 +118,7 @@ describe('thread-notify: what a lead hears besides a clean turn end', () => {
   )
 
   it.live(
-    "an archived thread's goal stop sends no notice",
+    "an archived thread's goal stop sends no notification",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
