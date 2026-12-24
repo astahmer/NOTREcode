@@ -50,7 +50,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | `agent.external.accountFailed` | call                                                 | After a quota or sign-in refusal with no output yet: records it; `retry: true` runs the turn again on the next account.                                          |
 | `agent.external.rateLimits`    | call (defined here, registered by an account plugin) | Each Claude Code `rate_limit_event` of a leased turn: its windows, for the account. Dropped while no plugin registers it.                                        |
 | `agent.external.planCheck`     | call (defined here, registered by an account plugin) | Asked while a leased turn runs, at its start, after each rate-limit report and every `nextCheckMs`: `stop` ends the CLI. Not asked while no plugin registers it. |
-| `agent.external.room`          | call (defined here, registered by an account plugin) | Asked while a turn waits for a refill: until when Send now would wait too. Nothing is claimed while no plugin registers it. |
+| `agent.external.room`          | call (defined here, registered by an account plugin) | Asked while a turn waits for a refill: until when Send now would wait too. Nothing is claimed while no plugin registers it.                                      |
 
 ## Use
 
