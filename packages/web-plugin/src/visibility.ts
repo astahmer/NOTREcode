@@ -6,8 +6,11 @@ import { Clock, Duration, Effect, Queue, Ref, Stream } from 'effect'
  */
 const pageVisible = (): boolean => globalThis.document?.visibilityState !== 'hidden'
 
+/** `source` without what it emits while the tab is hidden: the subscription stays open, and what it missed is not kept. */
+const onlyVisible = <A, E, R>(source: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> => Stream.filter(source, pageVisible)
+
 /** A `Stream.tick` that emits only while the page is visible: the first tick is immediate, as `Stream.tick`'s is. */
-const visibleTick = (every: Duration.Input): Stream.Stream<void> => Stream.tick(every).pipe(Stream.filter(pageVisible))
+const visibleTick = (every: Duration.Input): Stream.Stream<void> => onlyVisible(Stream.tick(every))
 
 /** Each time the person comes back to this page: its tab shown again or its window focused. Nothing outside a browser. */
 export const pageShown: Stream.Stream<void> = Stream.callback<void>(queue =>
@@ -49,6 +52,12 @@ const pageVisibility: Stream.Stream<boolean> = Stream.callback<boolean>(queue =>
  */
 const whileVisible = <A, E, R>(source: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
   pageVisibility.pipe(Stream.switchMap(visible => (visible ? source : Stream.empty)))
+
+/**
+ * When a reader that already read at opening reads again: every `every` while the page is shown, nothing while the tab is
+ * hidden, and once as soon as it is shown again, for all it missed.
+ */
+const rereads = (every: Duration.Input): Stream.Stream<void> => Stream.suspend(() => whileVisible(Stream.tick(every)).pipe(Stream.drop(pageVisible() ? 1 : 0)))
 
 const inputEvents = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const
 
@@ -120,6 +129,8 @@ const whileInUse = <A, E, R>(
 /** Streams paced by whether the person is looking at this page. */
 export class PageVisibility {
   static readonly tick = visibleTick
+  static readonly only = onlyVisible
+  static readonly rereads = rereads
   static readonly followInUse = whileInUse
   static readonly follow = whileVisible
 }
