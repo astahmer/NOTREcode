@@ -157,19 +157,28 @@ describe('the runs recovery adopts', () => {
   )
 })
 
-// 2026-12-24: almost no run has a compensation state, so its index named 23,300 runs, and a server start read them all for 10.7 s to find none.
+// 2026-12-24: a server start read the stored steps of all 651 failed and cancelled runs to find none that declares an undo: 3.1 s from a cold disk.
 describe('the settled runs whose saga nobody decided', () => {
-  it.live('are looked for among the failed and cancelled runs, not among every run without a compensation', () =>
+  it.live('are looked for among the steps that declared an undo, not among every failed run and its steps', () =>
     Effect.gen(function* () {
-      const { db } = yield* scratch
-      const kernel = yield* bootKernel({ db })
-
-      const undecided = yield* planOf({
-        db,
-        read: recoverRuns().pipe(Effect.provideService(Kernel, kernel), withInvocation(human('local', { correlationId: 'test:undecided' }))),
-        like: /SELECT \* FROM runs WHERE state IN \('failed', 'cancelled'\)/u,
-      })
-      assert.include(undecided, 'SEARCH runs USING INDEX runs_state (state=?)')
+      const reads = [/SELECT .* FROM .*runs.*state IN \('failed', 'cancelled'\) AND \+?compensation IS NULL/su, /SELECT run_id, thread_id, state FROM runs/u]
+      for (const like of reads) {
+        const { db } = yield* scratch
+        const kernel = yield* bootKernel({ db })
+        const plan = yield* planOf({
+          db,
+          read: recoverRuns().pipe(
+            Effect.provideService(Kernel, kernel),
+            withInvocation(human('local', { scope: { project: '/pa' }, correlationId: 'test:undecided' })),
+          ),
+          like,
+        })
+        assert.deepStrictEqual(
+          plan.filter(step => /run_undo_steps|run_activities|^(?:SCAN|SEARCH) a /u.test(step)),
+          ['SCAN run_undo_steps'],
+          plan.join('\n'),
+        )
+      }
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
