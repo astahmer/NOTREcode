@@ -21,6 +21,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

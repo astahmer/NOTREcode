@@ -2616,6 +2616,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/agent-plan:
     dependencies:
