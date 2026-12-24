@@ -5,7 +5,7 @@
  * (`palette-component.ts`) lists them; a typed `<prefix>:` picks one without opening it.
  */
 import { PaletteFallback, PaletteScope, uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { MentionTemplating } from '@notrecode/threads/web/mention-templates'
@@ -37,6 +37,8 @@ export const ScopesRead = Schema.Struct({
   fallbacks: Schema.optionalKey(Schema.Array(PaletteFallback)),
   error: Schema.String,
   failures: Schema.Record(Schema.String, Schema.String),
+  /** The ids of the scopes this read asked and that have not answered yet; absent once every one has. */
+  waiting: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ScopesRead = typeof ScopesRead.Type
 
@@ -136,31 +138,57 @@ const forThread = (scopes: ReadonlyArray<PaletteScope>, threadId: string) => sco
  */
 let known: ReadonlyArray<PaletteScope> = []
 
-/**
- * Every scope on offer and its rows for a query, read at once: the scopes come from `ui.contributions` at each read, so
- * a plugin turned on or off while the palette is open changes its tabs. A scope that needs a thread is left out while
- * none is focused.
- */
-const read = Effect.fn('palette scopes read')(function* (input: { readonly query: string; readonly threadId: string }) {
+/** The scopes on offer and the no-match rows, from `ui.contributions` at each read. */
+const offer = Effect.fn('palette scopes offered')(function* (threadId: string) {
   const client = yield* KernelClient
-  const failures: Record<string, string> = {}
   const notes: Array<string> = []
   const contributions = yield* settledNote('The palette', notes, client.invoke(uiContributions, {}))
   const offered = (contributions ?? []).flatMap(entry => (entry._tag === 'PaletteScope' ? [entry] : [])).toSorted((left, right) => left.rank - right.rank)
   // The no-match rows come from the same answer: a plugin that is off takes its fallback with it.
   const fallbacks = (contributions ?? []).flatMap(entry => (entry._tag === 'PaletteFallback' ? [entry] : [])).toSorted((left, right) => left.rank - right.rank)
   if (contributions !== null) known = offered
-  const scopes = forThread(offered, input.threadId)
-  const rows = yield* Effect.forEach(
-    scopes,
-    scope => readScope({ scope, query: input.query, threadId: input.threadId, failures }).pipe(Effect.map(found => [scope.id, found] as const)),
-    {
-      concurrency: 'unbounded',
-    },
-  )
 
-  return { scopes, rows: Object.fromEntries(rows), fallbacks, error: notes.join(' · '), failures } satisfies ScopesRead
+  return { scopes: forThread(offered, threadId), fallbacks, error: notes.join(' · ') }
 })
+
+/**
+ * Every scope on offer and its rows for a query, all asked at once: a plugin turned on or off while the palette is open
+ * changes its tabs, and a scope that needs a thread is left out while none is focused. `tab` asks that scope alone.
+ *
+ * For a typed query each element is what is known so far: first the scopes on offer with every asked one `waiting`, then
+ * one more element per answer, so a slow scope never holds back the others' rows. At rest there is one element, once
+ * everything answered: the opening list is one Recent section that never fills in pieces (council r4).
+ */
+const read = (input: { readonly query: string; readonly threadId: string; readonly tab?: string }): Stream.Stream<ScopesRead, never, KernelClient> =>
+  Stream.unwrap(
+    offer(input.threadId).pipe(
+      Effect.map(({ scopes, fallbacks, error }) => {
+        const chosen = scopes.filter(scope => scope.id === input.tab)
+        // A tab whose plugin went off asks them all: the palette falls back to Everything.
+        const asked = chosen.length === 0 ? scopes : chosen
+        const start: ScopesRead = { scopes, rows: {}, fallbacks, error, failures: {}, waiting: asked.map(scope => scope.id) }
+        const answers = Stream.fromIterable(asked).pipe(
+          Stream.mapEffect(
+            scope => {
+              const failures: Record<string, string> = {}
+              return readScope({ scope, query: input.query, threadId: input.threadId, failures }).pipe(Effect.map(rows => ({ id: scope.id, rows, failures })))
+            },
+            { concurrency: 'unbounded', unordered: true },
+          ),
+          Stream.scan(
+            () => start,
+            (known, answer): ScopesRead => ({
+              ...known,
+              rows: { ...known.rows, [answer.id]: answer.rows },
+              failures: { ...known.failures, ...answer.failures },
+              waiting: (known.waiting ?? []).filter(id => id !== answer.id),
+            }),
+          ),
+        )
+        return input.query === '' ? answers.pipe(Stream.takeRight(1)) : answers
+      }),
+    ),
+  )
 
 /** The scope a typed `<prefix>:` names, and the query after it; `>` asks for the commands alone. */
 const prefixed = (query: string, scopes: ReadonlyArray<PaletteScope>): { readonly scope: string; readonly rest: string } | null => {

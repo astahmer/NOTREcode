@@ -88,7 +88,7 @@ describe("the page's reads by id", () => {
   it.effect('a palette scope reads its rows and their facts as reads', () =>
     Effect.gen(function* () {
       const asked: Array<string> = []
-      yield* PaletteScopes.read({ query: 'x', threadId: '' }).pipe(Effect.provideService(KernelClient, recording(asked)))
+      yield* PaletteScopes.read({ query: 'x', threadId: '' }).pipe(Stream.runDrain, Effect.provideService(KernelClient, recording(asked)))
       assert.deepStrictEqual(asked, readOnly(['threads.search', 'threads.facts']))
     }),
   )

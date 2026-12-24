@@ -14,6 +14,7 @@ import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { loadedShellActions, loadShellActions, PaletteContext, PaletteRowAction } from './palette.ts'
 import { commandsOnly, everything, objectPage, rowActionsPage, capturePage, PaletteRows } from './palette-rows.ts'
+import type { PaletteScope } from '@notrecode/runtime-contracts/ui-contribution'
 import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
 import { RowObject } from './row-object.ts'
 import { rowActions } from './row-actions.ts'
@@ -208,23 +209,23 @@ export class ReadRows extends Command.Service<ReadRows>()('palette/ReadRows', {
 
 /**
  * The scopes' rows for a query (`palette-scopes.ts`): typing restarts the run, so the delay debounces and only the query
- * that rests for 150 ms reaches the kernel; the rows at rest (Recent threads) are read at once.
+ * that rests for 150 ms reaches the kernel; the rows at rest (Recent threads) are read at once. A typed query answers
+ * several times, once per scope (`PaletteScopes.read`); `tab` asks that scope alone.
  */
 export class ReadScopes extends Command.Service<ReadScopes>()('palette/ReadScopes', {
-  args: { query: Schema.String, threadId: Schema.String },
+  args: { query: Schema.String, threadId: Schema.String, tab: Schema.optionalKey(Schema.String) },
   success: PaletteMessage,
+  stream: true,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return ({ query, threadId }: { readonly query: string; readonly threadId: string }) =>
-        (query === '' ? Effect.void : Effect.sleep(Duration.millis(150))).pipe(
-          Effect.andThen(PaletteScopes.read({ query, threadId })),
-          Effect.provideService(KernelClient, client),
-          Effect.map(read => PaletteMessage.ScopesFound({ query, read })),
-          Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
+      return (input: { readonly query: string; readonly threadId: string; readonly tab?: string }) =>
+        Stream.unwrap((input.query === '' ? Effect.void : Effect.sleep(Duration.millis(150))).pipe(Effect.as(PaletteScopes.read(input)))).pipe(
+          Stream.provideService(KernelClient, client),
+          Stream.map(read => PaletteMessage.ScopesFound({ query: input.query, read })),
         )
     }),
   )
@@ -777,6 +778,8 @@ const PaletteModel = Schema.Struct({
   prefilled: Schema.Boolean,
   scoped: ScopesRead,
   scopedQuery: Schema.String,
+  /** The one scope the last read asked, or `everything`: another tab's rows are unknown, not absent. */
+  tab: Schema.String,
   /** The open nested page's title, while `scope` is one (`page:<action>`). */
   pageTitle: Schema.String,
   /** The command row whose own actions page is open (`PaletteRow.actions`), or null. */
@@ -884,6 +887,12 @@ const rowReads = (model: PaletteModel, context: PaletteContext) => {
   return { asked: [...model.asked, ...reads.map(read => read.name)], commands: reads.map(read => ReadRows.make(read)) }
 }
 
+/** The search for a scope's tab: that scope alone when it lists rows of its own, every scope for the rest. */
+const searchFor = (input: { readonly query: string; readonly threadId: string; readonly scope: string; readonly scopes: ReadonlyArray<PaletteScope> }) => {
+  const tab = input.scopes.some(scope => scope.id === input.scope) ? input.scope : everything
+  return { tab, command: ReadScopes.make({ query: input.query.trim(), threadId: input.threadId, ...(tab === everything ? {} : { tab }) }) }
+}
+
 const activeKey = (model: PaletteModel, rows: ReadonlyArray<BoundPaletteRow>) =>
   rows.some(row => row.key === model.active) ? model.active : (rows[0]?.key ?? '')
 
@@ -914,6 +923,7 @@ export const PaletteNoDeps = PaletteDef.make({
       before: null,
       scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '', failures: {} },
       scopedQuery: '',
+      tab: everything,
       pageTitle: onObject ? heading : '',
       // Every open reads its scopes (the Recent rows at rest): before that answer the list is skeleton bars, so a resting
       // palette never draws its Commands alone for as long as the Recent objects take to arrive (council r4).
@@ -959,29 +969,44 @@ export const PaletteNoDeps = PaletteDef.make({
     Typed: ($, { value }) => {
       const prefixed = PaletteScopes.prefixed(value, $.model.scoped.scopes)
       const query = prefixed?.rest ?? value
-      const typed = $.evolve({ query, scope: prefixed?.scope ?? $.model.scope, menu: false, active: '', loading: query.trim() !== '', error: '' })
+      const scope = prefixed?.scope ?? $.model.scope
+      const search = searchFor({ query, threadId: $.props.context.threadId, scope, scopes: $.model.scoped.scopes })
+      const typed = $.evolve({ query, scope, tab: search.tab, menu: false, active: '', loading: query.trim() !== '', error: '' })
       const rows = rowReads(typed.model, $.props.context)
-      return typed.evolve({ asked: rows.asked }).run(...rows.commands, ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId }))
+      return typed.evolve({ asked: rows.asked }).run(...rows.commands, search.command)
     },
-    ScopeChosen: ($, { scope }) => $.evolve({ scope, menu: false, active: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
+    // The last read may have asked one tab alone (`t:`): a wider list, or another tab, reads what it is missing.
+    ScopeChosen: ($, { scope }) => {
+      const focus = HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())
+      const chosen = $.evolve({ scope, menu: false, active: '' })
+      const { query, scoped, tab } = $.model
+      const search = searchFor({ query, threadId: $.props.context.threadId, scope, scopes: scoped.scopes })
+      if (tab === everything || tab === search.tab) return chosen.run(focus)
+      return chosen.evolve({ tab: search.tab, loading: query.trim() !== '' }).run(focus, search.command)
+    },
     MenuToggled: $ => $.evolve({ menu: !$.model.menu }),
     FieldFilled: ($, { value }) => $.run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Typed({ value }))),
-    Retried: $ => $.evolve({ loading: true, error: '' }).run(ReadScopes.make({ query: $.model.query.trim(), threadId: $.props.context.threadId })),
+    Retried: $ => {
+      const { query, scope, scoped } = $.model
+      const search = searchFor({ query, threadId: $.props.context.threadId, scope, scopes: scoped.scopes })
+      return $.evolve({ loading: true, error: '', tab: search.tab }).run(search.command)
+    },
     PageOpened: ($, { page, title }) =>
-      $.evolve({ scope: page, pageTitle: title, menu: false, query: '', active: '' }).run(
+      $.evolve({ scope: page, tab: everything, pageTitle: title, menu: false, query: '', active: '' }).run(
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
     // A scope's create answered: the field clears, and the items it made lead the rows to open each; a refusal keeps the
     // text where it was, so it can be fixed and sent again.
     Captured: ($, { scope, items }) =>
-      $.evolve({ captured: { scope, items }, scope: everything, pageTitle: '', query: '', active: '', loading: false, error: '' }).run(
+      $.evolve({ captured: { scope, items }, scope: everything, tab: everything, pageTitle: '', query: '', active: '', loading: false, error: '' }).run(
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
     RowActionsOpened: ($, { key, title, icon, actions }) =>
       $.evolve({
         scope: rowActionsPage,
+        tab: everything,
         pageTitle: title,
         rowActions: { key, title, icon, actions },
         before: { query: $.model.query, active: $.model.active },
@@ -993,6 +1018,8 @@ export const PaletteNoDeps = PaletteDef.make({
       const before = $.model.before
       return $.evolve({
         scope: everything,
+        tab: everything,
+        loading: (before?.query.trim() ?? '') !== '',
         pageTitle: '',
         rowActions: null,
         before: null,
@@ -1008,6 +1035,7 @@ export const PaletteNoDeps = PaletteDef.make({
     ObjectOpened: ($, { object }) =>
       $.evolve({
         scope: objectPage,
+        tab: everything,
         object,
         before: { query: $.model.query, active: $.model.active },
         query: '',
@@ -1019,6 +1047,8 @@ export const PaletteNoDeps = PaletteDef.make({
       const before = $.model.before
       return $.evolve({
         scope: everything,
+        tab: everything,
+        loading: (before?.query.trim() ?? '') !== '',
         object: $.props.object,
         before: null,
         query: before?.query ?? $.model.query,
@@ -1047,18 +1077,36 @@ export const PaletteNoDeps = PaletteDef.make({
       return active?.previews === true ? $.emit(PaletteEvents.Unpreviewed({ command: active.command })).emit(PaletteEvents.Closed()) : closed
     },
     // A tab whose plugin went off while the palette was open falls back to Everything.
+    // A typed query answers once per scope: each answer adds its rows in their ranked place, and the highlight stays on
+    // the row it was on, so Enter runs what the person saw highlighted.
     ScopesFound: ($, { query, read }) => {
+      // An answer to words no longer typed says nothing about the ones that are.
+      if (query !== $.model.query.trim()) return $
+      const waiting = read.waiting ?? []
       // A prefix seeded (`page.palette.open` with `t:`) or typed before the first read names its tab once the scopes are known.
       const seeded = $.model.scope === everything ? PaletteScopes.prefixed($.model.query, read.scopes) : null
-      if (seeded !== null)
-        return $.evolve({ scoped: read, scope: seeded.scope, query: seeded.rest, active: '', loading: seeded.rest.trim() !== '' }).run(
-          ReadScopes.make({ query: seeded.rest.trim(), threadId: $.props.context.threadId }),
+      if (seeded !== null) {
+        const search = searchFor({ query: seeded.rest, threadId: $.props.context.threadId, scope: seeded.scope, scopes: read.scopes })
+        return $.evolve({ scoped: read, scope: seeded.scope, tab: search.tab, query: seeded.rest, active: '', loading: seeded.rest.trim() !== '' }).run(
+          search.command,
         )
-      return $.evolve({
-        scoped: read,
+      }
+      // The same words asked again (a wider tab, Retry): a scope still being read keeps the rows it had.
+      const again = $.model.scopedQuery === query
+      const kept = again ? Record.filter($.model.scoped.rows, (_rows, id) => waiting.includes(id)) : {}
+      // What the person sees before this answer: a typed query lists its commands at once, an opened palette nothing yet.
+      const drawn = query !== '' || (again && $.model.answered) ? paletteRows($.model, $.props.context) : []
+      const place = drawn.findIndex(row => row.key === activeKey($.model, drawn))
+      const highlighted = drawn[place]
+      // A way to create is held only when the person moved to it: it was first because the rows that answer were not here.
+      const creates = highlighted?.action._tag === 'Capture' || highlighted?.opens?.startsWith('capture:') === true
+      const held = creates && highlighted?.key !== $.model.active ? undefined : highlighted?.key
+      const next = $.evolve({
+        scoped: { ...read, rows: { ...kept, ...read.rows } },
         scopedQuery: query,
-        answered: true,
-        loading: false,
+        active: held ?? '',
+        answered: $.model.answered || waiting.length === 0 || Object.keys(read.rows).length > 0,
+        loading: waiting.length > 0,
         // A refusal the shell seeded stays until the person types; a scope that could not be read says so.
         error: read.error === '' ? $.model.error : read.error,
         scope:
@@ -1072,6 +1120,14 @@ export const PaletteNoDeps = PaletteDef.make({
             ? $.model.scope
             : everything,
       })
+      if (held === undefined) return next
+      const rows = paletteRows(next.model, $.props.context)
+      const reveal = (key: string) => RevealListRow.make({ id: `palette-row-${key}` }).pipe(Command.asNoop)
+      const now = rows.findIndex(row => row.key === held)
+      if (now !== -1) return now > place ? next.run(reveal(held)) : next
+      // The highlighted row is gone: the first row takes over, in view, and stays when more rows arrive.
+      const first = next.evolve({ active: '' })
+      return place > 0 && rows[0] !== undefined ? first.run(reveal(rows[0].key)) : first
     },
     ToolsLoaded: ($, { tools }) => {
       const filled = $.model.form === null ? undefined : filledFromRow($.model.form, tools, $.props.object)

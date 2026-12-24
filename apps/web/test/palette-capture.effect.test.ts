@@ -113,7 +113,7 @@ describe('quick add from the palette', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.type(input, 'b:fix login')
-      s.expectExact(ReadScopes.make({ query: 'fix login', threadId: 't1' }))
+      s.expectExact(ReadScopes.make({ query: 'fix login', threadId: 't1', tab: 'backlog.items' }))
       s.resolve(ReadScopes, found('fix login'))
       s.expect(Locator.attr('data-value', 'capture:backlog.items')).toExist()
       // A scoped list says its kind once, in the chip, so the row prints no kind word (decision item 4).
@@ -179,6 +179,7 @@ describe('quick add from the palette', () => {
           before: null,
           rowActions: null,
           scopedQuery: 'new backlog',
+          tab: '',
           pageTitle: '',
           loading: false,
           error: '',
