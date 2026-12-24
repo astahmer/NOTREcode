@@ -192,7 +192,13 @@ export const entries: ReadonlyArray<Exposure> = [
     operation: 'accounts.thread',
     render: {
       _tag: 'Text',
-      lines: [{ each: 'accounts', lines: ['{kind}\t{account}{pinned|yes:\t(pinned)}'], empty: 'no account has routed this thread yet.' }],
+      lines: [
+        {
+          each: 'accounts',
+          lines: ['{kind}\t{account}{pinned|yes:\t(pinned)}[[\tlast turn ran as {standIn}]]'],
+          empty: 'no account has routed this thread yet.',
+        },
+      ],
     },
   },
 
