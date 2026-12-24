@@ -149,18 +149,11 @@ import { localMachineId, makeMaintenanceStore, maintenanceMigrations } from './m
 import { makeReleaseTrust, releaseTrustSettings } from './release-trust.ts'
 import { releasesVerify } from './release-trust-contract.ts'
 
+import { defaultAgents } from './default-agents.ts'
 import { AiAccountsOptions } from './options.ts'
 
 export { AiAccountsOptions }
 
-const defaultAgents = {
-  'claude-code': 'claude',
-  codex: 'codex',
-  opencode: 'opencode',
-  copilot: 'copilot',
-  vibe: 'vibe',
-  antigravity: 'antigravity',
-} satisfies Record<string, Exclude<AccountKind, 'api'>>
 const minute = 60_000
 
 /**

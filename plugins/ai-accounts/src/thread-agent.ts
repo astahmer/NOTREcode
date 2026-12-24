@@ -12,6 +12,16 @@ const PayingAgent = Schema.Struct({
   harness: Schema.optionalKey(Schema.NullOr(Schema.String)),
   model: Schema.NullOr(Schema.String),
   account: Schema.optionalKey(Schema.NullOr(AccountChoice)),
+  fallbacks: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        model: Schema.String,
+        account: Schema.optionalKey(AccountChoice),
+        harness: Schema.optionalKey(Schema.String),
+        enabled: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+  ),
 })
 
 /**

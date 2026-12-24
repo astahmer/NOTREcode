@@ -1089,6 +1089,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       }
       yield* Ref.set(recorded, to)
       if (from !== null && from.provider === to.provider && sameModel(from.model, to.model)) return undefined
+      if (input.movedFrom !== undefined) {
+        // Nobody picked this CLI: the agent's own routes had no room. The line names the account that runs it and why.
+        const account = yield* Ref.get(currentAccount)
+        const { model: own, why } = input.movedFrom
+        const moved: ModelChange = {
+          from: from ?? { model: own, provider: own.split('/')[0] ?? own, effort: null },
+          to,
+          reason: 'failover',
+          by: null,
+          detail: [account === null ? `runs on ${input.agent}` : `runs on ${account}`, why].filter(words => words !== '').join('; '),
+          runId,
+        }
+        return moved
+      }
       const change: ModelChange = {
         from,
         to,

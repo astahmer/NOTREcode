@@ -1339,7 +1339,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // A route that names an account: the turn leases only that one.
           // With none, the agent's own account or accounts, while the turn runs on the CLI that agent runs on.
           const pinned = claimed.route?.account ?? null
-          const ofProfile = input.execution === undefined ? accountsOfProfile(profile, definition.id) : {}
+          const ofProfile = input.execution === undefined ? accountsOfProfile(profile, definition.id, input.model) : {}
           const named: Partial<typeof ExternalTurnInput.Type> = pinned === null ? ofProfile : { account: pinned }
           // Whose choice the account is, so a turn cut off by its limit waits for that account or goes on elsewhere.
           const limited = ofProfile.account !== undefined || (ofProfile.accounts !== undefined && ofProfile.accounts.rest !== 'any')
@@ -1367,7 +1367,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // The thread's project rides along so the usage it records is grouped under it.
           const basedTurn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
           const instructions = profile?.instructions ?? ''
-          const carried: typeof ExternalTurnInput.Type = input.profile === undefined ? basedTurn : { ...basedTurn, profile: input.profile }
+          const roled: typeof ExternalTurnInput.Type = input.profile === undefined ? basedTurn : { ...basedTurn, profile: input.profile }
+          const carried: typeof ExternalTurnInput.Type = input.movedFrom === undefined ? roled : { ...roled, movedFrom: input.movedFrom }
           const briefed: typeof ExternalTurnInput.Type = instructions === '' ? carried : { ...carried, instructions }
           const held: typeof ExternalTurnInput.Type = input.isolation === undefined ? briefed : { ...briefed, isolation: input.isolation }
           const proven: typeof ExternalTurnInput.Type = strictQuota ? { ...held, strictQuota: true } : held

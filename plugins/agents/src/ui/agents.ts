@@ -76,7 +76,7 @@ const counter = (length: number, max: number): string => `${length.toLocaleStrin
 
 /** The editor's fields as text, as the form holds them; `''` is a select's default. */
 /** One model the agent runs on, in order: the first is its own model, the rest its fallbacks. `account: null` is any. */
-const Route = Schema.Struct({ model: Schema.String, account: Schema.NullOr(AccountChoice), enabled: Schema.Boolean })
+const Route = Schema.Struct({ model: Schema.String, account: Schema.NullOr(AccountChoice), enabled: Schema.Boolean, harness: Schema.String })
 type Route = typeof Route.Type
 
 const Draft = Schema.Struct({
@@ -127,8 +127,13 @@ const draftOf = (agent: AgentInfo): Draft => ({
   routes:
     agent.model !== null
       ? [
-          { model: agent.model, account: agent.account ?? null, enabled: true },
-          ...(agent.fallbacks ?? []).map(route => ({ model: route.model, account: route.account ?? null, enabled: route.enabled !== false })),
+          { model: agent.model, account: agent.account ?? null, enabled: true, harness: '' },
+          ...(agent.fallbacks ?? []).map(route => ({
+            model: route.model,
+            account: route.account ?? null,
+            enabled: route.enabled !== false,
+            harness: route.harness ?? '',
+          })),
         ]
       : [],
   reasoningEffort: agent.reasoningEffort ?? '',
@@ -139,10 +144,11 @@ const draftOf = (agent: AgentInfo): Draft => ({
 
 const effortOf = (value: string): ReasoningEffort | null => reasoningEfforts.find(effort => effort === value) ?? null
 
-/** A fallback as the directory stores it: an account or `enabled: false` only when the row says so. */
+/** A fallback as the directory stores it: an account, the CLI that runs it or `enabled: false` only when it has one. */
 const fallbackOf = (route: Route) => {
   const paid = route.account === null ? { model: route.model } : { model: route.model, account: route.account }
-  return route.enabled ? paid : { ...paid, enabled: false }
+  const run = route.harness === '' ? paid : { ...paid, harness: route.harness }
+  return route.enabled ? run : { ...run, enabled: false }
 }
 
 /**
@@ -818,7 +824,7 @@ const openEditor = (model: AgentsModel, target: { readonly handle: string; reado
   const agent = agentOf(model, target.handle)
   // A new agent starts on the default agent's model, so it names one from its first save (owner round 51).
   const seeded = model.agents.find(entry => entry.isDefault)?.model ?? null
-  const fresh = seeded === null ? emptyDraft : { ...emptyDraft, routes: [{ model: seeded, account: null, enabled: true }] }
+  const fresh = seeded === null ? emptyDraft : { ...emptyDraft, routes: [{ model: seeded, account: null, enabled: true, harness: '' }] }
   const draft = target.draft ?? (agent === undefined ? fresh : draftOf(agent))
   return {
     ...model,
@@ -2600,7 +2606,7 @@ export const AgentsNoDeps = AgentsDef.make({
     AddedRoute: ($, { model, account }) => {
       if ($.model.draft.routes.some(route => route.model === model && pinOf(route.account) === account)) return $.evolve({ menu: '', routeQuery: '' })
       const next = {
-        ...edit($.model, { routes: [...$.model.draft.routes, { model, account: account === '' ? null : account, enabled: true }] }),
+        ...edit($.model, { routes: [...$.model.draft.routes, { model, account: account === '' ? null : account, enabled: true, harness: '' }] }),
         menu: '',
         routeQuery: '',
       }
