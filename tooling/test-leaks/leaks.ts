@@ -1,6 +1,7 @@
-import { Effect, FileSystem, Path, Result, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Result, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '@notrecode/host/host'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Finds what a test run leaked: a pid alive after the run whose command line names a temporary home the test harnesses
@@ -23,12 +24,20 @@ export interface LeakedProcess extends NamedProcess {
 
 /**
  * What one snapshot attributes: `leaked` is a process this run left behind, `foreign` one a run of another checkout did
- * and this one only names. Several agents test in their own worktrees on this machine, and each of them starts web dev
- * servers naming `notrecode-web-…` homes of the shape this repo's harnesses make.
+ * and `unplaced` one nobody can say who started; this run only names those two. Several agents test in their own worktrees
+ * on this machine, and each of them starts web dev servers naming `notrecode-web-…` homes of the shape this repo's
+ * harnesses make.
  */
 export interface LeakAttribution {
   readonly leaked: ReadonlyArray<LeakedProcess>
   readonly foreign: ReadonlyArray<LeakedProcess>
+  readonly unplaced: ReadonlyArray<LeakedProcess>
+}
+
+/** The new paths that are still there after a run: `own` sits in the run's temporary root, `elsewhere` is anybody's. */
+interface Outlived {
+  readonly own: ReadonlySet<string>
+  readonly elsewhere: ReadonlySet<string>
 }
 
 /** One directory directly under a temporary root that carries a harness prefix: a test home, or a run directory. */
@@ -65,6 +74,12 @@ export interface LeakLookup {
    */
   readonly createdByRun?: ReadonlySet<string> | undefined
   /**
+   * The temporary root of this run alone. A command that names no checkout is this run's when its home is in there, and
+   * nobody's anywhere else: an agent's tree without a `.git` refused a landing twice (2026-12-24). Without a root to go
+   * by, such a command counts as this run's.
+   */
+  readonly runRoot?: string | undefined
+  /**
    * The checkout this run tests, and the one each named command runs (`undefined` when its paths sit in none). This
    * machine runs several agents at once, each in its own worktree, and another one's web dev servers name temporary
    * homes of exactly the shape this repo's harnesses make: a process running another checkout is that run's leak.
@@ -82,6 +97,9 @@ export class TestLeakScanFailed extends Schema.TaggedError<TestLeakScanFailed>()
   message: Schema.String,
   hint: Schema.String,
 }) {}
+
+/** Outside the run's own root a younger directory is not even named: a parallel run is most likely still using it. */
+const graceMs = 60_000
 
 const pathSeparator = /[\\/]/u
 const processLine = /^\s*(\d+)\s+(.+?)\s*$/u
@@ -113,7 +131,7 @@ const namedByRun = (created: ReadonlySet<string> | undefined, home: string): boo
 
 /**
  * The absolute paths one command line names, quoted or not: the files a process runs, which is where the checkout it
- * belongs to shows. A command with none (`/bin/sh -c 'exec daemon'`) names no checkout, and its pid stays unjudged.
+ * belongs to shows. A command with none (`/bin/sh -c 'exec daemon'`) names no checkout.
  */
 const commandPaths = (command: string): ReadonlyArray<string> => [...command.matchAll(/(?:^|[\s"'=])(\/[^\s"']*)/gu)].map(match => match[1] ?? '')
 
@@ -274,14 +292,15 @@ export class TestLeaks {
     })
 
   /**
-   * The processes one snapshot names, split by the checkout they run: `leaked` is this run's, `foreign` is another
-   * checkout's — a web dev server of a parallel agent names a temporary home of the same shape, and blaming it here
-   * would fail this run for that one's work. Known pids are skipped, live homes are skipped, one row per pid and home.
+   * The processes one snapshot names, split by the checkout they run: `leaked` is this run's, `unplaced` names neither a
+   * checkout nor a home in this run's root, and `foreign` is another checkout's — a web dev server of a parallel agent
+   * names a temporary home of the same shape, and blaming it here would fail this run for that one's work. Known pids are skipped, live homes are skipped, one row per pid and home.
    */
   static readonly attributedOf = (lookup: LeakLookup): LeakAttribution => {
     const seen = new Set<string>()
     const leaked: Array<LeakedProcess> = []
     const foreign: Array<LeakedProcess> = []
+    const unplaced: Array<LeakedProcess> = []
     for (const named of TestLeaks.namedProcesses(lookup.output)) {
       if (lookup.known?.has(named.pid) === true) continue
       for (const home of TestLeaks.homesNamed(named.command)) {
@@ -291,15 +310,42 @@ export class TestLeaks {
         const key = `${named.pid}:${home}`
         if (seen.has(key)) continue
         seen.add(key)
-        // Only a checkout the scan could tell apart from this one moves a pid out of the leak: a command that names no
-        // checkout at all (`/bin/sh -c 'exec daemon'`) stays this run's, because it may well have started here.
         const runs = lookup.checkouts?.of(named.command)
         const elsewhere = runs !== undefined && lookup.checkouts !== undefined && runs !== lookup.checkouts.root
-        ;(elsewhere ? foreign : leaked).push({ pid: named.pid, command: named.command, home })
+        const nobodys = runs === undefined && lookup.runRoot !== undefined && !isBelow(home, lookup.runRoot)
+        ;(elsewhere ? foreign : nobodys ? unplaced : leaked).push({ pid: named.pid, command: named.command, home })
       }
     }
-    return { leaked, foreign }
+    return { leaked, foreign, unplaced }
   }
+
+  /**
+   * The new paths that outlived a run. In its own root every one is the run's, however young. Anywhere else the same names
+   * are made by other runs, which can keep a folder for minutes and name it on no command line, so a path there is only one
+   * to mention, once it is old and still there.
+   */
+  static readonly outlived = Effect.fn('test-leaks outlived')(function* (options: { readonly fresh: ReadonlyArray<string>; readonly runRoot: string }) {
+    const fs = yield* FileSystem.FileSystem
+    const now = WallClock.currentTimeMillis()
+    const inRoot = (path: string) => isBelow(path, options.runRoot)
+    const isOld = (path: string) =>
+      fs.stat(path).pipe(
+        Effect.map(info => Option.exists(info.mtime, date => now - date.getTime() >= graceMs)),
+        Effect.orElseSucceed(() => false),
+      )
+    const present = (path: string) => fs.exists(path).pipe(Effect.orElseSucceed(() => false))
+
+    return {
+      own: new Set(yield* Effect.filter(options.fresh.filter(inRoot), present, { concurrency: 8 })),
+      elsewhere: new Set(
+        yield* Effect.filter(
+          options.fresh.filter(path => !inRoot(path)),
+          isOld,
+          { concurrency: 8 },
+        ),
+      ),
+    } satisfies Outlived
+  })
 
   /** The process(es) this run left behind: the ones that run this checkout. */
   static readonly leakedOf = (lookup: LeakLookup): ReadonlyArray<LeakedProcess> => TestLeaks.attributedOf(lookup).leaked
@@ -489,6 +535,7 @@ export class TestLeaks {
     readonly prefixes: ReadonlyArray<string>
     readonly known?: ReadonlySet<number>
     readonly createdByRun?: ReadonlySet<string>
+    readonly runRoot?: string
   }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -525,6 +572,7 @@ export class TestLeaks {
         gone: home => !live.has(home),
         known: options.known,
         createdByRun: options.createdByRun,
+        runRoot: options.runRoot,
         checkouts,
       }
       return TestLeaks.attributedOf(lookup)
