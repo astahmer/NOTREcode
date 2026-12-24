@@ -12,6 +12,7 @@
     "./idempotency-store": "./src/idempotency-store.ts",
     "./observer-start": "./src/observer-start.ts",
     "./platform-sqlite": "./src/platform-sqlite.ts",
+    "./repeated-pass": "./src/repeated-pass.ts",
     "./settings": "./src/settings.ts",
     "./statement-counts": "./src/statement-counts.ts",
     "./sync-sqlite": "./src/sync-sqlite.ts",

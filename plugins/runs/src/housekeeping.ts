@@ -1,6 +1,6 @@
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service'
-import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
+import { repeatPass } from '@notrecode/storage/repeated-pass'
 import { Cause, Duration, Effect, Option } from 'effect'
 import { type RunStorage, runsPrune, runsStorage } from './contracts.ts'
 import { runsArchiveSteps, runsReclaimSpace } from './storage-contracts.ts'
@@ -93,7 +93,7 @@ const sweep = (retention: RunsRetention) =>
     yield* reclaim
     yield* reportHealth({ source: healthSource.retention, problem: 'the daily run prune failed', hint: pruneHint(retention), status: 'recovered' })
   }).pipe(
-    Effect.catchCause(cause =>
+    Effect.tapCause(cause =>
       reportHealth({
         source: healthSource.retention,
         problem: 'the daily run prune failed',
@@ -110,9 +110,9 @@ const pruneHint = (retention: RunsRetention) =>
 
 type Handle = Pick<KernelHandleShape, 'retired'>
 
-/** Applies `runs.retention` once a minute after boot, then daily. Exists only when retention is configured. */
+/** Applies `runs.retention` once a day, a minute after boot at the earliest. Exists only when retention is configured. */
 const retentionLoop = (retention: RunsRetention, handle: Handle) =>
-  Effect.andThen(Effect.sleep(startAfter), sweep(retention).pipe(repeatWhileCurrent(handle, retentionEvery))).pipe(
+  repeatPass({ name: 'runs:retention', handle, every: retentionEvery, startAfter, settings: JSON.stringify(retention) }, sweep(retention)).pipe(
     withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:retention' }),
   )
 
@@ -154,15 +154,23 @@ const check = (options: { readonly warning: RunsStorageWarning; readonly retenti
           notifyEveryMillis: Duration.toMillis(options.warning.warnEvery ?? '7 days'),
         })
   }).pipe(
-    Effect.catchCause(cause => Effect.logWarning('runs: measuring run storage failed; the next check retries', cause)),
+    Effect.tapCause(cause => Effect.logWarning('runs: measuring run storage failed; the next check retries', cause)),
     Effect.withSpan('runs storage check'),
   )
 
-/** Measures the run journal a minute after boot, then every `checkEvery`; reports to health, which notifies once per `warnEvery`. */
-const storageCheckLoop = (options: { readonly warning: RunsStorageWarning; readonly retention: RunsRetention | undefined; readonly handle: Handle }) =>
-  Effect.andThen(Effect.sleep(startAfter), check(options).pipe(repeatWhileCurrent(options.handle, options.warning.checkEvery ?? '1 day'))).pipe(
-    withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }),
-  )
+/** Measures the run journal every `checkEvery`, a minute after boot at the earliest; reports to health, which notifies once per `warnEvery`. */
+const storageCheckLoop = ({
+  handle,
+  ...options
+}: {
+  readonly warning: RunsStorageWarning
+  readonly retention: RunsRetention | undefined
+  readonly handle: Handle
+}) =>
+  repeatPass(
+    { name: 'runs:storage', handle, every: options.warning.checkEvery ?? '1 day', startAfter, settings: JSON.stringify(options) },
+    check(options),
+  ).pipe(withInvocation({ participant: housekeeper, scope: {}, correlationId: 'runs:storage' }))
 
 /** The runs plugin's background upkeep: retention, the storage warning, and health reports. */
 export class Housekeeping {

@@ -362,7 +362,7 @@ need it. Two opt-outs of that default, both `plugins.builtin.runs.config` fields
    line. Back under the thresholds, it reports `recovered`. Config: `storageWarning: { enabled, maxRuns,
    maxHeldMegabytes, checkEveryHours, warnEveryDays }`.
 
-Both wait a minute after boot so a one-shot `notre` command never pays for them. Tests: `test/retention.test.ts`
+Both wait a minute after boot so a one-shot `notre` command never pays for them. Both count from their last start stored in the database (`repeatPass`, `@notrecode/storage/repeated-pass`), so a restart or a settings change that rebuilds the plugin does not run them again; a change of their own settings does. Tests: `test/retention.test.ts`
 (`TestClock`: sweeps on days 1 to 6 prune nothing, day 7 prunes the old completed run and keeps the newest settled one
 (`keepLatest: 1`), a parked approval and a run waiting on a timer survive every sweep; unset, nothing is pruned after
 400 days; checked to fail with the daily repeat removed), `plugins/health/test/run-storage.test.ts` (the real
