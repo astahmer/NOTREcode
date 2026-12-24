@@ -9,6 +9,7 @@ import type { ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin } from '@notrecode/workspace'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -96,15 +97,25 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
     )
   })
 
+const copyRepository = readyFolder(
+  root =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* jj(['git', 'init'], root)
+      yield* withoutMaintenance(path.join(root, '.git', 'config'))
+      yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
+      yield* jj(['describe', '-m', 'base'], root)
+      yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
+      yield* jj(['new'], root)
+    }),
+  { onFirstUse: true },
+)
+
 /** A JJ project with a `main` bookmark and an empty working-copy change on top: every attempt branches from `main`. */
 export const initRepo = (root: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
     yield* fs.makeDirectory(root, { recursive: true })
-    yield* jj(['git', 'init'], root)
-    yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
-    yield* jj(['describe', '-m', 'base'], root)
-    yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
-    yield* jj(['new'], root)
+    yield* copyRepository(root)
   })

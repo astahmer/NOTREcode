@@ -5,7 +5,7 @@ import { Clock, Effect, FileSystem, Layer, Option, Path, type Scope } from 'effe
 import type { ChildProcessSpawner } from 'effect/process'
 import type { PushTurnPort } from '../src/landing-ledger-shared.ts'
 import { LandedOutput, makeLandingPush } from '../src/landing-push.ts'
-import { readyFolder } from './ready-folder.ts'
+import { readyFolder } from '@notrecode/kernel-test/ready-folder'
 import { gitRunner, makeRepositories } from './ready-repositories.ts'
 
 /** The lander's verified commit on `_lander`, on top of the commit it has checked out. */

@@ -3,7 +3,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
 import { launchConsumer, makeConsumerCheckout } from '../src/landing-checkout.ts'
-import { readyFolder, withoutMaintenance } from './ready-folder.ts'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 
 const run = Effect.fn('scratch run')(function* (command: string, args: ReadonlyArray<string>, cwd: string) {
   const ran = yield* captureProcess({ command, args, cwd, timeout: '30 seconds', maxBytes: 64 * 1024 })

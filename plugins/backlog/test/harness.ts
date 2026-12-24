@@ -12,6 +12,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { workspacePlugin, type WorkspaceOptions } from '@notrecode/workspace'
 import { integrationQueuePlugin } from '../../integration-queue/src/plugin.ts'
 import type { IntegrationQueueOptions } from '../../integration-queue/src/contracts.ts'
+import { readyFolder, withoutMaintenance } from '@notrecode/kernel-test/ready-folder'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -138,6 +139,22 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
     )
   })
 
+const copyRepository = readyFolder(
+  root =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* jj(['git', 'init'], root)
+      yield* withoutMaintenance(path.join(root, '.git', 'config'))
+      yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
+      yield* fs.writeFileString(path.join(root, 'AGENTS.md'), 'Project rules.\n')
+      yield* jj(['describe', '-m', 'base'], root)
+      yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
+      yield* jj(['new'], root)
+    }),
+  { onFirstUse: true },
+)
+
 /** A JJ project with a `main` bookmark and an empty working-copy change on top, under `root`. */
 export const initRepo = (root: string) =>
   Effect.gen(function* () {
@@ -145,12 +162,7 @@ export const initRepo = (root: string) =>
     const path = yield* Path.Path
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(project, { recursive: true })
-    yield* jj(['git', 'init'], project)
-    yield* fs.writeFileString(path.join(project, 'README.md'), 'base\n')
-    yield* fs.writeFileString(path.join(project, 'AGENTS.md'), 'Project rules.\n')
-    yield* jj(['describe', '-m', 'base'], project)
-    yield* jj(['bookmark', 'create', 'main', '-r', '@'], project)
-    yield* jj(['new'], project)
+    yield* copyRepository(project)
 
     return project
   })
