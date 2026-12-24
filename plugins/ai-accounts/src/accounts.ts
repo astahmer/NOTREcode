@@ -1939,8 +1939,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
     yield* deps.store.touch(chosen.account.id, now)
     if (input.thread !== undefined) yield* deps.store.stick(input.thread, input.kind, chosen.account.id)
     yield* Effect.annotateCurrentSpan({ 'account.id': chosen.account.id, 'account.kind': input.kind, strategy, 'candidates.count': candidates.length })
+    const by = chosen.account.id === chosenForThread ? 'pinned' : chosen.account.id === input.warm ? 'warm' : 'ranked'
 
-    const selection: Selection = { account: chosen.account, strategy, alternatives: order.slice(1), skipped }
+    const selection: Selection = { account: chosen.account, strategy, by, alternatives: order.slice(1), skipped }
     return selection
   })
 
