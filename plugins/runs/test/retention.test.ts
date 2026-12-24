@@ -1,3 +1,5 @@
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { SqlClient } from 'effect/sql'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -83,6 +85,37 @@ describe('runs.retention', () => {
               ['parked', 'waitingApproval'],
               ['sleeping', 'waiting'],
             ])
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('a plugin rebuilt during the day does not sweep again before the day is over', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const sweeps = yield* Queue.unbounded<ReadonlyArray<string>>()
+      const runs = { retention: { olderThanDays: 7 }, storageWarning: false, timerPollInterval: '1 day' } as const
+      const stored = Effect.flatMap(SqlClient.SqlClient, sql => sql`SELECT name FROM _passes WHERE name = 'runs:retention'`).pipe(
+        Effect.tap(Effect.yieldNow),
+        Effect.repeat({ until: rows => rows.length === 1 }),
+        Effect.provide(SqlitePlatform.node({ filename: db })),
+      )
+      yield* restart({
+        db,
+        runs,
+        plugins: [observePrunes(sweeps)],
+        use: () => Effect.andThen(TestClock.adjust('1 minute'), Effect.andThen(Queue.take(sweeps), stored)),
+      })
+      yield* restart({
+        db,
+        runs,
+        plugins: [observePrunes(sweeps)],
+        use: () =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust('23 hours')
+            assert.isTrue(Option.isNone(yield* Queue.poll(sweeps)))
+            yield* TestClock.adjust('1 hour')
+            assert.deepStrictEqual(yield* Queue.take(sweeps), [])
           }),
       })
     }).pipe(Effect.provide(platform)),
