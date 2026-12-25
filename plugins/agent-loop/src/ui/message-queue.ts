@@ -315,25 +315,13 @@ const action = css.class({
 })
 
 const styles = {
-  /** The row's fold, all of its line but the button at its end: the mark that turns is drawn after that button. */
+  /** The row's fold, all of its line but the button at its end. */
   header: css.class({ alignSelf: 'stretch', _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' } }),
-  /** Room for the fold's mark at the row's end, and the message box's own left edge: both texts start on one line. */
-  headerRow: css.class({ position: 'relative', $raw: { paddingLeft: '12px', paddingRight: '36px' }, phone: { $raw: { paddingRight: '44px' } } }),
   /** A phone's row with Send again on it: the message takes a second line, or eight letters of it are left. */
   twoLines: css.class({ phone: { flexWrap: 'wrap', alignContent: 'center', $raw: { lineHeight: '20px', paddingBlock: '4px' } } }),
   fullLine: css.class({ phone: { flex: '0 0 100%' } }),
-  mark: css.class({
-    position: 'absolute',
-    insetInlineEnd: '15px',
-    top: 0,
-    bottom: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    color: 'fg-muted',
-    // The whole end of the row folds it, not the mark alone: a thumb needs 44 px.
-    phone: { insetInlineEnd: 0, width: '44px', justifyContent: 'flex-end' },
-  }),
-  markIcon: css.class({ width: '14px', height: '14px', phone: { marginInlineEnd: '23px' } }),
+  /** The folded row's second line: under its title, past the fold's mark (16 px) and the gap after it (6 px). */
+  underTitle: css.class({ phone: { flex: '0 0 100%', boxSizing: 'border-box', $raw: { paddingInlineStart: '22px' } } }),
   /** The shortcut beside Send all's words, where a keyboard and the room for it are. */
   keys: css.class({ marginInlineStart: '4px', color: 'fg-muted', phone: { display: 'none' }, touch: { display: 'none' }, paneNarrow: { display: 'none' } }),
   headerState: css.class({ flex: 'none', color: 'fg-muted', '&[data-needs]': { color: 'warning', fontWeight: 'semibold' } }),
@@ -362,13 +350,12 @@ const styles = {
   /** That a message sent by hand waits as well: small, under the button it is about. */
   sendWaits: css.class({
     margin: 0,
-    $raw: { paddingRight: '36px' },
     paddingLeft: 1.5,
+    paddingRight: 1,
     paddingBottom: 1,
     color: 'fg-muted',
     fontSize: 'xs',
     textAlign: 'end',
-    phone: { $raw: { paddingRight: '44px' } },
   }),
   /** Left out on a phone, where Send now and the tip say it: broken over two lines it began with its dot. */
   wide: css.class({ phone: { display: 'none' } }),
@@ -376,6 +363,7 @@ const styles = {
   paused: css.class({
     margin: 0,
     $raw: { paddingLeft: '28px' },
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { $raw: { paddingLeft: '40px' } },
     paddingRight: 1.5,
     paddingBottom: 0.5,
     color: 'fg-muted',
@@ -1096,85 +1084,87 @@ export const Queue = QueueDef.make({
       .attr('data-version', h.props.version)
       .attr('aria-label', 'Queued messages')
       .children(
-        h.div.class(classes(stackRow.line, styles.headerRow)).children(
-          h.button
-            .attr('type', 'button')
-            .class(classes(stackBanner.fold, styles.header, model.folded && unconfirmed !== undefined && styles.twoLines))
-            .attr('data-part', 'queue-header')
-            .attr('aria-expanded', model.folded ? 'false' : 'true')
-            .on('click', QueueMessage.Toggled())
-            .children(
-              h.span.class(stackRow.word).attr('data-banner-title', '').children('Queue'),
-              h.span.class(stackBanner.count).children(String(count), h.span.class(srOnly).children(' queued')),
-              state !== null &&
-                h.span
-                  .class(model.folded && holds && wayOut === true && unconfirmed === undefined ? classes(styles.headerState, styles.wide) : styles.headerState)
-                  .attr('data-part', 'queue-state')
-                  .attr('data-needs', needs ? '' : undefined)
-                  .children(state),
-              model.folded &&
-                holds &&
-                unconfirmed === undefined &&
-                h.span
-                  .class(wayOut === true ? styles.wayOut : styles.hold)
-                  .attr('data-part', 'queue-hold')
-                  .attr('data-tip', why)
-                  .children(...words.map(word => (word.wide === true ? h.span.class(styles.wide).children(word.text) : word.text))),
-              model.folded &&
-                (!holds || unconfirmed !== undefined) &&
-                next !== undefined &&
-                h.span
-                  .class(classes(styles.next, unconfirmed !== undefined && styles.fullLine))
-                  .attr('data-part', 'queue-next')
-                  .children(next),
-              h.span
-                .class(styles.mark)
-                .attr('aria-hidden', 'true')
-                .children(h.span.class(classes(stackIcons.chevron, styles.markIcon)).attr('data-banner-chevron', '')),
-            ),
-          model.folded && unconfirmed !== undefined && again(unconfirmed).class(stackBanner.button),
-          model.paused &&
+        h.div
+          .class(stackRow.line)
+          .attr('data-row-fold', '')
+          .children(
             h.button
               .attr('type', 'button')
-              .class(stackBanner.button)
-              .attr('data-queue-action', 'resume')
-              .on('click', QueueMessage.PauseToggled())
-              .children('Resume', h.span.class(srOnly).children(' the queue')),
-          holds &&
-            top !== undefined &&
-            h.button
-              .attr('type', 'button')
-              .class(stackBanner.button)
-              .attr('data-queue-action', 'send-paused')
-              .attr('data-tip', 'Send the first queued message now')
-              .attr('disabled', h.props.sends[top.id]?.taking === undefined ? undefined : '')
-              .on('click', QueueMessage.Pressed({ id: top.id, change: { _tag: refill === null ? 'RunNext' : 'SendNow' } }))
-              .children('Send now'),
-          sendsAll &&
-            h.button
-              .attr('type', 'button')
-              .class(stackBanner.button)
-              .attr('data-queue-action', 'send-all')
-              .attr('data-tip', h.props.busy ? `Send every queued message now, in order. ${leavesCommand}` : 'Send every queued message now, in order')
-              .attr('aria-keyshortcuts', h.props.busy ? 'Meta+Enter Control+Enter' : undefined)
-              .attr('disabled', goingAll ? '' : undefined)
-              .on('click', QueueMessage.PressedSendAll())
+              .class(classes(stackBanner.fold, styles.header, model.folded && unconfirmed !== undefined && styles.twoLines))
+              .attr('data-part', 'queue-header')
+              .attr('aria-expanded', model.folded ? 'false' : 'true')
+              .on('click', QueueMessage.Toggled())
               .children(
-                goingAll ? 'Sending…' : 'Send all now',
-                !goingAll &&
-                  h.props.busy &&
-                  h.span.class(styles.keys).attr('data-part', 'queue-send-all-keys').attr('aria-hidden', 'true').children(ShortcutKeys.sendNow()),
+                h.span.class(classes(stackIcons.chevron, stackBanner.chevron)).attr('data-banner-chevron', '').attr('aria-hidden', 'true'),
+                h.span.class(stackRow.word).attr('data-banner-title', '').children('Queue'),
+                h.span.class(stackBanner.count).children(String(count), h.span.class(srOnly).children(' queued')),
+                state !== null &&
+                  h.span
+                    .class(
+                      model.folded && holds && wayOut === true && unconfirmed === undefined ? classes(styles.headerState, styles.wide) : styles.headerState,
+                    )
+                    .attr('data-part', 'queue-state')
+                    .attr('data-needs', needs ? '' : undefined)
+                    .children(state),
+                model.folded &&
+                  holds &&
+                  unconfirmed === undefined &&
+                  h.span
+                    .class(wayOut === true ? styles.wayOut : styles.hold)
+                    .attr('data-part', 'queue-hold')
+                    .attr('data-tip', why)
+                    .children(...words.map(word => (word.wide === true ? h.span.class(styles.wide).children(word.text) : word.text))),
+                model.folded &&
+                  (!holds || unconfirmed !== undefined) &&
+                  next !== undefined &&
+                  h.span
+                    .class(classes(styles.next, unconfirmed !== undefined && styles.underTitle))
+                    .attr('data-part', 'queue-next')
+                    .children(next),
               ),
-          !model.folded &&
-            !model.paused &&
-            !holds &&
-            h.button
-              .attr('type', 'button')
-              .class(stackBanner.button)
-              .attr('data-queue-action', 'pause')
-              .on('click', QueueMessage.PauseToggled())
-              .children('Pause', h.span.class(srOnly).children(' the queue')),
-        ),
+            model.folded && unconfirmed !== undefined && again(unconfirmed).class(stackBanner.button),
+            model.paused &&
+              h.button
+                .attr('type', 'button')
+                .class(stackBanner.button)
+                .attr('data-queue-action', 'resume')
+                .on('click', QueueMessage.PauseToggled())
+                .children('Resume', h.span.class(srOnly).children(' the queue')),
+            holds &&
+              top !== undefined &&
+              h.button
+                .attr('type', 'button')
+                .class(stackBanner.button)
+                .attr('data-queue-action', 'send-paused')
+                .attr('data-tip', 'Send the first queued message now')
+                .attr('disabled', h.props.sends[top.id]?.taking === undefined ? undefined : '')
+                .on('click', QueueMessage.Pressed({ id: top.id, change: { _tag: refill === null ? 'RunNext' : 'SendNow' } }))
+                .children('Send now'),
+            sendsAll &&
+              h.button
+                .attr('type', 'button')
+                .class(stackBanner.button)
+                .attr('data-queue-action', 'send-all')
+                .attr('data-tip', h.props.busy ? `Send every queued message now, in order. ${leavesCommand}` : 'Send every queued message now, in order')
+                .attr('aria-keyshortcuts', h.props.busy ? 'Meta+Enter Control+Enter' : undefined)
+                .attr('disabled', goingAll ? '' : undefined)
+                .on('click', QueueMessage.PressedSendAll())
+                .children(
+                  goingAll ? 'Sending…' : 'Send all now',
+                  !goingAll &&
+                    h.props.busy &&
+                    h.span.class(styles.keys).attr('data-part', 'queue-send-all-keys').attr('aria-hidden', 'true').children(ShortcutKeys.sendNow()),
+                ),
+            !model.folded &&
+              !model.paused &&
+              !holds &&
+              h.button
+                .attr('type', 'button')
+                .class(stackBanner.button)
+                .attr('data-queue-action', 'pause')
+                .on('click', QueueMessage.PauseToggled())
+                .children('Pause', h.span.class(srOnly).children(' the queue')),
+          ),
         sendWaits !== null &&
           h.p
             .class(styles.sendWaits)

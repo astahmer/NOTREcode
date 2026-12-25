@@ -373,62 +373,65 @@ export const GoalRowNoDeps = Def.make({
       .attr('data-goal-row', goal.id)
       .attr('data-phase', goal.phase)
       .children(
-        h.div.class(stackRow.line).children(
-          h.button
-            .attr('type', 'button')
-            .class(stackRow.toggle)
-            .attr('data-goal-action', 'fold')
-            .attr('aria-expanded', model.open ? 'true' : 'false')
-            .attr('aria-controls', bodyId)
-            .attr('aria-label', model.open ? 'Fold the goal' : 'Unfold the goal')
-            .on('click', GoalRowMessage.Folded())
-            .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-          needsPerson(goal) && h.span.class(classes(stackBanner.mark, statusDot.warning)).attr('data-goal-dot', '').attr('aria-hidden', 'true'),
-          h.span.class(stackRow.word).attr('data-banner-title', '').children('Goal'),
-          h.span
-            .class(classes(styles.state, needsPerson(goal) && styles.needs))
-            .attr('data-goal-part', 'state')
-            .children(stateOf(goal)),
-          model.draft === null
-            ? h.span
-                .class(classes(stackText, styles.objective))
-                .attr('data-goal-part', 'objective')
-                .attrs(stackReadable(`${goal.objective}${reason}`))
-                .children(goal.objective)
-            : h.input
-                .class(styles.field)
-                .attr('data-goal-part', 'field')
-                .attr('aria-label', 'Goal objective')
-                .attr('autofocus', '')
-                .value(model.draft)
-                .on('input', ({ value }) => GoalRowMessage.Typed({ value }))
-                .on(
-                  'keydown',
-                  ({ key, composing }) => {
-                    if (composing) return undefined
-                    if (key === 'Enter') return GoalRowMessage.Saved()
-                    if (key === 'Escape') return GoalRowMessage.CancelledEdit()
-                    return undefined
-                  },
-                  { preventDefault: true },
-                ),
-          model.error !== '' &&
-            h.span
-              .class(classes(stackText, styles.error))
-              .attr('role', 'alert')
-              .attr('data-goal-part', 'error')
-              .attrs(stackReadable(model.error))
-              .children(model.error),
-          h.span.class(styles.rounds).attr('data-goal-part', 'rounds').attr('data-tip', 'Rounds run').children(`${goal.rounds}/${goal.maxRounds}`),
-          action !== null &&
+        h.div
+          .class(stackRow.line)
+          .attr('data-row-fold', '')
+          .children(
             h.button
               .attr('type', 'button')
-              .class(stackBanner.button)
-              .attr('data-goal-action', action)
-              .attr('disabled', model.busy ? '' : undefined)
-              .on('click', GoalRowMessage.Toggled())
-              .children(action === 'pause' ? 'Pause' : 'Resume', h.span.class(srOnly).children(' the goal')),
-        ),
+              .class(stackRow.toggle)
+              .attr('data-goal-action', 'fold')
+              .attr('aria-expanded', model.open ? 'true' : 'false')
+              .attr('aria-controls', bodyId)
+              .attr('aria-label', model.open ? 'Fold the goal' : 'Unfold the goal')
+              .on('click', GoalRowMessage.Folded())
+              .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
+            needsPerson(goal) && h.span.class(classes(stackBanner.mark, statusDot.warning)).attr('data-goal-dot', '').attr('aria-hidden', 'true'),
+            h.span.class(stackRow.word).attr('data-banner-title', '').children('Goal'),
+            h.span
+              .class(classes(styles.state, needsPerson(goal) && styles.needs))
+              .attr('data-goal-part', 'state')
+              .children(stateOf(goal)),
+            model.draft === null
+              ? h.span
+                  .class(classes(stackText, styles.objective))
+                  .attr('data-goal-part', 'objective')
+                  .attrs(stackReadable(`${goal.objective}${reason}`))
+                  .children(goal.objective)
+              : h.input
+                  .class(styles.field)
+                  .attr('data-goal-part', 'field')
+                  .attr('aria-label', 'Goal objective')
+                  .attr('autofocus', '')
+                  .value(model.draft)
+                  .on('input', ({ value }) => GoalRowMessage.Typed({ value }))
+                  .on(
+                    'keydown',
+                    ({ key, composing }) => {
+                      if (composing) return undefined
+                      if (key === 'Enter') return GoalRowMessage.Saved()
+                      if (key === 'Escape') return GoalRowMessage.CancelledEdit()
+                      return undefined
+                    },
+                    { preventDefault: true },
+                  ),
+            model.error !== '' &&
+              h.span
+                .class(classes(stackText, styles.error))
+                .attr('role', 'alert')
+                .attr('data-goal-part', 'error')
+                .attrs(stackReadable(model.error))
+                .children(model.error),
+            h.span.class(styles.rounds).attr('data-goal-part', 'rounds').attr('data-tip', 'Rounds run').children(`${goal.rounds}/${goal.maxRounds}`),
+            action !== null &&
+              h.button
+                .attr('type', 'button')
+                .class(stackBanner.button)
+                .attr('data-goal-action', action)
+                .attr('disabled', model.busy ? '' : undefined)
+                .on('click', GoalRowMessage.Toggled())
+                .children(action === 'pause' ? 'Pause' : 'Resume', h.span.class(srOnly).children(' the goal')),
+          ),
         model.open &&
           h.div
             .class(stackBanner.rows)

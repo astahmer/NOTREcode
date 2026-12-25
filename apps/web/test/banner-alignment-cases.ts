@@ -64,6 +64,8 @@ const intersects = (left: Box, right: Box) => left.x < right.right && right.x < 
 
 interface BannerGeometry {
   readonly titles: ReadonlyArray<{ readonly text: string; readonly x: number }>
+  /** Every row's `>`: its glyph's right edge and the size of what it presses. */
+  readonly folds: ReadonlyArray<{ readonly right: number; readonly w: number; readonly h: number }>
   /** The dots drawn on the goal's row. */
   readonly dots: number
   readonly fold: boolean
@@ -90,6 +92,12 @@ const geometry = (page: Page, panel: string) =>
       const titles = [...root.querySelectorAll('[data-banner-title]')]
         .filter(visible)
         .map(element => ({ text: (element instanceof HTMLElement ? element.innerText : '').trim(), x: Math.round(element.getBoundingClientRect().x) }))
+      const folds = [...root.querySelectorAll('[data-part="working-toggle"], [data-goal-action="fold"], [data-part="reminders-fold"]')]
+        .filter(visible)
+        .map(element => {
+          const target = element.getBoundingClientRect()
+          return { right: (element.firstElementChild ?? element).getBoundingClientRect().right, w: target.width, h: target.height }
+        })
       const dots = [...root.querySelectorAll('[data-goal-dot]')].filter(visible).length
       const fold = root.querySelector('[data-goal-action="fold"] span')
       const banner = (name: string, selector: string) => {
@@ -106,6 +114,7 @@ const geometry = (page: Page, panel: string) =>
       const composer = root.querySelector('[data-part="composer-card"]')
       return {
         titles,
+        folds,
         dots,
         fold: fold !== null && visible(fold),
         banners,
@@ -128,6 +137,12 @@ const assertGeometry = (label: string, measured: BannerGeometry | null, sheet: b
   )
   const xs = [...new Set(titles.map(entry => entry.x))]
   assert.deepStrictEqual(xs.length, 1, `${label}: every banner title starts on the same x: ${JSON.stringify(titles)}`)
+  // Owner 2026-12-25: the `>` stands left of the titles in every row, a finger's width on a phone.
+  assert.strictEqual(measured.folds.length, 3, `${label}: Working, Goal and Automations each have a fold`)
+  for (const fold of measured.folds) {
+    assert.isBelow(fold.right, xs[0] ?? 0, `${label}: the fold is left of the title: ${JSON.stringify(measured.folds)}`)
+    if (sheet) assert.isTrue(fold.w >= 44 && fold.h >= 44, `${label}: the fold is 44 px: ${JSON.stringify(fold)}`)
+  }
   assert.strictEqual(measured.dots, 0, `${label}: a goal a person paused needs nobody, so it wears no dot`)
   assert.isTrue(measured.fold, `${label}: the goal has a fold chevron`)
   for (const banner of measured.banners) {
@@ -198,7 +213,12 @@ export const runBannerAlignment = (input: {
         assert.strictEqual(collapsed?.stripText.includes('paused') ?? false, false, `${viewport.name}: no paused Goal strip repeats the row`)
       yield* input.paths.shoot(page, `banner-align/${viewport.name}-collapsed.png`)
 
-      // Opened, the goal's title keeps the column the other titles start on.
+      // A press on the row's words opens it, as one on its fold does. Opened, the goal's title keeps the titles' column.
+      const goalWord = page.locator(`${panel} [data-goal-row] [data-banner-title]`)
+      yield* Effect.promise(() => goalWord.click())
+      yield* seeVisible(page, `${panel} [data-goal-part="body"]`, 10_000)
+      yield* Effect.promise(() => goalWord.click())
+      yield* Effect.promise(() => page.locator(`${panel} [data-goal-part="body"]`).waitFor({ state: 'hidden', timeout: 10_000 }))
       yield* Effect.promise(() => page.locator(`${panel} [data-goal-action="fold"]`).click())
       yield* seeVisible(page, `${panel} [data-goal-part="body"]`, 10_000)
       const opened = yield* geometry(page, panel)

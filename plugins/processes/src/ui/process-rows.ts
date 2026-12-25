@@ -202,23 +202,26 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
     .class(classes(stackCard, stackRow.card))
     .attr('data-process-row', row.name)
     .children(
-      h.div.class(classes(stackRow.line, phoneTargets)).children(
-        h.button
-          .attr('type', 'button')
-          .class(stackRow.toggle)
-          .attr('data-process-row-action', 'toggle')
-          .attr('aria-expanded', open ? 'true' : 'false')
-          .attr('aria-label', open ? `Fold ${row.name}` : `Show the output of ${row.name}`)
-          .on('click', ProcessRowsMessage.Toggled({ name: row.name }))
-          .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-        h.span.class(stackRow.word).attr('data-banner-title', '').children('Process'),
-        h.span.class(classes(stackRow.detail, stackText)).attr('data-process-row-part', 'command').attrs(stackReadable(row.command)).children(row.command),
-        h.span
-          .class(stackRow.duration)
-          .attr('data-process-row-part', 'duration')
-          .children(TextKit.duration({ millis: model.now - row.startedAt })),
-        openIn('open'),
-      ),
+      h.div
+        .class(classes(stackRow.line, phoneTargets))
+        .attr('data-row-fold', '')
+        .children(
+          h.button
+            .attr('type', 'button')
+            .class(stackRow.toggle)
+            .attr('data-process-row-action', 'toggle')
+            .attr('aria-expanded', open ? 'true' : 'false')
+            .attr('aria-label', open ? `Fold ${row.name}` : `Show the output of ${row.name}`)
+            .on('click', ProcessRowsMessage.Toggled({ name: row.name }))
+            .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
+          h.span.class(stackRow.word).attr('data-banner-title', '').children('Process'),
+          h.span.class(classes(stackRow.detail, stackText)).attr('data-process-row-part', 'command').attrs(stackReadable(row.command)).children(row.command),
+          h.span
+            .class(stackRow.duration)
+            .attr('data-process-row-part', 'duration')
+            .children(TextKit.duration({ millis: model.now - row.startedAt })),
+          openIn('open'),
+        ),
       open &&
         h.div.class(classes(stackRow.body, phoneTargets)).children(
           h.pre

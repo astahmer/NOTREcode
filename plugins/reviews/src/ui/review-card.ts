@@ -603,20 +603,23 @@ export const ReviewCardNoDeps = Def.make({
       .attr('aria-label', `Review · ${review.agent}`)
       .class(classes(stackCard, stackRow.card, styles.card))
       .children(
-        h.div.class(classes(stackRow.line, phoneTargets)).children(
-          h.button
-            .attr('type', 'button')
-            .class(stackRow.toggle)
-            .attr('data-review-part', 'toggle')
-            .attr('aria-expanded', model.expanded ? 'true' : 'false')
-            .attr('aria-label', model.expanded ? 'Fold the review' : 'Show the review')
-            .on('click', ReviewCardMessage.Toggled())
-            .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
-          h.h2.attr('data-review-part', 'title').class(styles.title).children(`Review · ${review.agent}`),
-          statusNode,
-          h.span.attr('data-review-part', 'stats').class(styles.stats).children(`${filesLabel} · +${additions} −${deletions}`),
-          ...actions,
-        ),
+        h.div
+          .class(classes(stackRow.line, phoneTargets))
+          .attr('data-row-fold', '')
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(stackRow.toggle)
+              .attr('data-review-part', 'toggle')
+              .attr('aria-expanded', model.expanded ? 'true' : 'false')
+              .attr('aria-label', model.expanded ? 'Fold the review' : 'Show the review')
+              .on('click', ReviewCardMessage.Toggled())
+              .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
+            h.h2.attr('data-review-part', 'title').class(styles.title).children(`Review · ${review.agent}`),
+            statusNode,
+            h.span.attr('data-review-part', 'stats').class(styles.stats).children(`${filesLabel} · +${additions} −${deletions}`),
+            ...actions,
+          ),
         ...body,
         ...(model.error === '' ? [] : [h.p.attr('data-review-part', 'error').class(inlineError).attr('role', 'alert').children(model.error)]),
       )

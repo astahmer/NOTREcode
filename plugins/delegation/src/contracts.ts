@@ -277,6 +277,8 @@ export const TurnChild = Schema.Struct({
    * notrecode child when nothing says it: its row then gives no time. A CLI subagent works from its start, so it has none.
    */
   stateSince: Schema.optionalKey(Schema.Number),
+  /** When a live notrecode child took its newest step. Absent when its newest messages name none; mail it received is no step. */
+  lastStepAt: Schema.optionalKey(Schema.Number),
   finishedAt: Schema.NullOr(Schema.Number),
   /** The child's own thread (notrecode); null for a CLI subagent. */
   threadId: Schema.NullOr(Schema.String),

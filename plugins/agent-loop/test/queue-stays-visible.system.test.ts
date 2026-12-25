@@ -247,8 +247,14 @@ describe('web: a queued message on a slow machine', () => {
                 .first()
                 .evaluate(element => element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft)),
             )
+          // Owner 2026-12-25: every banner's `>` is at its left, before the words, and stands over the message box's first letter.
+          const mark = yield* box(`${queueRow} [data-banner-chevron]`)
+          const fold = (mark?.x ?? 0) + (mark?.width ?? 0) / 2
           const [title, typed] = [yield* textLeft(`${queueRow} [data-banner-title]`), yield* textLeft('#message-draft')]
-          yield* check(`the queue's words start where the message box's do (${title} and ${typed})`, Math.abs(title - typed) <= 1)
+          yield* check(`the queue's fold stands over the message box's first letter (${fold} and ${typed})`, Math.abs(fold - typed) <= 1)
+          yield* check(`and its words follow the fold (${title} after ${fold})`, title > fold && title - fold <= 20)
+          const next = yield* textLeft(`${card} [data-part="queue-next"]`)
+          yield* check(`its message starts at or after its title, never under the fold (${next} and ${title})`, next >= title - 1)
           const shown = (yield* box(`${card} [data-part="queue-next"]`))?.width ?? 0
           yield* check(`its message has room beside Send again (${shown} px)`, shown >= 150)
           yield* shoot('02-reloaded')
