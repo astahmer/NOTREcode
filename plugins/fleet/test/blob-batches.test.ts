@@ -4,7 +4,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Deferred, Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { fleetEnroll, fleetPlugin, fleetRun } from '../src/index.ts'
 import { runWorker } from '../src/worker.ts'
-import { live } from './cluster.ts'
+import { freeDisk, live } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
 
 const batchBytes = 64 * 1024
@@ -55,6 +55,8 @@ const startOne = Effect.fn('blob batches cluster')(function* (beforeStore: Effec
         workerId: 'worker-1',
         homeDirectory: path.join(home, 'worker-1'),
         slots: 1,
+        // A worker makes no kept folder on a nearly full disk, and a temporary folder in memory counts as one.
+        probe: freeDisk(64),
         onMessage: message =>
           message._tag === 'Blobs'
             ? Ref.update(batches, seen => [
