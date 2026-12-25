@@ -1,4 +1,4 @@
-import { BackgroundCommands } from '@notrecode/agent-loop'
+import { BackgroundCommands } from '@notrecode/agent-loop/background-commands'
 import { turnRunKind } from '@notrecode/agent-loop/contracts'
 import { externalTurnKind, unreadNoticeKind } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
