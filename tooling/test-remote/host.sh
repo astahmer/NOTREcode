@@ -75,6 +75,7 @@ groups=${NOTRECODE_TEST_DETACHED_GROUPS:-/sys/fs/cgroup}
 # A run its limit ended waits this long for a moment without a gate. Then it ends and says so, rather than wait all evening.
 alone_seconds=${NOTRECODE_TEST_DETACHED_ALONE_SECONDS:-1800}
 gate_grows_mb=${NOTRECODE_TEST_DETACHED_GATE_GROWS_MB:-1500}
+seat_fresh_seconds=60
 gate_seconds=300
 # Another value after every start of the machine.
 boot_file=${NOTRECODE_TEST_DETACHED_BOOT:-/proc/sys/kernel/random/boot_id}
@@ -138,8 +139,10 @@ gate_fenced() {
   for pid in $(gate_shells); do grep -q "/$gate_slice/" "$proc/$pid/cgroup" 2>/dev/null || return 1; done
 }
 # The switch of a host that cannot fence a gate (a Mac): the file `beside-gate` names the MB, past the reserve, that must be free
-# for one unit or system run to start beside one. No file, or no whole number from 1 in it: off. Answers in `got`.
-seat_mb() { line_of "$root/beside-gate"; [[ $got =~ ^[1-9][0-9]*$ ]] && ! gate_fenced; }
+# for one unit or system run to start beside one. No file, no whole number from 1 in it, or a file older than `seat_fresh_seconds`:
+# off, so it ends with whoever keeps it fresh, also when that one is killed or the host restarts. Answers in `got`.
+seat_mb() { line_of "$root/beside-gate"; [[ $got =~ ^[1-9][0-9]*$ ]] && ! gate_fenced && seat_fresh; }
+seat_fresh() { perl -e 'my $t = (stat $ARGV[0])[9]; exit !(defined $t && time - $t <= $ARGV[1])' "$root/beside-gate" "$seat_fresh_seconds"; }
 takes_seat() { [[ $1 = unit || $1 = system ]]; } # PROJECT
 # Beside a gate nothing starts, with three exceptions, each while no other run is there: one run when the gate is fenced, one
 # unit or system run where `beside-gate` allows it, and one after each gate that ended while runs waited (`owed`), so gates back

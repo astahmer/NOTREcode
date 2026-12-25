@@ -294,9 +294,9 @@ id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pi
 check "one system run starts beside a landing gate, with one worker" '[ "$(state "$id")" = running ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 1 ] && [ -e "$T/a/d/runs/$id/gate" ]'
 # The next gate is there while the run beside the first one still goes on.
 mkfifo "$T/gate-ends-2"; gate_until "$T/gate-ends-2" & next=$!; echo $next >"$T/gate/pid"; echo >"$T/gate-ends"; wait $gate; gate=$next; ln -sf "$T/gate-ends-2" "$T/gate-ends"
-remote wait "$other" 1 >/dev/null; rc=$?
+touch "$T/a/d/beside-gate"; remote wait "$other" 1 >/dev/null; rc=$?
 check "it outlives its gate, which ends without waiting for it, and the next gate gets no second one" '[ $rc = 75 ] && [ "$(state "$id")" = running ] && [ ! -e "$T/a/d/runs/$other/pid" ]'
-touch "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
+touch "$T/a/d/beside-gate" "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
 check "the next one starts beside that gate when it has ended" '[ $rc = 0 ] && [ -e "$T/a/d/runs/$other/gate" ] && [ "$(at "$other" picked)" -ge "$(at "$id" ended)" ]'
 gate_ends; unset NOTRECODE_TEST_DETACHED_FREE_MB
 fi
@@ -310,8 +310,9 @@ waits() { # ID PROJECT MINUTES IT HAS WAITED [FILE]
   echo $((($(date +%s) - $3 * 60) * 1000)) >"$dir/order"; [ -z "${4:-}" ] || : >"$dir/$4"
 }
 # The run its first look would start and with how many workers, or nothing. The second look ends it.
-starts() { # FREE_MB
+starts() { # FREE_MB [SECONDS SINCE THE SWITCH WAS TOUCHED]
   : >"$T/looks"; : >"$T/taken"
+  [ ! -e "$d/beside-gate" ] || perl -e 'my $t = time - $ARGV[1]; utime $t, $t, $ARGV[0]' "$d/beside-gate" "${2:-0}"
   HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d NOTRECODE_TEST_DETACHED_FREE_MB=$1 NOTRECODE_TEST_DETACHED_NOTE_SECONDS=0 LOOKS=$T/looks TAKEN=$T/taken bash -c '. "$1"
     eval "real_$(declare -f next_run)"; next_run() { echo look >>"$LOOKS"; [ "$(grep -c look "$LOOKS")" -lt 2 ] || kill -TERM $$; echo >&8; real_next_run; }
     take() { echo "$1 $free" >>"$TAKEN"; return 1; }; sample_cpu() { :; }; cores() { echo 10; }; young() { echo 0; }
@@ -320,6 +321,8 @@ starts() { # FREE_MB
 }
 waits types typecheck 9; waits page system 5; waits files unit 1; starts 4500
 check "a typecheck that came first is passed over, and the oldest run of test files starts with one worker" '[ "$first" = "page 1" ]'
+starts 4500 30; fresh=$first; starts 9000 61
+check "a switch nobody touched for more than 60 seconds is off" '[ "$fresh" = "page 1" ] && [ -z "$first" ]'
 starts 4499
 check "with less free memory than the file names none starts, and the note says that the gate is the reason" '[ -z "$first" ] && [ "$(tail -1 "$d/waits.tsv" | cut -f2)" = gate ]'
 : >"$d/owed"; starts 4499; rm "$d/owed"

@@ -347,7 +347,7 @@ const parts = {
   lockwait: 2,
   gate: 5,
   seat: 3,
-  'seat-turns': 8,
+  'seat-turns': 9,
   fenced: 5,
   crawls: 2,
   alone: 6,
