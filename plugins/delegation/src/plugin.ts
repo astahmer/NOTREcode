@@ -1624,6 +1624,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             finishedAt: reading.finishedAt,
             current,
             ...(reading.waitingOn === undefined ? {} : { waitingOn: reading.waitingOn }),
+            ...(reading.waitDetail === undefined ? {} : { waitDetail: reading.waitDetail }),
             ...(reading.resumesItself === true ? { resumesItself: true } : {}),
             steps: [],
             model,

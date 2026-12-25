@@ -254,6 +254,8 @@ export const TurnChild = Schema.Struct({
   current: Schema.NullOr(Schema.String),
   /** What a running child is parked on: its background work, a person's answer or an armed wake (`Wakes in 30m`); absent while its turn works. */
   waitingOn: Schema.optionalKey(Schema.String),
+  /** The command that wait watches, for the details of its row; absent for any other wait. */
+  waitDetail: Schema.optionalKey(Schema.String),
   /** A wake that is set, and whose time is known, ends that wait; absent for every other one (a background job, a place in line, a message). */
   resumesItself: Schema.optionalKey(Schema.Boolean),
   /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for NOTREcode, whose thread is its transcript. */

@@ -85,4 +85,31 @@ describe('the wake a thread waits for', () => {
     const landing = wake({ source: { type: 'landing', config: {} }, summary: 'l-plan-sync lands or is refused' })
     assert.deepStrictEqual(armed([wake({}), landing]), { on: 'l-plan-sync lands or is refused', at: null })
   })
+
+  // Owner 2026-12-25: a row that waits on a repeated command read `poll ssh host 'landq status | grep …' every 60s`.
+  it('a repeated command is told in the words of its wake, and the command itself is only its detail', () => {
+    const summary = "poll ssh host 'landq.sh status | grep l-1278' every 60s"
+    const polled = (message: string | undefined, over: Partial<Trigger> = {}) =>
+      armed([
+        wake({
+          name: "wake child on poll ssh host 'landq.sh status",
+          source: { type: 'poll', config: {} },
+          action: { _tag: 'Wake', threadId: 'child', ...(message === undefined ? {} : { message }) },
+          summary,
+          ...over,
+        }),
+      ])
+    assert.deepStrictEqual(polled('The clean-up dialog\n(disk/48) is on main. Check it, then mail the lead.'), {
+      on: '“The clean-up dialog (disk/48) is on main”',
+      at: null,
+      detail: summary,
+    })
+    assert.strictEqual(polled('Fallback: the queue moved past place 3. Look again.')?.on, '“Fallback: the queue moved past place 3”')
+    assert.strictEqual(polled('v1.2.3 of the package is out')?.on, '“v1.2.3 of the package is out”', 'a dot inside a word ends nothing')
+    assert.isAtMost(polled('word '.repeat(80))?.on.length ?? 0, 92)
+    assert.strictEqual(polled(undefined, { source: { type: 'poll', config: { every: '5m' } } })?.on, 'a repeated check, every 5 minutes')
+    assert.strictEqual(polled(undefined, { source: { type: 'script', config: {} } })?.on, 'a line a script prints')
+    assert.strictEqual(polled('Go on.', { name: 'The nightly build' })?.on, 'The nightly build', 'a name someone gave says it best')
+    assert.strictEqual(polled('The log says ready', { source: { type: 'script', config: {} } })?.on, '“The log says ready”')
+  })
 })

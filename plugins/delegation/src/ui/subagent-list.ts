@@ -1,6 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { classes, truncate } from '@notrecode/web-plugin/design'
+import { waitingWords } from '@notrecode/web-plugin/hovered-row'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons } from '@notrecode/web-plugin/stack-card'
@@ -155,7 +156,7 @@ const stateOf = (row: ThreadSubagent) => (row.mark === 'running' && row.waitingO
 
 /** A running row says what it does now, a waiting one what it waits for; a settled one its result, a failed one how it failed. */
 const outcomeOf = (row: ThreadSubagent): string => {
-  if (row.waitingOn !== undefined) return `Waiting · ${row.waitingOn}`
+  if (row.waitingOn !== undefined) return waitingWords({ on: row.waitingOn, detail: row.waitDetail })
   if (row.mark === 'running') return ['Running', row.current].filter(part => part !== null && part !== '').join(' · ')
   if (row.mark === 'failed') return row.result ?? 'Failed'
   return row.result ?? 'done'

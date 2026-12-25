@@ -12,6 +12,8 @@ export const HoveredRow = Schema.Struct({
   doing: Schema.String,
   /** What it waits for (`2 runs to finish`), `''` while it works. */
   waitsFor: Schema.String,
+  /** The command that wait watches; absent for any other wait. */
+  waitDetail: Schema.optionalKey(Schema.String),
   model: Schema.String,
   account: Schema.String,
   /** When it was first started, whatever it has done since. */
@@ -20,3 +22,10 @@ export const HoveredRow = Schema.Struct({
   since: Schema.NullOr(Schema.Number),
 })
 export type HoveredRow = typeof HoveredRow.Type
+
+/**
+ * A waiting row's words. A watched command is named by a note that speaks of later (“The change is on main”): "Waiting for:"
+ * keeps it from reading as already true.
+ */
+export const waitingWords = (wait: { readonly on: string; readonly detail?: string | undefined }): string =>
+  `${wait.detail === undefined ? 'Waiting ·' : 'Waiting for:'} ${wait.on}`

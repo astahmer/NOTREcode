@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import { fill, openSession, openThreads, platform, press, seeText, type Viewport } from '@notrecode/web-plugin/testing'
 
 /**
@@ -9,6 +9,12 @@ import { fill, openSession, openThreads, platform, press, seeText, type Viewport
  *
  * Screenshots under `plugins/threads/artifacts/thread-row-card/` with `NOTRECODE_SCREENSHOTS=1`.
  */
+
+const Subagents = Schema.Struct({
+  waiting: Schema.Number,
+  finished: Schema.Number,
+  rows: Schema.Array(Schema.Struct({ id: Schema.String, openThreadId: Schema.NullOr(Schema.String) })),
+})
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -55,6 +61,94 @@ describe('web: a thread list row shows a hover card', () => {
         }).pipe(Effect.scoped),
       // Justified: the dev server and Chromium boot once, then each viewport waits for its scripted answer and the list.
       240_000,
+    )
+    it.effect(
+      "a row that waits on a watched command says it in words, and only the card's tip has the command",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const fs = yield* FileSystem.FileSystem
+          const project = path.resolve(import.meta.dirname, '..')
+          yield* fs.makeDirectory(path.join(project, 'artifacts', 'thread-row-card'), { recursive: true })
+          const script = [
+            { match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] },
+            {
+              match: 'Lead the clean-up',
+              toolCalls: [{ name: 'agent_delegate', params: { tasks: [{ task: 'Watch the landing', agent: 'worker', title: 'Clean-up dialog' }] } }],
+            },
+            ...Array.from({ length: 3 }, () => ({ match: 'Lead the clean-up', text: ['Delegated.'] })),
+            { match: 'Watch the landing', text: ['I wake when it lands.'] },
+          ]
+          const { open, paths, pageErrors, invoke } = yield* openSession(JSON.stringify(script), {
+            devArgs: ['--project', project],
+            artifacts: path.join(project, 'artifacts'),
+          })
+          yield* invoke('config.set', {
+            key: 'agent-loop.agents',
+            value: [
+              { id: 'default', tools: ['agent.delegate'], model: 'scripted/default' },
+              { id: 'worker', tools: ['shell.run'], model: 'scripted/default' },
+            ],
+          })
+          const { id: lead } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(
+            yield* invoke('threads.create', { title: 'Orchestrator', project }),
+          )
+          yield* invoke('messages.send', { thread: lead, parts: [{ _tag: 'Text', text: 'Lead the clean-up' }] })
+          yield* invoke('agent.run', { threadId: lead, agent: 'default', wait: true })
+          const read = Effect.map(invoke('delegation.threadSubagents', { threadId: lead }), Schema.decodeUnknownSync(Subagents))
+          const settled = yield* read.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: card => card.finished === 1 }),
+            Effect.timeout('30 seconds'),
+          )
+          const child = settled.rows[0]?.openThreadId ?? ''
+          // Only a subagent waits on its wake: a person's own thread with one armed stays where it was.
+          yield* invoke('wake.me', {
+            threadId: child,
+            on: 'poll',
+            target: "printf 'clean-up-dialog waiting' | grep -c landed",
+            every: '1h',
+            once: true,
+            message: 'The clean-up dialog is on main. Check it on a scratch home, then mail the lead.',
+          })
+          const waiting = yield* read.pipe(
+            Effect.repeat({ schedule: Schedule.spaced('200 millis'), until: card => card.waiting === 1 }),
+            Effect.timeout('30 seconds'),
+          )
+          const line = `#threads [data-thread="${child}"], #threads [data-row-subagent="${waiting.rows[0]?.id}"]`
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            yield* openThreads(page, viewport)
+            yield* Effect.promise(() => page.locator(`[data-row-children="${lead}"]`).click())
+            yield* Effect.promise(() => page.locator(`[data-row-children-waiting="${lead}"]`).click())
+            const row = page.locator(line)
+            yield* Effect.promise(() => row.waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.notInclude(yield* Effect.promise(() => row.innerText()), 'grep')
+            if (viewport.touch !== true) {
+              yield* Effect.promise(() => row.hover())
+              const state = page.locator('[data-row-card] [data-tip*="grep -c landed"]')
+              yield* Effect.promise(() => state.waitFor({ state: 'visible', timeout: 30_000 }))
+              assert.include(yield* Effect.promise(() => state.innerText()), 'Waiting for: “The clean-up dialog is on main”')
+              yield* paths.shoot(page, `thread-row-card/${viewport.name}-02-watched-command.png`)
+            }
+            // The parent's own list says it on a phone too, where no card opens.
+            yield* Effect.promise(() => page.goto(`${page.url().split('?')[0] ?? ''}?thread=${encodeURIComponent(lead)}`))
+            yield* Effect.promise(() => page.locator('[data-turn-subagents-run] [data-part="summary"][aria-expanded="false"]').first().click())
+            const words = page
+              .locator('[data-turn-subagents-run] [data-turn-subagent] [data-part="outcome"]')
+              .filter({ hasText: 'Waiting for: “The clean-up dialog is on main”' })
+              .first()
+            yield* Effect.promise(() => words.waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* Effect.promise(() => words.evaluate(shown => shown.scrollIntoView({ block: 'center' })))
+            assert.isFalse(yield* Effect.promise(() => words.evaluate(shown => shown.scrollWidth > shown.clientWidth)), 'the words read whole')
+            assert.notInclude(yield* Effect.promise(() => page.locator('[data-turn-subagents-run]').first().innerText()), 'grep')
+            yield* Effect.promise(() => page.mouse.move(0, 0))
+            yield* paths.shoot(page, `thread-row-card/${viewport.name}-03-watched-command-under-the-turn.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: the dev server and Chromium boot once and one scripted turn runs.
+      120_000,
     )
     it.effect(
       'a card closes once the mouse moves off it, when its row moved away under the pointer or took keyboard focus',
