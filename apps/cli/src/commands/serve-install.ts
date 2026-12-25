@@ -1,12 +1,13 @@
 import { Host, type HostShape } from '@notrecode/host'
-import { ConfigStores, OwnerTokens, ProfileName, runtimePaths, UserProfiles } from '@notrecode/runtime'
+import { ConfigStores, notreCommandFor, OwnerTokens, ProfileName, runtimePaths, ServerBind, UserProfiles } from '@notrecode/runtime'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
-import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
 import { heapFlags } from '../node-flags.ts'
+import { hotEnabled, successorHotFlags } from '../serve-hot.ts'
+import { served } from '../served.ts'
 
 /**
  * `notre serve install`: the no-root VPS path. A release binary plus a systemd **user** unit (a launchd agent on macOS),
@@ -46,14 +47,50 @@ export interface ServiceUnitOptions {
    * a version manager, so the server would find no agent CLI, `jj` or `git` there. Absent when the shell has none.
    */
   readonly searchPath?: string | undefined
+  /** What else the unit keeps of that shell (`keptEnvironment`). */
+  readonly environment?: ReadonlyArray<readonly [name: string, value: string]>
 }
 
 /**
- * The installer's `PATH` as a unit keeps it: without the folders inside the installation home, which an agent's shell puts
+ * What a server started from a terminal has and a service manager leaves out: the launcher's own update command, the
+ * language, and where this account's tools keep their files. Fixed names, never the whole environment: a unit is a plain
+ * file, and a shell holds secrets and an agent session's own settings.
+ */
+const keptNames = [
+  'NOTRE_UPDATE_COMMAND',
+  'LANG',
+  'LC_ALL',
+  'XDG_BIN_HOME',
+  'XDG_CACHE_HOME',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'XDG_STATE_HOME',
+  'PNPM_HOME',
+  'PNPM_STORE_DIR',
+] as const
+
+const keptEnvironment = (input: {
+  readonly environment: Readonly<Record<string, string | undefined>>
+  readonly home: string
+}): ReadonlyArray<readonly [name: string, value: string]> =>
+  keptNames.flatMap(name => {
+    const value = input.environment[name]
+    // A folder inside the installation home belongs to an agent's session.
+    return value === undefined || value === '' || value === input.home || value.startsWith(`${input.home}/`) ? [] : [[name, value] as const]
+  })
+
+/**
+ * The installer's `PATH` as a unit keeps it: without the folders inside the installation home or the agent account's own
+ * folder (`CLAUDE_CONFIG_DIR`, which may lie elsewhere; also by the real path behind a link), which an agent's shell puts
  * first and which end with that agent's session. `undefined` when nothing is left.
  */
-const searchPathFor = (input: { readonly path: string | undefined; readonly home: string }): string | undefined => {
-  const kept = (input.path ?? '').split(':').filter(folder => folder !== '' && folder !== input.home && !folder.startsWith(`${input.home}/`))
+const searchPathFor = (input: {
+  readonly path: string | undefined
+  readonly home: string
+  readonly sessionFolders?: ReadonlyArray<string>
+}): string | undefined => {
+  const left = [input.home, ...(input.sessionFolders ?? [])]
+  const kept = (input.path ?? '').split(':').filter(folder => folder !== '' && !left.some(each => folder === each || folder.startsWith(`${each}/`)))
 
   return kept.length === 0 ? undefined : kept.join(':')
 }
@@ -80,7 +117,7 @@ Environment=NO_COLOR=1
 Environment=NOTRECODE_HOME=${options.home}
 Environment=NOTRECODE_PROJECT=${options.workingDirectory}
 Environment=NOTRECODE_SERVE_UNIT=${labelOf('systemd')}
-${options.searchPath ? systemdEnvironment('PATH', options.searchPath) : ''}ExecStart=${execStart}
+${options.searchPath ? systemdEnvironment('PATH', options.searchPath) : ''}${(options.environment ?? []).map(([name, value]) => systemdEnvironment(name, value)).join('')}ExecStart=${execStart}
 Restart=on-failure
 RestartSec=5
 # A takeover (\`notre serve\` meeting another build) starts the next server inside this unit; the old one hands it the main
@@ -100,7 +137,8 @@ const xmlEscape = (text: string): string =>
 
 /**
  * The macOS agent. launchd has no linger: a user agent starts at login, not at boot, and needs no root step. The
- * `KeepAlive` form restarts on a non-zero exit, the launchd spelling of `Restart=on-failure`.
+ * `KeepAlive` form restarts on a non-zero exit, the launchd spelling of `Restart=on-failure`. Without a `ProcessType`,
+ * launchd throttles an agent's CPU and disk use; `Interactive` gives it the limits of an app, as from a terminal.
  */
 const launchdAgent = (options: ServiceUnitOptions): string => {
   const argumentsXml = [options.command.executable, ...options.command.args].map(argument => `    <string>${xmlEscape(argument)}</string>`).join('\n')
@@ -123,10 +161,12 @@ ${argumentsXml}
     <key>NOTRECODE_PROJECT</key>
     <string>${xmlEscape(options.workingDirectory)}</string>
     <key>NOTRECODE_SERVE_UNIT</key>
-    <string>${labelOf('launchd')}</string>${options.searchPath ? `\n    <key>PATH</key>\n    <string>${xmlEscape(options.searchPath)}</string>` : ''}
+    <string>${labelOf('launchd')}</string>${options.searchPath ? `\n    <key>PATH</key>\n    <string>${xmlEscape(options.searchPath)}</string>` : ''}${(options.environment ?? []).map(([name, value]) => `\n    <key>${name}</key>\n    <string>${xmlEscape(value)}</string>`).join('')}
   </dict>
   <key>WorkingDirectory</key>
   <string>${xmlEscape(options.workingDirectory)}</string>
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -163,7 +203,11 @@ const lingerCommand = 'sudo loginctl enable-linger $USER'
 /** The unit text and the paths it lives at: pure, so the tests name the same functions the command writes with. */
 export interface InstallOptions {
   readonly now: boolean
+  /** With `now`: drain the server this home runs once the unit is written, then start the service's in its place. */
+  readonly drain: boolean
   readonly remove: boolean
+  /** `--hot` / `--no-hot`; the running server's choice when absent, else what `notre serve` does here. */
+  readonly hot: boolean | undefined
   /** Write (or delete) the unit here instead of the user's service directory; never touches the service manager. */
   readonly directory: string | undefined
   readonly host: string | undefined
@@ -175,7 +219,13 @@ export interface InstallOptions {
 }
 
 const InstallationHints = Schema.Struct({
-  server: Schema.optionalKey(Schema.Struct({ host: Schema.optionalKey(Schema.String), port: Schema.optionalKey(Schema.Int) })),
+  server: Schema.optionalKey(
+    Schema.Struct({
+      host: Schema.optionalKey(Schema.String),
+      port: Schema.optionalKey(Schema.Int),
+      lan: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), host: Schema.optionalKey(Schema.String) })),
+    }),
+  ),
 })
 
 /** The host/port `notre serve` would bind with no flags, and the home the unit pins: the config the install reads. */
@@ -185,7 +235,7 @@ const serverHints = Effect.gen(function* () {
   const document = Option.getOrElse(yield* store.read({ scope: 'installation' }), () => ({}))
 
   const hints: Schema.Schema.Type<typeof InstallationHints> = Option.getOrElse(Schema.decodeUnknownOption(InstallationHints)(document), () => ({}))
-  return { home: paths.home, host: hints.server?.host, port: hints.server?.port }
+  return { home: paths.home, host: ServerBind.host(hints.server), port: hints.server?.port }
 })
 
 type FailureCode = Parameters<typeof cliErrors.failure>[2]
@@ -231,13 +281,17 @@ const notStartedFailure = (input: { readonly flavor: ServiceFlavor; readonly url
       : `Read why with \`launchctl print gui/$(id -u)/com.notrecode.serve\` and the agent's log at ${input.logFile}; fix what it reports and re-run \`notre serve install --now\`.`,
   )
 
-const serviceArgs = (resolved: { readonly host: string; readonly port: number }, profile: string | undefined) => [
+/**
+ * `--host` only when a person gave one: the server keeps that word over the config, so a unit that named the default would
+ * stay on loopback for good, whatever `server.host` and `server.lan` say then or later.
+ */
+const serviceArgs = (input: { readonly host: string | undefined; readonly port: number; readonly hot: boolean; readonly profile: string | undefined }) => [
   'serve',
-  '--host',
-  resolved.host,
+  ...(input.host === undefined ? [] : ['--host', input.host]),
   '--port',
-  String(resolved.port),
-  ...(profile === undefined ? [] : ['--profile', profile]),
+  String(input.port),
+  ...successorHotFlags(input.hot),
+  ...(input.profile === undefined ? [] : ['--profile', input.profile]),
 ]
 
 /**
@@ -277,7 +331,11 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
       'Set HOME to your account home, or pass --dir to write the unit yourself.',
       'config_invalid',
     )
-  const resolved = { host: options.host ?? hints.host ?? '127.0.0.1', port: options.port ?? hints.port ?? 7340 }
+  // Its record goes when it stops, so what a running server was started with is read here, before anything stops it.
+  const running = yield* runningOptions(hints.home)
+  const explicitHost = options.host ?? running?.host
+  const resolved = { host: explicitHost ?? hints.host, port: options.port ?? running?.port ?? hints.port ?? 7340 }
+  const hot = options.hot ?? running?.hot ?? hotEnabled({ flag: undefined, source: globalThis.NOTRE_BUILD_ID === undefined })
   const directory = options.directory ?? unitsDirectory({ flavor, userHome, xdgConfigHome: environment.XDG_CONFIG_HOME ?? undefined })
   const file = path.join(directory, fileNameOf(flavor))
   const workingDirectory = path.resolve(options.project ?? hints.home)
@@ -289,14 +347,17 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
         '`notre profile list` shows the profiles this installation has (minimal, full and team ship with it); pass one of them, or `notre profile create <name>` first, then install again.',
       )
   }
-  const runnable = currentCommand(host, serviceArgs(resolved, options.profile))
+  const runnable = currentCommand(host, serviceArgs({ host: explicitHost, port: resolved.port, hot, profile: options.profile }))
+  const account = environment['CLAUDE_CONFIG_DIR']
+  const sessionFolders = account === undefined || account === '' ? [] : [account, yield* fs.realPath(account).pipe(Effect.orElseSucceed(() => account))]
   const unit = {
     command: runnable,
     home: hints.home,
     workingDirectory,
     host: resolved.host,
     port: resolved.port,
-    searchPath: searchPathFor({ path: environment.PATH, home: hints.home }),
+    searchPath: searchPathFor({ path: environment.PATH, home: hints.home, sessionFolders }),
+    environment: keptEnvironment({ environment, home: hints.home }),
   }
 
   if (options.remove) {
@@ -317,6 +378,7 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
     return
   }
 
+  if (options.now && !options.drain) yield* refuseWhileServed(hints.home)
   yield* fs
     .makeDirectory(directory, { recursive: true })
     .pipe(
@@ -340,7 +402,7 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
   yield* out.line(`${flavor === 'systemd' ? 'unit' : 'agent'}: wrote ${file}`)
   yield* out.line(`exec: ${runnable.executable} ${runnable.args.join(' ')}`)
   if (options.profile !== undefined) yield* out.line(`profile: serve starts with --profile ${options.profile}`)
-  if (resolved.host === '0.0.0.0' || resolved.host === '::')
+  if (explicitHost === '0.0.0.0' || explicitHost === '::')
     yield* out.status(
       `address: ${resolved.host} is a wildcard, which a browser cannot open: pass --host <the address this machine is reached at> so \`notre web login\` has an origin to mint for`,
     )
@@ -352,6 +414,8 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
     yield* out.status(
       `credentials: server.tokens is empty and ${resolved.host} is neither loopback nor a tailnet address; \`notre serve\` refuses that bind. Run \`notre serve --host 127.0.0.1\` once to mint the owner token, then start the unit.`,
     )
+  // After the unit is written: whatever kept it from being written left the old server serving.
+  if (options.now && options.drain) yield* (yield* Effect.promise(() => import('./serve-control.ts'))).serveControl.stop({ drain: true })
   if (options.now && options.directory === undefined) yield* start({ flavor, file, home: hints.home, host: resolved.host, port: resolved.port, out })
   if (!options.now && options.directory === undefined)
     yield* out.status(
@@ -359,6 +423,33 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
         ? `next: systemctl --user daemon-reload && systemctl --user enable --now ${labelOf(flavor)} (or re-run with --now)`
         : `next: launchctl bootstrap gui/$(id -u) ${file} (or re-run with --now)`,
     )
+})
+
+/**
+ * How the server this home runs was started, for the unit that takes its place: a unit left to the defaults would be hot
+ * from a checkout where that server is not, or serve another port. `undefined` when none runs.
+ */
+const runningOptions = Effect.fn('serve install running options')(function* (home: string) {
+  const record = Option.getOrUndefined(yield* served.recorded(home).pipe(Effect.orElseSucceed(() => Option.none())))
+  const holder = Option.getOrUndefined(yield* served.holder(home).pipe(Effect.orElseSucceed(() => Option.none<number>())))
+  if (record === undefined || record.pid !== holder || !(yield* served.heldLive(home))) return undefined
+  const port = Number(new URL(record.url).port)
+
+  return { host: record.explicitHost, port: port === 0 ? undefined : port, hot: record.hot === true }
+})
+
+/**
+ * `--now` starts a server, and a home has one. Started beside a live one, the unit's would be refused by the home's lock
+ * and started again without end, while the old server answered the health check for it.
+ */
+const refuseWhileServed = Effect.fn('serve install home check')(function* (home: string) {
+  const holder = yield* served.holder(home).pipe(Effect.orElseSucceed(() => Option.none<number>()))
+  if (Option.isNone(holder) || !(yield* served.heldLive(home))) return
+  const command = yield* notreCommandFor({ home })
+  return yield* failure(
+    `\`notre serve\` (pid ${String(holder.value)}) already serves ${home}, and the service cannot start a second one beside it; nothing was written`,
+    `Run \`${command} serve install --now --drain\`: it lets that server's turns finish their step and stops it, and the service's server goes on with them, on the same address and options.`,
+  )
 })
 
 const decodeServerTokens = Schema.decodeUnknownOption(
@@ -390,6 +481,21 @@ const lingerReport = Effect.fn('linger report')(function* (input: { readonly fla
   )
 })
 
+/**
+ * Loads the agent, also over one that is still loaded: launchd refuses a second load of a label ("5: Input/output error")
+ * and keeps the old file's settings, so a service that failed to start could not be installed again. No server serves
+ * the home here (`refuseWhileServed`). `bootout` answers before the label is free, hence the wait.
+ */
+const loadAgent = Effect.fn('launchd agent load')(function* (input: { readonly uid: string; readonly label: string; readonly file: string }) {
+  const target = `gui/${input.uid}/${input.label}`
+  const free = runProcess(['launchctl', 'print', target]).pipe(Effect.map(result => result.code !== 0))
+  if (!(yield* free)) {
+    yield* runProcess(['launchctl', 'bootout', target])
+    yield* waitFor(free, 60)
+  }
+  yield* expectOk(['launchctl', 'bootstrap', `gui/${input.uid}`, input.file], `launchctl bootstrap gui/${input.uid} ${input.file}`)
+})
+
 /** Turns the user unit on, and says nothing about the outcome: `start` verifies it before reporting it. */
 const enable = Effect.fn('cli enable')(function* (input: { readonly flavor: ServiceFlavor; readonly file: string }) {
   if (input.flavor === 'systemd') {
@@ -398,7 +504,7 @@ const enable = Effect.fn('cli enable')(function* (input: { readonly flavor: Serv
     return
   }
   const uid = (yield* expectOk(['id', '-u'], 'id -u')).trim()
-  yield* expectOk(['launchctl', 'bootstrap', `gui/${uid}`, input.file], `launchctl bootstrap gui/${uid} ${input.file}`)
+  yield* loadAgent({ uid, label: labelOf(input.flavor), file: input.file })
 })
 
 /** Polls a probe until it holds or the attempts run out: the unit's start job and the server's boot both take a moment. */
@@ -422,19 +528,7 @@ const activeProbe = (flavor: ServiceFlavor): Effect.Effect<boolean, never, Child
         return printed.code === 0
       })
 
-/** `true` when `GET /health` answers 200: a start job that dies afterwards is not `systemctl`'s failure. */
-const healthAnswers = (url: string): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient
-    const response = yield* client.execute(HttpClientRequest.get(url)).pipe(Effect.timeoutOption('1 second'))
-
-    return Option.isSome(response) && response.value.status === 200
-  }).pipe(
-    Effect.provide(FetchHttpClient.layer),
-    Effect.orElseSucceed(() => false),
-  )
-
-/** Enables the service, then proves it: the unit is active **and** its `/health` answers before it says "started". */
+/** Enables the service, then proves it: the unit is active **and** its own server answers before it says "started". */
 const start = Effect.fn('cli start')(function* (input: {
   readonly flavor: ServiceFlavor
   readonly file: string
@@ -448,17 +542,20 @@ const start = Effect.fn('cli start')(function* (input: {
   const logFile = `${input.home}/logs/serve.log`
   const active = yield* waitFor(activeProbe(input.flavor), 20)
   if (!active) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: 'it is not active' })
-  // `--port 0` binds an ephemeral port the unit does not record, so there is no fixed address to probe there.
-  if (input.port === 0) {
-    yield* input.out.line(
-      `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (ephemeral port: no /health probe)`,
+  // The server that recorded itself under this unit, never the address alone: another server can answer there.
+  const within = yield* (yield* Effect.promise(() => import('./serve-replace.ts'))).readyWithin
+  const live = yield* served
+    .servingServer(input.home)
+    .pipe(
+      Effect.map(Option.filter(server => server.unit === labelOf(input.flavor))),
+      Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: Option.isSome }),
+      Effect.timeoutOption(within),
+      Effect.map(Option.flatten),
     )
-    return
-  }
-  const healthy = yield* waitFor(healthAnswers(url), 40)
-  if (!healthy) return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: `${url} did not answer 200` })
+  if (Option.isNone(live))
+    return yield* notStartedFailure({ flavor: input.flavor, url, logFile, problem: `its server did not answer at ${url} within ${Duration.format(within)}` })
   yield* input.out.line(
-    `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (${url} answers 200)`,
+    `${input.flavor === 'systemd' ? 'systemd: enabled and started' : 'launchd: loaded and running'} ${labelOf(input.flavor)} (pid ${String(live.value.pid)}, ${live.value.url}/health answers 200)`,
   )
 })
 
@@ -505,8 +602,10 @@ export const serveUnit = {
   fileNameOf,
   unitsDirectory,
   searchPathFor,
+  keptEnvironment,
   systemdUnit,
   launchdAgent,
+  loadAgent,
   lingerCommand,
   commandFor: currentCommand,
   healthUrlFor,

@@ -21,7 +21,7 @@ import { CliSettings } from '../settings.ts'
  * How long `notre serve` waits for the next server to serve: `server.restartReadyMs`, 2 minutes by default. A host
  * that booted the successor on a loaded machine can take longer, and the wait is a setting rather than a fixed number.
  */
-const readyWithin = Effect.gen(function* () {
+export const readyWithin = Effect.gen(function* () {
   const disk = yield* diskConfig({ project: yield* projectPath })
 
   return Duration.millis(disk.config.server.restartReadyMs)
@@ -180,7 +180,7 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
   }
   if (unit !== undefined && ready.build !== (yield* buildKey))
     yield* out.status(
-      `${unit} runs the build it was installed with, not this CLI's: run \`notre serve install --now\` from this CLI to serve this build under it`,
+      `${unit} runs the build it was installed with, not this CLI's: run \`notre serve install --now --drain\` from this CLI to serve this build under it`,
     )
   if (options.open)
     yield* options.opener({ url: Option.match(link, { onNone: () => started.url, onSome: each => each.link }), asked: true }).pipe(Effect.asVoid)

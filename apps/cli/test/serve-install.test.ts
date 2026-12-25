@@ -94,8 +94,43 @@ describe('notre serve install', () => {
       serveUnit.searchPathFor({ path: `${home}/ai-accounts/profiles/claude/rm-guard/1f:/nix/profile/bin::/home/alice/.notrecode-tools/bin:/usr/bin`, home }),
       '/nix/profile/bin:/home/alice/.notrecode-tools/bin:/usr/bin',
     )
+    assert.strictEqual(
+      serveUnit.searchPathFor({ path: '/srv/accounts/one/rm-guard/1f:/usr/bin', home, sessionFolders: ['/srv/accounts/one'] }),
+      '/usr/bin',
+      'an account folder outside the installation home',
+    )
     assert.isUndefined(serveUnit.searchPathFor({ path: `${home}/bin`, home }))
     assert.isUndefined(serveUnit.searchPathFor({ path: undefined, home }))
+  })
+
+  it('environment: carries what a terminal gives the server by name, and nothing secret or of an agent session', () => {
+    const home = '/home/alice/.notrecode'
+    const environment = serveUnit.keptEnvironment({
+      environment: {
+        LANG: 'fr_FR.UTF-8',
+        NOTRE_UPDATE_COMMAND: 'notre-update',
+        XDG_CONFIG_HOME: `${home}/ai-accounts/profiles/one`,
+        PNPM_HOME: '',
+        NOTRE_THREAD_ID: 'thread',
+        CLAUDE_CONFIG_DIR: '/home/alice/.claude',
+        ANTHROPIC_API_KEY: 'a-secret',
+      },
+      home,
+    })
+    assert.deepStrictEqual(environment, [
+      ['NOTRE_UPDATE_COMMAND', 'notre-update'],
+      ['LANG', 'fr_FR.UTF-8'],
+    ])
+    const options = { command, home, workingDirectory: home, host: '127.0.0.1', port: 7340, environment }
+    assert.include(serveUnit.systemdUnit(options), 'Environment="LANG=fr_FR.UTF-8"\n')
+    assert.include(serveUnit.launchdAgent(options), '<key>LANG</key>\n    <string>fr_FR.UTF-8</string>')
+  })
+
+  it('launchd: the server gets the limits of an app, as from a terminal', () => {
+    assert.include(
+      serveUnit.launchdAgent({ command, home: '/Users/alice/.notrecode', workingDirectory: '/Users/alice', host: '127.0.0.1', port: 7340 }),
+      '<key>ProcessType</key>\n  <string>Interactive</string>',
+    )
   })
 
   it('quotes an argument that systemd would otherwise split', () => {
@@ -201,6 +236,119 @@ describe('notre serve install', () => {
         assert.isTrue(publicBind.success, publicBind.output)
         assert.include(publicBind.stderr, 'server.tokens is empty')
         assert.include(publicBind.stderr, 'neither loopback nor a tailnet address')
+      }),
+    60_000,
+  )
+
+  live(
+    'address: the unit leaves it to the config unless a person names one, so a server on the local network stays there',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = path.join(dirs.root, 'units')
+        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ server: { lan: { enabled: true } } }))
+        const execOf = (args: ReadonlyArray<string>) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--port', '9000', ...args] }).pipe(
+            Effect.map(result => result.stdout.split('\n').find(line => line.startsWith('exec: ')) ?? result.output),
+          )
+
+        const byConfig = yield* execOf([])
+        assert.match(byConfig, /serve --port 9000 --hot$/u)
+        assert.match(yield* execOf(['--host', '127.0.0.1']), /serve --host 127\.0\.0\.1 --port 9000 --hot$/u)
+      }),
+    60_000,
+  )
+
+  live(
+    'now: refuses while another server holds the home, before it writes anything, and names the command that stops it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = path.join(dirs.root, 'units')
+        // `--dir` never reaches the service manager, so this holds on any machine. The live pid is this test's own.
+        const lock = path.join(dirs.home, 'servers', 'serve.lock')
+        yield* fs.makeDirectory(path.dirname(lock), { recursive: true })
+        yield* fs.writeFileString(lock, JSON.stringify({ pid: globalThis.process.pid }))
+        const install = (args: ReadonlyArray<string>) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--port', '9000', ...args] })
+
+        const refused = yield* install(['--now'])
+        assert.isFalse(refused.success, refused.output)
+        assert.include(refused.failure?.message, `pid ${String(globalThis.process.pid)}`)
+        assert.include(refused.failure?.hint, 'serve install --now --drain')
+        assert.isFalse(yield* fs.exists(directory), 'nothing is written')
+        // Writing the unit alone starts nothing, so it stays possible beside a running server.
+        const written = yield* install([])
+        assert.isTrue(written.success, written.output)
+      }),
+    60_000,
+  )
+
+  live(
+    'running server: the unit starts it the way it runs now, whatever the defaults say',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const servers = path.join(dirs.home, 'servers')
+        const pid = globalThis.process.pid
+        yield* fs.makeDirectory(servers, { recursive: true })
+        yield* fs.writeFileString(path.join(servers, 'serve.lock'), JSON.stringify({ pid }))
+        const runs = (options: { readonly hot: boolean; readonly explicitHost?: string }) =>
+          fs.writeFileString(
+            path.join(servers, 'served.json'),
+            JSON.stringify({ schema: 3, pid, url: 'http://0.0.0.0:9123', startedAt: 1_000, safe: false, safeHint: null, ...options }),
+          )
+        const execOf = (args: ReadonlyArray<string>) =>
+          runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', path.join(dirs.root, 'units'), ...args] }).pipe(
+            Effect.map(result => result.stdout.split('\n').find(line => line.startsWith('exec: ')) ?? result.output),
+          )
+
+        // A source checkout is hot by default, and this server is not.
+        yield* runs({ hot: false })
+        assert.match(yield* execOf([]), /serve --port 9123 --no-hot$/u)
+        yield* runs({ hot: true, explicitHost: '0.0.0.0' })
+        assert.match(yield* execOf([]), /serve --host 0\.0\.0\.0 --port 9123 --hot$/u)
+        assert.match(yield* execOf(['--no-hot', '--port', '9000', '--host', '127.0.0.1']), /serve --host 127\.0\.0\.1 --port 9000 --no-hot$/u)
+      }),
+    60_000,
+  )
+
+  live(
+    'drain: stops the running server once the unit that takes its place is written, and not when it cannot be',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const servers = path.join(dirs.home, 'servers')
+        const directory = path.join(dirs.root, 'units')
+        // A server's side of `serve stop --drain`: it ends on SIGUSR2.
+        const server = yield* spawner.spawn(ChildProcess.make('sleep', ['60']))
+        yield* fs.makeDirectory(servers, { recursive: true })
+        yield* fs.writeFileString(path.join(servers, 'serve.lock'), JSON.stringify({ pid: server.pid }))
+        yield* fs.writeFileString(
+          path.join(servers, 'served.json'),
+          JSON.stringify({ schema: 3, pid: server.pid, url: 'http://127.0.0.1:1', startedAt: 1_000, safe: false, safeHint: null, hot: false }),
+        )
+        const takeOver = (into: string) => runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--now', '--drain', '--dir', into] })
+
+        const blocked = path.join(dirs.root, 'a-file')
+        yield* fs.writeFileString(blocked, '')
+        assert.isFalse((yield* takeOver(blocked)).success)
+        assert.isTrue(yield* server.isRunning, 'the old server serves on')
+
+        const taken = yield* takeOver(directory)
+        assert.isTrue(taken.success, taken.output)
+        assert.match(taken.stdout, /serve --port 1 --no-hot\n/u)
+        assert.include(taken.stdout, `stopped notre serve (pid ${String(server.pid)})`)
+        assert.isFalse(yield* server.isRunning)
       }),
     60_000,
   )

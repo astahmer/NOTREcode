@@ -910,10 +910,17 @@ container, a scratch `notre serve`) can record the unit or name its main pid. Un
 its successor inside the unit, and once the successor passed its probation the old server hands it the unit's main pid
 (`systemd-notify MAINPID=`, allowed by the unit's `NotifyAccess=all`). A launchd agent cannot hand its process over, so
 `notre serve` restarts the agent (`launchctl kickstart -k`) instead. A unit runs the build it was installed with; `notre
-serve install --now` from another CLI moves it to that one. The unit also carries the `PATH` of the shell that installs it, because
-a service manager starts it on a short one of its own: install from a shell that finds the agent CLIs, `jj` and `git`, and
-install again when that `PATH` changes. Reinstall a unit written before this (`notre serve install --now`) so it carries
-all three settings.
+serve install --now --drain` from another CLI moves it to that one. `install --now` starts a server, so it refuses while one
+already serves the home, whether a terminal or the unit runs it; with `--drain` it writes the unit with that server's
+`--host`, port and `--hot`/`--no-hot`, stops it as `serve stop --drain` does, and starts the unit's. It says the service runs only once
+the server that recorded itself under the unit answers. The unit also carries the `PATH` of the shell that installs it,
+because a service manager starts it on a short one of its own: install from a shell that finds the agent CLIs, `jj` and
+`git`, and install again when that `PATH` changes. Reinstall a unit written before this the same way, so it carries all
+three settings. The unit names an address only when `install` got `--host`; without one the server listens where
+`server.host` and `server.lan` say at each start. It always names `--hot` or `--no-hot`. Besides `PATH` it carries the
+language, the `XDG_*` and pnpm folders and the launcher's update command, by name and never the whole environment; the
+project is the installation home unless `install` got `--project`. The launchd agent is `Interactive`: without that
+macOS throttles its CPU and disk use, which a server in a terminal does not meet.
 
 The old server watches its successor for `server.probationMs` (default 30 s; `NOTRECODE_SERVE_PROBATION_MS` overrides it)
 and starts no new run meanwhile. A successor that dies before it binds, or within that window, gives the port back: the

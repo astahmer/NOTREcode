@@ -316,7 +316,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve install',
     summary:
-      'Install `notre serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.',
+      'Install `notre serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --drain with it takes over from a server that already runs, with its address and options, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.',
     target: local('writes and (with --now) enables a user-level service unit on this machine'),
     json: 'not applicable (prints the unit path, the ExecStart line, linger and what it enabled or removed)',
     repl: false,

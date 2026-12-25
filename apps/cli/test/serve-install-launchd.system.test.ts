@@ -219,6 +219,16 @@ describe.skipIf(!darwin)('notre serve install: the launchd agent', () => {
           assert.strictEqual(answer.status, 200)
           assert.strictEqual(answer.body, '{"status":"ok"}')
 
+          // `install --now` run again over an agent that is still loaded: launchd itself refuses the second load.
+          const pidOf = run('launchctl', ['print', `${domain}/${label}`], dirs.root).pipe(Effect.map(result => /^\s*pid = (\d+)$/mu.exec(result.stdout)?.[1]))
+          const firstPid = yield* pidOf
+          assert.isDefined(firstPid)
+          const twice = yield* run('launchctl', ['bootstrap', domain, file], dirs.root)
+          assert.notStrictEqual(twice.exitCode, 0, 'launchd takes a loaded label again, so loadAgent has nothing to repair')
+          yield* serveUnit.loadAgent({ uid, label, file })
+          const replaced = yield* waitFor(pidOf.pipe(Effect.map(pid => pid !== undefined && pid !== firstPid)), 40)
+          assert.isTrue(replaced, 'the agent was not loaded again with a new process')
+
           const bootedOut = yield* run('launchctl', ['bootout', `${domain}/${label}`], dirs.root)
           assert.strictEqual(bootedOut.exitCode, 0, `launchctl bootout answered ${bootedOut.exitCode}: ${bootedOut.stderr}`)
           const unregistered = yield* waitFor(

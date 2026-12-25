@@ -192,6 +192,12 @@ const serveInstall = Command.make(
       Flag.withDefault(false),
       Flag.withDescription('Enable and start the unit now (`systemctl --user enable --now`, or `launchctl bootstrap`).'),
     ),
+    drain: Flag.Boolean('drain').pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        'With --now, when a server already runs: write the unit with its address and options, let its runs finish their current step, stop it, then start the unit.',
+      ),
+    ),
     remove: Flag.Boolean('remove').pipe(
       Flag.withDefault(false),
       Flag.withDescription('Disable and delete the unit, then stop the process supervisor it left running (`notre processes shutdown --yes`).'),
@@ -201,6 +207,11 @@ const serveInstall = Command.make(
     ),
     host: Flag.optional(Flag.String('host')).pipe(Flag.withDescription('Address the unit serves instead of server.host from config.')),
     port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Port the unit serves instead of server.port from config.')),
+    hot: Flag.optional(Flag.Boolean('hot')).pipe(
+      Flag.withDescription(
+        "Whether the unit's server reloads built-in plugins on save (--no-hot turns it off); the running server's choice, or `notre serve`'s own, when left out.",
+      ),
+    ),
     project: Flag.optional(Flag.String('project')).pipe(
       Flag.withDescription("Directory the server treats as its project instead of the installation home (the unit's WorkingDirectory and NOTRECODE_PROJECT)."),
     ),
@@ -216,7 +227,9 @@ const serveInstall = Command.make(
       module =>
         module.installServe({
           now: config.now,
+          drain: config.drain,
           remove: config.remove,
+          hot: Option.getOrUndefined(config.hot),
           directory: Option.getOrUndefined(config.dir),
           host: Option.getOrUndefined(config.host),
           port: Option.getOrUndefined(config.port),
