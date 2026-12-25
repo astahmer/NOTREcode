@@ -1,5 +1,6 @@
-import { Duration, Effect, Option, type PlatformError, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { Duration, Effect, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import { type TrackerChange, TrackerFailure, type TrackerIssue, type TrackerSource } from '../contracts.ts'
 
 /**
@@ -57,15 +58,6 @@ const toIssue = (repo: string, issue: typeof GhIssue.Type): TrackerIssue => ({
   blockedBy: [],
 })
 
-const decoder = new TextDecoder()
-const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
-  Stream.runFold(
-    stream,
-    () => ({ text: '', bytes: 0 }),
-    (state, chunk) =>
-      state.bytes > maxOutputBytes ? state : { text: state.text + decoder.decode(chunk, { stream: true }), bytes: state.bytes + chunk.length },
-  ).pipe(Effect.map(state => state.text))
-
 /** Issues read per GitHub source: `gh issue list` pages through the API until it has this many. */
 const githubReadLimit = 10_000
 
@@ -80,41 +72,38 @@ export const makeGithubGh = Effect.fn('github gh runner')(function* () {
   return (source: TrackerSource, args: ReadonlyArray<string>) => {
     const command = source.command ?? 'gh'
     const fail = (message: string, hint: string) => new TrackerFailure({ source: source.id, message, hint })
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(command, [...(source.args ?? []), ...args], { stdin: 'ignore', extendEnv: true, forceKillAfter: '1 second' }),
-        )
-        const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
-
-        return { exitCode: Number(exitCode), stdout, stderr }
-      }),
-    ).pipe(
-      Effect.mapError(error =>
-        fail(
-          `${command} could not start: ${error.message}`,
-          'install the GitHub CLI and run `gh auth login`, or set the source `command` to its absolute path',
-        ),
-      ),
-      Effect.timeoutOption(timeout),
-      Effect.flatMap(
-        Option.match({
-          onNone: () =>
-            Effect.fail(
-              fail(`gh ${args.slice(0, 2).join(' ')} did not finish within 60 s`, 'check the network and `gh auth status`, then run backlog.sync again'),
+    const verb = args.slice(0, 2).join(' ')
+    return captureProcess({ command, args: [...(source.args ?? []), ...args], timeout, maxBytes: maxOutputBytes }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.catchTags({
+        PlatformError: error =>
+          Effect.fail(
+            fail(
+              `${command} could not start: ${error.message}`,
+              'install the GitHub CLI and run `gh auth login`, or set the source `command` to its absolute path',
             ),
-          onSome: result =>
-            result.exitCode === 0
-              ? Effect.succeed(result.stdout)
-              : Effect.fail(
-                  fail(
-                    `gh ${args.slice(0, 2).join(' ')} exited ${result.exitCode}: ${result.stderr.trim().slice(0, 500)}`,
-                    'run the same gh command in a terminal; `gh auth status` must show a login with access to the repository',
-                  ),
-                ),
-        }),
-      ),
-      Effect.withSpan('github gh', { attributes: { source: source.id, verb: args.slice(0, 2).join(' ') } }),
+          ),
+        OutputCut: () =>
+          Effect.fail(
+            fail(
+              `gh ${verb} printed more than the ${maxOutputBytes / 1024 / 1024} MiB read from it, so nothing of it was used`,
+              'set `labels` on the source to read fewer issues, then run backlog.sync again',
+            ),
+          ),
+      }),
+      Effect.flatMap(result => {
+        if (result.timedOut)
+          return Effect.fail(fail(`gh ${verb} did not finish within 60 s`, 'check the network and `gh auth status`, then run backlog.sync again'))
+        return result.exitCode === 0
+          ? Effect.succeed(result.stdout)
+          : Effect.fail(
+              fail(
+                `gh ${verb} exited ${result.exitCode ?? 'on a signal'}: ${result.stderr.trim().slice(0, 500)}`,
+                'run the same gh command in a terminal; `gh auth status` must show a login with access to the repository',
+              ),
+            )
+      }),
+      Effect.withSpan('github gh', { attributes: { source: source.id, verb } }),
     )
   }
 })
