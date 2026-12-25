@@ -497,6 +497,36 @@ waits few 200 one 1; waits many 300 one 1
 check "the place beside long runs on a full host is open to a unit run of up to four minutes" 'asked short_seat few && ! asked short_seat many'
 fi
 
+# How many workers the file `host-limits` lets start, asked of the queue's own loop over run folders written here: nothing is started.
+if want 'worker-limit'; then
+{ cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; d=$T/a/d
+run_folder() { # ID STATE WORKERS SECONDS
+  local dir=$d/runs/$1; mkdir -p "$dir"; echo "$2" >"$dir/state"; echo unit >"$dir/project"; echo "$1" >"$dir/owner"; echo "$4" >"$dir/seconds"
+  echo "$3" | tee "$dir/want" >"$dir/workers"; echo "$(date +%s)000" >"$dir/order"; echo 1 >"$dir/lane"; echo $$ >"$dir/pid"
+}
+# The run its first look would start and with how many workers, or nothing. The second look ends it.
+starts() {
+  : >"$T/looks"; : >"$T/taken"; printf '100\n100\n100\n100\n100\n' >"$d/idle"
+  HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d NOTRECODE_TEST_DETACHED_FREE_MB=9000 NOTRECODE_TEST_DETACHED_NOTE_SECONDS=0 LOOKS=$T/looks TAKEN=$T/taken bash -c '. "$1"
+    eval "real_$(declare -f next_run)"; next_run() { echo look >>"$LOOKS"; [ "$(grep -c look "$LOOKS")" -lt 2 ] || kill -TERM $$; echo >&8; real_next_run; }
+    take() { echo "$1 $free" >>"$TAKEN"; return 1; }; sample_cpu() { :; }; cores() { echo 10; }; young() { echo 0; }
+    starve_seconds=9999; drain' _ "$T/functions.sh"
+  first=$(head -1 "$T/taken"); echo "limits: $(cat "$d/host-limits" 2>/dev/null || echo none): ${first:-nothing} starts"
+}
+run_folder next waiting 4 30; starts; free=$first; printf 'runs 2\nworkers 3' >"$d/host-limits"; starts
+check "a run gets all the workers it wants with no limit, and no more than the limit" '[ "$free" = "next 4" ] && [ "$first" = "next 3" ]'
+run_folder other running 2 9000; starts
+check "the workers of the runs that go on count" '[ "$first" = "next 1" ]'
+run_folder other running 3 9000; starts
+check "with all of them in use nothing starts, not even a short run beside a long one, and the note names the limit" '[ -z "$first" ] && [ "$(tail -1 "$d/waits.tsv" | cut -f2)" = limit ]'
+echo 'workers many' >"$d/host-limits"; starts; busy=$first; rm -r "$d/runs/other"; starts
+check "a limit that is no number is one worker" '[ -z "$busy" ] && [ "$first" = "next 1" ]'
+echo 'workers 2' >"$d/host-limits"; echo typecheck >"$d/runs/next/project"; starts; alone=$first; run_folder other running 1 9000; starts
+check "a typecheck that asks for more than the limit starts with what is left of it, and does not wait for more" '[ "$alone" = "next 2" ] && [ "$first" = "next 1" ]'
+rm "$d/host-limits"; starts
+check "without the file it has all its workers again at the next look" '[ "$first" = "next 4" ]'
+fi
+
 if want limit; then
 # Nothing serves the queue, so every run waits.
 hosts a=a; first=$(queue unit t/one.test.ts); second=$(queue unit t/two.test.ts); queue unit t/three.test.ts >/dev/null; rc=$?

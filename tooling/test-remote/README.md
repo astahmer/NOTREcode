@@ -93,6 +93,11 @@ Two reads answer what an agent otherwise opens an ssh session for:
   still run beside both. Without the file only the memory and the lanes decide. The queue reads it each time it picks a run, so no restart is needed, and `rm` ends it.
   The wait a host reports leaves out runs this limit holds back, so unit files are still sent to it.
   A file that holds no whole number from 1 counts as 1. On `emi` (20 GB, shared with Windows) it is 1 since 2026-12-24.
+- **At most N workers for all runs together**, on a host that gets too hot: `echo 'workers 2' > ~/.cache/notrecode/test-remote/detached/host-limits`
+  there. Every kind of run counts, typechecks too. A run that asks for more starts with what is left and keeps that to its end; with nothing
+  left the line waits, and `waits.tsv` gives the reason `limit`. The queue reads the file each time it picks a run and `rm` ends it; it stops
+  nothing that runs. A line `workers` with no whole number from 1 counts as 1. A worker is one test process, not one core: a browser test
+  starts more. Landing gates and `fj` jobs are not counted.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
   elsewhere either, unless you say `--fresh`.

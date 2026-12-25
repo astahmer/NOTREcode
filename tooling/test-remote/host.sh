@@ -261,6 +261,17 @@ heavy_waits() { # PROJECT
   heavy_full "$1" && return 0
   [[ $(spare_mb) -lt $heavy_mb ]]
 }
+# The line `workers N` of the file `host-limits`: the most workers all runs of this queue have together. No line is no limit;
+# anything but a whole number from 1 reads as 1. It holds for the next start, and ends nothing.
+within_limit() { # WORKERS; prints how many of them may start
+  local name value limit='' left got r
+  while read -r name value || [[ -n $name ]]; do [[ $name != workers ]] || limit=${value:--}; done 2>/dev/null <"$root/host-limits"
+  [[ -n $limit ]] || { echo "$1"; return; }
+  [[ $limit =~ ^[1-9][0-9]*$ ]] || limit=1
+  left=$limit; for r in $(ids running); do line_of "$runs/$r/workers" 1; left=$((left - got)); done
+  [[ $left -gt 0 ]] || left=0
+  if [[ $left -lt $1 ]]; then echo "$left"; else echo "$1"; fi
+}
 # Whole workers this host has room for now: measured idle CPU less the young runs, and spare memory.
 room() { local room_is spare_is; measure_room; echo "$room_is"; }
 # The same for the process that serves the queue, without a subshell: answers in `room_is`, and the memory it read in `spare_is`.
@@ -277,6 +288,7 @@ measure_room() {
   # A landing gate has the host.
   if gate_runs; then if beside_gate; then cpu=1; else cpu=0; fi; fi
   room_is=$cpu
+  [[ ! -e $root/host-limits ]] || room_is=$(within_limit "$cpu")
 }
 # The runs in the states grep's words name, as `state order id`, oldest first (a submit writes `order` once). A host keeps
 # thousands of ended runs, so grep reads the states and the shell looks only at the runs asked for. xargs, because their
@@ -316,6 +328,7 @@ short_seat() { local got; line_of "$runs/$1/project"; [[ $got = unit ]] && is_sh
 seat_free() {
   local r
   gate_runs && return 1
+  [[ $(within_limit 1) = 1 ]] || return 1
   for r in $(ids running); do is_short "$r" "$seat_seconds" && return 1; done
   [[ $(spare_mb) -gt $worker_mb ]]
 }
@@ -723,6 +736,7 @@ drain() {
       if [[ $disk -lt $min_disk_mb ]]; then held=disk
       elif [[ $free -lt 1 && -n $gate ]]; then held=gate
       elif [[ -z $lane ]]; then held=lanes
+      elif [[ $free -lt 1 && -z $held && $(within_limit 1) = 0 ]]; then held=limit
       elif [[ -z $held && $spare_is -lt $worker_mb ]]; then held=memory
       fi
       note_wait "${held:-cpu}" "$id"

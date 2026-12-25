@@ -359,6 +359,7 @@ const parts = {
   places: 2,
   strangers: 2,
   turns: 5,
+  'worker-limit': 6,
   limit: 4,
   batch: 1,
   newer: 11,
