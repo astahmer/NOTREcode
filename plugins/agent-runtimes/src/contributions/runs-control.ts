@@ -1,4 +1,4 @@
-import { BackgroundCommands } from '@notrecode/agent-loop'
+import { BackgroundCommands } from '@notrecode/agent-loop/background-commands'
 import { agentBackgroundCommands, agentInterrupt, agentRun, deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'

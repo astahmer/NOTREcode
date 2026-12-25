@@ -17,6 +17,7 @@
     "./thread-settings": "./src/thread-settings.ts",
     "./terminal-messages": "./src/terminal-messages.ts",
     "./tool-name": "./src/tool-name.ts",
+    "./background-commands": "./src/background-commands.ts",
     "./cli/threads": "./src/cli/threads.ts",
     "./cli/placement": "./src/cli/placement.ts",
     "./cli/run-again": "./src/cli/run-again.ts",
@@ -67,6 +68,7 @@
   "notrecode": {
     "id": "agent-loop",
     "extends": [
+      "./background-commands",
       "./cli/turn",
       "./cli/turn-render",
       "./context",
