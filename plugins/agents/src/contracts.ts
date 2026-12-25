@@ -79,7 +79,7 @@ export const AgentDraft = Schema.Struct({
   fallbacks: Schema.optionalKey(
     Schema.Array(AgentRoute).annotate({
       description:
-        'Models its turns move to in order when its own model is rate-limited, down or its accounts are spent: [{"model":…,"account":id or {"ids":[…],"order","rest"},"harness":runtime id}]; enabled: false skips one. A route naming a harness (`vibe`, `codex`…) runs on that CLI with a model of its catalog, once no native route before it can run.',
+        'Models its turns move to in order when its own model is rate-limited, down or its accounts are spent: [{"model":…,"account":id or {"ids":[…],"order","rest"},"harness":runtime id}]; enabled: false skips one. A harness route runs on that CLI once no native route before it can.',
     }),
   ),
   /** `null` asks the provider for its own default effort. */
