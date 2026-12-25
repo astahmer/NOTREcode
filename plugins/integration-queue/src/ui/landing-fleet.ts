@@ -30,6 +30,7 @@ import {
   LandingAttention,
   LandingQueueEntry,
   LandingStatus,
+  OpenLandingLine,
   landingDrop,
   landingFleetSetup,
   landingHistory,
@@ -76,6 +77,8 @@ const Owners = Schema.Record(Schema.String, Owner)
 export const LandingFleetMessage = UiSchema.TaggedEnum({
   Loaded: {
     entries: Schema.Array(LandingQueueEntry),
+    /** The stopped lines main does not have yet. */
+    open: Schema.Array(OpenLandingLine),
     history: Schema.Array(LandingHistoryRow),
     threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
     now: Schema.Number,
@@ -110,6 +113,10 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
   AskedDrop: { bookmark: Schema.String },
   ConfirmedDrop: { bookmark: Schema.String },
   KeptLine: {},
+  /** A stopped line's Drop pressed: its reason field opens, or closes again. */
+  AskedReason: { seq: Schema.Int },
+  DraftedReason: { value: Schema.String },
+  ClosedStopped: { bookmark: Schema.String },
   RetryThread: { id: Schema.String },
   /** A plugin's entry on the owner thread (`MenuItem` on `thread.row`, "Open changes in viewer"): the page runs its command. */
   PickedEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
@@ -524,6 +531,12 @@ const styles = {
     color: 'fg-muted',
     fontVariantNumeric: 'tabular-nums',
   }),
+  /** A stopped line's commit: its short sha, then the title wrapped whole, because the title is what the owner recognises. */
+  stoppedCommit: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0, fontSize: 'xs', color: 'fg-muted' }),
+  stoppedTitle: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  stoppedNote: css.class({ margin: 0, paddingInlineStart: '24px', fontSize: 'xs', color: 'fg-muted', paneNarrow: { paddingInlineStart: 0 } }),
+  reasonForm: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, paddingInlineStart: '24px', paneNarrow: { paddingInlineStart: 0 } }),
+  reasonInput: css.class({ flex: '1 1 auto', phone: { minHeight: '44px' }, touch: { minHeight: '44px' } }),
   historyText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   setup: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '560px', minWidth: 0 }),
   setupActions: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
@@ -625,7 +638,10 @@ const sectionOf = (line: Line): Section => {
   return 'recent'
 }
 
-const sectionTitles = { now: 'Landing now', next: 'Next', attention: 'Needs attention', recent: 'Recent' } satisfies Record<Section, string>
+const sectionTitles = { now: 'Landing now', next: 'Next', stopped: 'Stopped, not on main', attention: 'Needs attention', recent: 'Recent' } satisfies Record<
+  Section | 'stopped',
+  string
+>
 
 /** The one word the right-hand column says for a line. */
 const verdictOf = (line: Line, place: number): string => {
@@ -1278,7 +1294,100 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
     )
 }
 
-const groupRow = (h: Html.H<Msg>, input: { readonly id: Section; readonly count: number; readonly open: boolean }) =>
+const stoppedWords = { cancelled: 'Cancelled', refused: 'Refused', 'host-failed': 'Machine failed' } satisfies Record<OpenLandingLine['state'], string>
+
+/** One stopped line main does not have: its commits, who queued it, and the two ways out (Requeue, or Drop with a reason). */
+const stoppedRow = (h: Html.H<Msg>, input: { readonly line: OpenLandingLine; readonly model: Model; readonly now: number }) => {
+  const { line, model, now } = input
+  const by = line.by
+  const busy = model.busy !== ''
+  const closing = model.closing === line.seq
+  const relative = relativeTime(ledgerTime(line.stoppedAt), now)
+
+  return h.li
+    .class(styles.row, styles.rowAlign)
+    .key(`stopped:${String(line.seq)}`)
+    .attr('data-fleet-stopped', String(line.seq))
+    .children(
+      h.div.class(styles.body).children(
+        h.div
+          .class(styles.head)
+          .children(
+            h.div
+              .class(styles.name)
+              .children(
+                h.span.class(styles.icon, styles.iconWarning, iconMasks.merge).attr('aria-hidden', 'true'),
+                h.span.class(styles.bookmark).attr('data-tip', line.bookmark).children(line.bookmark),
+              ),
+            h.span.class(verdictClass(line.state)).children(stoppedWords[line.state]),
+          ),
+        h.div.class(styles.facts).children(
+          by !== null &&
+            (threadRef(by) !== null
+              ? Link.on(
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-fleet-owner', by)
+                    .attr('data-tip', `Open ${ownerLabel(by, model.owners)}`)
+                    .class(styles.owner),
+                  { as: 'button', activate: intent => LandingFleetMessage.OpenedOwner({ by, intent }) },
+                ).children(ownerLabel(by, model.owners))
+              : h.span.class(styles.ownerPlain).children(by)),
+          relative !== null && h.span.class(styles.meta).attr('data-tip', line.stoppedAt).children(relative),
+        ),
+        line.commits.length === 0
+          ? h.p.class(styles.stoppedNote).children('Its commits are unknown: no branch names them any more.')
+          : h.ul.class(styles.history).children(
+              ...line.commits.map(commit =>
+                h.li
+                  .class(styles.stoppedCommit)
+                  .attr('data-fleet-stopped-commit', commit.sha)
+                  .children(
+                    h.span.class(styles.sha).attr('data-tip', commit.sha).children(shortSha(commit.sha)),
+                    h.span
+                      .class(styles.stoppedTitle)
+                      .children(commit.carriedBy === null ? commit.title : `${commit.title} (now in line ${String(commit.carriedBy)})`),
+                  ),
+              ),
+            ),
+        h.div.class(styles.actions).children(
+          Button(h, { props: { type: 'button', disabled: busy }, onPress: LandingFleetMessage.Requeue({ bookmark: line.bookmark }) })
+            .attr('data-fleet-action', 'requeue')
+            .class(classes(buttonClasses.ghostXs, styles.actionTap))
+            .children('Requeue'),
+          Button(h, { props: { type: 'button', disabled: busy }, onPress: LandingFleetMessage.AskedReason({ seq: line.seq }) })
+            .attr('data-fleet-action', 'drop')
+            .attr('aria-expanded', closing ? 'true' : 'false')
+            .class(classes(buttonClasses.ghostXs, styles.actionTap))
+            .children(closing ? 'Keep' : 'Drop…'),
+        ),
+        closing &&
+          h.form
+            .class(styles.reasonForm)
+            .attr('data-fleet-reason-form', String(line.seq))
+            .on('submit', () => LandingFleetMessage.ClosedStopped({ bookmark: line.bookmark }), { preventDefault: true })
+            .children(
+              h.input
+                .class(panelClasses.input, styles.reasonInput)
+                .attr('type', 'text')
+                .attr('data-fleet-reason', '')
+                .attr('aria-label', `Why ${line.bookmark} is given up`)
+                .attr('placeholder', 'Why this work is given up')
+                .attr('maxlength', '400')
+                .value(model.reason)
+                .on('input', ({ value }) => LandingFleetMessage.DraftedReason({ value })),
+              h.button
+                .attr('type', 'submit')
+                .attr('data-fleet-reason-send', '')
+                .attr('disabled', busy || model.reason.trim() === '' ? '' : undefined)
+                .class(buttonClasses.primarySm, styles.actionTap)
+                .children('Drop'),
+            ),
+      ),
+    )
+}
+
+const groupRow = (h: Html.H<Msg>, input: { readonly id: Section | 'stopped'; readonly count: number; readonly open: boolean }) =>
   h.li
     .class(styles.group)
     .attr('data-fleet-group', input.id)
@@ -1299,6 +1408,10 @@ const Model = Schema.Struct({
   repository: Schema.String,
   names: QueueNames,
   entries: Schema.NullOr(Schema.Array(LandingQueueEntry)),
+  open: Schema.Array(OpenLandingLine),
+  /** The stopped line whose reason is being written, by its number; null when none. */
+  closing: Schema.NullOr(Schema.Int),
+  reason: Schema.String,
   history: Schema.NullOr(Schema.Array(LandingHistoryRow)),
   threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
   owners: Owners,
@@ -1363,7 +1476,7 @@ const read = Effect.fn('landing lines read')(function* (
     }
     // With All, an unconfigured fleet still lists the thread workspaces' queue; the Fleet filter draws the setup form.
     if (withThreads && threads !== null)
-      return LandingFleetMessage.Loaded({ entries: [], history: [], threads: [...threads], now: yield* Clock.currentTimeMillis, ...answered })
+      return LandingFleetMessage.Loaded({ entries: [], open: [], history: [], threads: [...threads], now: yield* Clock.currentTimeMillis, ...answered })
 
     return LandingFleetMessage.Setup({ queue: setup.queue, ledger: setup.ledger, ...answered })
   }
@@ -1374,7 +1487,8 @@ const read = Effect.fn('landing lines read')(function* (
   }
 
   return LandingFleetMessage.Loaded({
-    entries: [...queue.success],
+    entries: [...queue.success.entries],
+    open: [...queue.success.open],
     history: [...history.success.rows],
     threads: threads === null ? null : [...threads],
     now: yield* Clock.currentTimeMillis,
@@ -1570,6 +1684,26 @@ export class DropFleetLine extends Command.Service<DropFleetLine>()('landing-fle
   )
 }
 
+/** `landing.drop` with a reason: the work of a line that stopped is given up, so it leaves the list. */
+export class CloseStoppedLine extends Command.Service<CloseStoppedLine>()('landing-fleet/CloseStopped', {
+  args: { bookmark: Schema.String, reason: Schema.String, ...queueArg },
+  success: LandingFleetMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ bookmark, reason, queue }: { readonly bookmark: string; readonly reason: string; readonly queue?: string | undefined }) =>
+          client.invoke(landingDrop, { bookmark, reason, ...named(queue) }).pipe(
+            Effect.match({
+              onSuccess: () => LandingFleetMessage.Acted({ notice: `Dropped ${bookmark}: ${reason}` }),
+              onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
+            }),
+          ),
+    ),
+  )
+}
+
 /** `integrations.retry`: a parked or cancelled thread entry queues again at the back of its line. */
 export class RetryThreadLine extends Command.Service<RetryThreadLine>()('landing-fleet/RetryThread', {
   args: { id: Schema.String },
@@ -1594,11 +1728,12 @@ export class RetryThreadLine extends Command.Service<RetryThreadLine>()('landing
 const unresolved = (
   model: Model,
   entries: ReadonlyArray<LandingQueueEntry>,
+  open: ReadonlyArray<OpenLandingLine>,
   history: ReadonlyArray<LandingHistoryRow>,
   threads: ReadonlyArray<IntegrationEntry> | null,
 ) => [
   ...new Set(
-    [...entries.map(entry => entry.by), ...history.map(row => row.by), ...(threads ?? []).map(entry => entry.thread)].filter(
+    [...entries.map(entry => entry.by), ...open.map(line => line.by), ...history.map(row => row.by), ...(threads ?? []).map(entry => entry.thread)].filter(
       (by): by is string => by !== null && !(by in model.owners) && threadRef(by) !== null,
     ),
   ),
@@ -1621,6 +1756,9 @@ export const LandingFleetNoDeps = Def.make({
       repository: '',
       names: [],
       entries: null,
+      open: [],
+      closing: null,
+      reason: '',
       history: null,
       threads: null,
       owners: {},
@@ -1649,11 +1787,13 @@ export const LandingFleetNoDeps = Def.make({
     return running ? [Subscription.make('tick', wallSeconds.pipe(Stream.map(now => LandingFleetMessage.Ticked({ now }))))] : []
   },
   update: {
-    Loaded: ($, { entries, history, threads, now, names, of }) => {
+    Loaded: ($, { entries, open, history, threads, now, names, of }) => {
       if (stale(of, $.model.repository)) return $
-      const refs = unresolved($.model, entries, history, threads)
+      const refs = unresolved($.model, entries, open, history, threads)
       const next = $.evolve({
         entries,
+        open,
+        ...(open.some(line => line.seq === $.model.closing) ? {} : { closing: null, reason: '' }),
         history,
         threads,
         now,
@@ -1679,6 +1819,9 @@ export const LandingFleetNoDeps = Def.make({
         : $.evolve({
             repository: name,
             entries: null,
+            open: [],
+            closing: null,
+            reason: '',
             history: null,
             error: '',
             notice: '',
@@ -1697,6 +1840,9 @@ export const LandingFleetNoDeps = Def.make({
         : $.evolve({
             names: names ?? $.model.names,
             entries: null,
+            open: [],
+            closing: null,
+            reason: '',
             history: null,
             error: '',
             notice: '',
@@ -1768,6 +1914,14 @@ export const LandingFleetNoDeps = Def.make({
     AskedDrop: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ notice: '' }).run(AskDropFleetLine.make({ bookmark }))),
     ConfirmedDrop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(DropFleetLine.make({ bookmark, ...named($.model.repository) })),
     KeptLine: $ => $,
+    AskedReason: ($, { seq }) => $.evolve({ closing: $.model.closing === seq ? null : seq, reason: '' }),
+    DraftedReason: ($, { value }) => $.evolve({ reason: value }),
+    ClosedStopped: ($, { bookmark }) =>
+      $.model.busy !== '' || $.model.reason.trim() === ''
+        ? $
+        : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(
+            CloseStoppedLine.make({ bookmark, reason: $.model.reason.trim(), ...named($.model.repository) }),
+          ),
     RetryThread: ($, { id }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `thread:${id}`, notice: '' }).run(RetryThreadLine.make({ id }))),
     Acted: ($, { notice, undo }) =>
       $.evolve({ notice, undo: undo ?? '', error: '', busy: '' }).run(
@@ -1921,7 +2075,7 @@ export const LandingFleetNoDeps = Def.make({
           : model.error === ''
             ? entries === null || history === null
               ? PanelParts.loading(h, { label: 'Reading the landing queue', marker: 'data-fleet-loading' })
-              : sections.length === 0
+              : sections.length === 0 && model.open.length === 0
                 ? PanelParts.empty(h, {
                     icon: iconMasks.merge,
                     marker: 'data-fleet-empty',
@@ -1929,6 +2083,12 @@ export const LandingFleetNoDeps = Def.make({
                     text: 'Nothing is queued to land yet.',
                   })
                 : h.ul.class(panelClasses.list).children(
+                    ...(model.open.length === 0
+                      ? []
+                      : [
+                          groupRow(h, { id: 'stopped', count: model.open.length, open: !model.collapsed.includes('stopped') }),
+                          ...(model.collapsed.includes('stopped') ? [] : model.open.map(line => stoppedRow(h, { line, model, now }))),
+                        ]),
                     ...sections.flatMap(([name, lines]) => {
                       const open = !model.collapsed.includes(name)
 
@@ -1966,6 +2126,7 @@ export const LandingFleet = LandingFleetNoDeps.pipe(
       DiscardFleetLine.layer,
       AskDropFleetLine.layer.pipe(Layer.provide(PageDialog.layer)),
       DropFleetLine.layer,
+      CloseStoppedLine.layer,
       RetryThreadLine.layer,
     ],
     { local: true },

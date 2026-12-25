@@ -62,6 +62,7 @@ import { makePlaceReader } from './change-place.ts'
 import { makeRefusalFacts, type RefusalFacts } from './landed-elsewhere.ts'
 import { Refusals } from './landing-refusals.ts'
 import { gitDirOf, requireMergeable, run } from './mergeability.ts'
+import { type DropNote, OpenLinesRules, readOpenLines } from './open-lines.ts'
 import { preflightIntake } from './landing-preflight.ts'
 import { RefusedNote, makeRefusedNotes } from './refused.ts'
 import { WorkStamp } from './work-stamp.ts'
@@ -172,6 +173,26 @@ const entriesNow = Effect.fn('fleet queue read')(function* (deps: LandingDeps) {
 
   return LandingQueueFiles.queueEntries({ queue, events }).map(entry => ({ ...entry, attention: reading.attention.get(entry.bookmark) ?? null }))
 })
+
+/**
+ * The queue with the stopped lines whose work main does not have, as the consumer last compared them. The reasons written
+ * since then are ledger notes: they are read once per ledger version, and not at all while no line is open.
+ */
+const makeQueueReader = (deps: LandingDeps) => {
+  let current: { readonly version: string; readonly drops: ReadonlyArray<DropNote> } | undefined
+
+  return Effect.fn('fleet queue and open lines read')(function* () {
+    const fleet = yield* fleetOf(deps)
+    const [entries, found] = yield* Effect.all([entriesNow(deps), onFiles(deps, readOpenLines(deps.path.dirname(fleet.ledger)))], { concurrency: 2 })
+    if (Option.isNone(found) || found.value.lines.length === 0) return { entries, open: [] }
+    const { version } = yield* ledgerNow(deps)
+    const kept = version !== null && current?.version === version ? current.drops : undefined
+    const drops = kept ?? OpenLinesRules.drops(LandingQueueFiles.notes(yield* deps.fs.readFileString(fleet.ledger).pipe(Effect.orElseSucceed(() => ''))))
+    if (version !== null) current = { version, drops }
+
+    return { entries, open: OpenLinesRules.standing(found.value.lines, drops) }
+  })
+}
 
 /** Takes the queue folder's lock the way `qadd` does (`mkdir`), retrying briefly; the caller always gives it back. */
 const acquireLock = (deps: LandingDeps, lock: string) => {
@@ -523,6 +544,13 @@ const cancelledAlready = (bookmark: string, detail: string) =>
     hint: 'Its verdicts stay in the history; queue it again with `landing.requeue` (or `notre landing requeue --bookmark <branch>`) when you want it to land.',
   })
 
+const commitOfStopped = (bookmark: string) =>
+  new LandingNotFound({
+    bookmark,
+    message: `one commit of ${bookmark} can be closed only once the line stopped, and with a \`reason\``,
+    hint: 'Read `landing.queue`: its `open` list names each stopped line and the commits main does not have.',
+  })
+
 /**
  * Drops a file line under the queue lock; a line only the ledger holds is cancelled there (`landq.sh cancel`), and one whose
  * gate runs is withdrawn: no later gate takes the line, and a green one lands it only when `withdraw` says `replaced`;
@@ -531,30 +559,63 @@ const cancelledAlready = (bookmark: string, detail: string) =>
  * — the refusal stays in the history, `landing.requeue` queues the line again and the branch is left alone — and the
  * state stays one every reader of the ledger already knows (`landq.sh` reads `cancelled` as it reads `cancel`'s).
  */
-const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, { bookmark, withdraw }: typeof landingDrop.input.Type) {
+const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, { bookmark, withdraw, reason, commit }: typeof landingDrop.input.Type) {
   const fleet = yield* fleetOf(deps)
   const filed = LandingQueueFiles.parseQueue(yield* queueText(deps, fleet)).some(line => line.bookmark === bookmark)
   const ledger = yield* ledgerOf(deps)
   const cancel = ledger.cancel(bookmark, yield* byNow, withdraw).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
   const standing = (yield* ledger.latest.pipe(Effect.mapError(ledgerFailure(fleet.ledger)))).toReversed().find(row => row.branch === bookmark)
+  /** The reason closes the line's work for good; one that already stopped needs nothing else. */
+  const kept = reason === undefined ? Option.none() : yield* onFiles(deps, readOpenLines(deps.path.dirname(fleet.ledger)))
+  /** The bookmark's earlier stopped lines main still lacks: a branch queued twice has one sequence for each. */
+  const earlier = Option.match(kept, { onNone: () => [], onSome: file => file.lines.filter(line => line.bookmark === bookmark) })
+  const close = (seq: number | null, only?: string) =>
+    reason === undefined
+      ? Effect.void
+      : Effect.flatMap(byNow, by =>
+          Effect.forEach(
+            new Set([
+              ...(seq === null ? [] : [seq]),
+              ...earlier.filter(line => only === undefined || line.commits.some(each => each.sha.startsWith(only))).map(line => line.seq),
+            ]),
+            each => ledger.note({ seq: each, branch: bookmark, detail: OpenLinesRules.dropped({ by, reason, commit: only }) }),
+            { discard: true },
+          ),
+        ).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+  const stoppedSeq = standing !== undefined && OpenLinesRules.stopped(standing.state) ? standing.seq : null
+  if (commit !== undefined) {
+    if (reason === undefined || (stoppedSeq === null && earlier.length === 0)) return yield* Effect.fail(commitOfStopped(bookmark))
+    yield* close(stoppedSeq, commit)
+
+    return yield* entriesNow(deps)
+  }
   // A file line is edited under the queue lock before anything else is read, as it always was: a lock another writer
   // holds refuses the whole drop, so a refused line takes the same lock below rather than a second path around it.
   if (filed && standing?.state !== 'refused') {
     yield* editQueue(deps, { next: lines => lines.filter(line => line.bookmark !== bookmark), require: requireBookmark(bookmark) })
     // The ledger still holding the line queued would list it again as a ledger-only line.
-    yield* cancel
+    const ended = yield* cancel
+    if (ended._tag !== 'NotQueued') yield* close(ended.row.seq)
 
     return yield* entriesNow(deps)
   }
   if (standing?.state === 'refused') {
     if (filed) yield* editQueue(deps, { next: lines => lines.filter(line => line.bookmark !== bookmark), require: requireBookmark(bookmark) })
     yield* ledger.discard({ seq: standing.seq, branch: bookmark, by: yield* byNow }).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+    yield* close(standing.seq)
+
+    return yield* entriesNow(deps)
+  }
+  // A line that landed since still has its earlier stopped ones closed here; a refused one took the branch above.
+  if (reason !== undefined && (stoppedSeq !== null || (standing?.state === 'pushed' && earlier.length > 0))) {
+    yield* close(stoppedSeq)
 
     return yield* entriesNow(deps)
   }
   if (standing?.state === 'cancelled') return yield* Effect.fail(cancelledAlready(bookmark, standing.detail))
   const cancelled = yield* cancel
   if (cancelled._tag === 'NotQueued') return yield* Effect.fail(missing(bookmark, deps.name))
+  yield* close(cancelled.row.seq)
 
   return yield* entriesNow(deps)
 })
@@ -1071,11 +1132,12 @@ const unlockNow = Effect.fn('fleet consumer unlock')(function* (deps: LandingDep
  */
 export const landingContributions = (deps: LandingDeps): ReadonlyArray<Contribution> => {
   const readers = new Map([deps, ...(deps.queues?.values() ?? [])].map(queue => [queue, makeHistoryReader(queue)]))
+  const queues = new Map([...readers.keys()].map(queue => [queue, makeQueueReader(queue)]))
   const on = <A, E, R>(input: { readonly queue?: string | undefined }, use: (queue: LandingDeps) => Effect.Effect<A, E, R>) =>
     Effect.flatMap(NamedQueues.find(deps, input.queue), use)
 
   return [
-    contribute(landingQueue).impl({ name: 'fleet-files', run: input => on(input, entriesNow) }),
+    contribute(landingQueue).impl({ name: 'fleet-files', run: input => on(input, queue => (queues.get(queue) ?? makeQueueReader(queue))()) }),
     contribute(landingHistory).impl({
       name: 'fleet-ledger',
       run: input => on(input, queue => (readers.get(queue) ?? makeHistoryReader(queue))(input)),

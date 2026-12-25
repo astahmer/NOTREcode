@@ -11,7 +11,9 @@ import { type GateFit, GateFitRules, GateFits } from './landing-fit.ts'
 import { stampIntake } from './landing-preflight.ts'
 import { capture, makeLandingHostSteps, output, unpushedBranches } from './landing-host-steps.ts'
 import { HookRules } from './landing-detach.ts'
-import type { HostLedger } from './landing-ledger.ts'
+import { LandingQueueFiles } from './landing-fleet.ts'
+import { type HostLedger, LedgerFormat } from './landing-ledger.ts'
+import { makeOpenLines, OpenLinesRules } from './open-lines.ts'
 import { openLandingLedger, shareQueue, unshareQueue } from './landing-shared-queue.ts'
 import { readLauncherCopy } from './landing-scripts.ts'
 import { makeLandingStaging } from './landing-staging.ts'
@@ -56,8 +58,11 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh stage <tip-commit-id> <bookmark>   rebase a line onto main, resolve generated conflicts, push it as <bookmark>, enqueue it
             [--repo <workspace>] [--forget-workspace <name>] [--by <who>]
   landq.sh status [--json] [--all]            queued and running entries, the consumer, the lander it picked
-  landq.sh cancel <seq|branch> [hold|replaced]  cancel a queued entry; a running one is withdrawn: no later gate takes it,
-                                              and a green one lands it only with the word replaced (default: hold)
+  landq.sh cancel <seq|branch> hold|replaced  cancel a queued entry; a running one is withdrawn: no later gate takes it, and
+                                              a green one lands it only with the word replaced. Its commits stay listed as
+                                              stopped, not on main, until main has them
+  landq.sh cancel <seq|branch> drop <why>     cancel it as hold does and give its commits up, with the reason
+  landq.sh drop <seq|branch> <why> [--commit <sha>]  give up the commits (or one) of an entry that already stopped
   landq.sh wait <seq> [--timeout <s>]         block until the entry is pushed, refused, cancelled or failed
   landq.sh run                                the consumer: drain the queue through land-git.sh on the landers
   landq.sh unlock                             remove a consumer lock whose owner is gone, unreachable or silent
@@ -71,6 +76,7 @@ const usage = `landq.sh — the fleet's landing queue: one consumer, an owned lo
   landq.sh system-run                         every system file on main, in the hosts' queue (tooling/land-queue/main-system.ts)
   landq.sh base-status                        main's tip's static steps and base-status record (main-check.ts --static-only)
   landq.sh deferred-system                    the system files gates left out, on a lander with no gate (main-check.ts --deferred-system)
+  landq.sh open-lines                         compare the stopped entries with main; the consumer runs it
   landq.sh post-merge                         X1 scoped post-merge backstop on main (post_merge=shadow by default)`
 
 const stageUsage = 'usage: landq.sh stage <tip-commit-id> <bookmark> [--repo <workspace>] [--forget-workspace <name>] [--by <who>]'
@@ -288,10 +294,16 @@ export const program = Effect.gen(function* () {
   }
   if (command === 'cancel') {
     const key = rest[0]
-    const word = Array.findFirst(withdrawWords, known => known === (rest[1] ?? 'hold'))
-    if (key === undefined || Option.isNone(word) || rest.length > 2)
-      return yield* new LedgerUsage({ message: 'usage: landq.sh cancel <seq|branch> [hold|replaced]', hint: usageHint })
+    const reason = rest[1] === 'drop' ? rest.slice(2).join(' ').trim() : ''
+    const word = rest[1] === 'drop' ? Option.some('hold' as const) : Array.findFirst(withdrawWords, known => known === rest[1])
+    if (key === undefined || Option.isNone(word) || (rest[1] === 'drop' ? reason === '' : rest.length > 2))
+      return yield* new LedgerUsage({
+        message: 'usage: landq.sh cancel <seq|branch> hold | replaced | drop <why>',
+        hint: 'Say what becomes of its commits: `hold` (wrong or unproven, comes back), `replaced` (a corrected version is queued) or `drop <why>` (given up).',
+      })
     const result = yield* ledger.cancel(key, by, word.value)
+    if (reason !== '' && result._tag !== 'NotQueued')
+      yield* ledger.note({ seq: result.row.seq, branch: result.row.branch, detail: OpenLinesRules.dropped({ by, reason }) })
     if (result._tag === 'NotQueued') {
       yield* Console.log(`landq: nothing queued for ${key}`)
       return yield* new LedgerRefused({ hint: 'Name a queued seq or branch: `landq.sh status` lists them.' })
@@ -356,6 +368,42 @@ export const program = Effect.gen(function* () {
     return
   }
 
+  if (command === 'drop') {
+    const key = rest[0]
+    const reason = rest.slice(1).join(' ').trim()
+    const commit = flag(args, 'commit')
+    if (key === undefined || reason === '' || (commit !== undefined && !/^[0-9a-f]{7,40}$/u.test(commit)))
+      return yield* new LedgerUsage({ message: 'usage: landq.sh drop <seq|branch> <why> [--commit <sha>]', hint: usageHint })
+    const stopped = Array.findLast(yield* ledger.latest, row => String(row.seq) === key || row.branch === key)
+    if (Option.isNone(stopped) || !OpenLinesRules.stopped(stopped.value.state)) {
+      yield* Console.log(`landq: ${key} is not a stopped entry`)
+      return yield* new LedgerRefused({
+        hint: 'A waiting or running entry takes `landq.sh cancel <seq|branch> drop <why>`; `landq.sh status` lists both kinds.',
+      })
+    }
+    const { seq, branch } = stopped.value
+    yield* ledger.note({ seq, branch, detail: OpenLinesRules.dropped({ by, reason, commit }) })
+    yield* Console.log(`DROPPED ${String(seq)} ${branch}${commit === undefined ? '' : ` ${commit}`}: ${reason}`)
+    return
+  }
+  if (command === 'open-lines') {
+    const files = yield* FileSystem.FileSystem
+    const text = yield* files.readFileString(ledger.file)
+    const lines = makeOpenLines({
+      directory: config.directory,
+      repo: config.repo,
+      origin: Option.getOrElse(config.origin, () => 'origin'),
+      base: config.base,
+    })
+    const compare = Effect.gen(function* () {
+      const file = yield* lines.refresh([...LedgerFormat.rows(text), ...LandingQueueFiles.notes(text)])
+      yield* Console.log(
+        `${LedgerFormat.time(yield* Clock.currentTimeMillis)} main ${file.main.slice(0, 12)}, ${String(file.lines.length)} stopped line(s) not on main`,
+      )
+    })
+    if (Option.isNone(yield* lines.alone(compare))) yield* Console.log('landq: another comparison runs')
+    return
+  }
   if (command === 'post-merge') {
     const path = yield* Path.Path
     const spawnerContext = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>()

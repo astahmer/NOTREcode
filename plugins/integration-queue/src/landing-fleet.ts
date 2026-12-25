@@ -125,6 +125,15 @@ const parseLedger = (text: string, options?: { readonly raw?: boolean }): Readon
       : [],
   )
 
+/** The notes alone, as rows: a note is no state, so no reader of events sees one. */
+const notes = (text: string) =>
+  parseLedgerReport(
+    `${text
+      .split('\n')
+      .filter(line => line.includes('\tnote\t'))
+      .join('\n')}\n`,
+  ).lines.flatMap(line => (line.state === 'note' ? [{ seq: line.n, at: line.at, branch: line.bookmark, state: 'note', detail: line.detail }] : []))
+
 /** What a ledger detail carries beside its verdict, or null where it carries none. */
 interface DefinedVerdict {
   readonly lane: number | null
@@ -453,6 +462,7 @@ export const LandingQueueFiles = {
   parseQueue,
   parseLedger,
   parseLedgerReport,
+  notes,
   queueEntries,
   historyRows,
   newestPushedSha,

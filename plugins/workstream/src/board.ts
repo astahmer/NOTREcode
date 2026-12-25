@@ -86,9 +86,15 @@ const marks = { queued: 'idle', 'in-progress': 'running', built: 'waiting', land
   BoardRow['mark']
 >
 
-const stageTextOf = (input: { readonly stage: BoardStage; readonly attention: BoardRow['attention']; readonly queue: BoardRow['queue'] }) => {
+const stageTextOf = (input: {
+  readonly stage: BoardStage
+  readonly attention: BoardRow['attention']
+  readonly queue: BoardRow['queue']
+  readonly stopped: number | null
+}) => {
   if (input.attention !== null) return `${stageWords[input.stage]} · needs your decision`
   if (input.queue !== null) return `${stageWords[input.stage]} · #${String(input.queue.position)} to land`
+  if (input.stopped !== null) return `${stageWords[input.stage]} · stopped, not on main`
   return stageWords[input.stage]
 }
 
@@ -126,6 +132,8 @@ const compute = (input: {
   readonly revisions: ReadonlyArray<BoardRevision>
   readonly threads: ReadonlyMap<string, ReadonlyArray<ThreadRef>>
   readonly queue: ReadonlyMap<string, QueuePlace>
+  /** The stopped landing line of each thread that main does not have, by thread id. */
+  readonly stopped?: ReadonlyMap<string, number> | undefined
   readonly now: number
   readonly since: number
   readonly filter?: BoardFilter | undefined
@@ -144,6 +152,9 @@ const compute = (input: {
   const workstreams = new Map(input.files.filter(file => file.kind === 'workstream').map(file => [file.id, file]))
   const revisionOf = (rev: string) => ordered.find(revision => revision.commit.startsWith(rev))
   const queueOf = (threads: ReadonlyArray<ThreadRef>) => threads.map(thread => input.queue.get(thread.id)).find(place => place !== undefined) ?? null
+  /** A row waiting in the queue again shows its place: the stopped line is then being answered. */
+  const stoppedOf = (stage: BoardStage, queue: BoardRow['queue'], threads: ReadonlyArray<ThreadRef>) =>
+    stage !== 'built' || queue !== null ? null : (threads.map(thread => input.stopped?.get(thread.id)).find(seq => seq !== undefined) ?? null)
   const writtenAt = (path: string, line: number) => input.written?.get(path)?.get(line) ?? null
   const asks = input.files.flatMap(file => file.asks)
   const duplicates = new Map(asks.flatMap(ask => (ask.dupe === null ? [] : [[ask.id, ask.dupe] as const])))
@@ -194,6 +205,7 @@ const compute = (input: {
       })
       const state = itemState({ doneOnTrunk, advancedOnTrunk, checked: item.checked })
       const queue = stage === 'built' ? queueOf(threads) : null
+      const stopped = stoppedOf(stage, queue, threads)
       const itemRow: BoardRow = {
         key: `${input.project}:${item.id}`,
         project: input.project,
@@ -202,7 +214,7 @@ const compute = (input: {
         text: item.text,
         ...headline,
         stage,
-        stageText: stageTextOf({ stage, attention: null, queue }),
+        stageText: stageTextOf({ stage, attention: null, queue, stopped }),
         mark: marks[stage],
         state,
         ...crumb,
@@ -216,6 +228,7 @@ const compute = (input: {
         command: null,
         stalled: null,
         queue,
+        ...(stopped === null ? {} : { stopped }),
         path: file.path,
         line: item.line,
       }
@@ -235,6 +248,7 @@ const compute = (input: {
       const attention =
         stage !== 'landed' && ask.owner === 'person' && (ask.state === 'open' || ask.state === 'answered') ? { action: 'decide' as const } : null
       const queue = stage === 'built' ? queueOf(threads) : null
+      const stopped = stoppedOf(stage, queue, threads)
       rows.push({
         key: `${input.project}:${ask.id}`,
         project: input.project,
@@ -243,7 +257,7 @@ const compute = (input: {
         text: ask.text,
         ...WorkstreamHeadline.of(ask.text),
         stage,
-        stageText: stageTextOf({ stage, attention, queue }),
+        stageText: stageTextOf({ stage, attention, queue, stopped }),
         mark: marks[stage],
         state: ask.state,
         ...crumb,
@@ -257,6 +271,7 @@ const compute = (input: {
         command: commandOf({ id: ask.id, attention, questions: ask.questions }),
         stalled: stage === 'closed' ? null : (stalledOf.get(ask.id) ?? null),
         queue,
+        ...(stopped === null ? {} : { stopped }),
         path: file.path,
         line: ask.line,
       })

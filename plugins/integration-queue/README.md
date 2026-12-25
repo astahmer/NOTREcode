@@ -416,11 +416,15 @@ stage <tip> <bookmark>             rebase the line at commit <tip> onto main@ori
   [--repo <ws>] [--forget-workspace <name>] [--by <who>]
                                    (src/landing-staging.ts, tooling/land-line/README.md), push it as <bookmark>,
                                    then enqueue it as above; exit 1 unreadable tip, 2 a real conflict, 4 push refused
-cancel <seq|branch> [hold|replaced] [--by <who>]
+cancel <seq|branch> hold | replaced | drop <why> [--by <who>]
                                    `CANCELLED <seq> <branch>`; `WITHDRAWN <seq> <branch>` for a running one: its gate
-                                   goes on, a green one lands it only with `replaced` (default: `hold`),
+                                   goes on, a green one lands it only with `replaced`,
                                    no later gate of its batch takes it,
-                                   and it ends `cancelled`; exit 1 when nothing is queued
+                                   and it ends `cancelled`; exit 1 when nothing is queued. `drop` is `hold` plus
+                                   a written reason that gives its commits up
+drop <seq|branch> <why> [--commit <sha>] [--by <who>]
+                                   closes an entry that already stopped, or one commit of it
+open-lines                         compares the stopped entries with main now
 wait <seq> [--timeout <s>]         the final ledger row; exit 1 for an unknown entry, 2 on timeout
 status [--json] [--all]            the consumer, the lander it picked, each lane and the entries; a refused entry in
                                    --json carries its last gate record's `repro` and `tail`
@@ -449,7 +453,8 @@ place.
 `landing.queue` lists the lines the ledger alone holds open after the file's own lines, each with `by` (who queued it)
 and `reds`, because `landq.sh enqueue` writes no file line. `landing.requeue <bookmark>` appends a queued event under
 the line's last owner, as `enqueue` would; `landing.drop` also cancels the line in the ledger as `cancel` does (a
-running one is withdrawn, on `hold` unless `withdraw` says `replaced`; a gate whose lines are all on `hold` is stopped), so a dropped file line does not come back as a ledger-only one. The Landing panel's Requeue and Drop call these two.
+running one is withdrawn, on `hold` unless `withdraw` says `replaced`; a gate whose lines are all on `hold` is stopped), so a dropped file line does not come back as a ledger-only one. On a stopped line `landing.drop` needs a written
+`reason`, and `commit` drops one of its commits alone. The Landing panel's Requeue and Drop call these two.
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 
@@ -460,6 +465,25 @@ in the queue repo and treats a line whose merged tree has no fresh stamp as `wou
 `notice: …` lines (files the line deletes or puts back to an older version) are printed and kept in the same log; they
 never refuse a line. Helpers stamp with
 `node --run test:remote -- preflight`.
+
+### Stopped lines stay open
+
+A line that ends `cancelled`, `refused` or `host-failed` stays **open** until its commits are on main, a later line that
+carries them lands, or somebody drops it with a reason. On 2026-12-25, 28 commits stopped since 23 December were found on
+no queued line and not on main; nothing had named them. `src/open-lines.ts` keeps the tip of each queued line under
+`refs/landq/stopped/<seq>` in the queue's repository, so a deleted branch loses nothing, and writes its answer to
+`open-lines.json` beside the ledger. Every status read takes that file; none compares commits.
+
+- **When.** The consumer starts `landq.sh open-lines` when main or the ledger moved, at most once a minute, and every ten
+  minutes in case a run failed. While main, the stopped lines, the waiting tips and the drops are the same it reads no commit.
+- **What counts as the same work.** The same patch, or the same title with nearly all the added lines, in the same file
+  name (a file may land in another folder). A title alone proves nothing.
+- **Where it shows.** `landing.queue` returns `open` beside `entries`; `landq.sh status` and the Landing panel list them
+  under "Stopped, not on main"; the Work board marks a built ask whose line stopped.
+- **No mail yet.** Nobody is written to about an open line: the host's `notre agents send` has no way to name the queue as
+  the sender, so a reminder would arrive as the owner's words. `thread` is the `by=` of the line when it names one.
+- **Limits.** A line that was never queued is not seen, and a commit rewritten under another title reads as open until
+  it is dropped.
 
 ### The flake decision (F1)
 

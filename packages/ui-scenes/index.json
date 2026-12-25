@@ -15655,6 +15655,354 @@
     ]
   },
   {
+    "plugin": "integration-queue",
+    "file": "plugins/integration-queue/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "integration-queue-empty",
+        "label": "Nothing waits, runs or was lost",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "landing.queue",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [],
+                "open": []
+              }
+            }
+          },
+          {
+            "operation": "integrations.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "landing.fleetSetup",
+            "reply": {
+              "ok": true,
+              "output": {
+                "queue": "",
+                "ledger": "",
+                "queues": []
+              }
+            }
+          },
+          {
+            "operation": "landing.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [],
+                "total": 0,
+                "landed": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "integration-queue-loading",
+        "label": "Reading the queue",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "integration-queue-error",
+        "label": "The ledger cannot be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "landing.queue",
+            "reply": {
+              "ok": false,
+              "error": "LandingQueueUnavailable: the ledger could not be read"
+            }
+          },
+          {
+            "operation": "integrations.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "landing.fleetSetup",
+            "reply": {
+              "ok": true,
+              "output": {
+                "queue": "",
+                "ledger": "",
+                "queues": []
+              }
+            }
+          },
+          {
+            "operation": "landing.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [],
+                "total": 0,
+                "landed": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "integration-queue-populated",
+        "label": "Two stopped lines main does not have, one line running and one waiting",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "landing.queue",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "since": "2026-12-24 12:00:00",
+                    "sinceAt": 1798113600000,
+                    "seq": null,
+                    "detail": null,
+                    "lane": 1,
+                    "lander": "builder-1",
+                    "gate": null,
+                    "firstRed": null,
+                    "sha": null,
+                    "reds": [],
+                    "by": "lead",
+                    "attention": null,
+                    "position": 1,
+                    "id": "d8162c4a9f70",
+                    "bookmark": "l-palette-scope",
+                    "status": "running"
+                  },
+                  {
+                    "since": "2026-12-24 12:00:00",
+                    "sinceAt": 1798113600000,
+                    "seq": null,
+                    "detail": null,
+                    "lane": null,
+                    "lander": null,
+                    "gate": null,
+                    "firstRed": null,
+                    "sha": null,
+                    "reds": [],
+                    "by": "lead",
+                    "attention": null,
+                    "position": 2,
+                    "id": "4f1c9a2b7d10",
+                    "bookmark": "l-reader-fix",
+                    "status": "queued"
+                  }
+                ],
+                "open": [
+                  {
+                    "seq": 41,
+                    "bookmark": "l-files-wrap",
+                    "state": "cancelled",
+                    "stoppedAt": "2026-12-24 09:40:00",
+                    "reason": "by lead, hold: replaced by a smaller line",
+                    "by": "lead",
+                    "thread": null,
+                    "commits": [
+                      {
+                        "sha": "580dc13054ee0000000000000000000000000000",
+                        "title": "feat(files): wrap long lines",
+                        "carriedBy": null
+                      },
+                      {
+                        "sha": "98440aef62510000000000000000000000000000",
+                        "title": "fix(files): a wrapped line keeps its number on the first row",
+                        "carriedBy": null
+                      }
+                    ]
+                  },
+                  {
+                    "seq": 42,
+                    "bookmark": "l-reader",
+                    "state": "refused",
+                    "stoppedAt": "2026-12-24 11:30:00",
+                    "reason": "gate=tests",
+                    "by": "lead",
+                    "thread": null,
+                    "commits": [
+                      {
+                        "sha": "cb805a8cccda0000000000000000000000000000",
+                        "title": "feat(reader): folded parts open where you left them",
+                        "carriedBy": 43
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "integrations.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "landing.fleetSetup",
+            "reply": {
+              "ok": true,
+              "output": {
+                "queue": "",
+                "ledger": "",
+                "queues": []
+              }
+            }
+          },
+          {
+            "operation": "landing.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [],
+                "total": 0,
+                "landed": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "integration-queue-phone",
+        "label": "The same queue on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "landing.queue",
+            "reply": {
+              "ok": true,
+              "output": {
+                "entries": [
+                  {
+                    "since": "2026-12-24 12:00:00",
+                    "sinceAt": 1798113600000,
+                    "seq": null,
+                    "detail": null,
+                    "lane": 1,
+                    "lander": "builder-1",
+                    "gate": null,
+                    "firstRed": null,
+                    "sha": null,
+                    "reds": [],
+                    "by": "lead",
+                    "attention": null,
+                    "position": 1,
+                    "id": "d8162c4a9f70",
+                    "bookmark": "l-palette-scope",
+                    "status": "running"
+                  },
+                  {
+                    "since": "2026-12-24 12:00:00",
+                    "sinceAt": 1798113600000,
+                    "seq": null,
+                    "detail": null,
+                    "lane": null,
+                    "lander": null,
+                    "gate": null,
+                    "firstRed": null,
+                    "sha": null,
+                    "reds": [],
+                    "by": "lead",
+                    "attention": null,
+                    "position": 2,
+                    "id": "4f1c9a2b7d10",
+                    "bookmark": "l-reader-fix",
+                    "status": "queued"
+                  }
+                ],
+                "open": [
+                  {
+                    "seq": 41,
+                    "bookmark": "l-files-wrap",
+                    "state": "cancelled",
+                    "stoppedAt": "2026-12-24 09:40:00",
+                    "reason": "by lead, hold: replaced by a smaller line",
+                    "by": "lead",
+                    "thread": null,
+                    "commits": [
+                      {
+                        "sha": "580dc13054ee0000000000000000000000000000",
+                        "title": "feat(files): wrap long lines",
+                        "carriedBy": null
+                      },
+                      {
+                        "sha": "98440aef62510000000000000000000000000000",
+                        "title": "fix(files): a wrapped line keeps its number on the first row",
+                        "carriedBy": null
+                      }
+                    ]
+                  },
+                  {
+                    "seq": 42,
+                    "bookmark": "l-reader",
+                    "state": "refused",
+                    "stoppedAt": "2026-12-24 11:30:00",
+                    "reason": "gate=tests",
+                    "by": "lead",
+                    "thread": null,
+                    "commits": [
+                      {
+                        "sha": "cb805a8cccda0000000000000000000000000000",
+                        "title": "feat(reader): folded parts open where you left them",
+                        "carriedBy": 43
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "integrations.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          },
+          {
+            "operation": "landing.fleetSetup",
+            "reply": {
+              "ok": true,
+              "output": {
+                "queue": "",
+                "ledger": "",
+                "queues": []
+              }
+            }
+          },
+          {
+            "operation": "landing.history",
+            "reply": {
+              "ok": true,
+              "output": {
+                "rows": [],
+                "total": 0,
+                "landed": []
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "invites",
     "file": "plugins/invites/ui/scenes.ts",
     "scenes": [

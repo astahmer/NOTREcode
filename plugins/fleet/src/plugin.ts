@@ -257,7 +257,9 @@ const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, join: { read
 
 /** The landing queue's running rows (integration-queue's `landing.queue`), read by id so the fleet needs no dependency on it. */
 const decodeLandingRows = Schema.decodeUnknownOption(
-  Schema.Array(Schema.Struct({ bookmark: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
+  Schema.Struct({
+    entries: Schema.Array(Schema.Struct({ bookmark: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
+  }),
 )
 
 /** Each lane the landing queue runs now, by the lander it names; none when no landing queue is installed or it fails. */
@@ -268,7 +270,8 @@ const landingLanes = Effect.gen(function* () {
 
   return Option.match(rows, {
     onNone: () => [],
-    onSome: each => each.flatMap(row => (row.lane === null || row.lander === null ? [] : [{ lander: row.lander, lane: row.lane, bookmark: row.bookmark }])),
+    onSome: each =>
+      each.entries.flatMap(row => (row.lane === null || row.lander === null ? [] : [{ lander: row.lander, lane: row.lane, bookmark: row.bookmark }])),
   })
 })
 

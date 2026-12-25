@@ -60,7 +60,7 @@ describe('the landing queue while git does not answer', () => {
         [alpha, beta, gamma].map(answer => answer.rows.map(row => row.verdict)),
         [['refused'], ['refused'], ['pushed']],
       )
-      assert.isArray(lines)
+      assert.isArray(lines.entries)
       assert.deepStrictEqual(alpha.landed, [], 'what git has not said is not claimed')
       assert.deepStrictEqual(started, ['jj'], 'one check, still waiting for its first program')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

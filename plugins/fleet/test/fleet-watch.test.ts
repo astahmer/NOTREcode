@@ -6,7 +6,12 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { fleetHosts, fleetHostSet, fleetWatch, type WatchedHost } from '../src/contracts.ts'
 import { live, startCluster } from './cluster.ts'
 
-const landingQueue = defineOperation({ id: 'landing.queue', kind: 'query', input: Schema.Struct({}), output: Schema.Array(Schema.Never) })
+const landingQueue = defineOperation({
+  id: 'landing.queue',
+  kind: 'query',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ entries: Schema.Array(Schema.Never), open: Schema.Array(Schema.Never) }),
+})
 
 /**
  * The status bar read `fleet.hosts` again each time `fleet.watch` said that something moved, and each of those reads asked
@@ -30,7 +35,7 @@ describe('fleet.watch', () => {
                 run: () =>
                   Effect.sync(() => {
                     queueReads += 1
-                    return []
+                    return { entries: [], open: [] }
                   }),
               }),
             ]),

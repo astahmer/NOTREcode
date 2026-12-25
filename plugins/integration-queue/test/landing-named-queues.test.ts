@@ -91,8 +91,8 @@ describe('landing.* on another repository’s queue', () => {
             const queue = 'my-app'
 
             const read = yield* kernel.invoke(landingQueue, { queue }).pipe(withInvocation(alice))
-            assert.deepStrictEqual(names(read), ['l-shared-name', 'l-second'])
-            assert.deepStrictEqual(names(yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))), ['l-shared-name'])
+            assert.deepStrictEqual(names(read.entries), ['l-shared-name', 'l-second'])
+            assert.deepStrictEqual(names((yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))).entries), ['l-shared-name'])
 
             const moved = yield* kernel.invoke(landingReorder, { queue, bookmark: 'l-second' }).pipe(withInvocation(alice))
             assert.deepStrictEqual(names(moved), ['l-second', 'l-shared-name'])

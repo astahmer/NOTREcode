@@ -248,6 +248,37 @@ export const LandingQueueEntry = Schema.Struct({
 })
 export type LandingQueueEntry = typeof LandingQueueEntry.Type
 
+/** One commit of a stopped line that main does not have. */
+export const OpenCommit = Schema.Struct({
+  sha: Schema.String,
+  title: Schema.String,
+  /** The queued or running line that carries the same change now, by its seq; null when none does. */
+  carriedBy: Schema.NullOr(Schema.Int),
+})
+export type OpenCommit = typeof OpenCommit.Type
+
+/** A cancelled, refused or failed line with commits main does not have, no later line carries and nobody dropped with a reason. */
+export const OpenLandingLine = Schema.Struct({
+  seq: Schema.Int,
+  bookmark: Schema.String,
+  state: Schema.Literals(['cancelled', 'refused', 'host-failed']),
+  /** When it stopped, as the ledger writes it. */
+  stoppedAt: Schema.String,
+  /** What the ledger says stopped it. */
+  reason: Schema.String,
+  /** Who queued it (`by=thread-6d23…`), null when unnamed. */
+  by: Schema.NullOr(Schema.String),
+  /** The full id of the thread `by` names, null when it names none. */
+  thread: Schema.NullOr(Schema.String),
+  /** Empty when no branch or kept ref names its commits any more. */
+  commits: Schema.Array(OpenCommit),
+})
+export type OpenLandingLine = typeof OpenLandingLine.Type
+
+/** The queue and the stopped lines whose work main does not have. */
+export const LandingQueueView = Schema.Struct({ entries: Schema.Array(LandingQueueEntry), open: Schema.Array(OpenLandingLine) })
+export type LandingQueueView = typeof LandingQueueView.Type
+
 /** One settled verdict of the ledger, with what explains it. */
 export const LandingHistoryRow = Schema.Struct({
   /** The ledger's own sequence number, the field the scripts print; null when it could not be read. */
@@ -781,9 +812,9 @@ export const landingQueue = defineOperation({
   id: 'landing.queue',
   kind: 'query',
   description:
-    'The fleet landing queue in pop order: one row per line of the configured `land-queue.txt`, then every line the ledger alone holds open (what `landq.sh enqueue` queued), with its 12-hex id (empty for a ledger-only line), its fleet bookmark, its place 1 first, who queued it, and the last thing the queue’s ledger said about it (state, time, detail, red gates, and the lane and lander when it is running). Read-only; the shell consumer still owns the queue.',
+    'The fleet landing queue: `entries` in pop order and `open`, the stopped lines whose work is not on main. `entries` has one row per line of the configured `land-queue.txt`, then every line the ledger alone holds open (what `landq.sh enqueue` queued), with its 12-hex id (empty for a ledger-only line), its fleet bookmark, its place 1 first, who queued it, and the last thing the queue’s ledger said about it (state, time, detail, red gates, and the lane and lander when it is running). A cancelled, refused or failed line stays in `open`, with each commit left, until main has its commits, a later line carries them, or `landing.drop` closes it with a reason. Read-only; the shell consumer still owns the queue.',
   input: Schema.Struct(onQueue),
-  output: Schema.Array(LandingQueueEntry),
+  output: LandingQueueView,
   error: LandingError,
 })
 
@@ -948,10 +979,20 @@ export const landingDrop = defineOperation({
   id: 'landing.drop',
   kind: 'mutation',
   description:
-    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: no later gate takes it, a green gate lands it only when `withdraw` is `replaced`, and otherwise a gate with no other line in it is stopped, unless its push may have begun. Runs only when the user asked.',
+    'Removes one line from the fleet landing queue under the same lock the scripts pop with, and answers the queue that remains (a live gate is never pulled from under a line the consumer already popped). The line is also cancelled in the ledger, as `landq.sh cancel` does, so it is not listed again as a ledger-only line; a running one is withdrawn: no later gate takes it, a green gate lands it only when `withdraw` is `replaced`, and otherwise a gate with no other line in it is stopped, unless its push may have begun. Its commits stay listed as stopped and not on main (`landing.queue`, `open`) until main has them; `reason` closes them instead, also for a line that already stopped. Runs only when the user asked.',
   input: Schema.Struct({
     ...onQueue,
-    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The queued line to drop, by its bookmark.' }),
+    bookmark: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({ description: 'The line to drop, by its bookmark.' }),
+    reason: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/\S/u), Schema.isMaxLength(400)).annotate({
+        description: 'Why the work is given up. With it the line leaves the list; without it the line stays listed until main has its commits.',
+      }),
+    ),
+    commit: Schema.optionalKey(
+      Schema.String.check(Schema.isPattern(/^[0-9a-f]{7,40}$/u)).annotate({
+        description: 'With `reason`: close only this commit of a line that already stopped, and leave its other commits listed.',
+      }),
+    ),
     withdraw: Schema.optionalKey(
       Schema.Literals(withdrawWords).annotate({
         description:

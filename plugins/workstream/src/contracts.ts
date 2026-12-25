@@ -659,7 +659,7 @@ export const BoardRow = Schema.Struct({
   /** The indented prose under the checklist line, the item's description; absent when the line has none. */
   body: Schema.optionalKey(Schema.String),
   stage: BoardStage,
-  /** The stage in words with what it waits on (`In progress · needs your decision`, `Built · #2 to land`): what a card or a CLI line prints. */
+  /** The stage in words with what it waits on (`In progress · needs your decision`, `Built · #2 to land`, `Built · stopped, not on main`): what a card or a CLI line prints. */
   stageText: Schema.String,
   /** The stage in the context column's mark vocabulary: in progress runs, built waits on the landing, landed is done. */
   mark: Schema.Literals(['running', 'waiting', 'done', 'idle']),
@@ -690,6 +690,8 @@ export const BoardRow = Schema.Struct({
   stalled: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['answered-not-built', 'built-not-landed', 'landed-not-closed']), since: Schema.Int })),
   /** A built row's place in the landing queue of its thread's target, 1 first. */
   queue: Schema.NullOr(Schema.Struct({ position: Schema.Int, status: Schema.String })),
+  /** A built row whose thread has a cancelled or refused landing line that main does not have: that line's number (`landing.queue`, `open`). */
+  stopped: Schema.optionalKey(Schema.Int),
   path: Schema.String,
   line: Schema.Int,
 })
@@ -757,7 +759,7 @@ export const workstreamBoard = defineOperation({
   id: 'workstream.board',
   kind: 'query',
   description:
-    "Every work item and ask of every project in one answer, each with its stage (queued, in progress, built, landed, closed) derived from the trailers and commits on trunk, what the person owes it (decide, close), whether a handoff stalled, its threads and its landing-queue place, plus the landed `Changelog:` lines of the window. The Work panel and the thread's Work card read it. Read-only.",
+    "Every work item and ask of every project in one answer, each with its stage (queued, in progress, built, landed, closed) derived from the trailers and commits on trunk, what the person owes it (decide, close), whether a handoff stalled, its threads and its landing-queue place (or the stopped line main does not have), plus the landed `Changelog:` lines of the window. The Work panel and the thread's Work card read it. Read-only.",
   input: Schema.Struct({
     roots: Schema.optionalKey(
       Schema.Array(Schema.NonEmptyString)

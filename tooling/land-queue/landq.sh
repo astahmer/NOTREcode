@@ -3,8 +3,11 @@
 #
 #   landq.sh enqueue <branch>... [--by <who>]   queue lines (pushed fleet branches); prints `QUEUED <seq> <branch>`
 #   landq.sh status [--json] [--all]            queued and running entries, the consumer, the lander it picked
-#   landq.sh cancel <seq|branch> [hold|replaced]  cancel a queued entry; a running one is withdrawn: no later gate takes
-#                                               it, and a green one lands it only with `replaced` (default: hold)
+#   landq.sh cancel <seq|branch> hold|replaced  cancel a queued entry; a running one is withdrawn: no later gate takes
+#                                               it, and a green one lands it only with `replaced`
+#   landq.sh cancel <seq|branch> drop <why>     cancel it as `hold` does and give its commits up, with the reason
+#   landq.sh drop <seq|branch> <why> [--commit <sha>]  give up the commits (or one) of an entry that already stopped
+#   landq.sh open-lines                         compare the stopped lines with main now
 #   landq.sh wait <seq> [--timeout <s>]         block until the entry is pushed, refused, cancelled or failed
 #   landq.sh log <seq>                          the full output of each red step of an entry's last refusal
 #   landq.sh run                                the consumer: drain the queue through land-git.sh on the landers

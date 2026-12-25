@@ -194,7 +194,7 @@ const ownersPlugin = (options: {
         ? [whenLoaded(contribute(questionsList).impl({ name: 'fixture', run: () => Effect.succeed([question('t-ask', 'Keep the old row height?')]) }))]
         : []),
       ...(options.owners.includes('landing')
-        ? [whenLoaded(contribute(landingQueue).impl({ name: 'fixture', run: () => Effect.succeed([queued('l-land-me')]) }))]
+        ? [whenLoaded(contribute(landingQueue).impl({ name: 'fixture', run: () => Effect.succeed({ entries: [queued('l-land-me')], open: [] }) }))]
         : []),
       ...(options.subagents === undefined
         ? []

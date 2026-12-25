@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { recordOutput } from '@notrecode/cli-testing/recording'
 import { Clock, ConfigProvider, Deferred, Effect, FileSystem, Option, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type QueueConfig, QueueConfigRules } from '../src/landing-config.ts'
@@ -682,7 +683,10 @@ describe('fleet launcher', () => {
           yield* fs.writeFileString(file, `fleet=${fleet}\ncheckout=${root}\nhost m1,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\n`)
           const queued = yield* launch({ LANDQ_CONFIG: file }, ['enqueue', 'l-a', 'l-b', '--by', 'test'])
           assert.deepStrictEqual([queued.code, queued.out], [0, 'QUEUED 1 l-a\nQUEUED 2 l-b'])
-          const cancelled = yield* launch({ LANDQ_CONFIG: file }, ['cancel', 'l-b'])
+          const wordless = yield* launch({ LANDQ_CONFIG: file }, ['cancel', 'l-b'])
+          assert.strictEqual(wordless.code, 64)
+          assert.include(wordless.out, 'hold | replaced | drop <why>')
+          const cancelled = yield* launch({ LANDQ_CONFIG: file }, ['cancel', 'l-b', 'drop', 'not', 'needed'])
           assert.deepStrictEqual([cancelled.code, cancelled.out], [0, 'CANCELLED 2 l-b'])
           // `system-run` is main-system.ts's, not the queue's: the launcher hands it the config and the arguments.
           const checkout = path.join(fleet, 'checkout')
@@ -705,5 +709,71 @@ describe('fleet launcher', () => {
         }),
       ),
     30_000,
+  )
+
+  // Nine starts of the landing CLI on a scratch repository: a person reads these words, so they are recorded.
+  it.effect(
+    'a cancelled line stays in the status until somebody drops it with a reason',
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const root = path.resolve(import.meta.dirname, '../../..')
+          const fleet = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-stopped-' })
+          const origin = path.join(fleet, 'origin')
+          const repo = path.join(fleet, 'queue.git')
+          const file = path.join(fleet, 'landq.conf')
+          const git = Effect.fn('scratch git')(function* (...args: ReadonlyArray<string>) {
+            const ran = yield* capture('git', ['-c', 'user.name=Scratch', '-c', 'user.email=scratch@example.invalid', '-c', 'commit.gpgsign=false', ...args])
+            assert.isTrue(ran.ok, `git ${args.join(' ')}: ${ran.output}`)
+
+            return ran.output.trim()
+          })
+          yield* git('init', '-q', '--initial-branch=landed', origin)
+          yield* git('init', '-q', '--bare', repo)
+          yield* git('-C', origin, 'commit', '-q', '--allow-empty', '-m', 'base')
+          yield* git('-C', origin, 'checkout', '-q', '-b', 'l-files-wrap')
+          yield* fs.writeFileString(path.join(origin, 'wrap.txt'), 'wrap\n')
+          yield* git('-C', origin, 'add', '-A')
+          yield* git('-C', origin, 'commit', '-q', '-m', 'feat(files): wrap long lines')
+          const sha = yield* git('-C', origin, 'rev-parse', 'HEAD')
+          yield* fs.writeFileString(
+            file,
+            `fleet=${fleet}\ncheckout=${root}\nrepo=${repo}\norigin=${origin}\nbase=landed\nhost m1,config=/m1/lander.conf,cmd=bash /m1/land-git.sh\n`,
+          )
+          const said: Array<string> = []
+          const landq = Effect.fn('landq')(function* (...args: ReadonlyArray<string>) {
+            const ran = yield* launch({ LANDQ_CONFIG: file }, args)
+            said.push(`$ landq.sh ${args.join(' ')}`, ran.out, '')
+
+            return ran
+          })
+          yield* landq('enqueue', 'l-files-wrap', '--by', 'lead')
+          // The consumer's own comparison while the line waits: a first one starts from now, never from a queue's old history.
+          yield* launch({ LANDQ_CONFIG: file }, ['open-lines'])
+          yield* landq('cancel', 'l-files-wrap', 'hold', '--by', 'lead')
+          yield* landq('open-lines')
+          const stopped = yield* landq('status')
+          assert.include(stopped.out, 'feat(files): wrap long lines')
+          assert.strictEqual((yield* launch({ LANDQ_CONFIG: file }, ['drop', '1'])).code, 64)
+          assert.strictEqual((yield* landq('drop', '1', 'the smaller line has it', '--by', 'lead')).code, 0)
+          assert.notInclude((yield* landq('status')).out, 'feat(files): wrap long lines')
+          yield* recordOutput({
+            directory: path.resolve(import.meta.dirname, '..', 'artifacts'),
+            name: 'integration-queue-stopped-lines',
+            command: 'landq.sh cancel, open-lines, status and drop (one session)',
+            text: said
+              .join('\n')
+              .replaceAll(/\d{4}-\d{2}-\d{2}(?= \d)/gu, '<day>')
+              .replaceAll(/main [0-9a-f]{12}/gu, 'main <main>'),
+            replace: [
+              [sha.slice(0, 12), '<commit>'],
+              [root, '<checkout>'],
+            ],
+          })
+        }),
+      ),
+    60_000,
   )
 })

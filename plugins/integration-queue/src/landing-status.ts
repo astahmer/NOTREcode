@@ -1,7 +1,9 @@
 import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { FleetVersionRules } from './fleet-versions.ts'
 import { GateOutput } from './gate-output.ts'
+import { LandingQueueFiles } from './landing-fleet.ts'
 import { LedgerFormat, type LedgerRow } from './landing-ledger.ts'
+import { OpenLinesRules, readOpenLines } from './open-lines.ts'
 
 /**
  * The landing consumer's lock read from TypeScript, and `landq.sh status` / `unlock` (integration-queue-step2 S3b).
@@ -239,7 +241,13 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       input.landers.split(' ').filter(host => host !== ''),
     )
 
-    return { rows, lost, consumer, pending, lander, skipped, lanes, fleet }
+    const found = yield* readOpenLines(input.directory)
+    const open =
+      Option.isNone(found) || found.value.lines.length === 0
+        ? []
+        : OpenLinesRules.standing(found.value.lines, OpenLinesRules.drops(LandingQueueFiles.notes(Option.getOrElse(yield* read('ledger.tsv'), () => ''))))
+
+    return { rows, lost, consumer, pending, lander, skipped, lanes, fleet, open }
   })
 
   /** `landq.sh status [--all]`, line for line. */
@@ -252,6 +260,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
       ...Option.toArray(s.fleet),
       ...s.lanes,
       ...Array.map(LandingStatusView.shown(s.rows, all), row => LandingStatusView.row(row, s.lost.get(row.seq))),
+      ...OpenLinesRules.text(s.open),
     ].join('\n')
   })
 
@@ -286,6 +295,7 @@ export const makeLandingStatus = Effect.fnUntraced(function* (input: StatusInput
           tail: kept?.tail,
         }
       }),
+      open: s.open,
     })
   })
 

@@ -85,7 +85,7 @@ describe('landing.queue', () => {
     () =>
       withQueue(({ kernel, fleet }) =>
         Effect.gen(function* () {
-          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          const { entries } = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           assert.strictEqual(entries.length, 22)
           assert.deepStrictEqual(
             entries.slice(0, 3).map(entry => [entry.position, entry.id, entry.bookmark, entry.status]),
@@ -124,7 +124,7 @@ describe('landing.queue', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           yield* fs.writeFileString(fleet.queue, 'dd44ee55ff66 l-r124-zeta\neeff00112233 l-r124-never-seen\n')
-          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          const { entries } = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           assert.deepStrictEqual(
             entries.slice(0, 2).map(entry => [entry.bookmark, entry.status]),
             [
@@ -166,7 +166,7 @@ describe('landing.queue', () => {
               '',
             ].join('\n'),
           )
-          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          const { entries } = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           assert.strictEqual(entries.length, 24)
           assert.deepStrictEqual(
             entries.slice(22).map(entry => [entry.position, entry.id, entry.bookmark, entry.status, entry.lane, entry.by]),
@@ -291,7 +291,7 @@ describe('landing.history', () => {
             ],
           )
           // The queue answers the same field on its own lines: nothing here is a refusal, so nothing asks.
-          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          const { entries } = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           assert.deepStrictEqual(
             entries.flatMap(entry => (entry.attention === null ? [] : [entry.bookmark])),
             [],
@@ -313,7 +313,7 @@ describe('landing.log and plain-word refusals', () => {
           const detail =
             'NOT_PUSHED agent-imp-l-fleet-setup-2fc1 gate=lint reds=lint,map,tests first={"task":"lint","key":"3064d76f5046","ok":false,"millis":69264,"detail":"    `----\\n\\n  x effect-antislop(separate-yields-from-the-return): Put a blank line between the last `yield*` and the `return` (; static-diff lint: unknown — no ba'
           yield* fs.writeFileString(fleet.ledger, `${ledger}900\t2026-12-16 21:39:40\tl-r124-alpha\trefused\t${detail}\n`)
-          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          const { entries } = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           const refused = entries.find(entry => entry.bookmark === 'l-r124-alpha')
           assert.strictEqual(refused?.gate, 'lint')
           assert.strictEqual(refused?.firstRed, 'effect-antislop(separate-yields-from-the-return): Put a blank line between the last `yield*` and the `return`')
@@ -339,7 +339,7 @@ describe('landing.log and plain-word refusals', () => {
             fleet.ledger,
             `${ledger}901\t2026-12-16 21:40:00\tl-r124-alpha\trefused\t${rule}\n902\t2026-12-16 21:40:01\tl-r124-beta\trefused\t${format}\n`,
           )
-          const entries = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
+          const { entries } = yield* kernel.invoke(landingQueue, {}).pipe(withInvocation(alice))
           assert.strictEqual(entries.find(entry => entry.bookmark === 'l-r124-alpha')?.firstRed, 'my-rule: the message (rule).')
           assert.strictEqual(entries.find(entry => entry.bookmark === 'l-r124-beta')?.firstRed, 'Format issues found in above 1 files. Run fmt.')
         }),
@@ -476,6 +476,61 @@ describe('landing writes', () => {
           assert.isTrue(ledgerAfter.startsWith(ledgerBefore))
           assert.match(ledgerAfter.slice(ledgerBefore.length), /^12\t[^\t]+\tl-r124-hmrb56\tcancelled\tby notrecode\n$/u)
           assert.isTrue(fleet.queue.startsWith(path.sep))
+        }),
+      ),
+    20_000,
+  )
+
+  it.live(
+    'the queue lists a stopped line main does not have, and a drop with a reason closes it, with the earlier lines of its branch',
+    () =>
+      withQueue(({ kernel, fleet }) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const open = kernel.invoke(landingQueue, {}).pipe(
+            Effect.map(view => view.open.map(line => [line.seq, line.commits.map(commit => commit.title)])),
+            withInvocation(alice),
+          )
+          assert.deepStrictEqual(yield* open, [], 'nothing compared yet')
+          const ledger = yield* fs.readFileString(fleet.ledger)
+          yield* fs.writeFileString(
+            fleet.ledger,
+            `${ledger}40\t2026-12-24 10:00:00\tl-lost\tcancelled\tby lead\n41\t2026-12-24 11:00:00\tl-lost\trefused\tNOT_PUSHED\n42\t2026-12-24 11:00:00\tl-other\tcancelled\tby lead\n`,
+          )
+          const line = (seq: number, bookmark: string, titles: ReadonlyArray<string>) => ({
+            seq,
+            bookmark,
+            state: 'cancelled',
+            stoppedAt: '2026-12-24 10:00:00',
+            reason: 'by lead',
+            by: 'lead',
+            thread: null,
+            commits: titles.map((title, index) => ({ sha: `${String(seq)}${String(index)}`.padEnd(40, 'a'), title, carriedBy: null })),
+            tip: null,
+          })
+          const lines = [line(40, 'l-lost', ['feat: a', 'feat: b']), line(41, 'l-lost', ['feat: c']), line(42, 'l-other', ['feat: d'])]
+          yield* fs.writeFileString(
+            path.join(path.dirname(fleet.ledger), 'open-lines.json'),
+            JSON.stringify({ main: 'a'.repeat(40), through: 42, basis: '', lines }),
+          )
+          assert.deepStrictEqual(yield* open, [
+            [40, ['feat: a', 'feat: b']],
+            [41, ['feat: c']],
+            [42, ['feat: d']],
+          ])
+          const drop = (input: typeof landingDrop.input.Type) => kernel.invoke(landingDrop, input).pipe(withInvocation(alice))
+          const wordless = yield* Effect.flip(drop({ bookmark: 'l-lost', commit: '400aaaa' }))
+          assert.strictEqual(wordless._tag, 'LandingNotFound')
+          yield* drop({ bookmark: 'l-lost', commit: '400aaaa', reason: 'landed by hand' })
+          assert.deepStrictEqual(yield* open, [
+            [40, ['feat: b']],
+            [41, ['feat: c']],
+            [42, ['feat: d']],
+          ])
+          yield* drop({ bookmark: 'l-lost', reason: 'the owner said no' })
+          assert.deepStrictEqual(yield* open, [[42, ['feat: d']]])
+          assert.include(yield* fs.readFileString(fleet.ledger), ': the owner said no')
         }),
       ),
     20_000,

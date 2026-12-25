@@ -1025,6 +1025,8 @@ const styles = {
     paneCompact: { display: 'none' },
     phone: { display: 'none' },
   }),
+  /** Work that stopped short of main: unlike a queue place it shows at every width, because nothing else says it. */
+  stopped: css.class({ flex: 'none', color: 'warning-ink', fontSize: 'xs', whiteSpace: 'nowrap' }),
   /** The row's age, or else its place in the plan: the last chip. */
   when: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   you: css.class({ flex: 'none', fontSize: 'xs', fontWeight: 'medium' }),
@@ -1974,6 +1976,18 @@ const factValue = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, fact: Shee
             .children(fact.value),
     )
 
+/** A built row whose landing line was cancelled or refused and whose work main does not have. */
+const stoppedOf = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, look: string) =>
+  row.stopped === undefined
+    ? []
+    : [
+        h.span
+          .attr('data-work-stopped', String(row.stopped))
+          .attr('data-tip', `Landing line ${String(row.stopped)} stopped and main does not have its work`)
+          .class(look)
+          .children('Stopped', h.span.class(styles.wideOnly).children(', not on main')),
+      ]
+
 /** A built row's place in its thread's landing queue. */
 const queueOf = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow) =>
   row.queue === null
@@ -2195,7 +2209,7 @@ const cardChips = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, row: Bo
     ...count({ marker: 'data-work-threads', count: row.threads.length, one: 'thread', icon: iconMasks.chat }),
     ...count({ marker: 'data-work-commits', count: row.commits.length, one: 'commit', icon: iconMasks.commit }),
     row.queue === null
-      ? []
+      ? stoppedOf(h, row, `${styles.cardChip} ${styles.stopped}`)
       : h.span
           .attr('data-work-queue', String(row.queue.position))
           .class(styles.cardChip)
@@ -2377,6 +2391,7 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
                 h.span.class(srOnly).children(`${stageWords[row.stage]}:`),
                 h.span.attr('data-work-text', '').attr('data-tip', row.title).class(styles.titleText).children(titleParts(row.title).title),
                 rowChips(h, row, columns),
+                ...(row.queue === null ? stoppedOf(h, row, styles.stopped) : []),
               ),
           ),
         rowMeta(h, model, row, columns),

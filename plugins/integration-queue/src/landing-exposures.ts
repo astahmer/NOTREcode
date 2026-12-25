@@ -48,15 +48,35 @@ const queueLines = {
   ],
 } as const
 
+/** `landing.queue`: the queue, then the stopped lines whose work main does not have. The writes answer the queue alone. */
+const queueViewLines = {
+  _tag: 'Text',
+  lines: [
+    {
+      each: 'entries',
+      lines: [queueEntryLine, { when: '{detail}', lines: [{ status: '   {detail|firstLine|brief:160}' }] }],
+      empty: 'the fleet landing queue is empty',
+    },
+    {
+      each: 'open',
+      lines: [
+        'stopped, not on main: {bookmark}\tland:{seq}\t{state}\tsince {stoppedAt}[[\t{by}]]',
+        { each: 'commits', lines: ['   {sha|head:12}\t{title|brief:120}[[\tnow in land:{carriedBy}]]'], empty: '   its commits are unknown' },
+      ],
+    },
+  ],
+} as const
+
 /** `notre landing queue --brief`: one line an entry, with the seq `landq.sh wait` takes and how long it has stood. */
 const queueBrief = {
   _tag: 'Text',
   lines: [
     {
-      each: '',
+      each: 'entries',
       lines: ['{bookmark|pad:28} land:{seq|default:-|pad:5} {status|pad:7} lane:{lane|default:-|pad:2}{sinceAt|ago|default:-}'],
       empty: 'the fleet landing queue is empty',
     },
+    { each: 'open', lines: ['{bookmark|pad:28} land:{seq|pad:5} {state}, not on main'] },
   ],
 } as const
 
@@ -215,7 +235,7 @@ const placeLines = {
 } as const
 
 export const landingExposureEntries: ReadonlyArray<Exposure> = [
-  { _tag: 'Tool', operation: landingQueue.id, cli: { server: { orHere: true } }, render: queueLines, brief: queueBrief },
+  { _tag: 'Tool', operation: landingQueue.id, cli: { server: { orHere: true } }, render: queueViewLines, brief: queueBrief },
   { _tag: 'Tool', operation: landingHistory.id, cli: { server: { orHere: true } }, render: historyLines },
   { _tag: 'Tool', operation: landingEntry.id, cli: { positional: ['n'] }, render: entryLines },
   {

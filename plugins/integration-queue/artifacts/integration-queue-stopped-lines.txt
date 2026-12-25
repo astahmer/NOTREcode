@@ -1,0 +1,25 @@
+$ landq.sh cancel, open-lines, status and drop (one session)
+$ landq.sh enqueue l-files-wrap --by lead
+QUEUED 1 l-files-wrap
+
+$ landq.sh cancel l-files-wrap hold --by lead
+CANCELLED 1 l-files-wrap
+
+$ landq.sh open-lines
+<day> <clock> main <main>, 1 stopped line(s) not on main
+
+$ landq.sh status
+consumer: idle (no pending lines)
+lander: none (candidates: m1)
+    1  <day> <clock> l-files-wrap                 cancelled  by lead
+stopped, not on main: 1 (landq.sh drop <seq> <why> closes one)
+    1  <day> <clock> l-files-wrap                 cancelled  lead
+       <commit> feat(files): wrap long lines
+
+$ landq.sh drop 1 the smaller line has it --by lead
+DROPPED 1 l-files-wrap: the smaller line has it
+
+$ landq.sh status
+consumer: idle (no pending lines)
+lander: none (candidates: m1)
+    1  <day> <clock> l-files-wrap                 cancelled  by lead

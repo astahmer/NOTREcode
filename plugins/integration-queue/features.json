@@ -216,6 +216,64 @@
       ]
     },
     {
+      "id": "stopped-lines-stay-open",
+      "title": "Work stopped in the queue stays listed until main has it",
+      "summary": "A line of the fleet queue that was cancelled, refused or failed on its host stays open until its commits are on main, a later line that carries them lands, or somebody drops it with a written reason; a cancel must say hold, replaced or drop. landing.queue answers the open lines beside the entries, landq.sh status and the Fleet panel list them. The comparison runs when main or the queue moved, never on a status read.",
+      "surfaces": ["web", "cli", "agent", "server"],
+      "operations": ["landing.queue", "landing.drop"],
+      "vision": ["16.85"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/open-lines.test.ts",
+          "test": "a stopped line stays open until its work is on main, travels in a later line or is dropped"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/open-lines.test.ts",
+          "test": "a cancel says what becomes of the commits: without a word nothing is cancelled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/fleet-queue.ui.effect.test.ts",
+          "test": "scene: a stopped line main does not have stands on top with its commits, and goes only with a written reason"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/integration-queue/artifacts/stopped-lines/desktop-01-landing-queue.webp",
+          "phone": "plugins/integration-queue/artifacts/stopped-lines/phone-01-landing-queue.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/integration-queue/test/stopped-lines.system.test.ts",
+          "test": "the Landing queue lists it with its commits, the Workstreams board marks its item, and a written reason closes it"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/integration-queue/artifacts/integration-queue-stopped-lines.txt"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["integration-queue-populated", "integration-queue-phone"],
+          "screenshots": [
+            "plugins/integration-queue/artifacts/stopped-lines/desktop-01-landing-queue.webp",
+            "plugins/integration-queue/artifacts/stopped-lines/phone-01-landing-queue.webp",
+            "plugins/integration-queue/artifacts/stopped-lines/desktop-02-why.webp",
+            "plugins/integration-queue/artifacts/stopped-lines/phone-02-why.webp",
+            "plugins/integration-queue/artifacts/stopped-lines/desktop-03-workstreams.webp",
+            "plugins/integration-queue/artifacts/stopped-lines/phone-03-workstreams.webp"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/integration-queue/artifacts/integration-queue-stopped-lines.txt"]
+        }
+      }
+    },
+    {
       "id": "default-on",
       "title": "On by default, and cheap while nothing lands",
       "summary": "A fresh installation loads the queue, because every Land arrives through landing.enqueue and this plugin implements it; `notre plugins disable integration-queue` turns it off and every surface still boots, with landing.enqueue answering that it has no implementation. Its own defaults need nothing configured: a plain jj project with no declared checks and no fleet lands locally and pushes nothing, and a queue with no entry and no fleet does no recurring work and starts no child process.",

@@ -46,7 +46,11 @@ const landingQueue = defineOperation({
   id: 'landing.queue',
   kind: 'query',
   input: Schema.Struct({}),
-  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, state: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) })),
+  output: Schema.Struct({
+    entries: Schema.Array(
+      Schema.Struct({ bookmark: Schema.String, state: Schema.String, lane: Schema.NullOr(Schema.Int), lander: Schema.NullOr(Schema.String) }),
+    ),
+  }),
 })
 const landingHistory = defineOperation({
   id: 'landing.history',
@@ -63,11 +67,13 @@ const landingFixture = definePlugin({
       name: 'ledger',
       strength: 'default',
       run: () =>
-        Effect.succeed([
-          { bookmark: 'l-port-claim', state: 'running', lane: 2, lander: 'old-mac' },
-          { bookmark: 'l-queued', state: 'queued', lane: null, lander: null },
-          { bookmark: 'l-elsewhere', state: 'running', lane: 1, lander: 'not-in-the-fleet' },
-        ]),
+        Effect.succeed({
+          entries: [
+            { bookmark: 'l-port-claim', state: 'running', lane: 2, lander: 'old-mac' },
+            { bookmark: 'l-queued', state: 'queued', lane: null, lander: null },
+            { bookmark: 'l-elsewhere', state: 'running', lane: 1, lander: 'not-in-the-fleet' },
+          ],
+        }),
     }),
     contribute(landingHistory).impl({
       name: 'ledger',

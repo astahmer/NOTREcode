@@ -88,7 +88,10 @@ const landingQueue = defineOperation({
   kind: 'query',
   description: 'The fleet queue with one line.',
   input: Schema.Struct({}),
-  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String })),
+  output: Schema.Struct({
+    entries: Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String })),
+    open: Schema.Array(Schema.Struct({ seq: Schema.Int, thread: Schema.NullOr(Schema.String) })),
+  }),
 })
 const branchRead = defineOperation({
   id: 'workspaces.forgeInspection',
@@ -132,7 +135,7 @@ describe('the cost of a built ask in the landing queue', () => {
           contribute(landingQueue).impl({
             name: 'base',
             strength: 'default',
-            run: () => Effect.succeed([{ bookmark: 'l-fold', position: 3, status: 'waiting' }]),
+            run: () => Effect.succeed({ entries: [{ bookmark: 'l-fold', position: 3, status: 'waiting' }], open: [] }),
           }),
           contribute(branchRead).impl({ name: 'base', strength: 'default', run: () => Effect.succeed({ branch: 'l-fold' }) }),
           contribute(changesRead).impl({

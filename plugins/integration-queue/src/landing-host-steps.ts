@@ -13,7 +13,8 @@ import { tellHostReds } from './landing-host-reds.ts'
 import { type LanderHost, makeLandingHosts, type QueueHost } from './landing-hosts.ts'
 import { makeLandingLane } from './landing-lane.ts'
 import { makeLandingLanes } from './landing-lanes.ts'
-import { heldIn, LedgerFormat, type HostLedger } from './landing-ledger.ts'
+import { heldIn, LedgerFormat, LedgerWait, type HostLedger } from './landing-ledger.ts'
+import { OpenLinesRules } from './open-lines.ts'
 import type { SharedLeases } from './landing-ledger-shared.ts'
 import type { Lanes } from './landing-queue-state.ts'
 import { makeLandingPush } from './landing-push.ts'
@@ -1037,6 +1038,16 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     yield* Ref.set(lastBaseStatus, { sha, at: now })
     yield* background(`bash ${quoted(config.launcher.value)} base-status`, 'base-status.log')
   }).pipe(Effect.ignore)
+  /** The stopped lines against main, in the background when main or the ledger moved: no status call compares anything. */
+  const lastOpenLines = yield* Ref.make({ key: '', at: 0 })
+  const openLinesTick = Effect.gen(function* () {
+    if (Option.isNone(config.launcher)) return
+    const key = `${yield* mainSha} ${yield* LedgerWait.size(fs, ledger.file)}`
+    const now = yield* seconds
+    if (!OpenLinesRules.due({ last: yield* Ref.get(lastOpenLines), key, now })) return
+    yield* Ref.set(lastOpenLines, { key, at: now })
+    yield* background(`bash ${quoted(config.launcher.value)} open-lines`, 'open-lines.log')
+  }).pipe(Effect.ignore)
   const deferredSystemTick = Effect.gen(function* () {
     const names = yield* fs.readDirectory(path.join(config.fleet, 'main-check', 'system-deferred')).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
     if (DeferredSystemRules.due({ names, last: yield* Ref.get(lastDeferredSystem), now: yield* seconds, retry: 60 })) yield* startDeferredSystem
@@ -1054,6 +1065,7 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     yield* baseStatusTick
     yield* deferredSystemTick
     yield* postMergeTick
+    yield* openLinesTick
   })
 
   const ports: ConsumerPorts = {

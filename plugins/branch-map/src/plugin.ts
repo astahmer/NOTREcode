@@ -157,7 +157,7 @@ export const branchMapPlugin = (options: BranchMapOptions = {}) =>
           [
             optional('runs', 'runs.list', kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 })),
             optional('questions', 'questions.list', kernel.invoke(questionsList, { status: 'open', limit: 200 })),
-            optional('landing', 'landing.queue', kernel.invoke(landingQueue, {})),
+            optional('landing', 'landing.queue', kernel.invoke(landingQueue, {}).pipe(Effect.map(answer => answer.entries))),
           ],
           { concurrency: 'unbounded' },
         )

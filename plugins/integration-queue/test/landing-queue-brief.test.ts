@@ -1,14 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
-import type { LandingQueueEntry } from '../src/contracts.ts'
+import type { LandingQueueEntry, OpenLandingLine } from '../src/contracts.ts'
 import { landingExposureEntries } from '../src/landing-exposures.ts'
 
 const now = Date.parse('2026-12-08T23:30:00')
 
-const brief = (output: ReadonlyArray<LandingQueueEntry>) => {
+const brief = (entries: ReadonlyArray<LandingQueueEntry>, open: ReadonlyArray<OpenLandingLine> = []) => {
   const entry = landingExposureEntries.find(exposure => exposure._tag === 'Tool' && exposure.operation === 'landing.queue')
   const spec = entry?._tag === 'Tool' ? entry.brief : undefined
-  return spec === undefined ? [] : (renderOutput({ spec, output, now })?.lines ?? []).map(line => line.text)
+  return spec === undefined ? [] : (renderOutput({ spec, output: { entries, open }, now })?.lines ?? []).map(line => line.text)
 }
 
 const entry = {
@@ -35,5 +35,10 @@ describe('landing queue --brief', () => {
       ['l-r124-alpha                 land:32    running lane:1 3m ago', 'l-r124-never-seen            land:-     queued  lane:- -'],
     )
     assert.deepStrictEqual(brief([]), ['the fleet landing queue is empty'])
+    const stopped = { state: 'refused', stoppedAt: '2026-12-08 22:00:00', reason: 'NOT_PUSHED', by: null, thread: null, commits: [] } as const
+    assert.deepStrictEqual(brief([], [{ ...stopped, seq: 7, bookmark: 'l-lost' }]), [
+      'the fleet landing queue is empty',
+      'l-lost                       land:7     refused, not on main',
+    ])
   })
 })

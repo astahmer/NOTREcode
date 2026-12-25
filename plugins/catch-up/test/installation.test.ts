@@ -69,7 +69,7 @@ const setup = Effect.gen(function* () {
               yield* Effect.uninterruptible(Deferred.await(release))
             }
 
-            return [{ bookmark: 'l-old', status: 'pushed', lander: null }]
+            return { entries: [{ bookmark: 'l-old', status: 'pushed', lander: null }], open: [] }
           }),
       }),
       contribute(peers.history).impl({ name: 'history', run: () => Effect.succeed({ rows: [] }) }),

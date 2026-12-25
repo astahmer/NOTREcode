@@ -23,7 +23,7 @@ const decodePlace = Schema.decodeUnknownEffect(
   Schema.Struct({ commit: Schema.NullOr(Schema.String), main: Schema.NullOr(Schema.String), lines: Schema.Array(Schema.String) }),
 )
 const decodeHistory = Schema.decodeUnknownEffect(Schema.Struct({ total: Schema.Int, rows: Schema.Array(Verdict) }))
-const decodeQueue = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ bookmark: Schema.String, status: Schema.String })))
+const decodeQueue = Schema.decodeUnknownEffect(Schema.Struct({ entries: Schema.Array(Schema.Struct({ bookmark: Schema.String, status: Schema.String })) }))
 /** The verdicts that end a bookmark's wait: `host-failed` requeues it, so a wake keeps waiting through one. */
 const final = new Set(['pushed', 'refused', 'cancelled'])
 /** A queue line still settled by its last verdict: a requeued refusal keeps `refused` until the gate picks it up again. */
@@ -33,7 +33,12 @@ const hint =
 const history = (input: { readonly bookmark?: string; readonly limit: number }) =>
   Kernel.use(kernel => kernel.invokeEncoded('landing.history', input).pipe(Effect.flatMap(decodeHistory)))
 
-const queueNow = Kernel.use(kernel => kernel.invokeEncoded('landing.queue', {}).pipe(Effect.flatMap(decodeQueue)))
+const queueNow = Kernel.use(kernel =>
+  kernel.invokeEncoded('landing.queue', {}).pipe(
+    Effect.flatMap(decodeQueue),
+    Effect.map(answer => answer.entries),
+  ),
+)
 const placeOf = (config: { readonly bookmark: string; readonly commit?: string | undefined }) =>
   Kernel.use(kernel =>
     kernel

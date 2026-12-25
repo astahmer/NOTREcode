@@ -23,7 +23,10 @@ const landingQueue = defineOperation({
   kind: 'query',
   description: 'The fleet queue with one line.',
   input: Schema.Struct({}),
-  output: Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String })),
+  output: Schema.Struct({
+    entries: Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String })),
+    open: Schema.Array(Schema.Struct({ seq: Schema.Int, thread: Schema.NullOr(Schema.String) })),
+  }),
 })
 const inspection = defineOperation({
   id: 'workspaces.forgeInspection',
@@ -97,7 +100,7 @@ describe('the landing places of a board', () => {
           contribute(landingQueue).impl({
             name: 'base',
             strength: 'default',
-            run: () => Effect.succeed([{ bookmark: 'l-tabs', position: 2, status: 'waiting' }]),
+            run: () => Effect.succeed({ entries: [{ bookmark: 'l-tabs', position: 2, status: 'waiting' }], open: [] }),
           }),
           contribute(inspection).impl({
             name: 'base',

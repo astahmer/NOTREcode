@@ -234,7 +234,14 @@ const readInstallation = Effect.fn('catch-up installation read')(function* (thre
   const readings = yield* Effect.all(
     [
       read({ operation: 'landing.main', input: {}, schema: MainStatus, source: 'main', keys: 'main', facts: InstallationFacts.main }),
-      read({ operation: 'landing.queue', input: {}, schema: LandingQueueRows, source: 'landing', keys: 'queue', facts: InstallationFacts.queue }),
+      read({
+        operation: 'landing.queue',
+        input: {},
+        schema: LandingQueueRows,
+        source: 'landing',
+        keys: 'queue',
+        facts: answer => InstallationFacts.queue(answer.entries),
+      }),
       read({
         operation: 'landing.history',
         input: { limit: landingsRead },

@@ -85,7 +85,7 @@ const revisions = [
   }),
 ]
 
-const compute = () =>
+const compute = (over: Partial<Parameters<typeof WorkstreamBoard.compute>[0]> = {}) =>
   WorkstreamBoard.compute({
     project,
     files: [workstream, plan, asks],
@@ -97,6 +97,7 @@ const compute = () =>
     queue: new Map([['t-2', { position: 2, status: 'queued' }]]),
     now,
     since: now - 7 * 24 * hour,
+    ...over,
   })
 
 const stageOf = (id: string) => {
@@ -165,6 +166,17 @@ describe('WorkstreamBoard', () => {
     assert.deepStrictEqual(item?.workstream, { id: 'ws000001', title: 'Files panel' })
     assert.deepStrictEqual(item?.plan, { id: 'pn000001', title: 'Highlighting' })
     assert.deepStrictEqual(item?.commits, [{ id: 'aaaaaaaa1111', onTrunk: true, at: now - 30 * hour }])
+  })
+
+  it('says a built row’s landing line stopped, until the line waits in the queue again', () => {
+    const stopped = new Map([['t-2', 41]])
+    const row = (over: Parameters<typeof compute>[0]) => compute(over).rows.find(each => each.id === 'ak000003')
+    const lost = row({ queue: new Map(), stopped })
+    assert.strictEqual(lost?.stopped, 41)
+    assert.include(lost?.stageText ?? '', 'stopped, not on main')
+    const waiting = row({ stopped })
+    assert.isUndefined(waiting?.stopped)
+    assert.notInclude(waiting?.stageText ?? '', 'stopped')
   })
 
   it('gives a row its title, the author status it stages by, and the line as the sheet note', () => {

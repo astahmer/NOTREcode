@@ -16,7 +16,9 @@ export interface Fact {
 }
 
 /** What each peer answers, decoded to the fields a fact needs. The peers are optional, so nothing is imported from them. */
-export const LandingQueueRows = Schema.Array(Schema.Struct({ bookmark: Schema.String, status: Schema.String, lander: Schema.NullOr(Schema.String) }))
+export const LandingQueueRows = Schema.Struct({
+  entries: Schema.Array(Schema.Struct({ bookmark: Schema.String, status: Schema.String, lander: Schema.NullOr(Schema.String) })),
+})
 export const LandingRows = Schema.Struct({
   rows: Schema.Array(
     Schema.Struct({
@@ -86,7 +88,7 @@ const quotaLevel = (percent: number) => (percent <= 0 ? 'spent' : percent < 20 ?
 
 /** The facts of each source, from what it answered. */
 export class InstallationFacts {
-  static queue(rows: typeof LandingQueueRows.Type): ReadonlyArray<Fact> {
+  static queue(rows: (typeof LandingQueueRows.Type)['entries']): ReadonlyArray<Fact> {
     // Settled lines can stay in the file for days: only the ones still to come count.
     const waiting = rows.filter(row => row.status === 'queued').length
     const held = rows.filter(row => row.status === 'held').length

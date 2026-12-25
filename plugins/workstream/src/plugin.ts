@@ -392,7 +392,10 @@ const ThreadTitles = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: S
 const ProjectList = Schema.Struct({ projects: Schema.Array(Schema.Struct({ path: Schema.String })) })
 const QueueList = Schema.Array(Schema.Struct({ thread: Schema.String, target: Schema.String, status: Schema.String }))
 /** One line of the fleet's `land-queue.txt` with its place: what `landing.queue` answers when the fleet view is set. */
-const FleetQueue = Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String }))
+const FleetQueue = Schema.Struct({
+  entries: Schema.Array(Schema.Struct({ bookmark: Schema.String, position: Schema.Int, status: Schema.String })),
+  open: Schema.Array(Schema.Struct({ seq: Schema.Int, thread: Schema.NullOr(Schema.String) })),
+})
 /** A thread workspace's current bookmark, from `workspaces.forgeInspection`, for a project that is no jj repository. */
 const WorkspaceBranch = Schema.Struct({ branch: Schema.NullOr(Schema.String) })
 
@@ -1283,6 +1286,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             if (!queue.has(entry.thread)) queue.set(entry.thread, { position, status: entry.status })
           }
           const sources = yield* Effect.forEach(unique, each => boardSourceOf({ root: each.root, jj: each.jj, since, changelog }), { concurrency: 4 })
+          const stopped = new Map<string, number>()
           /** Every project's rows from what was read once, with the queue places known so far. */
           const projected = () =>
             sources.map(source => ({
@@ -1293,17 +1297,19 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 revisions: source.revisions,
                 threads: threadsIn(source.root),
                 queue,
+                stopped,
                 now,
                 since,
                 written: source.written,
               }),
             }))
+          const fleet = Option.flatMap(yield* readOptional('landing.queue', {}), decodeFleetQueue)
+          if (Option.isSome(fleet)) for (const line of fleet.value.open) if (line.thread !== null) stopped.set(line.thread, line.seq)
           let boards = projected()
           // The fleet's landing queue fills the same field when it is visible: a built row whose thread workspace carries
           // the queued bookmark gets that line's place. It reads only the rows already built, so a project with none
           // costs one encode and no jj call, and any number of them costs one; `integrations.list` wins when both name a thread, since that queue lands it.
-          const fleet = Option.flatMap(yield* readOptional('landing.queue', {}), decodeFleetQueue)
-          if (Option.isSome(fleet) && fleet.value.length > 0) {
+          if (Option.isSome(fleet) && fleet.value.entries.length > 0) {
             const branches = (yield* Effect.forEach(
               boards,
               (board, index) => {
@@ -1313,7 +1319,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               },
               { concurrency: 4 },
             )).flat()
-            const places = WorkstreamBoard.fleetPlaces({ queue: fleet.value, branches })
+            const places = WorkstreamBoard.fleetPlaces({ queue: fleet.value.entries, branches })
             let added = false
             for (const [thread, place] of places) {
               if (queue.has(thread)) continue
