@@ -84,6 +84,8 @@ boot_file=${NOTRECODE_TEST_DETACHED_BOOT:-/proc/sys/kernel/random/boot_id}
 max_packs=${NOTRECODE_TEST_DETACHED_MAX_PACKS:-20}
 mkdir -p -- "$root/runs" "$root/lanes"
 runs=$root/runs
+# The folder of the job runner (job-runner.sh): its jobs take workers of this host too.
+jobs=${NOTRECODE_TEST_DETACHED_JOBS:-$HOME/fleet/scratch/fj}
 # The client writes this file under its content hash, so two versions never replace each other while one runs.
 self=$root/$(basename "$0")
 # When this file is the one on main: the time of main's newest commit, from the client. Empty for every other version.
@@ -201,7 +203,6 @@ joinable() {
     *) return 1;;
   esac
 }
-cores() { nproc 2>/dev/null || sysctl -n hw.ncpu; }
 # A test names the free memory: that of a busy host changes while it looks.
 free_mb() { if [[ -n ${NOTRECODE_TEST_DETACHED_FREE_MB:-} ]]; then echo "$NOTRECODE_TEST_DETACHED_FREE_MB"; else free_memory_mb; fi; }
 disk_mb() { free_disk_mb "$root"; }
@@ -228,16 +229,8 @@ sample_cpu() {
     done
   fi
 }
-# Workers of the runs too young to show in a measurement.
-young() {
-  local id start now young=0
-  now=$(date +%s)
-  for id in $(ids running); do
-    line_of "$runs/$id/start" "$now"; start=$got
-    [[ $((now - start)) -lt 6 ]] && line_of "$runs/$id/workers" 1 && young=$((young + got))
-  done
-  echo "$young"
-}
+# Workers of the runs and jobs too young to show in a measurement.
+young() { taken_workers "$root" "$jobs" 6 "$(ids running)"; }
 is_heavy() { [[ $1 != unit ]]; } # PROJECT
 heavy_kind() { case $1 in unit | typecheck) got=$1;; *) got=tests;; esac; } # PROJECT; answers in `got`
 # The free memory nothing else needs: less the reserve, and less what the runs that just started have yet to take.
@@ -271,18 +264,16 @@ heavy_waits() { # PROJECT
   heavy_full "$1" && return 0
   [[ $(spare_mb) -lt $heavy_mb ]]
 }
-# The line `workers N` of the file `host-limits`: the most workers all runs of this queue have together. No line is no limit;
-# anything but a whole number from 1 reads as 1. It holds for the next start, and ends nothing.
+# The host's limit (disk.sh) counts the runs of this queue, the jobs of the job runner and what else said so. It holds for the
+# next start, and ends nothing.
 within_limit() { # WORKERS; prints how many of them may start
-  local name value limit='' left got r
-  while read -r name value || [[ -n $name ]]; do [[ $name != workers ]] || limit=${value:--}; done 2>/dev/null <"$root/host-limits"
-  [[ -n $limit ]] || { echo "$1"; return; }
-  [[ $limit =~ ^[1-9][0-9]*$ ]] || limit=1
-  left=$limit; for r in $(ids running); do line_of "$runs/$r/workers" 1; left=$((left - got)); done
+  local limit left
+  limit=$(worker_limit "$root"); [[ -n $limit ]] || { echo "$1"; return; }
+  left=$((limit - $(taken_workers "$root" "$jobs" 0 "$(ids running)")))
   [[ $left -gt 0 ]] || left=0
   if [[ $left -lt $1 ]]; then echo "$left"; else echo "$1"; fi
 }
-# Whole workers this host has room for now: measured idle CPU less the young runs, and spare memory.
+# Whole workers this host has room for now: measured idle CPU less the young runs and jobs, and spare memory.
 room() { local room_is spare_is; measure_room "${1:-unit}"; echo "$room_is"; } # [PROJECT]
 # The same for the process that serves the queue, without a subshell: answers in `room_is`, and the memory it read in `spare_is`.
 measure_room() { # PROJECT, which counts beside a gate only
@@ -732,7 +723,12 @@ drain() {
         # The gate may have ended since this look began, and the room is then that of a free machine. The limit holds one
         # worker: of 116 runs under it, 2 of the 12 with more were ended by it, and none of the 104 with one (2026-12-24).
         [[ -z $gate ]] || free=1
-        take "$id" taken || continue # its client took it back this moment
+        # The job runner may have started a job since this look counted. A lock that does not come is no reason to stand still.
+        if [[ -e $root/host-limits ]]; then
+          exec 7>>"$root/workers.lock"; flock -w 5 7 || true; free=$(within_limit "$free")
+          if [[ $free -lt 1 ]]; then exec 7>&-; note_wait limit "$id"; read -r -t 1 -u 8 _ || true; continue; fi
+        fi
+        take "$id" taken || { exec 7>&-; continue; } # its client took it back this moment
         rm -f -- "$root/owed" "$runs/$id"/{limit,lost}
         # A gate that ended since this look at the queue owes its start to this run, not to a second one.
         last_gate=
@@ -746,8 +742,8 @@ drain() {
         now_ms >"$root/served/$(cat "$runs/$id/owner")"
         mark "$id" picked
         set_state "$id" running
-        perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash "$root/$(cat "$runs/$id/script" 2>/dev/null || basename "$self")" _run "$id" "$lane" "$free" </dev/null >/dev/null 2>&1 8>&- 9>&- &
-        echo $! >"$runs/$id/pid"
+        perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash "$root/$(cat "$runs/$id/script" 2>/dev/null || basename "$self")" _run "$id" "$lane" "$free" </dev/null >/dev/null 2>&1 7>&- 8>&- 9>&- &
+        echo $! >"$runs/$id/pid"; exec 7>&-
         continue
       fi
       if [[ $disk -lt $min_disk_mb ]]; then held=disk

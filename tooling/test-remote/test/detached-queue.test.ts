@@ -20,7 +20,7 @@ stubRows('the queue of one host', {
   full: 6,
   strangers: 2,
   limit: 4,
-  'worker-limit': 6,
+  'worker-limit': 10,
   looks: 4,
   notes: 5,
   turns: 9,

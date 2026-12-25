@@ -585,6 +585,23 @@ echo 'workers many' >"$d/host-limits"; starts; busy=$first; rm -r "$d/runs/other
 check "a limit that is no number is one worker" '[ -z "$busy" ] && [ "$first" = "next 1" ]'
 echo 'workers 2' >"$d/host-limits"; echo typecheck >"$d/runs/next/project"; starts; alone=$first; run_folder other running 1 9000; starts
 check "a typecheck that asks for more than the limit starts with what is left of it, and does not wait for more" '[ "$alone" = "next 2" ] && [ "$first" = "next 1" ]'
+# What the job runner writes, with the pid of a process that goes on, and one job whose process has ended.
+job_folder() { local dir=$T/a/fleet/scratch/fj/$1; mkdir -p "$dir"; echo running >"$dir/state"; echo "$2" >"$dir/pid"; date +%s >"$dir/start"; [ -z "${3:-}" ] || echo "$3" >"$dir/workers"; }
+rm -r "$d/runs/other"; echo unit >"$d/runs/next/project"; echo 'workers 4' >"$d/host-limits"
+true & dead=$!; wait $dead; job_folder 100000-dead-1 $dead 3; job_folder 100001-one-2 $$ 1; starts; one=$first
+job_folder 100002-two-3 $$ 2; mkdir "$d/other-workers"; echo 1 >"$d/other-workers/$$"; starts
+check "a job of the job runner and what left a file of its own count too, and an ended one does not" '[ "$one" = "next 3" ] && [ -z "$first" ]'
+rm -r "$T/a/fleet" "$d/other-workers"; job_folder 100003-silent-4 $$; echo 100 >"$d/host-limits"
+place() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$d bash -c '. "$1"; cores() { echo 12; }; uname() { echo '"$1"'; }; taken_workers "$root" "$jobs" '"$2" _ "$T/functions.sh"; }
+check "one that does not say its workers counts as a full place: four of twelve cores, six on a Mac" '[ "$(place Linux 0)" = 4 ] && [ "$(place Darwin 0)" = 6 ]'
+young=$(place Linux 6); echo $(($(date +%s) - 6)) >"$T/a/fleet/scratch/fj/100003-silent-4/start"
+check "a job of the last six seconds is one no measurement shows yet, an older one is not" '[ "$young" = 4 ] && [ "$(place Linux 6)" = 0 ]'
+# Another program holds the lock and starts a job before it lets go: the queue counts again and finds the place taken.
+rm -r "$T/a/fleet"; echo 'workers 1' >"$d/host-limits"; exec 5>>"$d/workers.lock"; flock 5
+(for _ in $(seq 1 100); do [ -s "$T/looks" ] && break; sleep 0.05; done; sleep 0.5; job_folder 100004-late-5 $$ 1) 5>&5 & late=$!; exec 5>&-
+starts; wait $late
+check "a job that starts while the queue waits for the lock keeps the place" '[ -z "$first" ] && [ -d "$T/a/fleet" ]'
+rm -r "$T/a/fleet"
 rm "$d/host-limits"; starts
 check "without the file it has all its workers again at the next look" '[ "$first" = "next 4" ]'
 fi

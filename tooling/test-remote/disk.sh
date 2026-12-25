@@ -1,5 +1,5 @@
-# What both queues of a fleet host ask alike: the free-disk floor, who holds the space when it is reached, the free memory, and
-# whether the gate that left a file still runs. Two programs read this file: the test queue (detached-main.ts sends it in front of
+# What both queues of a fleet host ask alike: the free-disk floor, who holds the space when it is reached, the free memory,
+# how many workers run, and whether the gate that left a file still runs. Two programs read this file: the test queue (detached-main.ts sends it in front of
 # host.sh) and the job runner (job-runner.sh, which finds it next to itself). Bash 3.2 (macOS) reads it. A folder names its
 # thread in the first line of its `.owner` file.
 
@@ -31,6 +31,52 @@ free_disk_mb() { df -Pm "$1" | awk 'NR==2{print $4}'; }
 free_memory_mb() { # [PROC]
   if [ -r "${1:-/proc}/meminfo" ]; then awk '/^MemAvailable/{print int($2/1024)}' "${1:-/proc}/meminfo"
   else vm_stat | awk '/page size/{p=$8} /Pages (free|inactive|speculative|purgeable)/{gsub("\\.","",$NF); s+=$NF} END{print int(s*p/1048576)}'; fi
+}
+cores() { nproc 2>/dev/null || sysctl -n hw.ncpu; }
+# What a job counts as that does not say how many workers it takes: its share of the cores when every place of the job runner is
+# taken, three of them and two on a Mac.
+full_place() { local places=3; [ "$(uname)" != Darwin ] || places=2; echo $(( $(cores) / places )); }
+# The line `workers N` in QUEUE/host-limits: the most workers that runs and jobs have together. Nothing without the line;
+# anything but a whole number from 1 reads as 1. Whoever starts work holds QUEUE/workers.lock (flock) from its count until its
+# own folder says how many workers it takes and that it runs, so two programs never give the last place away twice.
+worker_limit() { # QUEUE
+  local name value limit=''
+  while read -r name value || [ -n "$name" ]; do [ "$name" != workers ] || limit=${value:--}; done 2>/dev/null <"$1/host-limits"
+  case $limit in '') ;; 0* | *[!0-9]*) echo 1;; *) echo "$limit";; esac
+}
+# The workers in use on this host, or only those started in the last SECONDS (0 is all): of the runs in QUEUE/runs, of the jobs in
+# JOBS, and of anything else that left a file in QUEUE/other-workers, named by its pid, with its number of workers in it. What
+# does not say its number is a full place (a run: one worker), and what no longer runs is nothing. A caller that knows which
+# runs go on names them in RUNS, since a host keeps thousands of ended ones. A landing gate is not counted.
+taken_workers() { # QUEUE JOBS [SECONDS] [RUNS]
+  perl -e '
+    my ($queue, $jobs, $place, $young, $known) = @ARGV; my ($now, $sum, @found, %age) = (time, 0);
+    my $line = sub { open my $f, "<", $_[0] or return ""; my $l = <$f> // ""; $l =~ s/\s+$//; $l };
+    my $names = sub { opendir my $d, $_[0] or return; grep { !/^\./ } readdir $d };
+    my @runs = defined $known ? split " ", $known : $names->("$queue/runs");
+    for (["$queue/runs", 1, @runs], [$jobs, $place, $names->($jobs)]) {
+      my ($at, $unsaid, @names) = @$_;
+      for my $dir (map { "$at/$_" } @names) {
+        next if $line->("$dir/state") ne "running" || -e "$dir/rc";
+        push @found, ["$dir/pid", $line->("$dir/pid"), $line->("$dir/workers"), $unsaid, $line->("$dir/start") || $now];
+      }
+    }
+    for my $pid ($names->("$queue/other-workers")) {
+      my $file = "$queue/other-workers/$pid"; push @found, [$file, $pid, $line->($file), $place, (stat $file)[9] || $now];
+    }
+    @found = grep { $_->[1] =~ /^\d+$/ && (!$young || $now - $_->[4] < $young) } @found;
+    # One `ps` for all of them, with the rule of writer_lives.
+    if (my $pids = join ",", map { $_->[1] } @found) {
+      for (split /\n/, qx(ps -o pid=,etime= -p $pids)) {
+        /^\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s*$/ and $age{$1} = (($2 // 0) * 24 + ($3 // 0)) * 3600 + $4 * 60 + $5;
+      }
+    }
+    for (@found) {
+      my ($file, $pid, $said, $unsaid) = @$_; my $wrote = (stat $file)[9];
+      next if !$wrote || !defined $age{$pid} || $age{$pid} + 5 < $now - $wrote;
+      $sum += $said =~ /^[1-9]\d*$/ ? $said : $unsaid;
+    }
+    print "$sum\n"' "$1" "$2" "$(full_place)" "${3:-0}" ${4+"$4"}
 }
 # Short of memory, the kernel ends the program with the highest score. A user's desktop and services have 200 and what ssh
 # starts has 0, so on 2026-12-24 a gate and three runs took cachyos' memory and the kernel ended the desktop. A run and a job
