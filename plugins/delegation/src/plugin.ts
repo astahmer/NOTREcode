@@ -36,6 +36,7 @@ import { BackgroundJobs } from './background-jobs.ts'
 import { childSettled } from './child-settled.ts'
 import { CliSubagentCheck } from './cli-subagent-check.ts'
 import { keepFollowing } from './follow-loop.ts'
+import { SweepOwner } from './sweep-owner.ts'
 import { type FollowedChild, settledSteps } from './settled.ts'
 import { openFailures, openFailuresText, TurnRuns } from './open-failures.ts'
 import { type AccountLimit, limitResumeOf, resumeText, SettledTurn } from './limit-resume.ts'
@@ -89,6 +90,7 @@ import { SubagentLabels } from './ui/subagent-labels.ts'
 import { type RunDetail, RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -2455,10 +2457,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           }),
         ),
       )
-      if (stalledMillis > 0) {
+      const lifetime = yield* HostLifetime
+      const sweeps = SweepOwner.sweeps(lifetime)
+      const unlessServed = SweepOwner.unlessServed(lifetime)
+      if (sweeps && stalledMillis > 0) {
         yield* Effect.forkScoped(
           Effect.flatMap(handle.ready, kernel =>
-            sweepStalled.pipe(
+            unlessServed(sweepStalled).pipe(
               Effect.provideService(Kernel, kernel),
               withInvocation({ participant: { id: 'automation:delegation-stalled', kind: 'automation' }, scope: {}, correlationId: 'delegation-stalled' }),
             ),
@@ -2473,10 +2478,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           ),
         )
       }
-      if (limitResume.enabled ?? true) {
+      if (sweeps && (limitResume.enabled ?? true)) {
         yield* Effect.forkScoped(
           Effect.flatMap(handle.ready, kernel =>
-            resumeLimited.pipe(
+            unlessServed(resumeLimited).pipe(
               Effect.provideService(Kernel, kernel),
               withInvocation({
                 participant: { id: 'automation:delegation-limit-resume', kind: 'automation' },
