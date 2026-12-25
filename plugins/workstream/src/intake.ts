@@ -1,6 +1,6 @@
 import type { Proposal } from '@notrecode/outside-sync/contracts'
-import { Array, Effect, FileSystem, Path, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess, captureProcessTail } from '@notrecode/kernel/bounded-output'
+import { Array, Effect, FileSystem, Path } from 'effect'
 import { WorkstreamFailure } from './contracts.ts'
 import type { WorkstreamSyncState } from './sync-state.ts'
 
@@ -59,42 +59,44 @@ const withProposals = (input: { readonly text: string; readonly proposals: Reado
 }
 
 const maxOutputBytes = 4 * 1024 * 1024
-const decoder = new TextDecoder()
-const collect = (stream: Stream.Stream<Uint8Array, { message: string }>) =>
-  Stream.runFold(
-    stream,
-    () => ({ text: '', bytes: 0 }),
-    (state, chunk) =>
-      state.bytes > maxOutputBytes ? state : { text: state.text + decoder.decode(chunk, { stream: true }), bytes: state.bytes + chunk.length },
-  ).pipe(Effect.map(state => state.text))
 
-const jj = (input: { readonly root: string; readonly args: ReadonlyArray<string> }) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const handle = yield* spawner.spawn(
-        ChildProcess.make('jj', ['--no-pager', '--color=never', ...input.args], {
-          cwd: input.root,
-          stdin: 'ignore',
-          extendEnv: true,
-        }),
-      )
-      const [stdout, stderr] = yield* Effect.all([collect(handle.stdout), collect(handle.stderr)], { concurrency: 2 })
-      const exitCode = Number(yield* handle.exitCode)
-      if (exitCode !== 0)
-        return yield* new WorkstreamFailure({
-          message: `jj ${input.args[0] ?? ''} failed: ${stderr.trim().split('\n')[0] ?? ''}`,
-          hint: 'Check that the repository is a clean jj workspace and that nothing else is committing in it, then run the intake again.',
-        })
-
-      return stdout
-    }),
-  ).pipe(
-    Effect.catchTag('PlatformError', error =>
-      Effect.fail(
-        new WorkstreamFailure({ message: `jj could not run: ${error.message}`, hint: 'Install jj, or run the intake where the repository is checked out.' }),
-      ),
+const jj = (input: {
+  readonly root: string
+  readonly args: ReadonlyArray<string>
+  /** Reads the end of a long answer instead of refusing it. */
+  readonly capture?: typeof captureProcessTail
+}) =>
+  (input.capture ?? captureProcess)({
+    command: 'jj',
+    args: ['--no-pager', '--color=never', ...input.args],
+    cwd: input.root,
+    timeout: '2 minutes',
+    maxBytes: maxOutputBytes,
+    // A read saves the working copy first, so every call but one with `--ignore-working-copy` writes the repository.
+    writes: !input.args.includes('--ignore-working-copy'),
+  }).pipe(
+    Effect.mapError(error =>
+      error._tag === 'OutputCut'
+        ? new WorkstreamFailure({ message: error.message, hint: 'Run the same jj command in a terminal to see what it prints, then run the intake again.' })
+        : new WorkstreamFailure({ message: `jj could not run: ${error.message}`, hint: 'Install jj, or run the intake where the repository is checked out.' }),
     ),
+    Effect.flatMap(ran => {
+      if (ran.timedOut)
+        return Effect.fail(
+          new WorkstreamFailure({
+            message: 'jj did not finish within 2 minutes',
+            hint: 'Another command may hold the repository. Wait until it ends (`jj op log` shows it), then run the intake again.',
+          }),
+        )
+      return ran.exitCode === 0
+        ? Effect.succeed(ran.stdout)
+        : Effect.fail(
+            new WorkstreamFailure({
+              message: `jj ${input.args[0] ?? ''} failed: ${ran.stderr.trim().split('\n')[0] ?? ''}`,
+              hint: 'Check that the repository is a clean jj workspace and that nothing else is committing in it, then run the intake again.',
+            }),
+          )
+    }),
   )
 
 /** The direct parent as `notre-sync` wrote it: its email and when, as jj's own epoch seconds. */
@@ -111,7 +113,8 @@ const syncParentOf = (root: string) =>
     Effect.orElseSucceed(() => undefined),
   )
 
-const dirty = (root: string) => jj({ root, args: ['diff', '--name-only'] }).pipe(Effect.map(text => text.trim() !== ''))
+/** One changed file is enough, so a list too long to read in full counts too. */
+const dirty = (root: string) => jj({ root, args: ['diff', '--name-only'], capture: captureProcessTail }).pipe(Effect.map(text => text.trim() !== ''))
 
 const commitMessage = (proposals: ReadonlyArray<Proposal>) =>
   `docs(work): ${proposals.length} tracker proposal${proposals.length === 1 ? '' : 's'} for a person to review
@@ -128,7 +131,7 @@ Changelog: none`
  */
 const intakeProposals = (input: {
   readonly root: string
-  readonly states: ReadonlyArray<{ readonly backend: string; readonly state: WorkstreamSyncState }>
+  readonly states: ReadonlyArray<{ readonly backend: string; readonly state: Pick<WorkstreamSyncState, 'proposals'> }>
   readonly now: number
   readonly windowMillis?: number | undefined
   readonly paths: (localId: string) => string | undefined
