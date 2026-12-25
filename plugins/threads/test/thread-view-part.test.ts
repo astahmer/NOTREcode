@@ -1025,17 +1025,18 @@ describe('thread view attachments', () => {
     assert.deepInclude(argsOf(freed.commands.find(command => command.name === 'LoadThumb')), { uri: 'shots/c.png' })
 
     const opened = send(model, { _tag: 'OpenedImage', uri: uriAt(5) })
-    const reads = opened.commands.filter(command => command.name === 'LoadFull').map(command => argsOf(command))
+    const reads = (step: ReturnType<typeof send>) => step.commands.filter(command => command.name === 'LoadFull').map(command => argsOf(command))
+    assert.deepStrictEqual(reads(opened), [{ uri: uriAt(5), threadId: model.threadId, after: '' }], 'the open picture first')
+    const beside = send(opened.model, { _tag: 'LoadedFull', uri: uriAt(5), dataUrl: address(uriAt(5)), after: '' })
     assert.deepStrictEqual(
-      reads,
+      reads(beside),
       [
-        { uri: uriAt(5), threadId: model.threadId, after: '' },
         { uri: uriAt(6), threadId: model.threadId, after: 'ahead' },
         { uri: uriAt(4), threadId: model.threadId, after: 'ahead' },
       ],
-      'the open picture first, then its neighbours',
+      'then its neighbours',
     )
-    const failed = send(opened.model, { _tag: 'LoadedFull', uri: uriAt(6), dataUrl: '', after: 'ahead' })
+    const failed = send(beside.model, { _tag: 'LoadedFull', uri: uriAt(6), dataUrl: '', after: 'ahead' })
     assert.strictEqual(failed.model.error, model.error, 'nobody asked for it yet, so its failure is not said')
     const stepped = send(failed.model, { _tag: 'SteppedImage', delta: 1 })
     assert.deepInclude(argsOf(stepped.commands.find(command => command.name === 'LoadFull')), { uri: uriAt(6), after: '' })
@@ -1044,7 +1045,7 @@ describe('thread view attachments', () => {
   })
 
   // Orchestrator 2026-12-25: a picture the reader opens or points at must not wait behind the ones read ahead.
-  it('the picture the reader opens and the ones beside it are read at once; the strip and the reading ahead give way', () => {
+  it('the picture the reader opens is drawn before anything else is asked for; then the ones beside it, then the strip', () => {
     const paths = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(name => `shots/${name}.png`)
     const at = (name: string) => `shots/${name}.png`
     const said = { ...message(1), parts: [{ _tag: 'Text' as const, text: paths.join(' ') }] }
@@ -1059,22 +1060,32 @@ describe('thread view attachments', () => {
       model = step.model
       return step
     }
-    const loaded = (name: string) => reads(next({ _tag: 'LoadedThumb', uri: at(name), dataUrl: dot.dataUrl }), 'LoadThumb')
-    const whole = (name: string) => reads(next({ _tag: 'LoadedFull', uri: at(name), dataUrl: dot.dataUrl, after: 'ahead' }), 'LoadThumb')
+    const asked = (step: ReturnType<typeof send>) => ({ whole: reads(step, 'LoadFull'), preview: reads(step, 'LoadThumb') })
+    const nothing = { whole: [], preview: [] }
+    const loaded = (name: string) => asked(next({ _tag: 'LoadedThumb', uri: at(name), dataUrl: dot.dataUrl }))
+    const whole = (name: string, dataUrl = dot.dataUrl) => asked(next({ _tag: 'LoadedFull', uri: at(name), dataUrl, after: 'ahead' }))
     for (const name of ['a', 'b', 'g']) next({ _tag: 'NearedImage', uri: at(name), near: true })
     assert.deepStrictEqual(model.ahead, [at('a'), at('b')], 'two slow pictures are read ahead')
 
     next({ _tag: 'OpenedImage', uri: at('d') })
     const opened = next({ _tag: 'ReceivedNamedImages', images: paths.map(uri => ({ uri, name: uri })), open: at('d') })
-    assert.deepStrictEqual(reads(opened, 'LoadThumb'), [at('d'), at('e'), at('c')], 'the open one, then its neighbours, and no other')
-    assert.deepStrictEqual(reads(opened, 'LoadFull'), [at('d'), at('e'), at('c')])
-
-    assert.deepStrictEqual([loaded('a'), loaded('b')], [[], []], 'a freed place stays free while the reader waits')
-    assert.deepStrictEqual([loaded('d'), loaded('e'), loaded('c'), whole('d'), whole('e')], [[], [], [], [], []])
-    assert.deepStrictEqual(whole('c'), [at('f'), at('g')], 'then the rest of the strip, nearest first')
+    assert.deepStrictEqual(asked(opened), { whole: [], preview: [at('d')] }, 'no whole file goes before the preview of the open picture')
+    assert.deepStrictEqual([loaded('a'), loaded('b')], [nothing, nothing], 'a freed place stays free while the reader waits')
+    assert.deepStrictEqual(loaded('d'), { whole: [at('d')], preview: [at('e'), at('c')] }, 'drawn: its whole file, and the previews a step away')
+    assert.deepStrictEqual(loaded('e'), nothing, 'a neighbour’s whole file waits for the open one')
+    assert.deepStrictEqual(whole('d'), { whole: [at('e')], preview: [] })
+    assert.deepStrictEqual(loaded('c'), { whole: [at('c')], preview: [] }, 'a neighbour’s whole file waits for its own preview')
+    assert.deepStrictEqual(whole('e'), nothing)
+    assert.deepStrictEqual(whole('c'), { whole: [], preview: [at('f'), at('g')] }, 'then the rest of the strip, nearest first')
 
     const jumped = next({ _tag: 'SteppedImage', delta: Number.MIN_SAFE_INTEGER })
-    assert.deepStrictEqual(reads(jumped, 'LoadFull'), [at('a'), at('b')], 'a step does not wait for the strip')
+    assert.deepStrictEqual(asked(jumped), { whole: [at('a')], preview: [] }, 'a step does not wait for the strip')
+    assert.deepStrictEqual(whole('a', ''), { whole: [at('b')], preview: [] }, 'a whole file that fails is not asked for again, and its neighbour is')
+    const back = next({ _tag: 'SteppedImage', delta: 5 })
+    assert.deepStrictEqual(asked(back), nothing, 'the open picture’s preview is on its way already')
+    const refused = next({ _tag: 'UnreadableImage', uri: at('f'), reason: 'gone' })
+    assert.deepStrictEqual(asked(refused), nothing, 'an open picture that cannot be read does not hold the others: they wait for their previews')
+    assert.deepStrictEqual(loaded('g'), { whole: [at('g')], preview: [] })
   })
 
   it('a thumbnail is the small copy: the gallery and Copy read the stored image whole, once', () => {
