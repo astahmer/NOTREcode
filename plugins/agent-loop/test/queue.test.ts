@@ -14,7 +14,7 @@ import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { deliveryUncertain } from '../src/contracts.ts'
 import { DraftDocuments } from '@notrecode/drafts/document'
 import { draftsOpen } from '@notrecode/drafts/contracts'
-import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer } from '../src/queue-contracts.ts'
+import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, agentQueueTransfer, agentTurnEnding } from '../src/queue-contracts.ts'
 import { threadsShare } from '../../members/src/contracts.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
 
@@ -55,6 +55,8 @@ const externalRuntime = (
   turns: Ref.Ref<number>,
   /** The first turn, once released, fails with this reason instead of completing. */
   failWith?: string,
+  /** Whether the process of its failed turn still works, as a runtime that can tell answers. */
+  worker?: Effect.Effect<'gone' | 'running' | 'unknown'>,
 ) => {
   const kind = 'fixture.external.turn'
   const start = (threadId: string) =>
@@ -84,6 +86,15 @@ const externalRuntime = (
           }),
       }),
       contribute(agentRun).impl({ name: 'ext', strength: 'normal', match: { keys: ['ext'] }, run: input => start(input.threadId) }),
+      ...(worker === undefined
+        ? []
+        : [
+            contribute(agentTurnEnding).around({
+              name: 'ext',
+              band: 'policy',
+              wrap: next => input => Effect.flatMap(next(input), ending => Effect.map(worker, found => ({ ...ending, worker: found }))),
+            }),
+          ]),
       contribute(agentSteer).around({
         name: 'ext',
         band: 'policy',
@@ -1300,35 +1311,192 @@ describe('a turn that failed on its own', () => {
     )
 })
 
-describe('a turn whose process was lost', () => {
-  live('sends the next queued message as a fresh turn instead of holding it behind the lost one', () =>
+describe('a turn that was cut off', () => {
+  const restarted = 'stopped at a restart: the plugins it was started with are no longer loaded'
+  const lost = `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered`
+
+  /** The thread's posts by author, the one line about the cut-off turn among them. */
+  const linesOf = (threadId: string) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      Effect.map(kernel.invoke(messagesList, { thread: threadId, limit: 500 }), page =>
+        page.messages.flatMap(message =>
+          message.parts.flatMap(part =>
+            part._tag === 'Text' ? [`${message.author.kind}:${part.text}`] : part._tag === 'Extension' && part.kind === 'agent.cut-off' ? ['cut off'] : [],
+          ),
+        ),
+      ),
+    )
+
+  /** A thread whose first turn runs with `queued` waiting behind it, then ends with `reason`. */
+  const cutOff = <A, E>(
+    options: {
+      readonly reason: string
+      readonly worker: Effect.Effect<'gone' | 'running' | 'unknown'>
+      readonly queued: ReadonlyArray<{ readonly text: string; readonly from: 'human' | 'agent' | 'automation' }>
+      readonly proofMillis?: number
+    },
+    use: (at: { readonly threadId: string; readonly followed: Deferred.Deferred<void> }) => Effect.Effect<A, E, Kernel>,
+  ) =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const gates = { reached: yield* Deferred.make<void>(), release: yield* Deferred.make<void>(), followed: yield* Deferred.make<void>() }
       const turns = yield* Ref.make(0)
-      yield* session(
+      return yield* session(
         {
           home: dirs.home,
           workspace: dirs.workspace,
-          agentLoop: { defaultAgent: 'ext', agents: [{ id: 'ext', model: 'ext/unservable' }] },
-          plugins: [externalRuntime(gates, turns, `${deliveryUncertain}: the warm session and its keeper ended before this turn was answered`)],
+          agentLoop: {
+            defaultAgent: 'ext',
+            agents: [{ id: 'ext', model: 'ext/unservable' }],
+            // The rechecks follow the shorter of these; the claim is only how often this case looks.
+            queue: { claimMillis: 100, ...(options.proofMillis === undefined ? {} : { proofMillis: options.proofMillis }) },
+          },
+          plugins: [externalRuntime(gates, turns, options.reason, options.worker)],
           turns: [],
         },
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const thread = yield* kernel.invoke(threadsCreate, { title: 'lost turn' })
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'cut-off turn' })
           yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
           yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'ext' })
           yield* Deferred.await(gates.reached)
-          yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
-
+          for (const { text, from } of options.queued)
+            yield* kernel
+              .invoke(agentQueueAdd, { threadId: thread.id, text })
+              .pipe(withInvocation({ participant: { id: `${from}-a`, kind: from }, scope: {}, correlationId: `cut-off-${text}` }))
           yield* Deferred.succeed(gates.release, undefined)
-          yield* Deferred.await(gates.followed).pipe(Effect.timeout('5 seconds'))
-          assert.deepStrictEqual(yield* messagesOf(thread.id), ['human:first', 'human:second'])
-          assert.strictEqual(yield* Ref.get(turns), 2, 'the queued message ran as a fresh turn')
+
+          return yield* use({ threadId: thread.id, followed: gates.followed })
+        }),
+      )
+    })
+
+  const heldWith = (threadId: string, words: string) =>
+    Effect.flatMap(Effect.service(Kernel), kernel =>
+      kernel
+        .invoke(agentQueueList, { threadId })
+        .pipe(
+          Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => (found.held?.reason ?? '').includes(words) }),
+          Effect.timeout('5 seconds'),
+        ),
+    )
+
+  for (const { what, reason } of [
+    { what: 'a restart', reason: restarted },
+    { what: 'a lost process', reason: lost },
+  ])
+    live(`sends the waiting messages by themselves after ${what} once the old process is gone, with one line that says so`, () =>
+      cutOff({ reason, worker: Effect.succeed('gone'), queued: [{ text: 'second', from: 'human' }] }, ({ threadId, followed }) =>
+        Effect.gen(function* () {
+          yield* Deferred.await(followed).pipe(Effect.timeout('5 seconds'))
+          assert.deepStrictEqual(yield* linesOf(threadId), ['human:first', 'cut off', 'human:second'])
+        }),
+      ),
+    )
+
+  live('waits while the old process still works, says so, and goes on when it stopped', () =>
+    Effect.gen(function* () {
+      const worker = yield* Ref.make<'gone' | 'running'>('running')
+      yield* cutOff({ reason: lost, worker: Ref.get(worker), queued: [{ text: 'second', from: 'human' }] }, ({ threadId, followed }) =>
+        Effect.gen(function* () {
+          yield* heldWith(threadId, 'goes on by itself once its old process has stopped')
+          assert.deepStrictEqual(yield* linesOf(threadId), ['human:first'])
+          yield* Ref.set(worker, 'gone')
+          yield* Deferred.await(followed).pipe(Effect.timeout('5 seconds'))
+          assert.deepStrictEqual(yield* linesOf(threadId), ['human:first', 'cut off', 'human:second'])
         }),
       )
     }),
+  )
+
+  live('holds a message for Send now when nothing proves in time that the old process stopped', () =>
+    cutOff({ reason: lost, worker: Effect.succeed('unknown'), queued: [{ text: 'second', from: 'human' }], proofMillis: 50 }, ({ threadId, followed }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const held = yield* heldWith(threadId, 'nothing proves that its old process stopped')
+        assert.deepStrictEqual(yield* linesOf(threadId), ['human:first'])
+        yield* kernel.invoke(agentQueueSend, { threadId, id: held.messages[0]!.id })
+        yield* Deferred.await(followed).pipe(Effect.timeout('5 seconds'))
+        assert.deepStrictEqual(yield* messagesOf(threadId), ['human:first', 'human:second'])
+      }),
+    ),
+  )
+
+  live("sends an agent's mail at once past a person's held message when nothing is known of the old process", () =>
+    cutOff(
+      {
+        reason: lost,
+        worker: Effect.succeed('unknown'),
+        queued: [
+          { text: 'second', from: 'human' },
+          { text: 'a mail', from: 'agent' },
+        ],
+      },
+      ({ threadId, followed }) =>
+        Effect.gen(function* () {
+          yield* Deferred.await(followed).pipe(Effect.timeout('5 seconds'))
+          assert.deepStrictEqual((yield* linesOf(threadId)).slice(0, 3), ['human:first', 'cut off', 'agent:a mail'])
+        }),
+    ),
+  )
+
+  live("keeps an agent's mail waiting while the old process is known to work", () =>
+    Effect.gen(function* () {
+      const worker = yield* Ref.make<'gone' | 'running'>('running')
+      yield* cutOff({ reason: lost, worker: Ref.get(worker), queued: [{ text: 'a mail', from: 'agent' }] }, ({ threadId, followed }) =>
+        Effect.gen(function* () {
+          yield* heldWith(threadId, 'goes on by itself')
+          assert.deepStrictEqual(yield* linesOf(threadId), ['human:first'])
+          yield* Ref.set(worker, 'gone')
+          yield* Deferred.await(followed).pipe(Effect.timeout('5 seconds'))
+          assert.deepStrictEqual(yield* linesOf(threadId), ['human:first', 'cut off', 'agent:a mail'])
+        }),
+      )
+    }),
+  )
+
+  /** Reads the thread until `line` is in it. */
+  const readUntil = (threadId: string, line: string) =>
+    linesOf(threadId).pipe(Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: found => found.includes(line) }), Effect.timeout('5 seconds'))
+
+  // Joins the two rules: a newer mail takes the older ones with it, but not while the cut-off turn's process still works.
+  live('a newer mail waits with the older one while the old process works, and both go oldest first once it stopped', () =>
+    Effect.gen(function* () {
+      const worker = yield* Ref.make<'gone' | 'running'>('running')
+      const looks = yield* Ref.make(0)
+      const look = Effect.andThen(
+        Ref.update(looks, count => count + 1),
+        Ref.get(worker),
+      )
+      yield* cutOff({ reason: lost, worker: look, queued: [{ text: 'mail one', from: 'automation' }] }, ({ threadId }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          yield* heldWith(threadId, 'goes on by itself')
+          yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail two' }).pipe(byAutomation('mail:local'))
+          // The queue looked at the old process a few more times since the mail came, and still sent nothing.
+          const before = yield* Ref.get(looks)
+          yield* Ref.get(looks).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: count => count >= before + 4 }),
+            Effect.timeout('5 seconds'),
+          )
+          assert.deepStrictEqual(yield* linesOf(threadId), ['human:first'])
+          yield* Ref.set(worker, 'gone')
+          assert.deepStrictEqual(yield* readUntil(threadId, 'automation:mail two'), ['human:first', 'cut off', 'automation:mail one', 'automation:mail two'])
+        }),
+      )
+    }),
+  )
+
+  live('a newer mail takes the older one with it after a restart when nothing is known of the old process', () =>
+    cutOff({ reason: restarted, worker: Effect.succeed('unknown'), queued: [{ text: 'mail one', from: 'automation' }] }, ({ threadId }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* heldWith(threadId, 'goes on by itself')
+        assert.deepStrictEqual(yield* linesOf(threadId), ['human:first'])
+        yield* kernel.invoke(agentQueueAdd, { threadId, text: 'mail two' }).pipe(byAutomation('mail:local'))
+        assert.deepStrictEqual(yield* readUntil(threadId, 'automation:mail two'), ['human:first', 'automation:mail one', 'automation:mail two'])
+      }),
+    ),
   )
 })
 

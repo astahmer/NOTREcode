@@ -85,6 +85,8 @@ export interface RuntimeSources {
   readonly keepsWarm: boolean
   /** Whether a long command may leave the turn at all (`claudeDetachAfterMs` is not 0). */
   readonly commandsMakeWay: boolean
+  /** Lost turns this server is about to resume itself (`handoverRetry: "auto"`): the thread's queue waits for that resume. */
+  readonly resuming: Set<string>
   /** Stops each CLI this process started, by run. */
   readonly kills: ReadonlyMap<string, Effect.Effect<void>>
   /** Stops the CLI of a run cancelled before it started, once it registers. */

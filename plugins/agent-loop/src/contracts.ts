@@ -227,8 +227,7 @@ export const agentRun = defineOperation({
       description: 'Run this model on this exact account with this effort. Null effort lets the provider decide; null account leaves routing automatic.',
     }),
     movedFrom: Schema.optionalKey(RouteMove).annotate({
-      description:
-        "Set by agent.run: the agent's own model and why each account before this CLI was skipped.",
+      description: "Set by agent.run: the agent's own model and why each account before this CLI was skipped.",
     }),
     /**
      * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly
@@ -634,8 +633,7 @@ export const agentThreadRoute = defineOperation({
 export const agentCliFallback = defineOperation({
   id: 'agent.cliFallback',
   kind: 'query',
-  description:
-    "The CLI and model a thread's next turn would run on because its API accounts have no room, or null when it stays on the API. Read-only.",
+  description: "The CLI and model a thread's next turn would run on because its API accounts have no room, or null when it stays on the API. Read-only.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id.' }),
     agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id; default: the thread’s own.' }),
@@ -666,7 +664,7 @@ export const operations = [
 
 /**
  * How a turn's failure reason starts when the process carrying the turn was lost (its CLI, its keeper or its server), not
- * when the turn itself failed: the thread's queue sends its next message after such a turn as after a completed one.
+ * when the turn itself failed: the thread's queue goes on after such a turn once the old process is proven gone.
  */
 export const deliveryUncertain = 'delivery uncertain'
 

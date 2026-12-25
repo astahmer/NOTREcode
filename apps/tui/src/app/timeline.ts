@@ -2,6 +2,8 @@
 import { TerminalMessages } from '@notrecode/agent-loop/terminal-messages'
 import {
   Interrupts,
+  cutOffLine,
+  cutOffPartKind,
   interruptPartKind,
   type Message as ThreadMessage,
   ModelChanges,
@@ -196,6 +198,7 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
         if (first !== undefined) receipt = { _tag: 'Notice', key: `${message.id}:receipt`, text: first }
         else if (change !== undefined) items.push({ _tag: 'Notice', key, text: ModelChanges.describe(change) })
       }
+      if (part._tag === 'Extension' && part.kind === cutOffPartKind) items.push({ _tag: 'Notice', key, text: cutOffLine })
       if (part._tag === 'Extension' && part.kind === remoteStallPartKind) {
         const stall = RemoteStalls.decode(part.data)
         if (stall !== undefined) items.push({ _tag: 'Notice', key, text: RemoteStalls.describe(stall) })

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
-import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
+import { agentQueueAdd, agentQueueList, agentQueueSend } from '@notrecode/agent-loop/queue'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -24,14 +24,15 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 /**
  * A stand-in for `@notrecode/ai-accounts`: an ordinary lease names the `exhausted` profile, whose CLI refuses for quota
- * before any output, until `spent` is cleared; a strict check is spent until `resetAfter` milliseconds from when it is
- * asked, then leases `ok`; and the refused account is never leased twice in one turn.
+ * before any output, until `spent` is cleared; a strict check is spent until `resetAfter` milliseconds from the first one,
+ * then leases `ok`; and the refused account is never leased twice in one turn. `unproven` counts the ordinary leases.
  */
 const spentAccounts = (input: {
   readonly profiles: string
   readonly spent: Ref.Ref<boolean>
   readonly resetAfter: number
-  readonly strictChecks: Ref.Ref<number>
+  readonly resetAt: Ref.Ref<number | null>
+  readonly unproven: Ref.Ref<number>
 }) =>
   definePlugin({
     id: 'fixture-spent-accounts',
@@ -45,9 +46,9 @@ const spentAccounts = (input: {
             const lease = (account: string): ExternalAccountLease => ({ account, environment: { CLAUDE_CONFIG_DIR: `${input.profiles}/${account}` } })
             if (request.requiredAccount !== undefined) return lease(request.requiredAccount)
             if (request.strictQuota === true) {
-              const checks = yield* Ref.updateAndGet(input.strictChecks, count => count + 1)
-              if (checks > 1) return lease('ok')
-              const resetAt = (yield* Clock.currentTimeMillis) + input.resetAfter
+              const now = yield* Clock.currentTimeMillis
+              const resetAt = yield* Ref.updateAndGet(input.resetAt, named => named ?? now + input.resetAfter)
+              if (!(yield* Ref.get(input.spent)) || resetAt === null || now >= resetAt) return lease('ok')
               return yield* new ExternalAccountUnavailable({
                 agent: request.agent,
                 message: `every ${request.agent} account is spent until ${new Date(resetAt).toISOString()}`,
@@ -55,6 +56,7 @@ const spentAccounts = (input: {
                 resetAt,
               })
             }
+            yield* Ref.update(input.unproven, count => count + 1)
             if (!(yield* Ref.get(input.spent))) return lease('ok')
             if (request.exclude.includes('exhausted'))
               return yield* new ExternalAccountUnavailable({ agent: request.agent, message: 'every account refused: exhausted', hint: 'Add another account.' })
@@ -86,24 +88,30 @@ const followUpOf = (failedRunId: string) =>
 
 const boot = (
   options: { readonly quotaResume: boolean; readonly resetAfter: number },
-  use: (fixture: { readonly threadId: string; readonly spent: Ref.Ref<boolean>; readonly profiles: string }) => Effect.Effect<void, unknown, Kernel>,
+  use: (fixture: {
+    readonly threadId: string
+    readonly spent: Ref.Ref<boolean>
+    readonly unproven: Ref.Ref<number>
+    readonly profiles: string
+  }) => Effect.Effect<void, unknown, Kernel>,
 ) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     const profiles = `${dirs.home}/profiles`
     const spent = yield* Ref.make(true)
-    const strictChecks = yield* Ref.make(0)
+    const resetAt = yield* Ref.make<number | null>(null)
+    const unproven = yield* Ref.make(0)
     yield* session(
       {
         ...dirs,
         mode: 'claude',
         runtimeOptions: { quotaResume: options.quotaResume },
-        plugins: [spentAccounts({ profiles, spent, resetAfter: options.resetAfter, strictChecks })],
+        plugins: [spentAccounts({ profiles, spent, resetAfter: options.resetAfter, resetAt, unproven })],
       },
       Effect.gen(function* () {
         const kernel = yield* Kernel
         const thread = yield* kernel.invoke(threadsCreate, { title: 'quota resume' })
-        yield* use({ threadId: thread.id, spent, profiles })
+        yield* use({ threadId: thread.id, spent, unproven, profiles })
       }),
     )
   })
@@ -132,7 +140,7 @@ describe.concurrent('a turn every account refused for quota resumes after the re
     ),
   )
 
-  live('a message queued behind the waiting follow-up is held by nothing and goes out after the reset, by itself', () =>
+  live('a message queued behind the waiting follow-up says when the limit refills and goes out then, by itself', () =>
     boot({ quotaResume: true, resetAfter: 3_000 }, fixture =>
       Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -148,7 +156,8 @@ describe.concurrent('a turn every account refused for quota resumes after the re
           waiting.messages.map(message => message.state),
           ['queued'],
         )
-        assert.isNull(waiting.held, 'the refill sends it, no person has to')
+        assert.strictEqual(waiting.held?.runId, follow.runId)
+        assert.strictEqual(waiting.held?.continuesAt, follow.pendingWait?.until, 'the refill sends it, no person has to')
 
         yield* Ref.set(fixture.spent, false)
         assert.strictEqual((yield* settled(follow.runId)).state, 'completed', 'the queue did not cancel the follow-up')
@@ -158,6 +167,63 @@ describe.concurrent('a turn every account refused for quota resumes after the re
           Effect.timeout('10 seconds'),
         )
         assert.isBelow(text.indexOf('prompt:first'), text.indexOf('prompt:second'), 'the refused message is answered first')
+      }),
+    ),
+  )
+
+  live('Send now on a message behind the waiting follow-up sends it at once, in one turn with the refused message', () =>
+    boot({ quotaResume: true, resetAfter: 600_000 }, fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        yield* post(fixture.threadId, 'first')
+        const first = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+        const follow = yield* followUpOf(first.runId).pipe(
+          Effect.filterOrFail(run => run.state === 'waiting'),
+          Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
+        )
+        const { queued } = yield* kernel.invoke(agentQueueAdd, { threadId: fixture.threadId, text: 'second' })
+        yield* Ref.set(fixture.spent, false)
+        const { sent } = yield* kernel.invoke(agentQueueSend, { threadId: fixture.threadId, id: queued.id })
+        assert.strictEqual((yield* settled(sent?.runId ?? '')).state, 'completed')
+        assert.strictEqual((yield* kernel.invoke(runsGet, { runId: follow.runId })).state, 'cancelled')
+        assert.deepStrictEqual((yield* kernel.invoke(agentQueueList, { threadId: fixture.threadId })).messages, [])
+        const text = textOf(yield* messagesOf(fixture.threadId))
+        assert.include(text, 'prompt:first')
+        assert.strictEqual(text.split('second').length - 1 >= 2, true, 'posted, and answered')
+      }),
+    ),
+  )
+
+  // Lead 2026-12-24: Send now must never start a turn that spends extra usage.
+  live('Send now while the limit is still reached starts no CLI: it waits for the same refill, and both messages are answered once', () =>
+    boot({ quotaResume: true, resetAfter: 5_000 }, fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const parked = (runId: string) =>
+          kernel.invoke(runsGet, { runId }).pipe(
+            Effect.filterOrFail(run => run.state === 'waiting'),
+            Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
+          )
+        yield* post(fixture.threadId, 'first')
+        const first = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+        const follow = yield* parked((yield* followUpOf(first.runId)).runId)
+        const { queued } = yield* kernel.invoke(agentQueueAdd, { threadId: fixture.threadId, text: 'second' })
+        yield* kernel.invoke(agentQueueAdd, { threadId: fixture.threadId, text: 'third' })
+        const leased = yield* Ref.get(fixture.unproven)
+
+        const { sent } = yield* kernel.invoke(agentQueueSend, { threadId: fixture.threadId, id: queued.id })
+        const again = yield* parked(sent?.runId ?? '')
+        assert.notStrictEqual(again.runId, follow.runId)
+        assert.strictEqual(again.pendingWait?.until, follow.pendingWait?.until, 'the same refill')
+        const { held } = yield* kernel.invoke(agentQueueList, { threadId: fixture.threadId })
+        assert.strictEqual(held?.continuesAt, follow.pendingWait?.until, 'the queue says the same line')
+        assert.notInclude(textOf(yield* messagesOf(fixture.threadId)), 'prompt:', 'no CLI answered while the limit was reached')
+
+        assert.strictEqual((yield* settled(again.runId)).state, 'completed')
+        assert.strictEqual(yield* Ref.get(fixture.unproven), leased, 'no account was asked for without proof of room')
+        const answered = textOf(yield* messagesOf(fixture.threadId))
+        assert.strictEqual(answered.split('prompt:first').length - 1, 1, 'the refused message is answered once')
+        assert.isAbove(answered.lastIndexOf('second'), answered.indexOf('prompt:first'), 'the same turn answers the message sent by hand')
       }),
     ),
   )
