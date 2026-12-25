@@ -16,9 +16,6 @@ const firstOnlyInOne = (one: ReadonlyArray<string>, other: ReadonlyArray<string>
   return other.find(line => !before.has(line)) ?? one.find(line => !after.has(line))
 }
 
-/** The first path another id, or none, stands at. */
-const movedPath = (one: Tree, other: Tree) => [...other].find(([path, id]) => one.get(path) !== id)?.[0] ?? [...one.keys()].find(path => !other.has(path))
-
 /** The tracked paths a listing of `folder` speaks of: the names directly in it, or every path below it. */
 const trackedNames = (tree: Tree, folder: string, below: boolean) => {
   const prefix = folder === '.' ? '' : `${folder}/`
@@ -53,8 +50,6 @@ export const movedInput = Effect.fn('cache moved input')(function* (input: {
   const line = firstOnlyInOne(one, other)
   // Only the scope is left: what every pass of the checkout hangs on.
   if (line === undefined) return 'the toolchain, the compiler options or the installed packages'
-  // The one line without a space is the digest of every tracked file.
-  if (!line.includes(' ')) return movedPath(before.tree, after.tree) ?? 'a tracked file'
   const listing = listingLine.exec(line)
   const [, depth, folder] = listing ?? []
   if (folder === undefined) return line.replace(stateOfLine, '')

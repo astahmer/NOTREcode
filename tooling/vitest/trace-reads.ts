@@ -49,6 +49,10 @@ declare global {
   var __notrecode_trace_reads__: Map<string, Trace> | undefined
   var __notrecode_trace_reads_wrapped__: boolean | undefined
   var __notrecode_trace_packages__: Trace | undefined
+  /** The file whose trace this worker wrote last: a hook that runs after the recorder's own may still start a child. */
+  var __notrecode_trace_written__: { readonly key: string; readonly target: string } | undefined
+  /** Every native addon this worker loaded: one dropped from `require.cache` is still there. */
+  var __notrecode_trace_addons__: Set<string> | undefined
   /** The worker's variables before its first test file set any. */
   var __notrecode_trace_env__: NodeJS.ProcessEnv | undefined
   // `processState` (packages/kernel/src/process-state.ts): what our modules keep across a fresh copy of themselves.
@@ -68,7 +72,11 @@ interface Trace {
   readonly probed: Set<string>
   /** A child process or a worker thread that names this checkout, or a native addon that may read files: nothing here sees what it reads. */
   spawned: boolean
-  /** It started a child that does not name this checkout, and it handed this checkout's path on where a child could find it. */
+  /**
+   * It started any child but a host probe (`hostProbes`), named or not: what the child inherits or is told out of sight may
+   * lead it here, so no pass is stored (`tooling/cache/run-unit.ts`). With `told`, this checkout's path handed on where a
+   * child could find it, it counts as `spawned`.
+   */
   started: boolean
   told: boolean
 }
@@ -178,11 +186,21 @@ const loadedBy = (file: string): ReadonlySet<string> | undefined => {
 
 const keyOf = (file: string) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file)
 
+/** After the running file's trace is written, a child or an addon changes that trace: whether it did. The next file has no part in it. */
+const amended = (key: string, spawned: boolean) => {
+  const written = globalThis.__notrecode_trace_written__
+  if (written?.key !== key) return false
+  const trace: object = JSON.parse(native.readFileSync(written.target, 'utf8'))
+  native.writeFileSync(written.target, `${JSON.stringify({ ...trace, unseen: true, ...(spawned ? { spawned, ran: undefined } : {}) })}\n`)
+  return true
+}
+
 /** Marks the running test file, and every later one of the worker when an installed package did it. */
 const mark = (flag: 'spawned' | 'started' | 'told') => {
   const file = globalThis.__vitest_worker__?.filepath
   if (file === undefined || globalThis.__notrecode_trace_reads_paused__ === true) return
-  traceFor(keyOf(file))[flag] = true
+  const key = keyOf(file)
+  if (flag === 'told' || !amended(key, flag === 'spawned')) traceFor(key)[flag] = true
   if (!packages[flag] && fromPackage()) packages[flag] = true
 }
 
@@ -318,6 +336,21 @@ const starts = (args: ReadonlyArray<unknown>) => {
   if (overCheckout(args)) mark('spawned')
   else if (!startsHostProgram(args, sleepInhibitors) || !onlyWaits(args)) mark('started')
 }
+
+/**
+ * Node's own start of a child, which every call that does not wait for its child ends in: also one of a function taken
+ * before the wrap (`cluster`, a package loaded earlier). It gets the program, its argv from `argv[0]` on, and `NAME=value` pairs.
+ */
+const startsBelow = ([options]: ReadonlyArray<{
+  readonly file?: string
+  readonly args?: ReadonlyArray<string>
+  readonly envPairs?: ReadonlyArray<string>
+}>) => {
+  const pairs = (options?.envPairs ?? []).map(pair => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)] as const)
+  const args = [options?.file, (options?.args ?? []).slice(1), { env: Object.fromEntries(pairs) }]
+  if (startsHostProgram(args, hostProbes) || (startsHostProgram(args, sleepInhibitors) && onlyWaits(args))) return
+  mark('started')
+}
 const promisified: unique symbol = Symbol.for('nodejs.util.promisify.custom')
 
 /**
@@ -432,15 +465,20 @@ const wrap = <M extends object>(module: M, promised: boolean) => {
 const parsesText = /\/@?oxc-parser\//u
 /** Vite and what it loads: the cache asks which test files use them (`tooling/cache/run-unit.ts`), since they stay loaded for all. */
 const bundles = /\/(?:@rolldown|@oxc-resolver|lightningcss[^/]*|fsevents)\//u
+/** Every addon from the call that loads it on, whatever `require.cache` says afterwards. */
+const loadedAddons = (globalThis.__notrecode_trace_addons__ ??= new Set())
 /** The native addons this worker holds: each reads past every call wrapped here, and stays loaded for the worker's later files. */
 const addons = () => {
-  const held = Object.keys(createRequire(`${root}/package.json`).cache).filter(path => path.endsWith('.node') && !parsesText.test(path))
+  const cached = Object.keys(createRequire(`${root}/package.json`).cache).filter(path => path.endsWith('.node'))
+  const held = [...new Set([...cached, ...loadedAddons])].filter(path => !parsesText.test(path))
   const bundlers = held.filter(path => bundles.test(path)).length
   return { bundlers, unknown: held.length - bundlers }
 }
 const before = addons()
 
 const directory = `${root}/node_modules/.vitest/reads`
+
+globalThis.__notrecode_trace_written__ = undefined
 
 // A worker loads this file once per test file: the wrap happens the first time only.
 if (globalThis.__notrecode_trace_reads_wrapped__ !== true) {
@@ -449,7 +487,17 @@ if (globalThis.__notrecode_trace_reads_wrapped__ !== true) {
   wrap(fs.promises, true)
   for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'] as const)
     Object.defineProperty(childProcess, name, redefined(spawning(childProcess[name])))
+  // Not in Node's types: the method is internal, and `ChildProcess` documents only what a started child has.
+  const below: { readonly prototype: { spawn?: unknown } } = childProcess.ChildProcess as never
+  if (Predicate.isFunction(below.prototype.spawn)) Object.defineProperty(below.prototype, 'spawn', redefined(watched(below.prototype.spawn, startsBelow)))
   Object.defineProperty(workerThreads, 'Worker', redefined(watched(workerThreads.Worker, starts)))
+  const loads = ([, path]: ReadonlyArray<string>) => {
+    const file = globalThis.__vitest_worker__?.filepath
+    if (path === undefined) return
+    loadedAddons.add(path)
+    if (file !== undefined && !parsesText.test(path)) amended(keyOf(file), true)
+  }
+  Object.defineProperty(process, 'dlopen', redefined(watched(process.dlopen, loads)))
   syncBuiltinESMExports()
 }
 
@@ -469,9 +517,11 @@ afterAll(() => {
   const loaded = trace.spawned ? undefined : loadedBy(file)
   const ran = loaded === undefined ? undefined : [...loaded].flatMap(module => (module.startsWith('/') ? (relative(module) ?? []) : [])).sort()
   native.mkdirSync(directory, { recursive: true })
+  const target = `${directory}/${key.replaceAll('/', '__')}.json`
   native.writeFileSync(
-    `${directory}/${key.replaceAll('/', '__')}.json`,
-    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), walked: sorted(trace.walked), probed: sorted(trace.probed), spawned: trace.spawned, addons: held.bundlers > 0, ran })}\n`,
+    target,
+    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), walked: sorted(trace.walked), probed: sorted(trace.probed), spawned: trace.spawned, unseen: trace.spawned || trace.started, addons: held.bundlers > 0, ran })}\n`,
   )
+  globalThis.__notrecode_trace_written__ = { key, target }
   forget()
 })

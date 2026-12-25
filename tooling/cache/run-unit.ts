@@ -46,7 +46,7 @@ const OwnTrace = Schema.Struct({
   listed: Schema.Array(Schema.String),
   walked: Schema.Array(Schema.String),
   probed: Schema.Array(Schema.String),
-  spawned: Schema.Boolean,
+  unseen: Schema.Boolean,
   addons: Schema.Boolean,
 })
 const decodeTrace = Schema.decodeUnknownOption(Schema.fromJsonString(OwnTrace))
@@ -235,7 +235,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       const missFiles = looked.filter(entry => Option.isNone(entry.pass)).map(entry => entry.file)
       const cached = files.length - missFiles.length
       const outcome = { files: files.length, hits: cached, missFiles, ranFiles: missFiles.slice(0, 15) }
-      const nothing = { failed: [], unhandled: 0, stored: 0, notes: [], passedTests: 0, ran: 0 }
+      const nothing = { failed: [], unhandled: 0, stored: 0, notes: [], unseen: [], passedTests: 0, ran: 0 }
       if (input.plan === true || missFiles.length === 0) {
         if (input.plan !== true) yield* Console.log(summaryLine({ failed: 0, passed: 0, cached, left }))
         return { ...outcome, ...nothing, ranFiles: [], millis: (yield* Clock.currentTimeMillis) - started } satisfies VitestOutcome
@@ -298,6 +298,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         modules: missFiles.flatMap(file => [file, ...(record?.files.get(file) ?? [])]).filter(module => tree.has(module)),
       })
       const notes: Array<string> = []
+      const unseen: Array<VitestOutcome['unseen'][number]> = []
       const untracked = untrackedIn(tree)
       const root = yield* fs.realPath(cwd)
       const isFolder = (at: string) =>
@@ -344,7 +345,11 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           listed: [...ownFolders.listed, ...earlierFolders.listed],
           walked: [...ownFolders.walked, ...earlierFolders.walked, ...(readers.globs([file, ...modules]) ? ['.'] : [])],
           probed: [...trace.probed, ...(earlier?.probed ?? [])],
-          everything: trace.spawned || readers.unseen([file, ...modules], trace.addons),
+        }
+        // A red is kept all the same: it can only end passes.
+        if (verdict.state === 'passed' && (trace.unseen || readers.unseen([file, ...modules], trace.addons))) {
+          unseen.push({ file, millis: verdict.millis })
+          return 0
         }
         const projects = yield* scopes(file)
         const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed, manifests })
@@ -393,6 +398,8 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         return 1
       })
       const stored = unhandled > 0 ? [] : yield* Effect.forEach(verdicts.files, keepOne, { concurrency: 16 })
+      if (unseen.length > 0)
+        notes.push(`${unseen.length} file(s) started a child process or loaded a native module, whose reads nothing records: no pass stored for them`)
 
       return {
         ...outcome,
@@ -403,6 +410,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         passedTests: verdicts.files.reduce((sum, entry) => sum + entry.passed, 0),
         millis: (yield* Clock.currentTimeMillis) - started,
         notes,
+        unseen,
       } satisfies VitestOutcome
     }),
   )

@@ -93,7 +93,6 @@ const testKey = (
     readonly listed?: ReadonlyArray<string>
     readonly walked?: ReadonlyArray<string>
     readonly probed?: ReadonlyArray<string>
-    readonly everything?: boolean
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -106,7 +105,6 @@ const testKey = (
       listed: [...folders.listed, ...(more.listed ?? [])],
       walked: [...folders.walked, ...(more.walked ?? [])],
       probed: [...(trace?.probed ?? []), ...(more.probed ?? [])],
-      everything: more.everything === true,
     }
     const [key] = yield* Passes.passKeysOf({
       file,
@@ -281,7 +279,7 @@ describe('per-file test keys', () => {
   )
 
   it.effect(
-    'move when a file appears anywhere under a walked root, in a probed folder, or under a child process that can read everything',
+    'move when a file appears anywhere under a walked root or in a probed folder',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -289,11 +287,9 @@ describe('per-file test keys', () => {
           const file = 'test/a.test.ts'
           const root = yield* testKey(repo.root, file, { walked: ['.'] })
           const probe = yield* testKey(repo.root, file, { probed: ['extra'] })
-          const child = yield* testKey(repo.root, file, { everything: true })
           yield* repo.write('extra/new.md', 'new\n')
           assert.notStrictEqual(yield* testKey(repo.root, file, { walked: ['.'] }), root, 'the trace names the checkout root `.`')
           assert.notStrictEqual(yield* testKey(repo.root, file, { probed: ['extra'] }), probe, 'a folder that now exists answers the probe')
-          assert.notStrictEqual(yield* testKey(repo.root, file, { everything: true }), child, 'no trace sees what a child reads')
         }),
       ).pipe(Effect.provide(layer)),
     60_000,

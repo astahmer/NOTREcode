@@ -51,9 +51,11 @@ ended and its passes are stored.
    is keyed by the commit that last listed it (`released.ts`), so no pass from before its quarantine answers for it. What decides which file an import reaches is in the key too, because no loaded file shows it: the
    manifests nearest to every loaded file (without `scripts`, `description` and the like; one a test read counts whole), the compiler options of every tsconfig (not its `include`), `pnpm-workspace.yaml`
    and `.npmrc`. Aliases are in `vitest.config.ts`; Vitest's own module cache gets the same inputs from
-   `tooling/vitest/cache-key.ts`. A file that started a child process or a worker over the checkout is
-   keyed by the whole tree, because no trace sees what a child reads. So is a file that loaded a module importing a bundler
-   (it reads through a native addon) or that asks Vitest's main process for a value (`inject`: the shared web build). Files share a worker's modules, so what a shared
+   `tooling/vitest/cache-key.ts`. A file that started a child process or a worker thread, wherever and
+   however late, keeps no pass, because no trace sees what a child reads (`df`, `hostname`, `ps`, `uname` and the wait that
+   keeps a host awake are the exceptions). Nor does a file that loaded a module importing a bundler
+   (it reads through a native addon) or that asks Vitest's main process for a value (`inject`: the shared web build). The
+   report's `unseen` names them with their time, and a gate's select note sums them. Files share a worker's modules, so what a shared
    module read while it loaded counts for every later file of that worker.
 4. An index entry per file and toolchain lists the closures it passed under, so a checkout with no record of its own (a
    fresh clone, another host's shard) finds the pass too. The index is only a hint: the pass key hashes every path. A red

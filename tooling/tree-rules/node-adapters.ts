@@ -167,6 +167,8 @@ export const adapters: ReadonlyArray<string> = [
   "tooling/cache/test/run-unit.system.test.ts: from 'node:url",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:util",
   "tooling/cache/test/run-unit.system.test.ts: from 'node:worker_threads",
+  // The planted case of a worker nothing records: `require("fs")` is the import of the worker the scratch test starts.
+  'tooling/cache/test/untracked-passes.system.test.ts: require("fs',
   // The boot-set probe registers Node's module load hook to list which bundle files one command loads: Node's own loader
   // API, which no Effect service observes, in a process `boot-set.system.test.ts` spawns.
   "tooling/composition/test/boot-set-probe.ts: from 'node:module",

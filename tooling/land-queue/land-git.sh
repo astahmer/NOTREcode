@@ -503,6 +503,16 @@ cache_note() {
     *) echo "; cache signer $(node -e 'console.log(JSON.parse(process.argv[1]).signer)' "$answer" 2>/dev/null) untrusted, no hit possible" ;;
   esac
 }
+# unseen_note: what it cost this gate that a file with a child process or a native module has no stored pass (nothing records
+# what those read): the files and their own seconds, from the report lines of the runs here and on the shards.
+unseen_note() {
+  cat "$G"/*.cache.json "$G"/shards/*.log 2>/dev/null | grep -F '"unseen":[{' | node -e '
+    const cost = new Map()
+    for (const line of require("fs").readFileSync(0, "utf8").split("\n"))
+      try { for (const { file, millis } of JSON.parse(line.slice(line.indexOf("{"))).unseen) cost.set(file, millis) } catch {}
+    const seconds = Math.round([...cost.values()].reduce((sum, millis) => sum + millis, 0) / 1000)
+    if (cost.size > 0) console.log(`; ${cost.size} file(s) ran with no pass to keep (child process or native module), ${seconds} s of test time`)'
+}
 # A run that did not finish leaves files nobody judged: triage may excuse the reds it names, never the step.
 cut_off() { echo "$1: cut off: $2" | tee -a "$G/$1.log" >"$G/unit.cut"; }
 # unit_run <name> <file>...: the signed per-file cache, then its failing files plainly so triage reads FAIL lines. Both
@@ -1777,6 +1787,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   if [ -s "$G/unit.flaky" ]; then
     SELECTNOTE="$SELECTNOTE; flaky, red then green in the plain rerun: $(sort -u "$G/unit.flaky" | paste -sd' ' -)"; echo "$SELECTNOTE" >"$G/select.note"
   fi
+  local unseen; unseen=$(unseen_note)
+  [ -z "$unseen" ] || { SELECTNOTE="$SELECTNOTE$unseen"; echo "$SELECTNOTE" >"$G/select.note"; }
   # The deadline ended the rest of the selection after a green floor. A killed file's partial FAIL lines prove nothing,
   # but a file that finished red before the cut is a red like any (bd84b1eb, 2026-12-22: 2871 lost 6 such reds, landed
   # as 2870): lander deadline-cut writes the step's log with them and answers its rc, and only the files the rest never

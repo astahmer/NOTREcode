@@ -178,6 +178,8 @@ export interface VitestOutcome {
   readonly stored: number
   readonly millis: number
   readonly notes: ReadonlyArray<string>
+  /** The files that passed and have no pass stored, since a child process or a native module of theirs may read what nothing records: the price of that rule. */
+  readonly unseen: ReadonlyArray<{ readonly file: string; readonly millis: number }>
   /** How many tests passed in the files that ran: an exit code alone once hid files that never ran. */
   readonly passedTests: number
 }

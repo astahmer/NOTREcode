@@ -11,8 +11,8 @@ import { Stores } from '../store.ts'
 
 /**
  * A pass counts what is on disk at a path git does not track. Each case plants one way such a path changes: between two
- * runs the file must run again, during a run nothing may be stored. Every case has a folder of its own, because a change
- * in a folder also counts for a path that is missing from it.
+ * runs the file must run again, during a run nothing may be stored. A file whose reads nothing records keeps no pass at
+ * all. Every case has a folder of its own, because a change in a folder also counts for a path that is missing from it.
  */
 const layer = Layer.mergeAll(
   NodeServices.layer,
@@ -57,7 +57,7 @@ const fixture = (files: Readonly<Record<string, string>>) =>
       yield* write(
         'vitest.config.ts',
         `import { defineConfig } from 'vitest/config'
-const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./tooling/vitest/trace-reads.ts'] : []
+const setupFiles = process.env.NOTRECODE_TRACE_READS === '1' ? ['./late.ts', './tooling/vitest/trace-reads.ts'] : []
 export default defineConfig({
   cacheDir: 'node_modules/.vitest',
   test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', isolate: false, pool: 'threads', maxWorkers: 1, setupFiles, include: ['*.test.ts'] } }] },
@@ -113,14 +113,49 @@ const between = {
   walked: wait('walked', `  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('ignored/walked', { recursive: true })))`),
   'tracked-folder': wait('a folder git tracks', `  await list('docs')`),
   'behind-link': wait('behind a link', `  expect((await read('pkg/node_modules/lib/ignored/a.txt')).length).toBe(3)`),
-  child: wait(
-    'a child',
-    `  expect(Number(await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('cat', ['ignored/child/a.txt'])))))).toBe(0)`,
-  ),
 } as const
 
-/** No trace sees what a child reads, and its key holds only the tracked files (^ch7dn4rd): a repair there empties this list. */
-const knownGaps = ['child: served to a checkout without the file', 'child: served after the change']
+const cat = `run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('cat', ['ignored/child/a.txt']))))`
+
+/** Read by a child process, a worker thread or a native module: nothing records what, so nothing is stored. */
+const unseen = {
+  child: wait('a child', `  expect(Number(await ${cat})).toBe(0)`),
+  'child-in-teardown': `${imports}import { afterAll } from 'vitest'\nafterAll(async () => void (await ${cat}))\ntest('a child of its last hook', () => expect(1).toBe(1))\n`,
+  // The hook of `late.ts` runs after the recorder's own, which has written the trace by then.
+  'child-after-trace': wait('a child after the trace', `  globalThis.late = () => ${cat}`),
+  'child-in-helper': `import { expect, test } from 'vitest'\nimport { cat } from './helper.ts'\ntest('a child of a helper', async () => expect(Number(await cat())).toBe(0))\n`,
+  'child-elsewhere': wait(
+    'a child elsewhere, told nothing',
+    `  expect(Number(await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['-c', 'exit 0'], { cwd: '/' })))))).toBe(0)`,
+  ),
+  // What a function of `child_process` taken before the recorder's wrap ends in.
+  'child-below': wait(
+    'a child past the wrapped functions',
+    `  const child = new (process.getBuiltinModule('child_process').ChildProcess)()
+  child.spawn({ file: 'cat', args: ['cat', 'ignored/child/a.txt'], envPairs: ['PATH=' + process.env.PATH], stdio: 'ignore' })
+  expect(await new Promise(done => child.once('exit', done))).toBe(0)`,
+  ),
+  thread: wait(
+    'a worker thread',
+    `  const { Worker } = process.getBuiltinModule('worker_threads')
+  const worker = new Worker('require("fs").readFileSync("ignored/child/a.txt")', { eval: true })
+  expect(await new Promise(done => worker.once('exit', done))).toBe(0)`,
+  ),
+  native: `import { expect, test } from 'vitest'
+import { rolldown } from 'rolldown'
+test('a native module', async () => {
+  const built = await rolldown({ input: 'ignored/native/entry.js', logLevel: 'silent' })
+  expect((await built.generate({})).output.length).toBe(1)
+})
+`,
+  'native-on-demand': `import { expect, test } from 'vitest'
+test('a native module, on demand', async () => {
+  const { rolldown } = await import('rolldown')
+  const built = await rolldown({ input: 'ignored/native/entry.js', logLevel: 'silent' })
+  expect((await built.generate({})).output.length).toBe(1)
+})
+`,
+} as const
 
 /** Changed while it runs, or out of the checkout: nothing is stored. */
 const never = {
@@ -160,6 +195,7 @@ describe('a pass that counts what git does not track', () => {
           const meet = yield* fs.makeTempDirectoryScoped()
           const during = {
             ...never,
+            ...unseen,
             swapped: meeting('swapped', meet, `await read('ignored/swapped/now/a.txt')`),
             retargeted: meeting('retargeted', meet, `await read('ignored/retargeted/now/a.txt')`),
             held: meeting('held', meet, `await read('notes/held.made')`),
@@ -171,6 +207,8 @@ describe('a pass that counts what git does not track', () => {
             'docs/a.md': 'a',
             'notes/a.md': 'a',
             'lib/package.json': '{"name":"lib"}',
+            'helper.ts': `${imports.replace('expect, test', 'expect')}export const cat = () => ${cat}\n`,
+            'late.ts': `import { afterAll } from 'vitest'\nafterAll(async () => {\n  const late = globalThis.late\n  globalThis.late = undefined\n  await late?.()\n})\n`,
           })
           const outside = yield* fs.makeTempDirectoryScoped()
           yield* fs.writeFileString(path.join(outside, 'a.txt'), 'one')
@@ -192,6 +230,7 @@ describe('a pass that counts what git does not track', () => {
               yield* at.write(`ignored/${name}/a.txt`, 'one')
             yield* fs.utimes(path.join(at.root, 'ignored/old-time/a.txt'), 1_700_000_000, 1_700_000_000)
             yield* at.write('ignored/walked/deep/a.txt', 'one')
+            yield* at.write('ignored/native/entry.js', 'export const one = 1')
             yield* at.write('lib/ignored/a.txt', 'one')
             yield* at.write('notes/held.made', 'one')
             yield* fs.makeDirectory(path.join(at.root, 'pkg/node_modules'), { recursive: true })
@@ -232,6 +271,13 @@ describe('a pass that counts what git does not track', () => {
           yield* Effect.forkScoped(swap('came', repo.write('notes/came.made', 'one')))
           const first = yield* runVitest({ context: repo.context, filters: [] })
           assert.deepStrictEqual([...first.failed], [], first.notes.join(' | '))
+          assert.deepStrictEqual(
+            first.unseen.map(entry => entry.file).sort(),
+            Object.keys(unseen)
+              .map(name => `${name}.test.ts`)
+              .sort(),
+            'the counted price',
+          )
           const wrong: Array<string> = []
           const held = yield* missing(repo.context)
           for (const name of Object.keys(during)) if (!held.has(`${name}.test.ts`)) wrong.push(`${name}: stored`)
@@ -239,7 +285,7 @@ describe('a pass that counts what git does not track', () => {
 
           // The other host's checkout: without the build, with the same build, with one file of it different.
           const without = yield* missing(there)
-          for (const name of ['content', 'old-time', 'gone', 'listed', 'walked', 'behind-link', 'child'])
+          for (const name of ['content', 'old-time', 'gone', 'listed', 'walked', 'behind-link'])
             if (!without.has(`${name}.test.ts`)) wrong.push(`${name}: served to a checkout without the file`)
           yield* build(other)
           const same = yield* missing(there)
@@ -261,12 +307,11 @@ describe('a pass that counts what git does not track', () => {
             walked: repo.write('ignored/walked/deep/b.txt', 'one'),
             'tracked-folder': repo.write('docs/b.made', 'one'),
             'behind-link': repo.write('lib/ignored/a.txt', 'two'),
-            child: repo.write('ignored/child/a.txt', 'two'),
           } satisfies { readonly [Name in keyof typeof between]: Effect.Effect<void, unknown> }
           for (const change of Object.values(changes)) yield* change
           const again = yield* missing(repo.context)
           for (const name of Object.keys(between)) if (!again.has(`${name}.test.ts`)) wrong.push(`${name}: served after the change`)
-          assert.strictEqual(wrong.join('\n'), knownGaps.join('\n'))
+          assert.strictEqual(wrong.join('\n'), '')
         }),
       ).pipe(Effect.provide(layer)),
     // One real Vitest run over every case.

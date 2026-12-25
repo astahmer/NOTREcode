@@ -14,14 +14,13 @@ import { Voids } from './voids.ts'
  * index that names too few paths finds no pass rather than a wrong one.
  */
 
-/** What one run saw a file depend on. `everything` is a file that started a child over this checkout: no trace sees its reads. */
+/** What one run saw a file depend on. A file whose reads were not all seen has none, so no pass of it is stored (`run-unit.ts`). */
 export interface Closure {
   readonly read: ReadonlyArray<string>
   /** Folders it saw the names of, and folders it saw every path below (`listedBy`). */
   readonly listed: ReadonlyArray<string>
   readonly walked: ReadonlyArray<string>
   readonly probed: ReadonlyArray<string>
-  readonly everything: boolean
 }
 
 interface Shelf {
@@ -35,10 +34,8 @@ export type Scopes = readonly [string, ...ReadonlyArray<string>]
 
 const keptClosures = 4
 const separator = ''
-const everythingLine = '* '
 
 const linesOf = (closure: Closure) => [
-  ...(closure.everything ? [everythingLine] : []),
   ...[...new Set(closure.read)].sort().map(path => `r ${path}`),
   ...[...new Set(closure.walked)].sort().map(path => `l ${path}`),
   ...[...new Set(closure.listed)].sort().map(path => `n ${path}`),
@@ -47,7 +44,7 @@ const linesOf = (closure: Closure) => [
 
 const closureOf = (lines: ReadonlyArray<string>): Closure => {
   const under = (kind: string) => lines.filter(line => line.startsWith(kind)).map(line => line.slice(2))
-  return { read: under('r '), listed: under('n '), walked: under('l '), probed: under('p '), everything: lines.includes(everythingLine) }
+  return { read: under('r '), listed: under('n '), walked: under('l '), probed: under('p ') }
 }
 
 /** The closures an index entry's flat `deps` holds, newest first. */
@@ -60,7 +57,7 @@ const splitClosures = (lines: ReadonlyArray<string>) => {
   return closures.filter(closure => closure.length > 0)
 }
 
-const indexKeyOf = (input: { readonly file: string; readonly project: string }) => digest(['vitest closures v6', input.project, input.file])
+const indexKeyOf = (input: { readonly file: string; readonly project: string }) => digest(['vitest closures v7', input.project, input.file])
 
 /**
  * Every closure any store lists for a file under any of its scopes: one index never hides another's. `projects` are the
@@ -117,16 +114,16 @@ const inputsOf = Effect.fn('cache pass inputs')(function* (input: KeyView & { re
   })) ??
     // No pass is ever stored for such a file, so this key finds none.
     ['a link leaves the checkout']
-  const everything = closure.everything ? [yield* digest([...tree].map(([path, id]) => `${path} ${id}`).sort())] : []
 
-  return [`${file} ${tree.get(file) ?? 'missing'}`, ...recorder.map(path => `recorder ${path} ${tree.get(path) ?? 'missing'}`), ...everything, ...parts]
+  return [`${file} ${tree.get(file) ?? 'missing'}`, ...recorder.map(path => `recorder ${path} ${tree.get(path) ?? 'missing'}`), ...parts]
 })
 
 /** The keys of one file's pass under one closure, against one tree: one per scope, in their order. */
 const passKeysOf = Effect.fn('cache pass keys')(function* (input: KeyView & { readonly file: string; readonly projects: Scopes; readonly closure: Closure }) {
   const inputs = yield* digest(yield* inputsOf(input))
   const [own, ...shared] = input.projects
-  const keyOf = (project: string) => digest(['vitest pass v8', project, inputs])
+  // v9: up to v8 a file that started a child or loaded a native addon had passes too, keyed by the tracked tree alone.
+  const keyOf = (project: string) => digest(['vitest pass v9', project, inputs])
 
   return [yield* keyOf(own), ...(yield* Effect.forEach(shared, keyOf))] as const
 })

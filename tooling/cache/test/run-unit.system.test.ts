@@ -72,7 +72,7 @@ const lanes = {
   const code = await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(ChildProcess.make('sh', ['-c', 'cat "$FIXTURE/child/input.txt"'], options))))
   expect(Number(code)).toBe(0)
 })\n`,
-  // The same without the variable: a child that cannot know this checkout keeps its file servable.
+  // The same without the variable: what else could lead it here nobody can rule out.
   'outside.test.ts': `${imports}test('starts a child elsewhere', async () => {
   process.env.OWN = 'none'
   const options = { cwd: '/', env: { FIXTURE: 'none' }, extendEnv: true }
@@ -203,8 +203,8 @@ export default defineConfig({
 /** An installed package's file, in the fixture's own package folder. */
 const fake = 'node_modules/.pnpm/fake@1.0.0/node_modules/fake/index.txt'
 const missing = (context: CacheContext) => Effect.map(runVitest({ context, filters: [], plan: true }), outcome => [...outcome.missFiles].sort())
-/** Their reads are out of the trace's sight, so any change runs them again. */
-const unseen = ['bundles.test.ts', 'env.test.ts', 'spawns.test.ts']
+/** Their reads are out of the trace's sight, so no pass of theirs is stored. */
+const unseen = ['bundles.test.ts', 'env.test.ts', 'outside.test.ts', 'spawns.test.ts']
 const all = Object.keys(lanes).sort()
 
 /**
@@ -368,7 +368,9 @@ describe('unit verdicts', () => {
           const context = { ...repo.context, cwd: gate.root }
           const second = names.map(name => `${name}-b.test.ts`).sort()
           const without = (files: ReadonlyArray<string>) => second.filter(file => !files.includes(file))
-          assert.deepStrictEqual(without(yield* missing(context)), second, 'the clean passes are served')
+          // The child's module is dropped with the first file, so the second starts a child of its own.
+          const served = second.filter(file => file !== 'child-b.test.ts')
+          assert.deepStrictEqual(without(yield* missing(context)), served, 'the clean passes are served')
 
           // One at a time: a neighbour's input, which a package's read or a child spreads, must not be what refuses a pass.
           const stale: Array<string> = []
@@ -381,11 +383,7 @@ describe('unit verdicts', () => {
 
           yield* gate.write('kept/unrelated.txt', 'two\n')
           const unrelated = yield* missing(context)
-          assert.deepStrictEqual(
-            without(unrelated),
-            second.filter(file => !file.startsWith('child-')),
-            'only a child may have read any file of the tree',
-          )
+          assert.deepStrictEqual(without(unrelated), served, 'an unrelated file')
         }),
       ).pipe(Effect.provide(layer)),
     // One real Vitest run over every row.
@@ -393,7 +391,7 @@ describe('unit verdicts', () => {
   )
 
   it.effect(
-    'depend on a tracked file however the test took it: copied, linked, moved, opened, streamed, listed or through a child',
+    'depend on a tracked file however the test took it: copied, linked, moved, opened, streamed or listed, and are not kept when a child took it',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -404,21 +402,18 @@ describe('unit verdicts', () => {
             ...Object.fromEntries(names.map(name => [`${name}.test.ts`, wayTest(name, ways[name])])),
           })
           const first = yield* runVitest({ context: repo.context, filters: [] })
-          assert.deepStrictEqual([first.failed, first.stored], [[], names.length], first.notes.join(' | '))
+          const children = names
+            .filter(name => name.includes('child-'))
+            .map(name => `${name}.test.ts`)
+            .sort()
+          assert.deepStrictEqual([first.failed, first.stored], [[], names.length - children.length], first.notes.join(' | '))
+          assert.deepStrictEqual(first.unseen.map(entry => entry.file).sort(), children, 'nothing records what a child reads')
           const gate = yield* repo.another
           const context = { ...repo.context, cwd: gate.root }
-          assert.deepStrictEqual(yield* missing(context), [], 'the clean passes are served')
+          assert.deepStrictEqual(yield* missing(context), children, 'the clean passes are served')
 
-          // Only a child may have read any file of the tree: every other way names what it took.
           yield* gate.write('ways/unrelated/one.txt', 'two\n')
-          assert.deepStrictEqual(
-            yield* missing(context),
-            names
-              .filter(name => name.includes('child-'))
-              .map(name => `${name}.test.ts`)
-              .sort(),
-            'an unrelated file',
-          )
+          assert.deepStrictEqual(yield* missing(context), children, 'an unrelated file')
           yield* gate.write('ways/unrelated/one.txt', 'one\n')
 
           const table = 'tooling/gate-cache/fs-calls.ts'
@@ -453,12 +448,12 @@ describe('unit verdicts', () => {
           const lander = { CI: '1', NOTRECODE_HEAVY_QUEUE: 'off', NOTRECODE_TEST_REMOTE_SLOT: '2', NOTRECODE_CACHE_URL: 'elsewhere' }
           const shard = { ...repo.context, environment: lander }
           const first = yield* runVitest({ context: shard, filters: [] })
-          assert.deepStrictEqual([first.failed, first.ran, first.passedTests, first.stored], [[], 13, 13, 13], first.notes.join(' | '))
+          assert.deepStrictEqual([first.failed, first.ran, first.passedTests, first.stored], [[], 13, 13, 9], first.notes.join(' | '))
 
           // A gate's checkout: other folder, no record, no trace, no CI.
           const gate = yield* repo.another
           const context = { ...repo.context, cwd: gate.root }
-          assert.deepStrictEqual(yield* missing(context), [], 'every pass is served without a record in the asking checkout')
+          assert.deepStrictEqual(yield* missing(context), unseen, 'every pass is served without a record in the asking checkout')
 
           const faults: ReadonlyArray<readonly [keyof typeof sources, string, string, ReadonlyArray<string>]> = [
             ['src/value.ts', 'export const value = 0\n', 'an imported module', ['imports.test.ts']],
@@ -480,7 +475,7 @@ describe('unit verdicts', () => {
           assert.deepStrictEqual(
             yield* missing(context),
             ['globs.test.ts', 'lists.test.ts', 'walks.test.ts', ...unseen].sort(),
-            'a file added to a listed folder; a child process or a bundler may read anything',
+            'a file added to a listed folder',
           )
           yield* fs.remove(path.join(gate.root, 'docs/b.md'))
           yield* gate.write('docs/more/b.md', 'b\n')
@@ -644,7 +639,7 @@ export default defineConfig({
         Effect.gen(function* () {
           const repo = yield* fixture({ ...sources, ...lanes })
           yield* runVitest({ context: repo.context, filters: [] })
-          assert.deepStrictEqual(yield* missing(repo.context), [])
+          assert.deepStrictEqual(yield* missing(repo.context), unseen, 'every pass that can be kept is served')
           const host = yield* Host
           const elsewhere = Layer.succeed(Host, { ...host, platform: host.platform === 'linux' ? 'darwin' : 'linux' })
           assert.deepStrictEqual(yield* missing(repo.context).pipe(Effect.provide(elsewhere)), all, 'a macOS pass is not a Linux pass')

@@ -112,6 +112,17 @@ run_gate 60 0 "$LOST; $(red changed.test.ts)" changed.test.ts
 check "a refused gate leads with them too" '[ "$GATERV" != 0 ] && grep -qF "$SAYS" "$T/gatetime"'
 
 fi
+if want unseen; then
+# 4c. A file whose child process or native module hides its reads keeps no pass, so it runs in every gate that selects it:
+# the note counts those files once each, over the gate's own run and its helpers', and says nothing when there are none.
+UNSEEN='"unseen":[{"file":"changed.test.ts","millis":1400},{"file":"extra1.test.ts","millis":800}]'
+AWAY='mkdir -p "$G/shards"; printf "%s\n" "{\"unseen\":[{\"file\":\"extra1.test.ts\",\"millis\":800},{\"file\":\"extra2.test.ts\",\"millis\":3000}]}" >"$G/shards/1.log"'
+run_gate 60 0 "$AWAY; echo '{\"hits\":0,\"failed\":[],$UNSEEN}'; exit 0"
+check "the note counts the files with no pass to keep and their seconds" '[ "$GATERV" = 0 ] && grep -qF "; 3 file(s) ran with no pass to keep (child process or native module), 5 s of test time" "$T/note"'
+run_gate 60 0 "echo '{\"hits\":0,\"failed\":[],\"unseen\":[]}'; exit 0"
+check "with none the note is silent" '[ "$GATERV" = 0 ] && [ -s "$T/note" ] && ! grep -q "no pass to keep" "$T/note"'
+
+fi
 if want triage; then
 # 5. The triage of a cut-off step keeps LAND_TRIAGE_MAX and books its seconds: no rerun alone outlives the cap, and the
 # system triage after it finds the cap used and starts no rerun. A triage that returned at the cut-off booked nothing.
