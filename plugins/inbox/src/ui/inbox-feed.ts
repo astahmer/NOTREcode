@@ -8,4 +8,6 @@ import { inboxChanges } from '../contracts.ts'
  * (176 kB). A connection that is back after a drop is a change too: `inbox.changes` replays nothing, so what changed
  * meanwhile would stay unseen.
  */
-export const inboxChanged = Stream.unwrap(KernelClient.use(client => Effect.succeed(Stream.merge(client.stream(inboxChanges, {}), Connection.returns(client)))))
+export const inboxChanged = Stream.unwrap(
+  KernelClient.use(client => Effect.succeed(Stream.merge(client.stream(inboxChanges, {}, { follow: { late: true } }), Connection.returns(client)))),
+)

@@ -412,6 +412,39 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
+    // 2026-12-25: a page left alone for a minute opened `inbox.changes` 39 times, once per thread row drawn again.
+    it.effect('readers that ask from now on share the open stream however late they come, a plain reader’s too', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const reading = (options?: StreamOptions) =>
+          Effect.gen(function* () {
+            const seen = yield* Queue.unbounded<number>()
+            const fiber = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(events, { key: 'e' }, options), value => Queue.offer(seen, value)))
+
+            return { seen, fiber }
+          })
+        // A signal says nothing when it opens: it is sent until the reader has heard one, and every reader hears the last.
+        const next = yield* Ref.make(0)
+        const publish = Ref.updateAndGet(next, value => value + 1).pipe(Effect.tap(value => PubSub.publish(t.bus, value)))
+        const heard = (seen: Queue.Queue<number>) => Effect.raceFirst(Queue.take(seen), Effect.forever(Effect.andThen(publish, Effect.yieldNow)))
+
+        const plain = yield* reading()
+        yield* heard(plain.seen)
+        const badges = yield* Effect.all([reading({ follow: { late: true } }), reading({ follow: { late: true } })])
+        yield* Effect.forEach(badges, badge => heard(badge.seen), { discard: true })
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+
+        // The reader that opened the request leaves: the others read on, and the last to leave ends it.
+        yield* Fiber.interrupt(plain.fiber)
+        const last = yield* publish
+        const until = (seen: Queue.Queue<number>) => Queue.take(seen).pipe(Effect.repeat({ until: value => value === last }))
+        for (const badge of badges) assert.strictEqual(yield* until(badge.seen), last)
+        assert.strictEqual(yield* Queue.size(t.feedEnded), 0, 'no Cancel reached the server')
+        for (const badge of badges) yield* Fiber.interrupt(badge.fiber)
+        assert.strictEqual(yield* Queue.take(t.feedEnded), 'e')
+      }),
+    )
+
     it.effect('with replay, identical streams share one subscription; a late subscriber gets what it missed; the last to leave cancels it', () =>
       Effect.gen(function* () {
         const t = yield* start

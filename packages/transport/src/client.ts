@@ -133,6 +133,8 @@ export interface StreamOptions extends RequestOptions {
    * without it the reader begins now. A reader that names the cursor the request began after gets what it already sent;
    * any other joins it only before its first element, or at any moment with `late`: a reader that wants what happens from
    * now on, which the request in flight brings. A reader the request cannot serve opens its own, so none misses an element.
+   * An operation without `resume` takes `late` alone: a signal that opens with no event (`inbox.changes`), whose late
+   * reader joins whatever request for the same input is open, a plain reader's too.
    */
   readonly follow?: { readonly after?: string | undefined; readonly late?: boolean }
 }
@@ -533,7 +535,8 @@ export const connect = Effect.fn('client connect')(function* (
   // flight, or a subscription. The request runs in the client's scope, so a caller that gives up does not cancel it for
   // the others; the last one to leave does. A newcomer joins only while the request has sent nothing, unless it replays:
   // a query's answer, or a snapshot-style feed (`StreamOptions.replay`), whose late subscriber first gets every element
-  // sent so far, up to `shareHistory`. Past that, the request takes no newcomer: the next caller opens its own. A feed of
+  // sent so far, up to `shareHistory`. Past that, only a reader that asks from now on (`StreamOptions.follow.late`) joins:
+  // any other opens its own. A feed of
   // whole snapshots (`replay: 'latest'`) hands a newcomer its last element only, so it takes newcomers for as long as it runs.
   const queries = new Map<string, Shared>()
   const feeds = new Map<string, Shared>()
@@ -1145,8 +1148,6 @@ export const connect = Effect.fn('client connect')(function* (
           if (shared.latest) shared.history = [element]
           else if (shared.history !== undefined && shared.history.push(element) > shared.replayable) {
             shared.history = undefined
-            // A followed request stays: a late reader still joins it.
-            if (shared.linger === undefined && shared.followed === undefined && requests.get(key) === shared) requests.delete(key)
           }
           if (shared.parked !== undefined && shared.parked.push(element) > lingerBacklog) {
             shared.parked.length = 0
@@ -1178,6 +1179,8 @@ export const connect = Effect.fn('client connect')(function* (
     readonly rendezvous: boolean
     readonly linger?: Duration.Input | undefined
     readonly follow?: StreamOptions['follow']
+    /** Takes a request that already sent elements, and none of them: the reader wants only what comes next. */
+    readonly late?: boolean
   }): Stream.Stream<unknown, SharedError> =>
     Stream.unwrap(
       Effect.uninterruptible(
@@ -1185,9 +1188,12 @@ export const connect = Effect.fn('client connect')(function* (
           const requests = options.requests
           const key = options.key
           const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(options.rendezvous ? 0 : window)
-          const { follow } = options
+          const { follow, late = false } = options
           const inFlight = requests.get(key)
-          const existing = inFlight === undefined || follow === undefined || serves(inFlight, follow) ? inFlight : undefined
+          // A request that sent more than it keeps stays listed for late readers; any other reader opens its own.
+          const takes = (request: Shared) =>
+            follow === undefined ? late || request.history !== undefined || request.linger !== undefined : serves(request, follow)
+          const existing = inFlight !== undefined && takes(inFlight) ? inFlight : undefined
           const shared: Shared = existing ?? {
             history: [],
             followed: follow === undefined ? undefined : { after: follow.after },
@@ -1199,7 +1205,7 @@ export const connect = Effect.fn('client connect')(function* (
             parked: undefined,
           }
           // A snapshot feed's last element already says everything parked meanwhile.
-          const sent = follow !== undefined && shared.followed?.after !== follow.after ? [] : (shared.history ?? [])
+          const sent = late || (follow !== undefined && shared.followed?.after !== follow.after) ? [] : (shared.history ?? [])
           const missed = shared.latest ? Array.from(sent) : [...sent, ...(shared.parked ?? [])]
           shared.parked = undefined
           shared.listeners.add(listener)
@@ -1406,7 +1412,8 @@ export const connect = Effect.fn('client connect')(function* (
         const kept = replay === 'latest' ? 'latest' : replay ? 'replay' : 'live'
         const key = `${follow === undefined ? kept : 'follow'}\n${sharingKey(operation.id, encoded)}`
         const linger = requestOptions?.linger
-        const shared = join({ requests: feeds, key, source, replay, rendezvous: true, follow })
+        const late = follow === undefined && requestOptions?.follow?.late === true
+        const shared = join({ requests: feeds, key, source, replay, rendezvous: true, follow, late })
         // A lingering view reads the shared request through its own lingering one, which parks what the view misses.
         return (
           !shareable

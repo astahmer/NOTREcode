@@ -52,7 +52,8 @@ export const queryAnswers = (query: {
         const snapshots = query.watchSnapshot === false ? 0 : 1
         const opened = yield* Latch.make(false)
         const mountRead = yield* Ref.make({ answered: false, early: 0 })
-        const events = client.stream(encodedOperation(watch, 'subscription'), {}).pipe(
+        // A watch with no snapshot says only what changes from now, so a badge drawn later joins the stream already open.
+        const events = client.stream(encodedOperation(watch, 'subscription'), {}, snapshots === 0 ? { follow: { late: true } } : undefined).pipe(
           Stream.onStart(opened.open),
           Stream.filter(event => concerns(only, event)),
           Stream.filterEffect(() => Ref.modify(mountRead, state => (state.answered ? [true, state] : [false, { answered: false, early: state.early + 1 }]))),
