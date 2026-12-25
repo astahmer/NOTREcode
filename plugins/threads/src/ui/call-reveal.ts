@@ -43,32 +43,46 @@ const glides = (row: Element, root: string): boolean => {
   return Math.abs(row.getBoundingClientRect().top - pane.top) < pane.height * 2
 }
 
-/** A ring around the message a jump landed on, fading as the wash on its words ends: a wash alone is too quiet to find. */
-const ring = (element: Element): void => {
-  if (!('animate' in element)) return
-  const drawn = { outline: '2px solid var(--notre-color-accent)', outlineOffset: '3px' }
-  element.animate([drawn, { ...drawn, offset: 0.7 }, { ...drawn, outlineColor: 'transparent' }], { duration: 1_600 })
+/** How long the mark stays: long enough to still be there when a glide of a screen or two ends. */
+const markMs = 2_400
+const marker = 'data-landed'
+let unmark: (() => void) | undefined
+
+/**
+ * The mark of the message a jump landed on (a search result, a link, the turn rail, the Messages list): the whole message
+ * tinted and framed, with a bar at its side so it does not rest on colour alone. It is an attribute the design preset
+ * draws, not an animation, so a picture holds it. One mark at a time: the next jump takes the last one's away.
+ */
+const mark = (element: Element): void => {
+  unmark?.()
+  element.setAttribute(marker, '')
+  const timer = setTimeout(() => unmark?.(), markMs)
+  unmark = () => {
+    clearTimeout(timer)
+    element.removeAttribute(marker)
+    unmark = undefined
+  }
 }
 
 const wash = (input: {
   readonly row: Element | undefined
   readonly part: string
-  readonly flash?: boolean
+  /** `words` washes the text (a call's head, a turn's footer), `message` marks the whole message, `none` only scrolls. */
+  readonly as: 'words' | 'message' | 'none'
   readonly glide?: boolean
-  readonly ring?: boolean
   readonly root: string
 }): boolean => {
   if (input.row === undefined) return false
   input.row.scrollIntoView({ block: 'center', behavior: input.glide !== false && glides(input.row, input.root) ? 'smooth' : 'auto' })
   const element = input.row.querySelector(input.part) ?? input.row
-  if (input.flash !== false) QuoteMarks.flash({ element })
-  if (input.ring === true) ring(element)
+  if (input.as === 'words') QuoteMarks.flash({ element })
+  if (input.as === 'message') mark(element)
   return true
 }
 
 const reveal = (input: { readonly root: string; readonly callId: string }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-call="${CSS.escape(input.callId)}"]:has([data-part="tool-body"])`, waitMs: revealWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: '[data-part="tool-head"]', root: input.root })),
+    Effect.map(row => wash({ row, part: '[data-part="tool-head"]', as: 'words', root: input.root })),
   )
 
 /**
@@ -79,13 +93,15 @@ const reveal = (input: { readonly root: string; readonly callId: string }): Effe
  */
 const revealMessage = (input: { readonly root: string; readonly messageId: string; readonly wash: boolean; readonly glide: boolean }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-message-id="${CSS.escape(input.messageId)}"]`, waitMs: messageWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: '[data-part="message-body"]', flash: input.wash, glide: input.glide, ring: input.wash, root: input.root })),
+    Effect.map(row =>
+      wash({ row, part: '[data-part="message-bubble"], [data-part="mail-body"]', as: input.wash ? 'message' : 'none', glide: input.glide, root: input.root }),
+    ),
   )
 
 /** `page.timeline.turn.reveal`: what plugins draw under the turn `runId`, its live slot while it runs, else its footer. */
 const revealTurn = (input: { readonly root: string; readonly runId: string }): Effect.Effect<boolean> =>
   drawnRow({ root: input.root, selector: `[data-turn-run="${CSS.escape(input.runId)}"]`, waitMs: revealWaitMs }).pipe(
-    Effect.map(row => wash({ row, part: ':scope > *', root: input.root })),
+    Effect.map(row => wash({ row, part: ':scope > *', as: 'words', root: input.root })),
   )
 
 export class CallReveal {

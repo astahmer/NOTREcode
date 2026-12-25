@@ -41,6 +41,14 @@ const threadSyncDue = (model: ShellModel): string => {
   return stale ? panels.map(panel => `${panel.id}=${ShellLayout.threadOf(panel)}`).join(',') + `@${focused?.id ?? ''}` : ''
 }
 
+/** The message the focused thread tab was opened for, once that tab shows its thread; `''` when there is none to show. */
+const landingDue = (model: ShellModel): string => {
+  const message = model.landings[model.currentPanel]
+  const panel = model.panels.layout.panels[model.currentPanel]
+  if (message === undefined || panel === undefined) return ''
+  return threadOnScreen(model)?.threadView.threadId === ShellLayout.threadOf(panel) ? message : ''
+}
+
 /**
  * A thread tab's live title. The list comes first: a rename changes it at once, while the live panel only learns the
  * title when its own thread is reloaded (QA #14 kept the old title). Else the panel's, then the tab's.
@@ -139,6 +147,7 @@ export class ShellRead {
   static readonly inCurrent = inCurrent
   static readonly openThreadIdsOf = openThreadIdsOf
   static readonly threadSyncDue = threadSyncDue
+  static readonly landingDue = landingDue
   static readonly panelTitle = panelTitle
   static readonly settingsShowing = settingsShowing
   static readonly focusedUrlState = focusedUrlState

@@ -749,6 +749,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         ...model,
         threads,
         threadSync: Object.fromEntries(panels.map(panel => [panel.id, ShellLayout.threadOf(panel)])),
+        landings: Record.filter(model.landings, (_, key) => open.has(key)),
         currentPanel,
         lastThreadPanel: remember ? focused.id : model.lastThreadPanel,
         runFollow: {},
@@ -1655,6 +1656,24 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return replaced ? newThreadKept(model, answered) : answered
       },
 
+      OpenedTabAt: (message): ShellStep => {
+        const next = update(model, toPanels(message.open))
+        const tabs = ShellRead.threadPanelsOf(next.model.panels.layout).filter(panel => ShellLayout.threadOf(panel) === message.threadId)
+        // The tab this opened; a thread whose tab only moved has no new one, and shows the message where it went.
+        const tab =
+          tabs.find(panel => model.panels.layout.panels[panel.id] === undefined) ??
+          tabs.find(panel => panel.id === ShellRead.focusedPanel(next.model.panels.layout)?.id) ??
+          tabs[0]
+        return tab === undefined ? next : { ...next, model: { ...next.model, landings: { ...next.model.landings, [tab.id]: message.message } } }
+      },
+      LandedTab: (): ShellStep => {
+        const messageId = ShellRead.landingDue(model)
+        if (messageId === '') return step(model)
+        const landings = Record.filter(model.landings, (_, key) => key !== model.currentPanel)
+        const shown = ThreadViewMessage.RevealedMessage({ messageId, root: 'thread-scroll' })
+        return update({ ...model, landings }, toThreads(model.currentPanel)({ _tag: 'GotThreadViewMessage', message: shown }))
+      },
+
       RanTabMenu: (message): ShellStep => {
         // The caret goes back to the tab first; a command that moves it (a closed tab, an edited title) runs after.
         const closed = layout.layoutUpdate(model.panels, LayoutMessage.ToggledMenu({ menu: null }))
@@ -1864,6 +1883,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       earlyNewThread: null,
       closedThreads: [],
       threadSync: {},
+      landings: {},
       currentPanel: '',
       lastThreadPanel: readLastThreadPanel(),
       runFollow: {},

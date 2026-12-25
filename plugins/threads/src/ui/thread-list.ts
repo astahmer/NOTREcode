@@ -551,25 +551,19 @@ const opened = (input: {
   readonly preview?: boolean | undefined
   readonly message?: string | undefined
 }) =>
-  input.beside === true
-    ? IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: input.threadId }, beside: true })
-    : IslandEvents.RunCommand({
-        command: 'thread.open',
-        input: input.newTab
-          ? {
-              threadId: input.threadId,
-              title: input.title,
-              newTab: true,
-              ...(input.background === true ? { background: true } : {}),
-            }
-          : {
-              threadId: input.threadId,
-              title: input.title,
-              ...(input.focus === true ? { focus: true } : {}),
-              ...(input.preview === true ? { preview: true } : {}),
-              ...(input.message === undefined ? {} : { message: input.message }),
-            },
-      })
+  IslandEvents.RunCommand({
+    command: 'thread.open',
+    input: {
+      threadId: input.threadId,
+      title: input.title,
+      ...(input.message === undefined ? {} : { message: input.message }),
+      ...(input.beside === true
+        ? { beside: true }
+        : input.newTab
+          ? { newTab: true, ...(input.background === true ? { background: true } : {}) }
+          : { ...(input.focus === true ? { focus: true } : {}), ...(input.preview === true ? { preview: true } : {}) }),
+    },
+  })
 
 /** The opened rows' subagent pages without the threads that left the list (archived here or anywhere else). */
 const withoutChildren = (childPages: Readonly<Record<string, typeof ChildPage.Type>>, gone: ReadonlySet<string>) =>
@@ -6153,12 +6147,13 @@ const makeThreadList = (compact: boolean) =>
                       title: hit.thread.title,
                       newTab: intent === 'newTab',
                       ...(intent === 'newTab' ? { background: true } : { beside: true }),
+                      ...at,
                     })
                   : ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false, ...at })
               })
               .on('pointerdown', pointer =>
                 pointer.button === 1
-                  ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: true, background: true })
+                  ? ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: true, background: true, ...at })
                   : undefined,
               )
               .on(
@@ -6173,7 +6168,8 @@ const makeThreadList = (compact: boolean) =>
                           threadId: hit.thread.id,
                           title: hit.thread.title,
                           newTab: intent === 'newTab',
-                          ...(intent === 'newTab' ? { background: true, focus: true } : intent === 'split' ? { beside: true } : { focus: true, ...at }),
+                          ...(intent === 'newTab' ? { background: true, focus: true } : intent === 'split' ? { beside: true } : { focus: true }),
+                          ...at,
                         })
                   }
                   if (meta || ctrl || alt || shift) return undefined

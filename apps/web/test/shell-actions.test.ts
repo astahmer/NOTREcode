@@ -4,6 +4,7 @@ import { approveCommand, interruptCommand, rejectCommand, rememberCommand } from
 import { WebMcpBridge } from '@notrecode/webmcp/bridge'
 import { pagePanels } from '@notrecode/web-plugin/page-panels'
 import { Effect } from 'effect'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { emptyLayout, Layouts } from '@notrecode/runtime-contracts/layout'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { PanelActions } from '../src/web/shell/panel-actions.ts'
@@ -480,6 +481,16 @@ describe('shell actions: one list for the palette and WebMCP', () => {
         'the human action still exists',
       )
     }
+  })
+
+  it('opens a thread at one of its messages in every tab it can open in', () => {
+    const open = shellActions.find(action => action.name === 'thread.open')
+    const run = (input: { readonly beside?: true; readonly newTab?: true; readonly background?: true }) =>
+      open?.run({ m: ShellMessage, model: withThread(''), input: { threadId: 't2', message: 'm7', ...input }, correlationId: '' })
+    const tab = (how: { readonly beside?: true; readonly background?: true }) =>
+      ShellMessage.OpenedTabAt({ threadId: 't2', message: 'm7', open: LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't2' }, ...how }) })
+    assert.deepStrictEqual(run({ beside: true }), [tab({ beside: true })])
+    assert.deepStrictEqual(run({ newTab: true, background: true }), [tab({ background: true })])
   })
 
   it('finds on the page’s own search field when it has one, and never refuses the new-thread page in the palette', () => {

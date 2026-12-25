@@ -64,6 +64,8 @@ const tokens = define.tokens({
     'palette-dark': '0 8px 20px -6px oklch(0 0 0 / 0.5), 0 28px 64px -16px oklch(0 0 0 / 0.8), inset 0 1px 0 oklch(1 0 0 / 0.06)',
     'control-dark': 'none',
     'control-light': 'none',
+    // The message a jump landed on: a bar down its side, the gap to its frame filled, and a tint over its own fill.
+    landed: '-4px 0 0 0 var(--notre-color-accent), 0 0 0 4px var(--notre-color-accent-subtle), inset 0 0 0 100vmax var(--notre-color-accent-subtle)',
   },
 })
 
@@ -108,6 +110,7 @@ const themed = tokens.defineSemanticTokens(
       popover: elevationPair('shadows.popover-light', 'shadows.popover-dark'),
       palette: elevationPair('shadows.palette-light', 'shadows.palette-dark'),
       control: elevationPair('shadows.control-light', 'shadows.control-dark'),
+      landed: elevationPair('shadows.landed', 'shadows.landed'),
     },
   },
 )
@@ -384,6 +387,15 @@ export const notrecodePreset = define.preset(
       // amber, the one the bar points at in the accent, as a browser's find bar marks its matches.
       '::highlight(notre-find)': { backgroundColor: 'warning-subtle', color: 'warning-ink' },
       '::highlight(notre-find-current)': { backgroundColor: 'accent', color: 'accent-fg' },
+      // The message a jump landed on (`call-reveal.ts`), for a moment: tinted and framed, the frame thick on its left side.
+      // Inset, the tint covers the message's own fill; outside, nothing moves and no word is covered.
+      '[data-landed]': {
+        outlineWidth: '2px',
+        outlineStyle: 'solid',
+        outlineColor: 'accent',
+        outlineOffset: '4px',
+        boxShadow: 'landed',
+      },
       // A plugin's UI item shown where it lives (`page.ui.locate`): outlined in the accent until the next press or key.
       '[data-ui-located]': {
         outlineWidth: '2px',

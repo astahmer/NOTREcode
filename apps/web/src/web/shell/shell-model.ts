@@ -248,6 +248,8 @@ export const ShellModel = Schema.Struct({
   earlyNewThread: Schema.NullOr(Schema.Number),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
   threadSync: Schema.Record(Schema.String, Schema.String),
+  /** The message each thread tab opened for one (`page.thread.open` with `message`) still has to show, by panel id: a background tab shows it once it is looked at. */
+  landings: Schema.Record(Schema.String, Schema.String),
   /** The thread tab the shell's chrome (picker, palette, page title) acts on: the focused one, else the last focused. */
   currentPanel: Schema.String,
   /** The thread tab this device used last (stored): a reload with another kind of tab focused acts on it. */
@@ -564,6 +566,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotShortcutsMessage: { message: ShortcutsMessage },
   GotThemeMessage: { message: ThemeMessage },
   GotPanelsMessage: { message: LayoutMessage },
+  /** `page.thread.open` in a new tab, a split or a place, with the message to show there. */
+  OpenedTabAt: { threadId: Schema.String, message: Schema.String, open: LayoutMessage },
+  /** The focused thread tab is on screen with a message it was opened for. */
+  LandedTab: {},
   /** A row of the phone's More sheet (`part: 'phone-more'`): the layout's message, then the sheet makes way for what it showed. */
   PickedSheetRow: { message: LayoutMessage },
   /** A row of Settings that shows a panel: the layout's message, then the dialog makes way for that panel. */

@@ -536,6 +536,54 @@ describe('a reload keeps the thread you used last', () => {
   )
 })
 
+describe('a thread opened in another tab for one of its messages shows that message', () => {
+  /** What `page.thread.open` answers with for a message in another tab (`shell-actions.test.ts` proves the two agree). */
+  const openAt = (input: { readonly threadId: string; readonly message: string; readonly beside?: boolean }): ShellMessage =>
+    ShellMessage.OpenedTabAt({
+      threadId: input.threadId,
+      message: input.message,
+      open: LayoutMessage.OpenedPanel({
+        kind: 'thread',
+        params: { threadId: input.threadId },
+        ...(input.beside === true ? { beside: true } : { background: true }),
+      }),
+    })
+  const tabOf = (model: ShellModel, thread: string): string =>
+    ShellRead.threadPanelsOf(model.panels.layout).find(panel => ShellLayout.threadOf(panel) === thread)?.id ?? ''
+
+  it.effect('a background tab keeps its message until it is looked at, then shows it once', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.step(yield* page.withThreadA, openAt({ threadId: 'tC', message: 'm7' }))
+      const behind = yield* page.step(opened, ShellMessage.SyncedThreadPanels())
+      const tab = tabOf(behind, 'tC')
+      assert.deepStrictEqual(behind.landings, { [tab]: 'm7' })
+      assert.strictEqual(ShellRead.landingDue(behind), '', 'thread A is still the one looked at')
+      const shown = yield* page.step(behind, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: tab }) }))
+      const synced = yield* page.step(shown, ShellMessage.SyncedThreadPanels())
+      assert.strictEqual(ShellRead.landingDue(synced), 'm7')
+      const landed = shell.update(synced, ShellMessage.LandedTab())
+      assert.deepStrictEqual(landed.model.landings, {}, 'it lands once')
+      assert.strictEqual(ShellRead.landingDue(landed.model), '')
+      assert.strictEqual(landed.model.threads[tab]?.threadView.seek?.messageId, 'm7', 'its own tab looks for the message')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('beside, the message is due at once; a tab closed before it is looked at forgets it', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const start = yield* page.withThreadA
+      const beside = yield* page.step(yield* page.step(start, openAt({ threadId: 'tC', beside: true, message: 'm7' })), ShellMessage.SyncedThreadPanels())
+      assert.strictEqual(ShellRead.landingDue(beside), 'm7')
+      const behind = yield* page.step(start, openAt({ threadId: 'tD', message: 'm8' }))
+      const closed = yield* page.step(behind, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel: tabOf(behind, 'tD') }) }))
+      assert.deepStrictEqual((yield* page.step(closed, ShellMessage.SyncedThreadPanels())).landings, {})
+    }).pipe(Effect.scoped),
+  )
+})
+
 describe('the model seat keeps its pick in the page, never through a page command named after it', () => {
   /** A pick the composer's model seat kept, as the panel's own item event hands it over (`picker.applied`). */
   const pickOpus = (key: string) =>

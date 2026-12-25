@@ -431,6 +431,13 @@ describe('the thread list tells the shell what was picked', () => {
       s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false, message: 'm7' })).emitted(
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', message: 'm7' } }),
       )
+      // A search result in a new tab or beside keeps the message it found.
+      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: true, background: true, message: 'm7' })).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', message: 'm7', newTab: true, background: true } }),
+      )
+      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false, beside: true, message: 'm7' })).emitted(
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', message: 'm7', beside: true } }),
+      )
     }),
   )
 
@@ -2314,7 +2321,7 @@ describe('the thread list rows', () => {
         IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'a', newTab: true, background: true } }),
       )
       s.fire(Locator.attr('id', 'select-a'), 'click', { ...pointer, shift: true }).emitted(
-        IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'a' }, beside: true }),
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'a', beside: true } }),
       )
     }),
   )

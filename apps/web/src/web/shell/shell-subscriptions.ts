@@ -710,6 +710,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // The layout opened, closed, retargeted or focused a thread tab: the live panels follow it.
       Subscription.make('thread-panels', ShellRead.threadSyncDue(model), due => once(due === '' ? null : ShellMessage.SyncedThreadPanels())),
+      // A tab opened at a message (a search result in a new tab or beside) shows it once the tab is the one looked at.
+      Subscription.make('thread-landing', ShellRead.landingDue(model), due => once(due === '' ? null : ShellMessage.LandedTab())),
       // A page that shows no thread has no messages for its chips and badges to wait for.
       Subscription.make('no-thread', model.panels.restored && place.thread === '', none =>
         none ? Stream.fromEffect(KernelClient.use(client => WaitingLine.of(client).noThread)).pipe(Stream.drain) : Stream.empty,

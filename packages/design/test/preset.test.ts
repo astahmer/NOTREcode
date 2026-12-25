@@ -186,6 +186,21 @@ describe('@notrecode/design preset', () => {
     expect({ background: wash, text: ink }).toEqual(selectionColors)
   })
 
+  it('the message a jump lands on is framed at 3:1 with a bar at its side, in every theme', () => {
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ color: 'fg' })])
+    const rule = /^\[data-landed\]\{([^}]*)\}$/mu.exec(sheet)?.[1] ?? ''
+    expect(rule).toContain('outline-color:var(--notre-color-accent)')
+    expect(rule).toContain('box-shadow:var(--notre-elevation-landed)')
+    expect(sheet).toMatch(/--notre-shadow-landed: ?-4px 0 0 0 var\(--notre-color-accent\)/u)
+    const low = variants.flatMap(({ theme, scheme }) =>
+      surfaces.flatMap(surface => {
+        const ratio = contrast(color(scheme, 'accent', theme), color(scheme, surface, theme))
+        return ratio >= 3 ? [] : [`${theme} ${scheme} accent on ${surface}: ${ratio.toFixed(2)}`]
+      }),
+    )
+    expect(low).toEqual([])
+  })
+
   it('a control turned on keeps its label at 4.5:1, in every theme', () => {
     const low = variants.flatMap(({ theme, scheme }) => {
       const ratio = contrast(color(scheme, 'control-on-fg', theme), color(scheme, 'control-on', theme))

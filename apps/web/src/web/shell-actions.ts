@@ -2625,7 +2625,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       }),
       message: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
         description:
-          'Then show this message of the thread, as page.timeline.message.reveal does: a search result opens at the message it found. Not with `newTab`, `beside` or `to`.',
+          'Then show this message of the thread, as page.timeline.message.reveal does: a search result opens at the message it found. With `background`, once that tab is looked at.',
       }),
       picker: Schema.optionalKey(Schema.Boolean).annotate({
         description:
@@ -2634,7 +2634,11 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     }),
     run: call =>
       call.input.newTab === true || call.input.to !== undefined || call.input.beside === true
-        ? [call.m.GotPanelsMessage({ message: threadTab(call.input) })]
+        ? [
+            call.input.message === undefined
+              ? call.m.GotPanelsMessage({ message: threadTab(call.input) })
+              : call.m.OpenedTabAt({ threadId: call.input.threadId, message: call.input.message, open: threadTab(call.input) }),
+          ]
         : [
             call.m.PaletteRan({
               action: {

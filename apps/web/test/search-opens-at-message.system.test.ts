@@ -32,6 +32,23 @@ const wantedPlace = (page: Page) =>
     }, wanted),
   )
 
+/** The mark a jump leaves: how it is drawn on the message, `''` when it is on none. */
+const markOn = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .waitForFunction(
+        text => {
+          const marked = [...document.querySelectorAll('[data-landed]')].find(element => element.textContent?.includes(text))
+          if (marked === undefined) return ''
+          const style = getComputedStyle(marked)
+          return `${marked.getAttribute('data-part') ?? ''} ${style.outlineStyle} ${style.boxShadow === 'none' ? 'no bar' : 'bar'}`
+        },
+        wanted,
+        { timeout: 5_000 },
+      )
+      .then(handle => handle.jsonValue()),
+  )
+
 /** The message stands inside the window, not merely in the document; a picture of the page is kept when it never does. */
 const seesWanted = Effect.fn('seesWanted')(function* (page: Page) {
   const { paths } = yield* DevSession
@@ -68,6 +85,7 @@ describe('web: a search result opens at the message it found', () => {
           yield* paths.shoot(page, 'search-opens-at-message-desktop-01-found.png')
           yield* Effect.promise(() => page.locator(row).click())
           yield* seesWanted(page)
+          assert.strictEqual(yield* markOn(page), 'message-bubble solid bar')
           yield* paths.shoot(page, 'search-opens-at-message-desktop-02-opened.png')
 
           const small = yield* open(phone)
@@ -79,7 +97,43 @@ describe('web: a search result opens at the message it found', () => {
           yield* paths.shoot(small, 'search-opens-at-message-phone-01-found.png')
           yield* Effect.promise(() => hit.click())
           yield* seesWanted(small)
+          assert.strictEqual(yield* markOn(small), 'message-bubble solid bar')
           yield* paths.shoot(small, 'search-opens-at-message-phone-02-opened.png')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: two pages of a real browser, each from its first load.
+      60_000,
+    )
+
+    it.effect(
+      'opened beside or in a tab behind, the thread stands at the message too, the tab once it is looked at',
+      () =>
+        Effect.gen(function* () {
+          const { open, invoke, paths, pageErrors } = yield* DevSession
+          const { id: long } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Plan the spring version' }))
+          const { id: other } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Sort the fonts' }))
+          yield* send({ thread: long, text: `${wanted} Spring.` })
+          for (let part = 1; part <= after; part++)
+            yield* send({ thread: long, text: `Part ${part} of the plan.\n\nIt names what is left.\n\nAnd who does it.` })
+          yield* send({ thread: other, text: 'Two fonts are enough.' })
+          for (const how of ['beside', 'behind'] as const) {
+            const page = yield* open({ ...desktop, colorScheme: 'dark' })
+            yield* showThread(page, other)
+            yield* seeText(page, '#messages', 'Two fonts are enough.')
+            yield* Effect.promise(() => page.locator('#thread-search').fill('Friday. Spring'))
+            const hit = page.locator('#threads li', { hasText: 'Plan the spring version' }).locator('button').first()
+            yield* Effect.promise(() => hit.waitFor({ timeout: 15_000 }))
+            yield* Effect.promise(() => hit.click({ modifiers: [how === 'beside' ? 'Shift' : 'ControlOrMeta'] }))
+            if (how === 'behind') {
+              const tab = page.locator('[data-wb-center] [role="tab"]', { hasText: 'Plan the spring version' })
+              yield* Effect.promise(() => tab.waitFor({ timeout: 15_000 }))
+              assert.strictEqual(yield* Effect.promise(() => tab.getAttribute('aria-selected')), 'false', 'the tab opens behind')
+              yield* Effect.promise(() => tab.click())
+            }
+            yield* seesWanted(page)
+            assert.strictEqual(yield* markOn(page), 'message-bubble solid bar')
+            yield* paths.shoot(page, `search-opens-at-message-dark-${how}.png`)
+          }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // Justified: two pages of a real browser, each from its first load.
