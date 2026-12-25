@@ -98,6 +98,7 @@ import { ThreadLineage } from './lineage.ts'
 import { DeclaredRead, MessagePages } from './message-pages.ts'
 import { MessageViews } from './message-view.ts'
 import { LongReads } from './long-reads.ts'
+import { RowReads } from './row-reads.ts'
 import { ThreadModels } from './thread-model.ts'
 import { ReplayIndex } from './replay-index.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
@@ -116,6 +117,9 @@ const defaultPageSize = 50
 
 /** Messages one caller walks page by page before the server names it in its log (`longReadRows`). */
 const defaultLongReadRows = 5_000
+
+/** Threads one query reads messages of before the server names it in its log (`rowReadThreads`). */
+const defaultRowReadThreads = 20
 
 /** Messages a watch reads at once while it catches up with what it missed. */
 const catchUpPage = 500
@@ -223,6 +227,8 @@ export interface ThreadsOptions {
   readonly watchHistory?: number
   /** A caller that walks more messages of one thread than this, page by page, is named in the log. Default 5,000. */
   readonly longReadRows?: number
+  /** A query that reads the messages of more threads than this is named in the log. Default 20. */
+  readonly rowReadThreads?: number
   /** No write for this long and a thread counts as settled, drawn under Done (`threads.facts`, `threads.counts`). Default 6 h. */
   readonly settleAfter?: Duration.Input
   /**
@@ -265,6 +271,19 @@ const warnLongRead = Effect.fn('messages long read')(function* (thread: string, 
   yield* Effect.logWarning(
     `messages.list: one caller has read ${rows} messages of a thread page by page. Ask for the newest page (order desc), a filter with \`within\`, or threads.turns; code that needs every message says why through MessagePages.`,
     { thread, rows, caller: participant.id, via },
+  )
+})
+
+/** Names a query that reads messages once per thread, in the log and on a span of its own: its cost grows with its rows. */
+const warnRowRead = Effect.fn('messages read per row')(function* (operation: string, threads: number) {
+  const kernel = yield* Kernel
+  const found = yield* Effect.option(kernel.operation(operation))
+  // A pass over threads that changes something reads each for its own sake; a query is asked again and again.
+  if (Option.isNone(found) || found.value.kind !== 'query') return
+  yield* Effect.annotateCurrentSpan({ operation, threads })
+  yield* Effect.logWarning(
+    `${operation}: one call has read the messages of more than ${threads} threads, one after another. Keep what each row needs beside the row, or read it for all rows at once.`,
+    { operation, threads },
   )
 })
 
@@ -437,6 +456,8 @@ export const makePortableThreadsPlugin = (
         )
       const live = yield* liveFor(sql)
       const longReads = LongReads.make({ rows: options.longReadRows ?? defaultLongReadRows })
+      const rowReadThreads = options.rowReadThreads ?? defaultRowReadThreads
+      const rowReads = RowReads.make({ threads: rowReadThreads })
       const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
       const countsScope = yield* Scope.Scope
       const sharedCounts = new Map<string, Stream.Stream<typeof ThreadCounts.Type, typeof ReadError.Type | InvokeError>>()
@@ -1501,6 +1522,11 @@ export const makePortableThreadsPlugin = (
                 const walked = longReads.page({ thread: input.thread, order: input.order ?? 'asc', cursor: input.cursor, next, rows: messages.length })
                 if (walked !== undefined && !(yield* DeclaredRead)) yield* warnLongRead(input.thread, walked)
               }
+              const span = yield* Effect.option(Effect.currentParentSpan)
+              if (Option.isSome(span))
+                yield* Effect.forEach(rowReads.page({ thread: input.thread, span: span.value }), operation => warnRowRead(operation, rowReadThreads), {
+                  discard: true,
+                })
 
               return { messages, next, ...(goesOn === undefined ? {} : { partial: true as const }) }
             }),

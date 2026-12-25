@@ -2,8 +2,12 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { contribute } from '@notrecode/kernel/contribution'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { statementPlans } from '@notrecode/storage/testing'
-import { Cause, Effect, Exit, Logger, Option } from 'effect'
+import { Cause, Effect, Exit, Logger, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { messagesList, threadsDiff, threadsExport, threadsFork, threadsTurns } from '../src/contracts.ts'
 import { makeThreadsPlugin } from '../src/index.ts'
@@ -27,6 +31,33 @@ const addRows = (sql: SqlClient.SqlClient, thread: string, from: number, to: num
       json_object('id', 'alice', 'kind', CASE WHEN seq % 10 = 1 THEN 'human' ELSE 'agent' END, 'installation', NULL), NULL, 'c' || seq, 1700000000000 + seq FROM n`
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, n) => from + n)
+
+const perRow = { input: Schema.Array(Schema.String), output: Schema.Finite }
+const rowsList = defineOperation({ id: 'rows.list', kind: 'query', description: 'A list that reads each of its rows.', ...perRow })
+const rowsSweep = defineOperation({ id: 'rows.sweep', kind: 'mutation', description: 'A pass over the same rows.', ...perRow })
+
+/** Reads the newest message of each thread it is given, under the span the tracing plugin gives each operation. */
+const readsPerRow = definePlugin({
+  id: 'test-rows',
+  version: '0.0.0',
+  operations: [rowsList, rowsSweep],
+  setup: Effect.succeed(
+    [rowsList, rowsSweep].map(operation =>
+      contribute(operation).impl({
+        name: 'per-row',
+        run: threads =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const pages = yield* Effect.forEach(threads, thread =>
+              kernel.invoke(messagesList, { thread, order: 'desc', limit: 1 }).pipe(Effect.withSpan('one row'), Effect.orDie),
+            )
+
+            return pages.length
+          }).pipe(Effect.withSpan(`op ${operation.id}`, { attributes: { 'operation.id': operation.id } })),
+      }),
+    ),
+  ),
+})
 
 describe('reads of a long thread', () => {
   it.live('a watch that names neither tail nor cursor opens on the newest page', () =>
@@ -135,6 +166,28 @@ describe('reads of a long thread', () => {
       assert.lengthOf(lines, 1)
       assert.include(lines[0], 'careless report')
       assert.include(lines[0], thread)
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('a query that reads the messages of each of its rows is named once; one within the bound and a pass that changes things are not', () =>
+    Effect.gen(function* () {
+      const lines: Array<string> = []
+      const heard = Logger.make(({ message }) => void lines.push(JSON.stringify(message)))
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ rowReadThreads: 3 }), readsPerRow])
+      const threads = yield* Effect.forEach(range(1, 4), () => Effect.map(createThread(kernel), thread => thread.id))
+      const logged = Effect.provide(Logger.layer([heard]))
+      const list = (ids: ReadonlyArray<string>) => kernel.invoke(rowsList, ids).pipe(withInvocation(alice), logged)
+
+      // Two calls of three rows are two lists, not one of six; the same row twice is one thread.
+      yield* list(threads.slice(0, 3))
+      yield* list([...threads.slice(1), ...threads.slice(1)])
+      yield* kernel.invoke(rowsSweep, threads).pipe(withInvocation(alice), logged)
+      assert.deepStrictEqual(lines, [])
+
+      yield* list(threads)
+      yield* list(threads)
+      assert.lengthOf(lines, 1)
+      assert.include(lines[0], 'rows.list')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 

@@ -45,6 +45,10 @@ export const ThreadsConfig = Schema.Struct({
       'Messages of one thread a caller may read page by page before the server log names it. A read that says why it needs the whole thread is not named. Default 5000.',
     default: 5_000,
   }),
+  rowReadThreads: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))).annotate({
+    description: 'Threads whose messages one query may read before the server log names it: such a list gets slower with every row. Default 20.',
+    default: 20,
+  }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type
 
@@ -56,12 +60,14 @@ export const threadsOptionsOf = (config: ThreadsConfig) => {
   const settleAfter = Duration.hours(config.settleAfterHours ?? 6)
   const detectProjectImages = config.detectProjectImages !== false
   const longReadRows = config.longReadRows ?? 5_000
+  const rowReadThreads = config.rowReadThreads ?? 20
   return config.autoArchive === false
-    ? { settleAfter, detectProjectImages, longReadRows, requireBackup: true }
+    ? { settleAfter, detectProjectImages, longReadRows, rowReadThreads, requireBackup: true }
     : {
         settleAfter,
         detectProjectImages,
         longReadRows,
+        rowReadThreads,
         requireBackup: true,
         housekeeping: {
           settleAfter,
