@@ -360,7 +360,7 @@ const parts = {
   order: 4,
   places: 2,
   strangers: 2,
-  turns: 5,
+  turns: 9,
   'worker-limit': 6,
   limit: 4,
   batch: 1,
