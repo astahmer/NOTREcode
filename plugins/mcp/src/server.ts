@@ -419,7 +419,7 @@ export const registrations = (options: McpServeOptions) =>
             mcpInputSchema(options.kernel, tool),
             Option.map(inputSchema => ({ ...tool, inputSchema })),
           ),
-        )
+        ).pipe(Effect.withSpan('mcp input schemas', { attributes: { tools: catalog.tools.length } }))
         const next = new Map(servable.flatMap(Option.toArray).map(tool => [tool.operation, tool]))
         const pinned = options.core === undefined ? {} : { surface: { mode: 'progressive' as const, core: options.core, flatClients: [] } }
         const surface = yield* options.kernel
@@ -467,7 +467,7 @@ export const registrations = (options: McpServeOptions) =>
                 return current.operation === toolsCall.id ? metaCall(options, tools, payload) : callTool(options, current, payload)
               }),
           }),
-        )
+        ).pipe(Effect.withSpan('mcp tools registered', { attributes: { tools: changedTools.length } }))
         const nextResources = new Map(catalog.resources.map(resource => [resource.uri, resource]))
         const removedResources = [...resources.keys()].filter(key => !nextResources.has(key))
         for (const key of removedResources) resources.delete(key)

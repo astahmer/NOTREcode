@@ -8,6 +8,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { StatementCounts } from '@notrecode/storage/statement-counts'
 import { Host, type ProcessUse } from '@notrecode/host'
 import { causeOf } from '../src/stop-causes.ts'
 import { makeStops, type StopsOptions } from '../src/stops.ts'
@@ -78,6 +80,30 @@ describe('server stops', () => {
       assert.deepInclude(statement, { name: 'SELECT ? AS words', caller: 'op notes.search' })
       assert.notInclude(JSON.stringify(answer), 'private words')
     }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
+  it.effect('names a statement of work that started before tracing was there', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* StatementCounts.start(sql)
+      const stops = yield* recorder()
+      const slow = sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000) SELECT max(i) AS top FROM n`
+      yield* slow.pipe(Effect.withSpan('write log copy'))
+      yield* stops.traced('op notes.search', Effect.andThen(slow, stops.hold(900)))
+      yield* stops.look
+
+      const { work } = yield* stops.read({})
+      const statements = work.filter(piece => piece.name.startsWith('WITH RECURSIVE'))
+      // The traced one took no time on the recorder's own clock; it must not be counted a second time.
+      assert.deepStrictEqual(
+        statements.map(piece => piece.caller),
+        ['write log copy'],
+      )
+      assert.include(
+        work.map(piece => piece.name),
+        'op notes.search',
+      )
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer))),
   )
 
   it.effect('says how many of one name there were, and how long the longest took', () =>

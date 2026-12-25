@@ -26,7 +26,10 @@ const shellHookRoute = (options: {
   app: Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     if (request.method !== 'POST') return HttpServerResponse.text('POST only', { status: 405 })
-    const body = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
+    const body = yield* request.text.pipe(
+      Effect.orElseSucceed(() => ''),
+      Effect.withSpan('shell-hook request read'),
+    )
     const newline = body.indexOf('\n')
     if (newline < 0) return HttpServerResponse.text('the password this server recorded, then the hook input', { status: refusedStatus })
     const authenticated = yield* Effect.flatMap(Authenticate, service => service.authenticate(body.slice(0, newline))).pipe(
@@ -44,6 +47,7 @@ const shellHookRoute = (options: {
         scope: authenticated.value.scope,
         correlationId: 'shell-hook',
       }),
+      Effect.withSpan('shell-hook check'),
     )
     if (answer.held) return HttpServerResponse.empty({ status: slotHeldStatus })
 

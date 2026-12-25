@@ -12,7 +12,8 @@ import { StatementCounts, type StatementObserver } from './statement-counts.ts'
  */
 const copyLog = (sql: SqlClient.SqlClient, every: Duration.Input) =>
   Effect.sleep(every).pipe(
-    Effect.andThen(Effect.ignore(sql`PRAGMA wal_checkpoint(PASSIVE)`)),
+    // Its own root: the span it was started under is the start of the process, which is not who asks.
+    Effect.andThen(Effect.ignore(sql`PRAGMA wal_checkpoint(PASSIVE)`).pipe(Effect.withSpan('write log copy', { root: true }))),
     Effect.forever,
     Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
   )

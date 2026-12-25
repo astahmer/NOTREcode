@@ -21,7 +21,11 @@ export interface StatementObserver {
   record: ((sql: string, rows: number, millis: number, context: Context.Context<never>) => void) | undefined
 }
 
+/** Hears of each statement right after it ran, still in its step: the text as sent, how long it blocked, and who sent it. */
+export type StatementListener = (sql: string, millis: number, caller: () => string) => void
+
 interface Counting {
+  readonly listeners: Set<StatementListener>
   readonly since: number
   readonly counts: ReadonlyMap<string, StatementCount>
   users: number
@@ -88,7 +92,10 @@ const counter = () => {
     return entry
   }
 
+  const listeners = new Set<StatementListener>()
+
   const record: NonNullable<StatementObserver['record']> = (sql, rows, millis, context) => {
+    for (const listener of listeners) listener(sql, millis, () => callerOf(context))
     // The plans a reader asks for are not the product's work.
     if (sql.startsWith('EXPLAIN ')) return
     const entry = entryOf(sql)
@@ -104,7 +111,7 @@ const counter = () => {
     entry.callers.set(caller, tally)
   }
 
-  return { counts, record }
+  return { counts, listeners, record }
 }
 
 /**
@@ -128,9 +135,9 @@ export class StatementCounts {
           running.users += 1
           return
         }
-        const { counts, record } = counter()
+        const { counts, listeners, record } = counter()
         observer.record = record
-        countings.set(sql, { since, counts, users: 1 })
+        countings.set(sql, { since, counts, listeners, users: 1 })
       }),
       () =>
         Effect.sync(() => {
@@ -142,6 +149,18 @@ export class StatementCounts {
           const observer = observers.get(sql)
           if (observer !== undefined) observer.record = undefined
         }),
+    )
+
+  /** Tells `listener` of each statement until the scope closes; of none when nothing counts. */
+  static readonly listen = (sql: SqlClient.SqlClient, listener: StatementListener) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listeners = countings.get(sql)?.listeners
+        listeners?.add(listener)
+
+        return listeners
+      }),
+      listeners => Effect.sync(() => void listeners?.delete(listener)),
     )
 
   /** The counts so far, `undefined` when nothing counts or the driver cannot. */

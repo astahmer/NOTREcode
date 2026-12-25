@@ -2,6 +2,7 @@ import { Host } from '@notrecode/host'
 import type { KernelHandleShape } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { type Migration, migrate } from '@notrecode/storage'
+import { StatementCounts } from '@notrecode/storage/statement-counts'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ServerStop, StopCause, StopsAnswer, StopsQuery } from './stops-contracts.ts'
@@ -126,6 +127,7 @@ export const makeStops = Effect.fn('server stops make')(function* (options: Stop
   const maxStops = Math.max(1, options.maxStops ?? 20_000)
   const now = options.now ?? (() => performance.now())
   const running = makeRunningWork(now)
+  yield* StatementCounts.listen(sql, running.statement)
   // The recorder's own waits are real time, also in a test that moves its clock.
   const realTime = Effect.provideService(Clock.Clock, Clock.Clock.defaultValue())
   const pending: Array<PendingStop> = []

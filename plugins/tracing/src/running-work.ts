@@ -23,10 +23,12 @@ const callerOf = (span: Tracer.AnySpan) => {
   return parent?._tag === 'Span' ? parent.name : null
 }
 
+const shortStatement = (statement: string) => statement.replaceAll(/\s+/gu, ' ').trim().slice(0, 200)
+
 /** The text of a statement, never its values: those are bound apart from it. */
 const nameOf = (span: Tracer.AnySpan) => {
   const statement = statementOf(span)
-  if (typeof statement === 'string') return { name: statement.replaceAll(/\s+/gu, ' ').trim().slice(0, 200), caller: callerOf(span) }
+  if (typeof statement === 'string') return { name: shortStatement(statement), caller: callerOf(span) }
   return { name: span._tag === 'Span' ? span.name : 'work of another process', caller: null }
 }
 
@@ -39,6 +41,7 @@ export const makeRunningWork = (now: () => number) => {
   let current: Tracer.AnySpan | undefined
   let since = now()
   let times = new Map<Tracer.AnySpan, number>()
+  let untraced: Array<{ readonly name: string; readonly caller: string; readonly ms: number }> = []
 
   const change = (next: Tracer.AnySpan | undefined) => {
     const at = now()
@@ -56,17 +59,26 @@ export const makeRunningWork = (now: () => number) => {
     return result
   }
 
+  /**
+   * A statement that just ran. Work started before tracing was there, like the copy of the write log, has no span this
+   * hears of, so its statements are named here; one inside a traced step is counted there already.
+   */
+  const statement = (sql: string, ms: number, caller: () => string) => {
+    if (current === undefined && ms >= 1) untraced.push({ name: shortStatement(sql), caller: caller(), ms })
+  }
+
   /** The work since the last call, longest first, the same name counted once. */
   const take = (): ReadonlyArray<WorkTime> => {
     change(current)
     const byName = new Map<string, WorkTime>()
-    for (const [span, ms] of times) {
-      const named = nameOf(span)
+    const pieces = [...[...times].map(([span, ms]) => ({ ...nameOf(span), ms })), ...untraced]
+    for (const { ms, ...named } of pieces) {
       const key = `${named.caller ?? ''}\n${named.name}`
       const before = byName.get(key) ?? { ms: 0, times: 0, longestMs: 0 }
       byName.set(key, { ...named, ms: before.ms + ms, times: before.times + 1, longestMs: Math.max(before.longestMs, ms) })
     }
     times = new Map()
+    untraced = []
 
     return [...byName.values()].toSorted((left, right) => right.ms - left.ms)
   }
@@ -75,7 +87,8 @@ export const makeRunningWork = (now: () => number) => {
   const clear = () => {
     change(current)
     if (times.size > 0) times = new Map()
+    if (untraced.length > 0) untraced = []
   }
 
-  return { context, take, clear }
+  return { context, statement, take, clear }
 }
