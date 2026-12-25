@@ -164,6 +164,7 @@ export const builtinContributors: Contributors = {
   "agent.run": ["agents","handoff","mcp","members","workspace"],
   "agent.steer": ["annotations","mcp","members"],
   "agent.steer.deliver": ["mcp","members"],
+  "agent.stopBackgroundCommand": ["mcp","members"],
   "agent.threadRoute": ["mcp"],
   "agentPresets.create": ["mcp"],
   "agentPresets.disable": ["mcp"],

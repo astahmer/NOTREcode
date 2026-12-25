@@ -730,6 +730,65 @@ it.effect("draws a row's own actions beside it, running the page command on that
   }),
 )
 
+it.effect('a row action that says it works keeps the column open and takes no second press, until a read no longer offers it', () =>
+  Effect.gen(function* () {
+    const stop = (id: string) => ({
+      id: 'stop',
+      title: 'Stop',
+      icon: null,
+      busy: 'Stopping…',
+      command: 'page.delegation.stopbackgroundcommand',
+      input: { threadId: 't1', id },
+      primary: false,
+      places: true,
+      quiet: false,
+    })
+    const row = { detail: null, value: null, state: null, since: null, new: false, divider: null, avatar: null, open: null, links: [] }
+    const jobs = (...running: ReadonlyArray<string>) =>
+      card('delegation.background-jobs', {
+        title: 'Background commands',
+        rows: ['dev', 'tail'].map(id => ({ ...row, label: id, actions: running.includes(id) ? [stop(id)] : [] })),
+      })
+    const scene = yield* loaded([jobs('dev', 'tail')])
+    const working = Locator.attr('data-busy', '')
+    const pressed = ContextColumnEvents.Ran({ command: 'delegation.stopbackgroundcommand', input: { threadId: 't1', id: 'dev' } })
+    scene.expect(working).toBeAbsent()
+    scene.click(Locator.attr('aria-label', 'Stop dev')).emitted(pressed)
+    scene.expect(working).toHaveCount(1)
+    scene.expect(working).toHaveText('Stopping…')
+    scene.expect(Locator.attr('aria-label', 'Stop tail')).toHaveCount(1)
+    // A second passes: only that card is read again, and one read at a time.
+    const read = LoadLateCards.make({ threadId: 't1', since: null, cards: ['delegation.background-jobs'] })
+    scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())
+    scene.expectHas(read)
+    scene.resolve(LoadLateCards, stillLate(jobs('dev', 'tail')))
+    scene.expect(working).toHaveCount(1)
+    scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())
+    scene.resolve(LoadLateCards, stillLate(jobs('tail')))
+    scene.expect(working).toBeAbsent()
+    scene.expect(Locator.attr('data-context-row-action', 'stop')).toHaveCount(1)
+    assert.notInclude([...scene.subscriptions], Subscription.keyOf('working'))
+  }),
+)
+
+it.effect('a row action whose command did not work is offered again after its last read', () =>
+  Effect.gen(function* () {
+    const row = { detail: null, value: null, state: null, since: null, new: false, divider: null, avatar: null, open: null, links: [] }
+    const action = { id: 'stop', title: 'Stop', icon: null, busy: 'Stopping…', command: 'page.x.stop', input: {}, primary: false, places: true, quiet: false }
+    const jobs = card('x.jobs', { rows: [{ ...row, label: 'dev', actions: [action] }] })
+    const scene = yield* loaded([jobs])
+    scene.click(Locator.attr('data-context-row-action', 'stop')).emitted(ContextColumnEvents.Ran({ command: 'x.stop', input: {} }))
+    for (let second = 0; second < 10; second += 1) {
+      scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())
+      scene.resolve(LoadLateCards, stillLate(jobs))
+    }
+    scene.expect(Locator.attr('data-busy', '')).toHaveCount(1)
+    scene.subscription(Subscription.keyOf('working'), ContextColumnMessage.WaitedOnAction())
+    scene.expect(Locator.attr('data-busy', '')).toBeAbsent()
+    scene.expect(Locator.attr('data-context-row-action', 'stop')).toHaveText('Stop')
+  }),
+)
+
 // Owner 2026-12-17: a long prompt wrapped beside "Run now" and "Cancel"; an action with an icon is that icon, named by its tip.
 it.effect('draws a row action that has an icon as the icon alone, its title its name and tip', () =>
   Effect.gen(function* () {
@@ -859,7 +918,7 @@ it.effect('a passed row with a detail and no avatar keeps one row: glyph inline,
   Effect.gen(function* () {
     const row = { since: null, new: false, divider: null, open: null, links: [] }
     const jobs = card('delegation.background-jobs', {
-      title: 'Background jobs',
+      title: 'Background commands',
       rows: [
         {
           ...row,

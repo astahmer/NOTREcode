@@ -106,6 +106,10 @@ export const ContextColumnMessage = UiSchema.TaggedEnum({
     input: Schema.Record(Schema.String, Schema.Json),
     intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])),
   },
+  /** A row's action that says it works (`busy`): the column stays, and reads its card again until the action is gone. */
+  PressedBusyAction: { card: Schema.String, command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
+  /** A second passed while such an action works. */
+  WaitedOnAction: {},
   OpenedSheet: { open: Schema.Boolean },
   /** The sheet's second stop: a phone's context sheet is a 50% fold until the person asks for more. */
   ToggledSheet: {},
@@ -183,6 +187,10 @@ const ContextColumnModel = Schema.Struct({
   copied: Schema.String,
   /** The rows whose words are unfolded whole (`rowKey`), by a press on them. */
   unfolded: Schema.Array(Schema.String),
+  /** The rows' actions pressed and still at work (`actionKey`), their card, and how many more reads wait for them. */
+  working: Schema.Array(Schema.Struct({ key: Schema.String, card: Schema.String, reads: Schema.Int })),
+  /** A read of the working actions' cards is out: the next one waits for it. */
+  rereading: Schema.Boolean,
   /** The tab each card with tabs shows, by card id; a card absent shows its first declared tab, empty or not. */
   tabs: Schema.Record(Schema.String, Schema.String),
   /** The run card was answering a question in place: once it stops, the folded card's count is read again. */
@@ -311,6 +319,13 @@ const unreadRetry = Stream.tick('10 seconds').pipe(
 const every30s = Stream.tick('30 seconds').pipe(
   Stream.drop(1),
   Stream.map(() => ContextColumnMessage.Refresh()),
+)
+
+/** An action at work reads its card every second, this many times; then the action is offered again. */
+const workingReads = 10
+const workingTick = Stream.tick('1 second').pipe(
+  Stream.drop(1),
+  Stream.map(() => ContextColumnMessage.WaitedOnAction()),
 )
 
 /** Escape closes the open sheet wherever the focus is: it may still be on the strip, before the sheet takes it a frame later. */
@@ -843,6 +858,8 @@ const styles = {
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    // Pressed and at work: still readable and focused, it takes no second press.
+    '&[aria-disabled="true"]': { cursor: 'default', color: 'fg-subtle', backgroundColor: 'transparent' },
   }),
   /** A row action with an icon is the icon alone (Raycast's accessories): its name is its label and its tip. */
   rowActionIcon: css.class({ justifyContent: 'center', width: '24px', paddingInline: 0, phone: { width: '44px' } }),
@@ -1218,6 +1235,9 @@ const avatarView = (h: H, avatar: { readonly id: string; readonly name: string }
 }
 
 /** A row's name in the column's state: its card and its words, which stay put from one read to the next. */
+/** One pressed action of a row: what it runs, so two rows with the same words stay apart. */
+const actionKey = (action: { readonly command: string; readonly input: unknown }) => `${action.command}\u0000${JSON.stringify(action.input)}`
+
 const rowKey = (card: string, row: Cards[number]['rows'][number]) => `${card}\u0000${row.label}`
 
 /**
@@ -1225,7 +1245,17 @@ const rowKey = (card: string, row: Cards[number]['rows'][number]) => `${card}\u0
  * opens nothing unfolds its words whole on a press. Its own actions always end the line, outside its press, so a long
  * label is cut before them and they never move (owner 2026-12-17: Run now and Cancel jumped left of the words).
  */
-const rowView = (h: H, row: Cards[number]['rows'][number], place: { readonly now: number; readonly key: string; readonly unfolded: ReadonlyArray<string> }) => {
+const rowView = (
+  h: H,
+  row: Cards[number]['rows'][number],
+  place: {
+    readonly now: number
+    readonly card: string
+    readonly key: string
+    readonly unfolded: ReadonlyArray<string>
+    readonly working: ContextColumnModel['working']
+  },
+) => {
   const now = place.now
   const tone = markTone(row.state)
   const linked = row.links.length > 0
@@ -1257,12 +1287,20 @@ const rowView = (h: H, row: Cards[number]['rows'][number], place: { readonly now
   const actionButtons = () =>
     rowActions.map(action => {
       const icon = iconOf(action.icon)
-      const button = h.button
+      const named = h.button
         .attr('type', 'button')
         .class(classes(styles.rowAction, icon !== undefined && styles.rowActionIcon, phoneTargets))
         .attr('data-context-row-action', action.id)
         .attr('data-quiet', action.quiet ? '' : undefined)
-        .on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
+      if (action.busy !== undefined) {
+        // At work it keeps its place and the focus, and says so: disabled for a press, never taken away under a finger.
+        if (place.working.some(each => each.key === actionKey(action))) return named.attr('aria-disabled', 'true').attr('data-busy', '').children(action.busy)
+        return named
+          .attr('aria-label', `${action.title} ${row.label}`)
+          .on('click', ContextColumnMessage.PressedBusyAction({ card: place.card, command: action.command, input: action.input }))
+          .children(action.title)
+      }
+      const button = named.on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
       return icon === undefined
         ? button.children(action.title)
         : button
@@ -1424,6 +1462,7 @@ const cardView = (
     readonly placing: string
     readonly copied: string
     readonly unfolded: ReadonlyArray<string>
+    readonly working: ContextColumnModel['working']
     readonly tabs: { readonly [card: string]: string }
     readonly phone: boolean
     readonly pinned: string
@@ -1814,6 +1853,7 @@ const bodyView = (
     readonly placing: string
     readonly copied: string
     readonly unfolded: ReadonlyArray<string>
+    readonly working: ContextColumnModel['working']
     readonly tabs: { readonly [card: string]: string }
     readonly phone: boolean
     readonly pinned: string
@@ -1840,7 +1880,11 @@ const bodyView = (
             h.ul
               .class(styles.rows)
               .attr('data-list', '')
-              .children(...shown.map(row => rowView(h, row, { now: options.now, key: rowKey(card.id, row), unfolded: options.unfolded }))),
+              .children(
+                ...shown.map(row =>
+                  rowView(h, row, { now: options.now, card: card.id, key: rowKey(card.id, row), unfolded: options.unfolded, working: options.working }),
+                ),
+              ),
         })),
   ]
   // A card whose body a plugin contributes (`context.card:<card>`) draws that body in place of its facts and rows, and
@@ -1953,6 +1997,7 @@ const cardsView = (
       placing: model.placing,
       copied: model.copied,
       unfolded: model.unfolded,
+      working: model.working,
       tabs: model.tabs,
       phone: options.phone,
       pinned: options.pinned ?? '',
@@ -2167,6 +2212,7 @@ const stripIconView = (
               placing: model.placing,
               copied: model.copied,
               unfolded: model.unfolded,
+              working: model.working,
               tabs: model.tabs,
               phone: options.phone,
               pinned: '',
@@ -2404,7 +2450,11 @@ const keptViews = (previous: Cards, cards: Cards): Cards =>
 
 const withCards = (model: ContextColumnModel, cards: Cards): ContextColumnModel => {
   const kept = keptViews(model.cards, cards)
-  return { ...model, cards: kept, loaded: true, failure: '', order: orderOf(model.order, kept) }
+  // An action at work is over once a read no longer offers it.
+  const offered = new Set(kept.flatMap(card => [card, ...(card.tabs ?? [])]).flatMap(each => each.rows.flatMap(row => (row.actions ?? []).map(actionKey))))
+  const working = model.working.filter(each => offered.has(each.key))
+
+  return { ...model, cards: kept, working, loaded: true, failure: '', order: orderOf(model.order, kept) }
 }
 
 /** The cards with the late ones in their places; a late card that turned out to have nothing to say leaves. */
@@ -2447,6 +2497,8 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       placing: '',
       copied: '',
       unfolded: [],
+      working: [],
+      rereading: false,
       tabs: {},
       answeredInPlace: false,
       peek: hoverIntent.idle,
@@ -2481,6 +2533,7 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       $.props.part === 'column'
         ? Subscription.make('answering', $.props.answering, answering => Stream.make(ContextColumnMessage.AnsweringChanged({ answering })))
         : false,
+      $.model.working.length > 0 ? Subscription.make('working', workingTick) : false,
       $.props.part === 'strip'
         ? Subscription.make(
             'cards',
@@ -2517,8 +2570,8 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
       return asked.length === 0 ? next : next.run(LoadLateCards.make({ threadId, since: $.props.since, cards: asked }))
     },
     LoadedLate: ($, { threadId, asked, cards }) => {
-      if (threadId !== $.props.threadId) return $.evolve({})
-      const model = withLateCards($.model, asked, cards)
+      if (threadId !== $.props.threadId) return $.evolve({ rereading: false })
+      const model = { ...withLateCards($.model, asked, cards), rereading: false }
       share($, model)
       return $.set(model)
     },
@@ -2540,6 +2593,20 @@ export const ContextColumnNoDeps = ContextColumnDef.make({
     PressedRow: ($, { command, input, intent }) => {
       const mapped = Link.command({ command: commandName(command), input }, intent ?? 'current')
       return $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran(mapped))
+    },
+    PressedBusyAction: ($, { card, command, input }) => {
+      const key = actionKey({ command, input })
+      if ($.model.working.some(each => each.key === key)) return $.evolve({})
+      return $.evolve({ working: [...$.model.working, { key, card, reads: workingReads }] }).emit(
+        ContextColumnEvents.Ran({ command: commandName(command), input }),
+      )
+    },
+    WaitedOnAction: $ => {
+      if ($.model.rereading) return $.evolve({})
+      const working = $.model.working.flatMap(each => (each.reads === 0 ? [] : [{ ...each, reads: each.reads - 1 }]))
+      if (working.length === 0) return $.evolve({ working })
+      const cards = [...new Set(working.map(each => each.card))]
+      return $.evolve({ working, rereading: true }).run(LoadLateCards.make({ threadId: $.props.threadId, since: $.props.since, cards }))
     },
     PickedPlace: ($, { command, input }) => $.evolve({ sheet: false, placing: '' }).emit(ContextColumnEvents.Ran({ command: commandName(command), input })),
     PressedPlace: ($, { action }) => $.evolve({ placing: action }),

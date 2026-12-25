@@ -5204,6 +5204,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../triggers

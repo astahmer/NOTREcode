@@ -425,6 +425,25 @@ export const agentBackgroundCommands = defineOperation({
   error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
 })
 
+export const agentStopBackgroundCommand = defineOperation({
+  id: 'agent.stopBackgroundCommand',
+  kind: 'mutation',
+  exposure: ['ui', 'guest'],
+  description:
+    'Stops one command the agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the user asked.',
+  input: Schema.Struct({
+    threadId: Schema.String,
+    id: Schema.String.annotate({ description: 'The id of the command in the thread’s list of background commands.' }),
+  }),
+  output: Schema.Struct({
+    /** False when it had already ended. One that still runs, or may, is a failure instead. */
+    stopped: Schema.Boolean,
+    /** What happened, as a sentence. */
+    text: Schema.String,
+  }),
+  error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
+})
+
 export const agentsList = defineOperation({
   id: 'agents.list',
   kind: 'query',
@@ -659,6 +678,7 @@ export const operations = [
   agentSteerDeliver,
   agentInterrupt,
   agentBackgroundCommands,
+  agentStopBackgroundCommand,
   agentsList,
   agentsGet,
   agentsOfThread,

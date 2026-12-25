@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentBackgroundCommands, agentInterrupt, agentRun, agentSteer } from '@notrecode/agent-loop'
+import { agentBackgroundCommands, agentInterrupt, agentRun, agentSteer, agentStopBackgroundCommand } from '@notrecode/agent-loop'
 import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -195,6 +195,49 @@ describe('the commands of a claude-code turn', () => {
       yield* turn.kernel.invoke(agentInterrupt, { runId: own.runId })
       yield* turn.settles(own.runId, 'cancelled')
       assert.isTrue((yield* on.alive([turn.cli]))[0])
+    }),
+  )
+
+  live("a background command's own Stop during a turn ends it alone, and a second one says it had ended", '', on =>
+    Effect.gen(function* () {
+      const turn = yield* started(on, 'BACKGROUND2 TOOL please')
+      const press = turn.kernel.invoke(agentStopBackgroundCommand, { threadId: turn.threadId, id: 'toolu-task-1' })
+      assert.deepStrictEqual(yield* press, { stopped: true, text: 'Stopped pnpm dev.' })
+      assert.deepStrictEqual(yield* on.ended(turn.background.slice(0, 1)), [false])
+      assert.deepStrictEqual(yield* on.alive([turn.cli, ...turn.step, ...turn.background.slice(1)]), [true, true, true])
+      assert.strictEqual((yield* turn.kernel.invoke(runsGet, { runId: turn.runId })).state, 'running')
+      assert.deepStrictEqual(yield* press, { stopped: false, text: 'pnpm dev had already ended.' })
+    }),
+  )
+
+  live("a background command's own Stop between turns ends it alone, says so on the thread and starts no turn", '', on =>
+    Effect.gen(function* () {
+      const turn = yield* started(on, 'BACKGROUND2 please')
+      yield* on.openGate
+      yield* turn.settles(turn.runId, 'completed')
+      const stopped = yield* turn.kernel.invoke(agentStopBackgroundCommand, { threadId: turn.threadId, id: 'toolu-task-1' })
+      assert.deepStrictEqual(stopped, { stopped: true, text: 'Stopped pnpm dev.' })
+      assert.deepStrictEqual(yield* on.ended(turn.background.slice(0, 1)), [false])
+      const words = yield* turn.said.pipe(
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('pnpm dev was stopped') }),
+        Effect.timeout('12 seconds'),
+      )
+      assert.strictEqual(words.split('pnpm dev was stopped').length - 1, 1)
+      assert.deepStrictEqual(yield* on.alive([turn.cli, ...turn.background.slice(1)]), [true, true])
+      const turns = (yield* turn.kernel.invoke(runsList, { threadId: turn.threadId, limit: 20 })).filter(run => !run.kind.endsWith('.background'))
+      assert.deepStrictEqual(
+        turns.map(run => run.runId),
+        [turn.runId],
+      )
+    }),
+  )
+
+  live('a Claude Code too old to stop one command leaves it running and says so', 'FAKE_WARM_NO_STOP=1', on =>
+    Effect.gen(function* () {
+      const turn = yield* started(on, 'BACKGROUND2 TOOL please')
+      const refused = yield* Effect.flip(turn.kernel.invoke(agentStopBackgroundCommand, { threadId: turn.threadId, id: 'toolu-task-1' }))
+      assert.include(refused.message, 'pnpm dev still runs: the installed Claude Code is too old')
+      assert.deepStrictEqual(yield* on.alive([turn.cli, ...turn.step, ...turn.background]), [true, true, true, true])
     }),
   )
 

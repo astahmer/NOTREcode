@@ -31,7 +31,8 @@ const HostProcess = Schema.Struct({
 const HostProcesses = Schema.Struct({ processes: Schema.Array(HostProcess) })
 
 const BackgroundRow = Schema.Struct({
-  callId: Schema.String,
+  id: Schema.String,
+  callId: Schema.NullOr(Schema.String),
   name: Schema.String,
   command: Schema.String,
   mark: Schema.String,
@@ -59,7 +60,8 @@ const WorkItem = Schema.Struct({
   name: Schema.String,
   detail: Schema.String,
   startedAt: Schema.Number,
-  open: WorkOpen,
+  /** Null: it has no place of its own to open (a job of NOTREcode's own agent). */
+  open: Schema.NullOr(WorkOpen),
 })
 
 type Process = (typeof ProcessRow)['Type']
@@ -139,12 +141,12 @@ const of = (input: Input): ReadonlyArray<Item> => {
   for (const row of input.backgroundJobs) {
     if (row.mark !== 'running') continue
     items.push({
-      id: `job:${row.callId}`,
+      id: `job:${row.id}`,
       kind: 'command',
       name: row.name,
       detail: row.command === '' || row.command === row.name ? '' : oneLine(row.command, 200),
       startedAt: row.since ?? row.startedAt,
-      open: { _tag: 'Command', command: 'timeline.tool.reveal', input: { callId: row.callId } },
+      open: row.callId === null ? null : { _tag: 'Command', command: 'timeline.tool.reveal', input: { callId: row.callId } },
     })
   }
 

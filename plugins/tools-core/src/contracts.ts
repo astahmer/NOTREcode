@@ -603,22 +603,28 @@ export const shellKill = defineOperation({
 })
 
 /** A background job as a list names it: its command on one line. */
-const NamedJob = Schema.Struct({ jobId: Schema.String, name: Schema.String })
+const NamedJob = Schema.Struct({ jobId: Schema.String, name: Schema.String, startedAt: Schema.Number })
+
+/** One that ended, and how. */
+const EndedJob = Schema.Struct({ ...NamedJob.fields, endedAt: Schema.Number, status: Schema.Literals(shellStatuses), exitCode: Schema.NullOr(Schema.Int) })
 
 export const shellThreadJobs = defineOperation({
   id: 'shell.threadJobs',
   kind: 'query',
   description:
-    'The background jobs of `shell.run` that still run: `own`, those the agent of this thread started, and `unattributed`, those started outside any thread. Jobs of other threads are left out. Read-only.',
+    'The background jobs of `shell.run` that still run: `own`, those the agent of this thread started, and `unattributed`, those started outside any thread. `ended` has those of this thread that ended since the server started. Jobs of other threads are left out. Read-only.',
   input: Schema.Struct({ threadId: Schema.String }),
-  output: Schema.Struct({ own: Schema.Array(NamedJob), unattributed: Schema.Array(NamedJob) }),
+  output: Schema.Struct({ own: Schema.Array(NamedJob), unattributed: Schema.Array(NamedJob), ended: Schema.Array(EndedJob) }),
 })
 
 export const shellEndThreadJobs = defineOperation({
   id: 'shell.endThreadJobs',
   kind: 'mutation',
-  description: `Ends every background job the agent of this thread started, with its process group, and names them. A job another thread started, or nobody's, is left alone. Posts nothing on the thread: the caller says what ended. ${mutates}`,
-  input: Schema.Struct({ threadId: Schema.String }),
+  description: `Ends every background job the agent of this thread started, or only the one \`jobId\` names, with its process group, and names what it ended. A job another thread started, or nobody's, is left alone. Posts nothing on the thread: the caller says what ended. ${mutates}`,
+  input: Schema.Struct({
+    threadId: Schema.String,
+    jobId: Schema.optionalKey(Schema.String).annotate({ description: 'End only this job; every other one goes on.' }),
+  }),
   output: Schema.Struct({ ended: Schema.Array(NamedJob) }),
 })
 

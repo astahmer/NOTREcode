@@ -21,7 +21,7 @@ Scenarios: `two-turns`, `priority-{next,later,now}-during-running-tool`, `priori
 `priority-now-during-sleep`, `interrupt-held-permission`, `interrupt-running-tool`, `interrupt-running-tool-now`,
 `interrupt-with-queued-later`, `interrupt-with-two-next`, `interrupt-with-second-{first,same-uuid}`, `interrupt-after-second-now`,
 `resume-same-uuid`, `background-agent-late`, `background-agent-stdin-closed`, `nested-agent`, `real-background-agent`,
-`real-nested-agent`, `interrupt-beside-background-commands`, `interrupt-step-ignores-signals`. The files of the last two end in the
+`real-nested-agent`, `interrupt-beside-background-commands`, `interrupt-step-ignores-signals`, `stop-one-task`. The files of the last three end in the
 CLI's version (`-2.1.354`): record a newer claude under its own version and point the tests at it, so a CLI that behaves
 differently shows as a red test.
 
@@ -81,6 +81,12 @@ is one patch line older.
     ends such a command itself about 1.5 s after the interrupt. Each command is its own process group with the CLI as
     parent. What the interrupted step printed is not handed over: its result only says the use was rejected. A SIGTERM to
     the CLI ends the background commands too, with a `task_notification` `stopped` for each.
+14. `stop-one-task` (2026-12-25, loopback, `2.1.354` on macOS and Linux, the macOS run kept): the `stop_task` control
+    request with a `task_id` ends that one background command and nothing else, while a turn runs and between turns. The
+    CLI prints the task's end (`task_updated` with `killed`, `task_notification` with `stopped` and the `tool_use_id` of
+    the call that started it) before its `control_response`, within 5 ms. The answer alone proves nothing: a task that
+    already ended and a task that never existed get the same `success`, without an end line. A stop between turns starts
+    no turn; the next message tells the model that the command was stopped by the user.
 
 ## Limitations
 

@@ -2,6 +2,7 @@ export {
   AgentDelivery,
   AgentEvent,
   agentBackgroundCommands,
+  agentStopBackgroundCommand,
   agentEvents,
   AgentInfo,
   agentInterrupt,
