@@ -85,6 +85,28 @@ describe('workstream.asks.capture from a thread', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 
+  it.effect('keeps only the words a person added to a question card, never the question or a plain choice', () =>
+    Effect.gen(function* () {
+      const { kernel, root, thread, post } = yield* setup
+      const remark = 'ok, is there a way to keep it open for "us" only? .. that would be nice. megacook this.'
+      const cards = [
+        '3 answers, sent together:',
+        '[answer] Question q-1 (“The clean-up is off. It would remove old folders. May I switch it on (once proven)?”): Yes, once that is proven.',
+        `[answer] Question q-2 (“Your vault can now lock itself. How long should it stay open?”): Do not change it, “${remark}”.`,
+        '[late answer] Question q-3 (“The change belongs in a public repository. May it be published?”) expired before the user answered: “- Publish the change today\n- Make the time a setting”.',
+      ].join('\n\n')
+      yield* post([said(cards)], alice)
+      const texts = (view: { readonly proposed: ReadonlyArray<{ readonly text: string }> }) => view.proposed.map(proposal => proposal.text)
+      const wanted = [remark, 'Publish the change today', 'Make the time a setting']
+      assert.deepStrictEqual(texts(yield* kernel.invoke(workstreamAsksCapture, { root, thread }).pipe(withInvocation(alice))), wanted)
+      const passed = kernel.invoke(workstreamAsksCapture, { root, messages: [{ seq: 9, text: cards }] }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(texts(yield* passed), wanted, 'the same for a message handed over as text')
+
+      yield* post([said('[answer] Question q-4 (“Which colour should the border have?”): The lighter grey one.')], alice)
+      assert.deepStrictEqual(texts(yield* kernel.invoke(workstreamAsksCapture, { root, thread }).pipe(withInvocation(alice))), [])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
   it.effect('reads every message after the cursor and says which were answered', () =>
     Effect.gen(function* () {
       const { kernel, root, thread, post } = yield* setup

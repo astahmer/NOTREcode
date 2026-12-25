@@ -1,4 +1,6 @@
+import { QuestionAnswers } from '@notrecode/agent-loop/question-answers'
 import { ContentHash } from '@notrecode/kernel/hash'
+import { Option } from 'effect'
 import type { AskLine, WorkId } from './markdown.ts'
 
 /**
@@ -110,6 +112,21 @@ const chunksOf = (text: string): ReadonlyArray<string> => {
     .filter(chunk => chunk.length > 0)
 }
 
+/**
+ * What one message of a person may ask for. In answers to question cards the question is an agent's text and a plain choice
+ * belongs to it, so only the words the person added count: their bullets, else the remark whole, however many sentences.
+ */
+const requestsIn = (text: string): ReadonlyArray<string> =>
+  Option.match(QuestionAnswers.allFromText(text), {
+    onNone: () => chunksOf(text),
+    onSome: answers =>
+      answers.flatMap(({ custom }) => {
+        if (custom === null) return []
+        const bullets = bulletsOf(custom)
+        return bullets.length > 0 ? bullets : [custom.replace(/\s+/gu, ' ').trim()]
+      }),
+  })
+
 /** Too short to be a request: a filler sentence, not an ask the owner would confirm. */
 const shortestAsk = 12
 
@@ -145,7 +162,7 @@ export const proposeCaptures = (input: {
   const held = new Set<WorkId>()
   let skipped = 0
   const capture = (seq: number, text: string, reason: string | null) => {
-    for (const chunk of chunksOf(text)) {
+    for (const chunk of requestsIn(text)) {
       if (chunk.length < shortestAsk) continue
       const seen = `#${String(seq)}`
       const known = captured.get(`${seen}\u0000${normalize(chunk)}`)

@@ -67,6 +67,13 @@ const fromText = (message: string): Option.Option<GivenAnswer> => {
   })
 }
 
+const severalStart = /^\d+ answers, sent together:\s+/u
+const nextLine = /\n\n(?=\[(?:late )?answer\] Question )/u
+
+/** Every answer a message's text says, one or several sent together; none when any part of it is no answer. */
+const allFromText = (message: string): Option.Option<ReadonlyArray<GivenAnswer>> =>
+  Option.all(message.trim().replace(severalStart, '').split(nextLine).map(fromText))
+
 /** The most a question's asking sentence may take before its short name stands for it. */
 const shortQuestionMax = 90
 
@@ -112,6 +119,7 @@ export class QuestionAnswers {
   static readonly Given = GivenAnswer
   static readonly oldText = oldText
   static readonly fromText = fromText
+  static readonly allFromText = allFromText
   static readonly shortQuestion = shortQuestion
   static readonly linesFor = linesFor
 }
