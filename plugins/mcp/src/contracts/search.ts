@@ -25,7 +25,7 @@ export const toolsSearch = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Finds tools by what they do: words (ranked over tool ids and descriptions), `/regex/`, or `select:id,id`. Returns ids and short descriptions, best first; an agent that searches gets the full schemas of the matches on its next step and can call them. Use it before saying a capability is missing.',
+    'Finds tools by what they do: words (ranked over tool ids and descriptions), `/regex/`, or `select:id,id`. Returns ids and short descriptions, best first; an agent gets the full schemas of the matches on its next step and can call them. Use it before saying a capability is missing.',
   input: ToolsSearchInput,
   output: Schema.Struct({ tools: Schema.Array(ToolMatch), searched: Schema.Int, nextCursor: Schema.optionalKey(Schema.String) }),
 })

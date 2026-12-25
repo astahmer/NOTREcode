@@ -279,20 +279,18 @@ export const threadsCreate = defineOperation({
      */
     project: Schema.optionalKey(
       Schema.String.annotate({
-        description:
-          'The project to record: an absolute path on the machine that records the thread (it must exist there), or a label. Omit it for the server’s own project.',
+        description: 'The project to record: an absolute path that exists on the machine recording the thread, or a label. Default: the server’s own project.',
       }),
     ),
     folder: Schema.optionalKey(
       Schema.Literal('none').annotate({
-        description:
-          'Start a plain chat with no folder: its file and shell tools ask for one (threads.setProject) instead of using the server’s own folder. Ignored when `project` is given.',
+        description: 'Start a plain chat with no folder: its file and shell tools ask for one (threads.setProject). Ignored when `project` is given.',
       }),
     ),
     notifyCreator: Schema.optionalKey(
       Schema.Boolean.annotate({
         description:
-          'Each finished turn reports its status and a short answer to the calling agent’s thread. Default true for an agent caller; false starts it silently. A thread a person creates notifies nobody.',
+          'Each finished turn reports its status and a short answer to the calling agent’s thread. Default true for an agent; a thread a person creates notifies nobody.',
       }),
     ),
     message: Schema.optionalKey(
@@ -367,7 +365,7 @@ export const threadsList = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'One page of threads, most recently updated first (ties broken by id). Archived threads are left out unless `includeArchived` is true. `cursor` is the `next` of the previous page; `next` is null on the last page. `empty` names the threads on the page nothing was ever sent in.',
+    'One page of threads, most recently updated first (ties by id). Archived ones need `includeArchived`. `next` is the `cursor` of the next page, null on the last. `empty` names the threads on the page nothing was ever sent in.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description: "Only this project’s threads; `''` for the threads with no project; omit for every project.",
@@ -434,7 +432,7 @@ export const threadsSearch = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Full-text search over thread titles and message text, best match first; a query that is a thread id, its unique prefix or a link carrying `thread=<id>` lists that thread first, archived or not. Each hit carries a snippet, the id of the `message` it is from, the number of matched entries and the thread. Archived threads are left out unless `includeArchived` is true. With `thread`, it searches that one thread and the hit lists the messages that match (id, time, author, snippet), also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. Tool calls and their output are not searched yet, so nothing found does not mean it never happened.',
+    'Full-text search over thread titles and message text, best match first; a thread id, its unique prefix or a link with `thread=<id>` lists that thread first, archived or not. Each hit carries the thread, a snippet, the id of its `message` and the number of matches. Archived threads need `includeArchived`. With `thread`, the hit lists the matching messages of that thread, also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. Tool calls and their output are not searched, so nothing found does not mean it never happened.',
   input: Schema.Struct({
     query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
     project: Schema.optionalKey(Schema.String),
@@ -442,8 +440,7 @@ export const threadsSearch = defineOperation({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
     startedBy: Schema.optionalKey(StartedByInput),
     thread: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
-      description:
-        'Search the messages of this one thread, archived or not; the filters that choose among threads do not apply. `limit` then counts messages (default 12).',
+      description: 'Search this one thread, archived or not, without the thread filters. `limit` then counts messages (default 12).',
     }),
   }),
   output: Schema.Struct({
@@ -483,7 +480,7 @@ export const threadsWatch = defineOperation({
   kind: 'subscription',
   exposure: ['default', 'guest'],
   description:
-    'Live thread list: one snapshot (as `threads.list`), then an `Upserted` or `Removed` per change, each with the `cursor` it moved the history to. Apply in order. Pass the last `cursor` as `since` to resume without the snapshot; a `since` older than the kept history answers `Gone`, then a fresh snapshot.',
+    'Live thread list: one snapshot (as `threads.list`), then an `Upserted` or `Removed` per change, each with its `cursor`. Apply in order. Pass the last `cursor` as `since` to resume without the snapshot; one older than the kept history answers `Gone`, then a fresh snapshot.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String),
     includeArchived: Schema.optionalKey(Schema.Boolean),
@@ -568,7 +565,7 @@ export const threadsFork = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Fork a thread: a new thread holding the messages up to `atSeq` (all of them when omitted), recording `forkedFrom { threadId, seq }`. `requestId` names the request, so a retry of the same cut is answered with the child it already made. Runs only when the user asked.',
+    'Fork a thread: a new thread with the messages up to `atSeq` (default all), recording `forkedFrom { threadId, seq }`. A retry with the same `requestId` answers the child already made. Runs only when the user asked.',
   input: Schema.Struct({ threadId: Schema.String, atSeq: Schema.optionalKey(Seq), requestId: Schema.optionalKey(RequestId) }),
   output: Thread,
   error: ReadError,
@@ -961,7 +958,7 @@ export const messagesList = defineOperation({
     }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page', 'brief'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: who wrote each message and when, the start of its text, the names of the tools it called and the run that posted it — for counting what happened. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results cut to one line, for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: author and time of each message, the start of its text, its tool names and run, for counting what happened. Default `full`.',
     }),
   }),
   output: Schema.Struct({
@@ -1070,7 +1067,7 @@ export const threadsTurns = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, who sent it and when, a short label, the start of what answered it, what that answer did, whether it failed or asked a person something, and how the work after it went on: until when, how many messages, failures and edits, and its last words. No message bodies: one small read, however long the thread is. Complete only without `missingBefore`. Read as the caller, through the same redactions as `messages.list`. Read-only.',
+    'Every turn of a thread, oldest first, one light row each: the message a person sent (id, seq, author, time, short label), the start of the answer, what it did, whether it failed or asked a person something, and how the work went on: until when, how many messages, failures and edits, and its last words. No message bodies: one small read, however long the thread is. Complete only without `missingBefore`. Same redactions as `messages.list`. Read-only.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }),
     from: Schema.optionalKey(Seq).annotate({
@@ -1085,7 +1082,7 @@ export const threadsTurns = defineOperation({
     thread: Schema.String,
     turns: Schema.Array(TurnSummary),
     missingBefore: Schema.optionalKey(Seq).annotate({
-      description: 'Older messages are still being added: turns before this seq may be absent or lack their work.',
+      description: 'Older messages are still being added: turns before this seq may be absent or lack `work`.',
     }),
   }),
   error: ReadError,

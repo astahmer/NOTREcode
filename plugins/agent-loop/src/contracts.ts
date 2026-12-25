@@ -209,7 +209,7 @@ export const agentRun = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. A thread that already has an active turn returns that run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` starts a new external CLI session. `retry: true` resumes a turn that stopped or failed (a spend limit, a crash).",
+    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. An active turn returns its own run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` starts a new external CLI session. `retry: true` resumes a turn that stopped or failed (a spend limit, a crash).",
   input: Schema.Struct({
     threadId: Schema.String,
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -309,7 +309,7 @@ export const agentSteer = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Posts a user message to the thread of a turn. `mode: "next-step"` (default) lets a running turn read it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) in flight and starts the next step with it. If the turn already ended, a new turn starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read a message mid-turn stores it in the thread\'s queue instead (`delivered: "queued"`, `queuedId`; agent.queue.list shows it) and sends it as the next turn. Its delivery (queued, delivered, applied) is reported on agent.events. Runs only when the user asked. `attachments` (pictures, files, annotations, as agent.queue.add takes them) are posted with the text.',
+    'Posts a user message to the thread of a turn. `mode: "next-step"` (default): a running turn reads it at its next model call; `mode: "now"` interrupts the model call (and an interruptible tool) and starts the next step with it. If the turn ended, a new one starts with the same agent and model (`delivered: "new-run"`). A runtime that cannot read mid-turn queues it for the next turn (`delivered: "queued"`, `queuedId`; see agent.queue.list). agent.events reports its delivery (queued, delivered, applied). Runs only when the user asked. `attachments` (pictures, files, annotations, as in agent.queue.add) go with the text.',
   input: Schema.Struct({
     runId: Schema.String,
     text: Schema.String,
@@ -365,7 +365,7 @@ export const agentSteerDeliver = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Makes a running turn read a steering message it already holds now, instead of at the end of the command it is in: that command goes on in the background, or is interrupted when it cannot be moved. `messageId` is the posted message agent.steer answered with (`delivered: "next-step"`); it is read, never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s runtime holds no live session for it: the message goes when the command ends, and agent.interrupt is the way to send it sooner. Runs only when the user asked.',
+    'Makes a running turn read a steering message it already holds now, not at the end of its command, which goes on in the background or is interrupted when it cannot be moved. `messageId` is the one agent.steer answered with (`delivered: "next-step"`); it is never posted again, and its delivery still arrives on agent.events. `delivered: false` when the turn’s runtime holds no live session for it: the message goes when the command ends; agent.interrupt sends it sooner. Runs only when the user asked.',
   input: Schema.Struct({
     runId: Schema.String.annotate({ description: 'The running turn that holds the message (`agent.steer`’s `runId`).' }),
     messageId: Schema.String.annotate({ description: 'The posted steering message (`agent.steer`’s `messageId`) to deliver now.' }),
@@ -387,7 +387,7 @@ export const agentInterrupt = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. `force` ends a turn that never reaches a step boundary (runs.cancel `force`). Runs only when the user asked; agent.run starts a new turn.',
+    'Stops a turn: a model call in flight is cut at once (within `runs.pollIntervalMillis` when another process drives the turn), a running tool finishes first, and the run ends `cancelled` at its next step boundary. Parked turns cancel at once. `force` ends one that never reaches a boundary (runs.cancel `force`). Runs only when the user asked; agent.run starts a new turn.',
   input: Schema.Struct({
     runId: Schema.String,
     reason: Schema.optionalKey(Schema.String),
@@ -402,7 +402,7 @@ export const agentsList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The configured agents (always including the default one) with their model, system prompt, tools and approval mode. `includeModels: true` also returns each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it, costing process time and no tokens.",
+    "The configured agents (the default one included) with model, system prompt, tools and approval mode. `includeModels: true` adds each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it: process time, no tokens.",
   input: Schema.Struct({
     includeModels: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Also return each external agent CLI's model catalog in `modelChoices`, as an earlier read recorded it: no CLI starts. Off by default.",
@@ -474,7 +474,7 @@ export const contextCompact = defineOperation({
   id: 'context.compact',
   kind: 'mutation',
   description:
-    "Shrinks a thread's agent prompt: prunes large old tool results first, then summarizes older turns through a model call, keeping recent turns verbatim. Adds a marker message; stored messages never change. Without `force` it does nothing below the threshold. Spends model tokens: runs only when the user asked or a turn needs it.",
+    "Shrinks a thread's agent prompt: prunes large old tool results, then summarizes older turns with a model call; recent turns stay verbatim and stored messages never change. Below the threshold it needs `force`. Spends model tokens: runs only when the user asked or a turn needs it.",
   input: Schema.Struct({
     threadId: Schema.String,
     agent: Schema.optionalKey(Schema.String),

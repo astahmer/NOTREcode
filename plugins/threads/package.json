@@ -135,6 +135,7 @@
     "id": "threads",
     "extends": [
       "./facts",
+      "./history-hint",
       "./project-picker",
       "./latest-messages",
       "./message-pages",
