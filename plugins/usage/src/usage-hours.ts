@@ -247,7 +247,7 @@ const hourMs = 3_600_000
 const endOfTime = 2_500_000_000 * hourMs
 
 /** `[from, to)` in milliseconds. */
-export interface UsagePeriod {
+interface UsagePeriod {
   readonly from: number
   readonly to: number
 }
