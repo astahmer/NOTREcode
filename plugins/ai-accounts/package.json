@@ -59,8 +59,11 @@
   "notrecode": {
     "id": "ai-accounts",
     "extends": [
+      "./account-names",
+      "./default-agents",
       "./maintained-models",
-      "./plan-guard"
+      "./plan-guard",
+      "./version-contract"
     ],
     "cli": [
       {
