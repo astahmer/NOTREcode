@@ -942,7 +942,13 @@ export const messagesList = defineOperation({
         '`text`: text, quotes and attachments whole, tool inputs and results clipped to one line, other extensions left out — for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: who wrote each message and when, the start of its text, the names of the tools it called and the run that posted it — for counting what happened. Default `full`.',
     }),
   }),
-  output: Schema.Struct({ messages: Schema.Array(Message), next: Schema.NullOr(Seq) }),
+  output: Schema.Struct({
+    messages: Schema.Array(Message),
+    next: Schema.NullOr(Seq),
+    partial: Schema.optionalKey(Schema.Literal(true)).annotate({
+      description: 'Older messages are still being added: go on from `next`.',
+    }),
+  }),
   error: ReadError,
 })
 
@@ -1032,8 +1038,8 @@ export const TurnSummary = Schema.Struct({
   failed: Schema.Boolean,
   /** It asked a person something (`questions.ask` and the other question tools). */
   question: Schema.Boolean,
-  /** What followed the person's message; `null` while nothing did. */
-  work: Schema.NullOr(TurnWork),
+  /** What followed the person's message; `null` while nothing did, absent while it is not worked out yet (`missingBefore`). */
+  work: Schema.optionalKey(Schema.NullOr(TurnWork)),
 })
 export type TurnSummary = typeof TurnSummary.Type
 
@@ -1042,7 +1048,7 @@ export const threadsTurns = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, who sent it and when, a short label, the start of what answered it, what that answer did, whether it failed or asked a person something, and how the work after it went on: until when, how many messages, failures and edits, and its last words. No message bodies, so a list over a thread of thousands of messages costs one small read instead of every page. Read as the caller, through the same redactions as `messages.list`. Read-only.',
+    'Every turn of a thread, oldest first, one light row each: the id and seq of the message a person sent, who sent it and when, a short label, the start of what answered it, what that answer did, whether it failed or asked a person something, and how the work after it went on: until when, how many messages, failures and edits, and its last words. No message bodies: one small read, however long the thread is. Complete only without `missingBefore`. Read as the caller, through the same redactions as `messages.list`. Read-only.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'The thread whose turns to read.' }),
     from: Schema.optionalKey(Seq).annotate({
@@ -1053,7 +1059,13 @@ export const threadsTurns = defineOperation({
       description: 'Only the newest turns, this many, still oldest first: what a reader of the last thing a person said asks for in a long thread.',
     }),
   }),
-  output: Schema.Struct({ thread: Schema.String, turns: Schema.Array(TurnSummary) }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    turns: Schema.Array(TurnSummary),
+    missingBefore: Schema.optionalKey(Seq).annotate({
+      description: 'Older messages are still being added: turns before this seq may be absent or lack their work.',
+    }),
+  }),
   error: ReadError,
 })
 

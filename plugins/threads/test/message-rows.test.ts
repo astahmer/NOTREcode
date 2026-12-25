@@ -106,16 +106,18 @@ describe('the Messages list', () => {
     assert.deepStrictEqual(MessageRows.marked('Plain', ''), [{ text: 'Plain', hit: false }])
   })
 
-  it('says why it has no rows: still reading, a failed read, an empty thread, or words nobody wrote', () => {
+  it('says why it has no rows: still reading, a failed read, older messages still to come, an empty thread, or words nobody wrote', () => {
     const none = (read: TurnsRead, turns = 0, query = '') => MessageRows.none({ query, read, turns })
     assert.deepStrictEqual(
-      [none('reading'), none('missed'), none('done'), none('done', 3, ' cake '), none('reading', 3, 'cake')],
+      [none('reading'), none('missed'), none('done'), none('done', 3, ' cake '), none('reading', 3, 'cake'), none('partial'), none('partial', 3, 'cake')],
       [
         'Reading your messages…',
         'Your messages could not be read. Reload the page to try again.',
         'You have not written in this thread yet.',
         'No message has “cake”.',
         'No message has “cake”.',
+        'Older messages are still being added.',
+        'No message has “cake” yet. Older messages are still being added.',
       ],
     )
   })

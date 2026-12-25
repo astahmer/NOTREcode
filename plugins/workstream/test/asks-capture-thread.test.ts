@@ -4,9 +4,11 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
-import { threadsPlugin } from '@notrecode/threads'
+import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, Fiber, FileSystem, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
 import { workstreamAsksCapture, workstreamThread } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
@@ -25,19 +27,31 @@ const agent: Invocation = {
 const asks = ['---', 'work: workstream', 'id: ws102030', '---', '# Asks', ''].join('\n')
 const said = (text: string): MessagePart => ({ _tag: 'Text', text })
 
-const setup = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped()
-  const file = path.join(root, 'plans', 'work', 'asks.md')
-  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-  yield* fs.writeFileString(file, asks)
-  const kernel = yield* makeKernelWithBus([threadsPlugin, workstreamPlugin()])
-  const thread = yield* kernel.invoke(threadsCreate, { title: 'Asks' }).pipe(withInvocation(alice))
-  const post = (parts: ReadonlyArray<MessagePart>, as: Invocation) => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(as))
+/** After one message of a person, thousands of an agent's, so the thread's older messages are not worked out at its first read. */
+const longAnswer = (thread: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`WITH RECURSIVE n(seq) AS (SELECT 2 UNION ALL SELECT seq + 1 FROM n WHERE seq < 3000)
+      INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+      SELECT ${thread} || '-m' || seq, ${thread}, seq, json_array(json_object('_tag', 'Text', 'text', 'Working')),
+        ${JSON.stringify({ id: 'claude', kind: 'agent', installation: null })}, NULL, NULL, 'c' || seq, seq FROM n`
+  })
 
-  return { kernel, root, file, thread: thread.id, post }
-})
+const makeSetup = (threads: typeof threadsPlugin) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped()
+    const file = path.join(root, 'plans', 'work', 'asks.md')
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+    yield* fs.writeFileString(file, asks)
+    const kernel = yield* makeKernelWithBus([threads, workstreamPlugin()])
+    const thread = yield* kernel.invoke(threadsCreate, { title: 'Asks' }).pipe(withInvocation(alice))
+    const post = (parts: ReadonlyArray<MessagePart>, as: Invocation) => kernel.invoke(messagesSend, { thread: thread.id, parts }).pipe(withInvocation(as))
+
+    return { kernel, root, file, thread: thread.id, post }
+  })
+const setup = makeSetup(threadsPlugin)
 
 describe('workstream.asks.capture from a thread', () => {
   it.effect('records the newest message of a person in one call from inside the thread', () =>
@@ -114,6 +128,34 @@ describe('workstream.asks.capture from a thread', () => {
 
       const again = yield* capture
       assert.deepStrictEqual([again.written, again.linked, again.read?.thread], [[], [], thread], 'a second read adds nothing and still says what it read')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
+  // Real time: the filling and the next try take turns.
+  it.live('waits for a long thread that is still worked out, instead of finding nothing', () =>
+    Effect.gen(function* () {
+      const { kernel, root, thread, post } = yield* makeSetup(makeThreadsPlugin({ turnFill: { pause: 0, calm: 0, resumeAfter: 0 } }))
+      yield* post([said('Show the landing queue in the sidebar')], alice)
+      yield* longAnswer(thread)
+      const view = yield* kernel.invoke(workstreamAsksCapture, { root, thread }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(
+        view.read?.messages.map(message => [message.seq, message.answered]),
+        [[1, true]],
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
+  )
+
+  it.effect('says that older messages are still being added when that takes too long', () =>
+    Effect.gen(function* () {
+      const { kernel, root, thread, post } = yield* makeSetup(makeThreadsPlugin({ turnFill: { pause: '1 hour', calm: 0, resumeAfter: '1 hour' } }))
+      yield* post([said('Show the landing queue in the sidebar')], alice)
+      yield* longAnswer(thread)
+      const asked = yield* Effect.forkChild(Effect.flip(kernel.invoke(workstreamAsksCapture, { root, thread }).pipe(withInvocation(alice))))
+      while (asked.pollUnsafe() === undefined) {
+        yield* TestClock.adjust('500 millis')
+        yield* Effect.yieldNow
+      }
+      assert.include(String((yield* Fiber.join(asked)).message), 'still being added')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 

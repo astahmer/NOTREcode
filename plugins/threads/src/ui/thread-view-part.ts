@@ -687,6 +687,8 @@ export const ThreadViewModel = Schema.Struct({
   turnsReading: Schema.String,
   /** The last read of the turns failed: with none held, the Messages list says so instead of naming an empty thread. */
   turnsMissed: Schema.Boolean,
+  /** How many whole reads in a row lacked older turns the server still works out (`missingBefore`); `0` once the list is whole. */
+  turnsPartial: Schema.Number,
   /**
    * The seq the messages after the loaded window are read from (`messages.list` `asc`), once a press on the rail's oldest
    * turns showed a page that is not the newest (`Back to the newest message` reads the newest page again); null while the
@@ -851,7 +853,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
     from: Schema.Number,
     /** Null when the read failed: the turns held stay. */
     turns: Schema.NullOr(Schema.Array(TurnSummary)),
+    /** The server still works out older turns: the list is read whole again in a while. */
+    partial: Schema.Boolean,
   },
+  /** Time to read an unfinished list again; `partial` is the read it followed, so only the newest wait counts. */
+  TurnsDue: { threadId: Schema.String, partial: Schema.Number },
   /**
    * The page of messages around a place the window did not hold. It replaces the loaded window, so the reader lands there
    * without reading or drawing what lies between it and the newest message.
@@ -1317,11 +1323,23 @@ class LoadTurns extends Command.Service<LoadTurns>()('LoadTurns', {
 
       return ({ threadId, asked: key, from }) =>
         client.invoke(threadsTurns, { thread: threadId, from }).pipe(
-          Effect.map(answer => ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: [...answer.turns] })),
+          Effect.map(answer =>
+            ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: [...answer.turns], partial: answer.missingBefore !== undefined }),
+          ),
           // A rail that cannot read its turns draws no marks; the thread itself reads and answers as before.
-          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: null }))),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedTurns({ threadId, asked: key, from, turns: null, partial: false }))),
         )
     }),
+  )
+}
+
+/** The wait before an unfinished list is read again: a second longer each time, ten at most. */
+class AwaitTurns extends Command.Service<AwaitTurns>()('AwaitTurns', {
+  args: { threadId: Schema.String, partial: Schema.Number },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ threadId, partial }) => Effect.delay(Effect.succeed(ThreadViewMessage.TurnsDue({ threadId, partial })), Math.min(partial, 10) * 1000)),
   )
 }
 
@@ -2475,6 +2493,7 @@ const layer = Layer.mergeAll(
   LoadEarlier.layer,
   LoadMessage.layer,
   LoadTurns.layer,
+  AwaitTurns.layer,
   LoadAround.layer,
   LoadTail.layer,
   WatchPage.layer,
@@ -2516,6 +2535,7 @@ type ThreadViewServices =
   | LoadEarlier
   | LoadMessage
   | LoadTurns
+  | AwaitTurns
   | LoadAround
   | LoadTail
   | WatchPage
@@ -3357,12 +3377,16 @@ const withTurns = (step: ThreadViewStep): ThreadViewStep => {
   const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), model.latest)
   const key = `${model.threadId}:${String(newest)}`
   if (key === model.turnsFor || model.turnsReading !== '') return step
-  const from = model.turns.at(-1)?.seq ?? 0
+  return askTurns(step, key, model.turns.at(-1)?.seq ?? 0)
+}
+
+const askTurns = (step: ThreadViewStep, key: string, from: number): ThreadViewStep => {
+  const { threadId } = step.model
   const asked = `${key}:${String(from)}`
   return {
     ...step,
-    model: { ...model, turnsFor: key, turnsReading: asked },
-    commands: [...step.commands, LoadTurns.make({ threadId: model.threadId, asked, from })],
+    model: { ...step.model, turnsFor: key, turnsReading: asked },
+    commands: [...step.commands, LoadTurns.make({ threadId, asked, from })],
   }
 }
 
@@ -4275,7 +4299,18 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (message.threadId !== model.threadId || message.asked !== model.turnsReading) return only(model)
       const { from, turns } = message
       const held = turns === null ? model.turns : [...model.turns.filter(turn => turn.seq < from), ...turns]
-      return withTurns(only({ ...model, turnsReading: '', turnsMissed: turns === null, turns: held }))
+      const whole = from === 0
+      // A partial read says nothing of the turns before it: the whole one that waits its turn does.
+      const again = turns === null ? whole && model.turnsPartial > 0 : message.partial && (whole || model.turnsPartial === 0)
+      const settled = whole && turns !== null ? 0 : model.turnsPartial
+      const turnsPartial = again ? model.turnsPartial + 1 : settled
+      const read = withTurns(only({ ...model, turnsReading: '', turnsMissed: turns === null, turnsPartial, turns: held }))
+      return again ? { ...read, commands: [...read.commands, AwaitTurns.make({ threadId: model.threadId, partial: turnsPartial })] } : read
+    },
+    TurnsDue: (message): ThreadViewStep => {
+      if (message.threadId !== model.threadId || message.partial !== model.turnsPartial) return only(model)
+      if (model.turnsReading !== '') return { model, commands: [AwaitTurns.make({ threadId: model.threadId, partial: message.partial })] }
+      return askTurns(only(model), model.turnsFor, 0)
     },
     /**
      * A turn pressed on the rail or in the Messages list: the row scrolled to and washed when the page holds it, else the
@@ -5220,6 +5255,7 @@ const emptyModel: ThreadViewModel = {
   turnsFor: '',
   turnsReading: '',
   turnsMissed: false,
+  turnsPartial: 0,
   later: null,
   landing: false,
   latest: 0,

@@ -192,7 +192,7 @@ export class MessageViews {
     }
     if (kept === page.messages.length) return page
     const messages = page.messages.slice(0, kept)
-    return { messages, next: messages.at(-1)?.seq ?? page.next }
+    return { ...page, messages, next: messages.at(-1)?.seq ?? page.next }
   }
 
   /**
@@ -216,7 +216,7 @@ export class MessageViews {
     const from = at - filled(before, bound)
     const until = at + filled(page.messages.slice(at), bound)
     const messages = page.messages.slice(from, until)
-    return { messages, next: until === page.messages.length ? page.next : (messages.at(-1)?.seq ?? page.next) }
+    return { ...page, messages, next: until === page.messages.length ? page.next : (messages.at(-1)?.seq ?? page.next) }
   }
   static readonly page = page
   static readonly outline = outline

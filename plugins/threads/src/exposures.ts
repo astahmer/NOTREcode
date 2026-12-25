@@ -311,8 +311,9 @@ export const entries: ReadonlyArray<Exposure> = [
         {
           each: 'turns',
           lines: ['{at|time}\t#{seq}\t{state}[[\t{failed|yes:failed}]]\t{label}'],
-          empty: 'this thread has no turns yet; a turn starts with a message a person sends.',
+          empty: 'no turns to show; a turn starts with a message a person sends.',
         },
+        '[[older messages are still being added: turns before #{missingBefore} may be missing; ask again in a while]]',
       ],
     },
   },

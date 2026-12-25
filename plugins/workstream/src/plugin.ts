@@ -422,6 +422,8 @@ const threadOf = Effect.fn('workstream thread resolve')(function* (input: { read
 
 const TurnsAnswer = Schema.Struct({
   turns: Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Int, at: Schema.Int, label: Schema.String, preview: Schema.String })),
+  /** Turns before this place may still be missing. */
+  missingBefore: Schema.optionalKey(Schema.Int),
 })
 const MessagesAnswer = Schema.Struct({ messages: Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Int, parts: Schema.Array(Schema.Json) })) })
 /** The words of a message its reader sees: text meant for the agent only is not the person's. */
@@ -435,6 +437,9 @@ const decodeQuoteComment = Schema.decodeUnknownOption(QuoteComment)
 
 /** How many messages of a person one capture reads from a thread. */
 const captureReads = 50
+
+/** How often, and how many times, a capture asks again for a thread whose older turns the server still adds. */
+const turnsAgain = { every: '500 millis', times: 20 } as const
 
 const threadUnread = (thread: string) =>
   new WorkstreamFailure({
@@ -450,10 +455,21 @@ const threadUnread = (thread: string) =>
 const personMessages = Effect.fn('workstream asks read thread')(function* (input: { readonly thread: string; readonly cursor?: number | undefined }) {
   const kernel = yield* Kernel
   const window = input.cursor === undefined ? { last: 1 } : { from: input.cursor + 1 }
-  const { turns } = yield* kernel.invokeEncoded('threads.turns', { thread: input.thread, ...window }).pipe(
+  const read = kernel.invokeEncoded('threads.turns', { thread: input.thread, ...window }).pipe(
     Effect.flatMap(decodeTurnsAnswer),
     Effect.mapError(() => threadUnread(input.thread)),
   )
+  // The turns asked for are all here once the answer is whole from the first of them on.
+  const isWhole = ({ turns, missingBefore }: typeof TurnsAnswer.Type) =>
+    missingBefore === undefined || missingBefore <= (input.cursor === undefined ? (turns.at(-1)?.seq ?? 0) : input.cursor + 1)
+  let answer = yield* read
+  for (let tries = 0; !isWhole(answer) && tries < turnsAgain.times; tries += 1) answer = yield* Effect.delay(read, turnsAgain.every)
+  if (!isWhole(answer))
+    return yield* new WorkstreamFailure({
+      message: `older messages of thread ${input.thread} are still being added, so what a person wrote there is not known yet`,
+      hint: 'Run the same call again in a minute, or pass the messages yourself (`messages: [{ seq, text }]`).',
+    })
+  const { turns } = answer
   const chosen = turns.slice(0, captureReads)
   const said = yield* Effect.forEach(
     chosen,

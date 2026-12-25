@@ -46,7 +46,7 @@ const MessageListDef = Html.component({
     at: Schema.Number,
     /** The thread's turns, oldest first; none while the list is closed. */
     turns: Schema.Array(TurnSummary),
-    /** Whether those turns are read: an empty list says which of the three it is. */
+    /** Whether those turns are read: an empty list says which of them it is, and one that is not whole yet says so. */
     read: TurnsRead,
     /** The run that answers the newest one failed, which the turns read cannot know. */
     failedLatest: Schema.Boolean,
@@ -157,6 +157,7 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   glass: css.class({ flex: 'none', color: 'fg-muted' }),
+  adding: css.class({ flex: 'none', margin: 0, paddingInline: 2, paddingBlock: 1, color: 'fg-muted', fontSize: 'sm' }),
   none: css.class({ margin: 0, paddingInline: 2, paddingBlock: 2, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
 }
 
@@ -372,7 +373,10 @@ export const MessageList = MessageListDef.make({
           .attr('aria-expanded', 'true')
           .attr('aria-autocomplete', 'list')
           .attr('aria-activedescendant', active === '' ? undefined : rowId(active))
-          .attr('placeholder', turns.length === 0 ? 'Search your messages' : `Search your ${TextKit.plural({ count: turns.length, one: 'message' })}`)
+          .attr(
+            'placeholder',
+            turns.length === 0 || read === 'partial' ? 'Search your messages' : `Search your ${TextKit.plural({ count: turns.length, one: 'message' })}`,
+          )
           .class(styles.field)
           .value(query)
           .on('input', ({ value }) => Message.Typed({ value }))
@@ -401,6 +405,7 @@ export const MessageList = MessageListDef.make({
                       .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
                   ),
                   list,
+                  read === 'partial' && shown.length > 0 && h.p.class(styles.adding).attr('role', 'status').children(MessageRows.adding),
                   offersCalls &&
                     h.div.class(styles.footer).children(
                       h.span.attr('aria-hidden', 'true').children('Hide tool calls in the thread'),

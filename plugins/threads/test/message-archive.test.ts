@@ -80,7 +80,7 @@ describe('threads.archiveMessages', () => {
       // A read that began before the move: past the restore, it finds only the newest message left.
       const underWay = yield* makeThreadTurns(yield* SqlClient.SqlClient).listTurns({ thread })
       assert.deepStrictEqual(
-        underWay.map(turn => turn.label),
+        underWay.turns.map(turn => turn.label),
         ['gamma newest'],
       )
       assert.deepStrictEqual(

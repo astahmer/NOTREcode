@@ -21,7 +21,7 @@ import {
 } from './contracts.ts'
 import { maxSearchEntries, type SearchRow, ThreadSearch } from './search.ts'
 import { briefText } from './message-view.ts'
-import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration, turnAuthorsMigration } from './thread-turns.ts'
+import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration, threadTurnSpansMigration, turnAuthorsMigration } from './thread-turns.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
 const titleEntryId = (thread: string): string => `title:${thread}`
@@ -308,6 +308,7 @@ export const migrations: ReadonlyArray<Migration> = [
         ),
       ),
   }),
+  threadTurnSpansMigration,
 ]
 
 /**
@@ -432,6 +433,8 @@ const largestStep = 40
 const stepMillis = 10
 /** Places of the thread one step of a filtered page goes over at most: it may pass many messages to find one. */
 const widestStep = 100
+/** The places one page of what people wrote goes over while the thread's turns are still being worked out; it says so and where to go on. */
+const soughtPlaces = 1000
 
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'
 /**
@@ -498,9 +501,14 @@ const decodeCursor = (raw: string): ThreadCursor | undefined => {
 }
 
 /** SQL for the threads plugin. Errors are the contract's: storage and row-shape failures become `ThreadsStorageFailure`. */
-export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly fullTextSearch: boolean }) => {
+export const makeStore = (options: {
+  readonly sql: SqlClient.SqlClient
+  readonly fullTextSearch: boolean
+  /** False where nothing runs `fillTurns` (a one-shot command): a read there works the turns of a thread out itself. */
+  readonly turnsFilled?: boolean
+}) => {
   const sql = options.sql
-  const turns = makeThreadTurns(sql)
+  const turns = makeThreadTurns(sql, { filled: options.turnsFilled !== false })
   const threadFields = sql.literal(threadColumns)
   const joinedThreadFields = sql.literal(qualifiedThreadColumns)
   const messageFields = sql.literal(messageColumns)
@@ -637,6 +645,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     readonly cursor: number | undefined
     readonly order: 'asc' | 'desc'
     readonly limit: number
+    /** Ends a page that is not full after `soughtPlaces`, and gets the cursor that goes on from there. */
+    readonly endsEarly?: ((next: number) => void) | undefined
     readonly read: (range: {
       readonly after: number
       readonly through: number
@@ -653,8 +663,14 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     let through = input.order === 'asc' ? newest : Math.min(newest, (input.cursor ?? newest + 1) - 1)
     let step = firstStep
     let first = true
+    let sought = 0
     while (page.length < input.limit && after < through) {
+      if (input.endsEarly !== undefined && sought >= soughtPlaces) {
+        input.endsEarly(input.order === 'asc' ? after : through + 1)
+        break
+      }
       const places = Math.min(step, through - after)
+      sought += places
       const range = input.order === 'asc' ? { after, through: after + places } : { after: through - places, through }
       const read = Effect.timed(input.read({ ...range, limit: input.limit - page.length }))
       const [took, rows] = yield* inTurn(first, read)
@@ -670,7 +686,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
   /**
    * A page of what people wrote in a thread. Each such message opens a turn, so the kept turns name them all and only the
    * page's own messages are read; the author test alone read a thread to its start when a person wrote only its first
-   * message (2026-12-25, live: 6.1 s for 25,211 messages, the server held).
+   * message (2026-12-25, live: 6.1 s for 25,211 messages, the server held). While the kept turns do not name them all yet,
+   * the page goes over the messages in steps instead, `soughtPlaces` at most for a caller that takes `endsEarly`: a caller
+   * is never told that a person wrote less than they did, and none waits for a whole history (live: 17.6 s for one page).
    */
   const writtenByPeople = (input: {
     readonly thread: string
@@ -678,16 +696,25 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     readonly order: 'asc' | 'desc'
     readonly limit: number
     readonly fields: typeof messageFields
+    readonly endsEarly?: ((next: number) => void) | undefined
   }) =>
-    Effect.mapError(turns.catchUp(input.thread), storageFailure).pipe(
-      Effect.andThen(
-        // `CROSS JOIN` keeps the turns outside: they come in order, so the read ends with the page.
-        messages(sql`SELECT ${input.fields} FROM (SELECT seq AS asked FROM thread_turns WHERE thread_id = ${input.thread})
+    Effect.flatMap(Effect.mapError(turns.listsPeople(input.thread), storageFailure), listed => {
+      const order = sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')
+      if (!listed)
+        return foundOf({
+          ...input,
+          read: ({ after, through, limit }) =>
+            messages(
+              sql`SELECT ${input.fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq <= ${through} ${authorKey('human')} ORDER BY seq ${order} LIMIT ${limit}`,
+            ),
+        })
+
+      // `CROSS JOIN` keeps the turns outside: they come in order, so the read ends with the page.
+      return messages(sql`SELECT ${input.fields} FROM (SELECT seq AS asked FROM thread_turns WHERE thread_id = ${input.thread})
           CROSS JOIN messages ON thread_id = ${input.thread} AND seq = asked
           WHERE asked ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`}
-          ORDER BY asked ${sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')} LIMIT ${input.limit}`),
-      ),
-    )
+          ORDER BY asked ${order} LIMIT ${input.limit}`)
+    })
   const updateThread = (thread: string, query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) => Effect.flatMap(threads(query), oneThread(thread))
 
   const getThread = (thread: string) => Effect.flatMap(threads(sql`SELECT ${threadFields} FROM threads WHERE id = ${thread}`), oneThread(thread))
@@ -1333,6 +1360,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* sql`DELETE FROM message_once WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_turns WHERE thread_id = ${thread}`
         yield* sql`DELETE FROM thread_turn_reads WHERE thread_id = ${thread}`
+        yield* sql`DELETE FROM thread_turn_spans WHERE thread_id = ${thread}`
         yield* sql`UPDATE threads SET forked_from = NULL WHERE json_extract(forked_from, '$.threadId') = ${thread}`
         yield* sql`UPDATE threads SET imported_from = NULL WHERE json_extract(imported_from, '$.threadId') = ${thread}`
         yield* sql`DELETE FROM threads WHERE id = ${thread}`
@@ -1382,6 +1410,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly within?: number | undefined
       /** Only what `MessageViews.brief` keeps of each message. */
       readonly brief?: boolean | undefined
+      /** Called when a page of what people wrote ended before it was full or done, with the cursor that goes on. */
+      readonly endsEarly?: ((next: number) => void) | undefined
     }) => {
       if (input.limit < 1) return Effect.die(new Error(`a page of messages takes a limit of 1 or more, not ${input.limit}`))
       const fields = input.brief === true ? briefFields : messageFields
@@ -1405,6 +1435,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         walksThread(input) && input.within === undefined
           ? foundOf({
               ...input,
+              endsEarly: undefined,
               read: ({ after, through, limit }) =>
                 messages(
                   sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq <= ${through} ${kept} ORDER BY seq ${order} LIMIT ${limit}`,
@@ -1416,6 +1447,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
       return Effect.tap(read, rows => (walksThread(input) ? sayWalked(input, rows) : Effect.void))
     },
+
+    /** Works out the turns reads found missing, until it is interrupted (`thread-turns.ts`). */
+    fillTurns: turns.fillTurns,
 
     /** One row per turn of a thread, oldest first, without a message body (`thread-turns.ts`). */
     listTurns: (input: { readonly thread: string; readonly from?: number | undefined; readonly last?: number | undefined }) =>

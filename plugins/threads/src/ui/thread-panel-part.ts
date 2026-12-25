@@ -2501,8 +2501,9 @@ const marksOf = ({ threadView: { threadMarks } }: ThreadPanelModel) => {
 /** When the turn that holds this row began, which is the time the Messages list gives it. */
 const turnAt = (turns: ReadonlyArray<TurnSummary>, seq: number): number => (turns.findLast(turn => turn.seq <= seq) ?? turns[0])?.at ?? 0
 
-/** Whether the thread's turns are here: a long thread's first read takes seconds, and the page does not wait for it. */
-const turnsRead = ({ replay, turnsFor, turnsMissed, turnsReading }: ThreadPanelModel['threadView']): TurnsRead => {
+/** Whether the thread's turns are here: the page does not wait for them, and the server adds a long thread's older ones bit by bit. */
+const turnsRead = ({ replay, turnsFor, turnsMissed, turnsPartial, turnsReading }: ThreadPanelModel['threadView']): TurnsRead => {
+  if (turnsPartial > 0) return 'partial'
   if (turnsReading !== '' || (turnsFor === '' && !replay)) return 'reading'
   return turnsMissed ? 'missed' : 'done'
 }

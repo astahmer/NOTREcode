@@ -109,6 +109,7 @@ import type { makeMessageArchive, MessageArchive } from './message-archive.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import type { TurnFillOptions } from './thread-turns.ts'
 import { ensureRecentBackup } from '@notrecode/runtime-contracts/recent-backup'
 
 const defaultPageSize = 50
@@ -216,6 +217,8 @@ export interface ThreadsOptions {
   readonly housekeeping?: ThreadsHousekeepingOptions
   /** How long after a server answers it checks the search index for entries it misses. Default 1 minute. */
   readonly searchCheckAfter?: Duration.Input
+  /** How the turns of long threads are worked out beside the reads. The defaults leave the server to everybody else. */
+  readonly turnFill?: TurnFillOptions
   /** How many thread changes `threads.watch` keeps for a client that resumes with `since`; older ones answer `Gone`. */
   readonly watchHistory?: number
   /** A caller that walks more messages of one thread than this, page by page, is named in the log. Default 5,000. */
@@ -411,7 +414,8 @@ export const makePortableThreadsPlugin = (
       // the live server read none of it. `KernelHandle.ready` never resumes during generation 1.
       const lifetime = yield* HostLifetime
       const handle = yield* KernelHandle
-      if (lifetime.submitOnly !== true && lifetime.recoverRuns !== false)
+      const serves = lifetime.submitOnly !== true && lifetime.recoverRuns !== false
+      if (serves)
         yield* Effect.forkScoped(
           Effect.andThen(handle.ready, Effect.sleep(options.searchCheckAfter ?? Duration.minutes(1))).pipe(
             Effect.andThen(ThreadSearchIndex.backfill({ sql, fullTextSearch })),
@@ -422,9 +426,15 @@ export const makePortableThreadsPlugin = (
       const messageArchive = options.messageArchive === undefined ? Option.none<MessageArchive>() : yield* options.messageArchive
       // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
       const store = Option.match(messageArchive, {
-        onNone: () => makeStore({ sql, fullTextSearch }),
-        onSome: cold => cold.thawing(makeStore({ sql, fullTextSearch })),
+        onNone: () => makeStore({ sql, fullTextSearch, turnsFilled: serves }),
+        onSome: cold => cold.thawing(makeStore({ sql, fullTextSearch, turnsFilled: serves })),
       })
+      if (serves)
+        yield* Effect.forkScoped(
+          Effect.andThen(handle.ready, store.fillTurns(options.turnFill ?? {})).pipe(
+            Effect.catchCause(cause => Effect.logWarning('threads: the turns of long threads are not worked out further; a restart goes on with them', cause)),
+          ),
+        )
       const live = yield* liveFor(sql)
       const longReads = LongReads.make({ rows: options.longReadRows ?? defaultLongReadRows })
       const pageReads = yield* PartitionedSemaphore.make<string>({ permits: concurrentPageReads })
@@ -1466,6 +1476,7 @@ export const makePortableThreadsPlugin = (
                 input.around === undefined ? undefined : yield* store.seqAhead({ thread: input.thread, message: input.around, before: Math.floor(limit / 4) })
               if (input.around !== undefined && start === undefined) return { messages: [], next: null }
               // One extra row says whether another page exists without a COUNT.
+              let goesOn: number | undefined
               const rows = yield* store.listMessages({
                 thread: input.thread,
                 cursor: start === undefined ? input.cursor : start - 1,
@@ -1478,17 +1489,20 @@ export const makePortableThreadsPlugin = (
                 notBy: input.notBy,
                 within: input.within,
                 brief: input.view === 'brief',
+                endsEarly: at => {
+                  goesOn = at
+                },
               })
 
               const messages = rows.slice(0, limit)
               const last = messages.at(-1)
-              const next = rows.length > limit && last ? last.seq : null
+              const next = rows.length > limit && last ? last.seq : (goesOn ?? null)
               if (input.cursor !== undefined || next !== null) {
                 const walked = longReads.page({ thread: input.thread, order: input.order ?? 'asc', cursor: input.cursor, next, rows: messages.length })
                 if (walked !== undefined && !(yield* DeclaredRead)) yield* warnLongRead(input.thread, walked)
               }
 
-              return { messages, next }
+              return { messages, next, ...(goesOn === undefined ? {} : { partial: true as const }) }
             }),
         }),
         // A page can weigh 1 MB and a burst of views asked for hundreds at once, which held them all in the heap together:
@@ -1524,9 +1538,8 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               yield* store.getThread(input.thread)
-              const turns = yield* store.listTurns(input)
 
-              return { thread: input.thread, turns }
+              return { thread: input.thread, ...(yield* store.listTurns(input)) }
             }),
         }),
         contribute(messagesWatch).impl({

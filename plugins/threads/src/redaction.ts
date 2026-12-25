@@ -66,7 +66,7 @@ export const agentRedactionPlugin = (options: { readonly patterns?: ReadonlyArra
               ...turn,
               label: redactText(turn.label),
               preview: redactText(turn.preview),
-              work: turn.work === null ? null : { ...turn.work, last: redactText(turn.work.last) },
+              ...(turn.work ? { work: { ...turn.work, last: redactText(turn.work.last) } } : {}),
             })),
           }),
       }),

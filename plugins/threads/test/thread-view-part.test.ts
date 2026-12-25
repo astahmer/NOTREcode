@@ -758,8 +758,8 @@ describe('thread view turns', () => {
   })
   const arrives = (model: ThreadViewModel, seq: number) => ThreadViewPart.update(model, received({ _tag: 'Delta', message: message(seq), cursor: seq }))
   const asks = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'LoadTurns').map(argsOf)
-  const answers = (model: ThreadViewModel, from: number, turns: ReadonlyArray<TurnSummary> | null) =>
-    ThreadViewPart.update(model, { _tag: 'ReceivedTurns', threadId: 't1', asked: model.turnsReading, from, turns: turns === null ? null : [...turns] })
+  const answers = (model: ThreadViewModel, from: number, turns: ReadonlyArray<TurnSummary> | null, partial = false) =>
+    ThreadViewPart.update(model, { _tag: 'ReceivedTurns', threadId: 't1', asked: model.turnsReading, from, turns: turns === null ? null : [...turns], partial })
 
   // 2026-12-23: each message of a running agent read the whole list again, several reads at once, and stopped the server.
   it('reads the whole list once, then only from its newest turn, one read at a time', () => {
@@ -792,8 +792,30 @@ describe('thread view turns', () => {
 
     // The thread opened again while the last mount's partial read was on its way: those rows are not the whole list.
     const reopened = arrives(threadViewInitial('t1', 'Fix login'), 3)
-    const stale = send(reopened.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: 't1:3:1', from: 1, turns: [turn(3)] })
+    const stale = send(reopened.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: 't1:3:1', from: 1, turns: [turn(3)], partial: false })
     assert.deepStrictEqual([stale.model.turns, stale.model.turnsReading], [[], 't1:3:0'])
+  })
+
+  // 2026-12-25: a thread's first read worked out its whole history. The server adds the older turns bit by bit instead.
+  it('reads an unfinished list again, a little later each time, until it is whole', () => {
+    const waits = (step: ReturnType<typeof arrives>) => step.commands.filter(command => command.name === 'AwaitTurns').map(argsOf)
+    const due = (model: ThreadViewModel, partial: number) => ThreadViewPart.update(model, { _tag: 'TurnsDue', threadId: 't1', partial })
+    const first = answers(arrives(threadViewInitial('t1', 'Fix login'), 5).model, 0, [turn(5)], true)
+    assert.deepStrictEqual([first.model.turnsPartial, waits(first)], [1, [{ threadId: 't1', partial: 1 }]])
+
+    // A new message meanwhile reads from the newest turn on. Its answer is whole from there, and the older turns are not.
+    const grown = answers(arrives(first.model, 6).model, 5, [turn(5, 'more')])
+    assert.deepStrictEqual([grown.model.turnsPartial, waits(grown)], [1, []], 'the wait on its way counts on')
+    const late = due(arrives(grown.model, 7).model, 1)
+    assert.deepStrictEqual([asks(late), waits(late)], [[], [{ threadId: 't1', partial: 1 }]], 'a read on its way goes first')
+
+    const again = due(grown.model, 1)
+    assert.deepStrictEqual(asks(again), [{ threadId: 't1', asked: 't1:6:0', from: 0 }], 'the whole list')
+    const missed = answers(again.model, 0, null)
+    assert.deepStrictEqual([missed.model.turns.length, waits(missed)], [1, [{ threadId: 't1', partial: 2 }]], 'a failed read tries again')
+    assert.deepStrictEqual(asks(due(missed.model, 1)), [], 'only the newest wait counts')
+    const whole = answers(due(missed.model, 2).model, 0, [turn(1), turn(5, 'more')])
+    assert.deepStrictEqual([whole.model.turnsPartial, whole.model.turns.length, waits(whole)], [0, 2, []])
   })
 
   it('lands on a turn: the loaded row at once, else the page around it', () => {
@@ -834,7 +856,7 @@ describe('thread view author names', () => {
       _tag: 'ReceivedNames',
       profiles: [{ participant: 'guest:inv_abc:1', name: 'Bea', kind: 'human', initials: 'B', color: 'cobalt' }],
     })
-    const railed = send(named.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: named.model.turnsReading, from: 0, turns: [] })
+    const railed = send(named.model, { _tag: 'ReceivedTurns', threadId: 't1', asked: named.model.turnsReading, from: 0, turns: [], partial: false })
     // A second snapshot from the same author asks for nothing: the name is known.
     const again = ThreadViewPart.update(railed.model, received({ _tag: 'Snapshot', thread: 't1', messages: [guest(2, 'guest:inv_abc:1')], cursor: 2 }))
     assert.deepStrictEqual(

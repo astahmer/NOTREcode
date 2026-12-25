@@ -39,8 +39,8 @@ export const MessageRow = Schema.Union([
 ])
 export type MessageRow = typeof MessageRow.Type
 
-/** Where the read of the thread's turns stands: on its way, failed, or here. */
-export const TurnsRead = Schema.Literals(['reading', 'missed', 'done'])
+/** Where the read of the thread's turns stands: on its way, failed, here while the server still adds older ones, or here whole. */
+export const TurnsRead = Schema.Literals(['reading', 'missed', 'partial', 'done'])
 export type TurnsRead = typeof TurnsRead.Type
 
 const wordsOf = (row: MessageRow): string => {
@@ -116,9 +116,14 @@ export class MessageRows {
     return rows
   }
 
-  /** What a list without rows says: which of a read on its way, a failed one, an empty thread and words nobody wrote it is. */
+  /** What a list says while the server still works out the thread's older turns. */
+  static readonly adding = 'Older messages are still being added.'
+
+  /** What a list without rows says: which of a read on its way, a failed one, one not whole yet, an empty thread and words nobody wrote it is. */
   static readonly none = (input: { readonly query: string; readonly read: TurnsRead; readonly turns: number }): string => {
-    if (input.turns > 0) return `No message has “${input.query.trim()}”.`
+    const none = input.turns > 0 ? `No message has “${input.query.trim()}”` : ''
+    if (input.read === 'partial') return none === '' ? MessageRows.adding : `${none} yet. ${MessageRows.adding}`
+    if (none !== '') return `${none}.`
     if (input.read === 'reading') return 'Reading your messages…'
     return input.read === 'missed' ? 'Your messages could not be read. Reload the page to try again.' : 'You have not written in this thread yet.'
   }

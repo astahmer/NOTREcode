@@ -71,6 +71,7 @@ const messages = Effect.fn('threads messages')(function* (options: {
         )
       const names = yield* messageText.authorNames(caller, page.messages)
       for (const message of page.messages) yield* out.line(messageText.line(message, names))
+      if (page.partial) yield* out.status('older messages are still being added: this page may lack some; go on with the next one, or ask again in a while')
       if (page.next !== null) yield* out.status(`more messages: ${nextPage({ ...options, thread, next: page.next })}`)
     }),
   )

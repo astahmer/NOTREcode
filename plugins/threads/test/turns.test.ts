@@ -1,11 +1,12 @@
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { Effect, Fiber, Tracer } from 'effect'
+import { Effect, Fiber, Stream, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { type MessagePart, messagesSend, threadsTurns } from '../src/contracts.ts'
-import { agentRedactionPlugin, threadsPlugin } from '../src/index.ts'
-import { agent, alice, createThread, database, send, text } from './harness.ts'
+import { type MessagePart, messagesList, messagesSend, threadsTurns } from '../src/contracts.ts'
+import { agentRedactionPlugin, makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
+import { MessagePages } from '../src/message-pages.ts'
+import { agent, alice, createThread, database, recordingTracer, send, statements, text } from './harness.ts'
 
 /**
  * `threads.turns`: every turn of a thread as one light row — the message a person sent, its time, a short label, the start
@@ -16,15 +17,36 @@ import { agent, alice, createThread, database, send, text } from './harness.ts'
 
 const turns = (kernel: Parameters<typeof createThread>[0], thread: string) => kernel.invoke(threadsTurns, { thread }).pipe(withInvocation(alice))
 
-/** Messages 2 to 1,000 of a thread: one turn of 400 messages, longer than a part, then short ones. */
-const fill = (thread: string) =>
+/** Threads whose turns are worked out without a pause, and threads nobody works out. */
+const filling = makeThreadsPlugin({ turnFill: { pause: 0, calm: 0, resumeAfter: 0 } })
+const idle = makeThreadsPlugin({ turnFill: { pause: '1 hour', calm: 0, resumeAfter: '1 hour' } })
+
+/** The turns once the server has worked all of them out. */
+const finished = Effect.fnUntraced(function* (kernel: Parameters<typeof createThread>[0], thread: string) {
+  let answer = yield* turns(kernel, thread)
+  while (answer.missingBefore !== undefined) {
+    yield* Effect.yieldNow
+    answer = yield* turns(kernel, thread)
+  }
+
+  return answer
+})
+
+/** The turns of a thread `fill` made: where each stands, its label and the start of its answer. */
+const questions = (upto: number): Array<readonly [number, string, string]> => [
+  [1, 'Question 1', 'Answer 2'],
+  ...Array.from({ length: (upto - 400) / 10 }, (_, at) => 401 + at * 10).map(seq => [seq, `Question ${seq}`, `Answer ${seq + 1}`] as const),
+]
+
+/** Messages 2 to `upto` of a thread: one turn of 400 messages, longer than a part, then short ones; `silent: 1` asks nothing more. */
+const fill = (thread: string, upto = 1000, silent = 0) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
-    yield* sql`WITH RECURSIVE n(seq) AS (SELECT 2 UNION ALL SELECT seq + 1 FROM n WHERE seq < 1000)
+    yield* sql`WITH RECURSIVE n(seq) AS (SELECT 2 UNION ALL SELECT seq + 1 FROM n WHERE seq < ${upto})
       INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
       SELECT ${thread} || '-m' || seq, ${thread}, seq,
-        json_array(json_object('_tag', 'Text', 'text', CASE WHEN seq > 400 AND seq % 10 = 1 THEN 'Question ' ELSE 'Answer ' END || seq)),
-        CASE WHEN seq > 400 AND seq % 10 = 1 THEN ${JSON.stringify({ id: 'alice', kind: 'human' })} ELSE ${JSON.stringify({ id: 'bot', kind: 'agent' })} END,
+        json_array(json_object('_tag', 'Text', 'text', CASE WHEN ${silent} = 0 AND seq > 400 AND seq % 10 = 1 THEN 'Question ' ELSE 'Answer ' END || seq)),
+        CASE WHEN ${silent} = 0 AND seq > 400 AND seq % 10 = 1 THEN ${JSON.stringify({ id: 'alice', kind: 'human', installation: null })} ELSE ${JSON.stringify({ id: 'bot', kind: 'agent', installation: null })} END,
         NULL, NULL, 'c' || seq, seq FROM n`
   })
 
@@ -70,7 +92,7 @@ describe('threads.turns', () => {
       assert.deepStrictEqual(new Set(answer.turns.map(turn => turn.by)), new Set(['alice']), 'each turn names who sent it')
       // How the work after each message went on: the last words when somebody said any, else the newest message.
       assert.deepStrictEqual(
-        answer.turns.map(turn => (turn.work === null ? null : [turn.work.seq, turn.work.messages, turn.work.failures, turn.work.edits, turn.work.last])),
+        answer.turns.map(turn => (!turn.work ? null : [turn.work.seq, turn.work.messages, turn.work.failures, turn.work.edits, turn.work.last])),
         [
           [2, 1, 0, 1, 'Answer 1: renamed the helper.'],
           [4, 1, 1, 0, ''],
@@ -222,30 +244,163 @@ describe('threads.turns', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.live('works a long thread out in parts, and two pages opening it at once read the same turns', () =>
+  it.live('answers a long thread at once with what is stored, says what may be missing, and reads the whole once it is worked out', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const kernel = yield* makeKernelWithBus([filling])
       const thread = yield* createThread(kernel)
       yield* send(kernel, thread.id, 'Question 1')
       yield* fill(thread.id)
       const [one, other] = yield* Effect.all([turns(kernel, thread.id), turns(kernel, thread.id)], { concurrency: 'unbounded' })
-      const expected = [
-        [1, 'Question 1', 'Answer 2'],
-        ...Array.from({ length: 60 }, (_, at) => 401 + at * 10).map(seq => [seq, `Question ${seq}`, `Answer ${seq + 1}`]),
-      ]
+      for (const answer of [one, other]) assert.isDefined(answer.missingBefore, 'an unfinished answer never looks complete')
+
+      const done = yield* finished(kernel, thread.id)
       assert.deepStrictEqual(
-        one.turns.map(turn => [turn.seq, turn.label, turn.preview]),
-        expected,
+        done.turns.map(turn => [turn.seq, turn.label, turn.preview] as const),
+        questions(1000),
       )
-      assert.deepStrictEqual(other.turns, one.turns)
+      const work = done.turns[0]?.work
+      assert.deepStrictEqual([work?.seq, work?.until, work?.messages, work?.last], [400, 400, 399, 'Answer 400'], 'a turn cut into many pieces is one turn')
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  // 2026-12-25, live: the first `threads.turns` of a long thread folded 7,088 messages in 4.6 s, `messages.list` waited 17.6 s.
+  it.live('a first read of 20,000 messages goes over a small part of them', () =>
+    Effect.gen(function* () {
+      // Nothing fills it here: what is counted is the reads' own.
+      const kernel = yield* makeKernelWithBus([idle])
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'Question 1')
+      yield* fill(thread.id, 20_000, 1)
+      const cost = <A, E, R>(read: Effect.Effect<A, E, R>) =>
+        Effect.gen(function* () {
+          const { spans, tracer } = recordingTracer()
+          const answer = yield* read.pipe(Effect.provideService(Tracer.Tracer, tracer))
+          const ran = statements(spans)
+
+          return { answer, statements: ran.length, folds: ran.filter(statement => statement.includes('AS asked')).length }
+        })
+
+      const first = yield* cost(turns(kernel, thread.id))
+      assert.strictEqual(first.folds, 0, 'no message is worked out while a reader waits')
+      assert.isAtMost(first.statements, 8)
+      assert.deepStrictEqual([first.answer.turns, first.answer.missingBefore], [[], 20_001])
+
+      const people = yield* cost(kernel.invoke(messagesList, { thread: thread.id, author: 'human', order: 'desc' }).pipe(withInvocation(alice)))
+      assert.deepStrictEqual(people.answer.messages, [], 'the only one is the first message, far back')
+      assert.strictEqual(people.answer.partial, true, 'nobody is told that no person wrote')
+      const next = people.answer.next ?? 0
+      assert.isAtLeast(next, 18_800, 'about a thousand messages gone over')
+      assert.isAtMost(people.statements, 60)
+      // Going on from `next`, in either order, finds it and leaves none out.
+      const seqs = (order: 'asc' | 'desc') =>
+        Stream.runCollect(
+          MessagePages.each(page => kernel.invoke(messagesList, page).pipe(withInvocation(alice)), {
+            query: { thread: thread.id, author: 'human', order },
+            why: 'test',
+          }),
+        ).pipe(Effect.map(pages => [...pages].flatMap(page => page.messages.map(message => message.seq))))
+      assert.deepStrictEqual([yield* seqs('asc'), yield* seqs('desc')], [[1], [1]])
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.live('loses, doubles and halves no turn when two readers and new messages come while it is worked out', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([filling])
+      const sql = yield* SqlClient.SqlClient
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'Question 1')
+      yield* fill(thread.id)
+      const spans = () => sql<{ after: number }>`SELECT after FROM thread_turn_spans WHERE thread_id = ${thread.id}`
+      const reader = yield* Effect.forkChild(finished(kernel, thread.id))
+      let unfinished = 0
+      // Each round: a question, half its answer, a read between, the other half.
+      for (let round = 0; round < 6; round += 1) {
+        yield* send(kernel, thread.id, `New ${round}`)
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text(`Start ${round}`)] }).pipe(withInvocation(agent))
+        if ((yield* turns(kernel, thread.id)).missingBefore !== undefined) unfinished += 1
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text(`End ${round}`)] }).pipe(withInvocation(agent))
+      }
+      assert.isAbove(unfinished, 0, 'messages came while it was worked out')
+      yield* Fiber.join(reader)
+      const grown = yield* finished(kernel, thread.id)
+      assert.strictEqual((yield* spans()).length, 1)
+
+      assert.deepStrictEqual(
+        grown.turns.map(turn => [turn.label, turn.preview, turn.work?.messages, turn.work?.last]),
+        [
+          ['Question 1', 'Answer 2', 399, 'Answer 400'],
+          ...questions(1000)
+            .slice(1)
+            .map(([seq, label, preview]) => [label, preview, 9, `Answer ${Number(seq) + 9}`]),
+          ...Array.from({ length: 6 }, (_, round) => [`New ${round}`, `Start ${round}`, 2, `End ${round}`]),
+        ],
+      )
+    }).pipe(Effect.scoped, Effect.provide(database)),
+  )
+
+  it.live('goes on after a restart where it was, and works out no finished thread again', () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const [half, whole] = yield* Effect.gen(function* () {
+        const kernel = yield* makeKernelWithBus([filling])
+        const made = [yield* createThread(kernel), yield* createThread(kernel)] as const
+        for (const { id } of made) {
+          yield* send(kernel, id, 'Question 1')
+          yield* fill(id)
+        }
+        yield* finished(kernel, made[0].id)
+        yield* finished(kernel, made[1].id)
+
+        return [made[0].id, made[1].id] as const
+      }).pipe(Effect.scoped)
+      const expected = questions(1000)
+      // The first as a server leaves it halfway: its newest part, from a question on. Every kept message fails when it is read again.
+      yield* sql`DELETE FROM thread_turns WHERE thread_id = ${half} AND seq < 501`
+      yield* sql`DELETE FROM thread_turn_reads WHERE thread_id = ${half}`
+      yield* sql`UPDATE thread_turn_spans SET after = 500 WHERE thread_id = ${half}`
+      yield* sql`UPDATE messages SET parts = '"Text" "ToolCall" no JSON' WHERE thread_id = ${whole} OR (thread_id = ${half} AND seq > 500)`
+
+      // Nobody opens it: the server itself goes on.
+      const kernel = yield* makeKernelWithBus([filling])
+      const isDone = Effect.map(sql`SELECT 1 FROM thread_turn_spans WHERE thread_id = ${half} AND after = 0`, rows => rows.length === 1)
+      while (!(yield* isDone)) yield* Effect.yieldNow
+      for (const thread of [half, whole]) {
+        const answer = yield* turns(kernel, thread)
+        assert.isUndefined(answer.missingBefore)
+        assert.deepStrictEqual(
+          answer.turns.map(turn => [turn.seq, turn.label, turn.preview] as const),
+          expected,
+        )
+      }
+    }).pipe(Effect.provide(database)),
+  )
+
+  // The server of the version before writes its own rows until it has drained.
+  it.live('takes what an older server adds to a whole thread, and works a half done one out again', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([idle])
+      const sql = yield* SqlClient.SqlClient
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'One')
+      yield* turns(kernel, thread.id)
+      const mark = (upto: number, withWork: number) =>
+        sql`INSERT OR REPLACE INTO thread_turn_reads (thread_id, read_to, with_work) VALUES (${thread.id}, ${upto}, ${withWork})`
+      const spans = () => sql`SELECT after, upto FROM thread_turn_spans WHERE thread_id = ${thread.id} ORDER BY upto`
+      yield* mark(9, 1)
+      assert.deepStrictEqual(yield* spans(), [{ after: 0, upto: 9 }])
+      yield* sql`UPDATE thread_turn_spans SET after = 4 WHERE thread_id = ${thread.id}`
+      yield* mark(12, 1)
+      assert.deepStrictEqual(yield* spans(), [], 'half done: folded again')
+      yield* sql`INSERT INTO thread_turn_spans (thread_id, upto, after) VALUES (${thread.id}, 12, 0)`
+      yield* mark(14, 0)
+      assert.deepStrictEqual(yield* spans(), [], 'kept without the work')
     }).pipe(Effect.provide(database)),
   )
 
   // 2026-12-25: after a restart several long threads open at once, and their parts together would stop the server.
   it.live('works out one long thread at a time, and a short one does not wait for it', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([threadsPlugin])
-      const sql = yield* SqlClient.SqlClient
+      const kernel = yield* makeKernelWithBus([filling])
       const long = yield* Effect.forEach([1, 2, 3], () =>
         Effect.gen(function* () {
           const thread = yield* createThread(kernel)
@@ -257,27 +412,11 @@ describe('threads.turns', () => {
       )
       const short = yield* createThread(kernel)
       yield* send(kernel, short.id, 'A short one')
-
-      const reads = yield* Effect.forkChild(Effect.forEach(long, thread => turns(kernel, thread), { concurrency: 'unbounded' }))
-      const begun = () => sql<{ read_to: number }>`SELECT read_to FROM thread_turn_reads WHERE read_to > 1`
-      // Every look between two parts: how many threads are begun and not finished.
-      const partly: Array<number> = []
-      let beforeShort: number | undefined
-      while (true) {
-        const rows = yield* begun()
-        const done = rows.filter(row => row.read_to === 1000).length
-        partly.push(rows.length - done)
-        if (rows.length > 0 && beforeShort === undefined) {
-          assert.strictEqual((yield* turns(kernel, short.id)).turns.length, 1)
-          beforeShort = (yield* begun()).filter(row => row.read_to === 1000).length
-        }
-        if (done === long.length) break
-        yield* Effect.yieldNow
-      }
-      assert.strictEqual(Math.max(...partly), 1, 'one long read at a time, seen on its way')
-      assert.isBelow(beforeShort ?? long.length, long.length, 'the short thread answered while long ones were still to read')
-      for (const answer of yield* Fiber.join(reads)) assert.strictEqual(answer.turns.length, 61)
-    }).pipe(Effect.provide(database)),
+      for (const thread of long) assert.isDefined((yield* turns(kernel, thread)).missingBefore)
+      const quick = yield* turns(kernel, short.id)
+      assert.deepStrictEqual([quick.turns.length, quick.missingBefore], [1, undefined])
+      for (const thread of long) assert.strictEqual((yield* finished(kernel, thread)).turns.length, 61)
+    }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
   it.live('reads from one turn on, that turn with what came after it, and the same rows as the whole read', () =>

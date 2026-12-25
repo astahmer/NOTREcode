@@ -59,6 +59,7 @@ describe('threads.purgeable and threads.purge', () => {
       assert.deepStrictEqual(yield* sql`SELECT once FROM message_once WHERE thread_id = ${old.id}`, [], 'nor does what its messages were made from')
       assert.deepStrictEqual(yield* sql`SELECT seq FROM thread_turns WHERE thread_id = ${old.id}`, [], 'nor do its turns, which hold the start of its messages')
       assert.deepStrictEqual(yield* sql`SELECT read_to FROM thread_turn_reads WHERE thread_id = ${old.id}`, [])
+      assert.deepStrictEqual(yield* sql`SELECT upto FROM thread_turn_spans WHERE thread_id = ${old.id}`, [])
       assert.deepStrictEqual(
         (yield* kernel.invoke(messagesList, { thread: live.id })).messages.map(message => message.parts),
         [[{ _tag: 'Text', text: 'keep-me-marker' }]],

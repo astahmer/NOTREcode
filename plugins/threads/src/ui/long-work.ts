@@ -10,7 +10,7 @@ const counted = (value: number, one: string) => `${number.format(value)} ${value
 /** What an agent did on its own after a message when that went on for a while: the rail's cards and the Messages list say it alike. */
 export class LongWork {
   /** The work after this message, when it went on for half an hour or more. */
-  static readonly of = ({ at, work }: Pick<TurnSummary, 'at' | 'work'>): TurnWork | null => (work !== null && work.until - at >= least ? work : null)
+  static readonly of = ({ at, work }: Pick<TurnSummary, 'at' | 'work'>): TurnWork | null => (work && work.until - at >= least ? work : null)
 
   /** How long the agent worked, in words and no finer than it matters: `45 minutes`, `2 hours 10 minutes`, `10 hours`. */
   static readonly worked = (millis: number): string => {

@@ -207,6 +207,7 @@ export const makeMessageArchive = Effect.fn('thread message archive make')(funct
           // A read of the turns under way when the messages moved kept them without those messages: they are worked out again.
           sql`DELETE FROM thread_turns WHERE thread_id = ${thread}`,
           sql`DELETE FROM thread_turn_reads WHERE thread_id = ${thread}`,
+          sql`DELETE FROM thread_turn_spans WHERE thread_id = ${thread}`,
         ]),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql))
       yield* fs.value.remove(path.value.join(directory, recorded.value.file), { force: true })
