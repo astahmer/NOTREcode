@@ -98,6 +98,47 @@ const pasteImages = (page: Page) =>
 
 const shown = (page: Page) => Effect.promise(() => page.locator('[data-gallery-image]').getAttribute('alt'))
 
+/** The sizes a reader opens pictures at: the viewer's parts must fit each of them. */
+const windows = {
+  desktop: [
+    { width: 1280, height: 800 },
+    { width: 900, height: 480 },
+  ],
+  phone: [
+    { width: 390, height: 844 },
+    { width: 390, height: 600 },
+  ],
+} as const
+
+/** The open viewer's picture, caption, Close and strip, top to bottom, with the pixels each pair overlaps and what sticks out of the window. */
+const collisions = (page: Page) =>
+  Effect.promise(() =>
+    page.evaluate(() => {
+      const boxOf = (selector: string) => {
+        const node = document.querySelector(selector)
+        if (node === null) throw new Error(`${selector} is not drawn`)
+        return node.getBoundingClientRect()
+      }
+      const parts = [
+        ['picture', boxOf('[data-part="gallery-stage"]')],
+        ['caption', boxOf('[data-part="gallery-caption"]')],
+        ['strip', boxOf('[data-part="gallery-strip"]')],
+      ] as const
+      const close = boxOf('#image-gallery-close')
+      const under = document.elementFromPoint(close.left + close.width / 2, close.bottom - 2)
+      return [
+        ...parts.slice(1).flatMap(([name, box], at) => {
+          const above = parts[at]
+          return above !== undefined && above[1].bottom > box.top ? [`${name} covers ${above[1].bottom - box.top} px of the ${above[0]}`] : []
+        }),
+        ...parts.flatMap(([name, box]) =>
+          box.top < 0 || box.bottom > innerHeight || box.left < 0 || box.right > innerWidth ? [`${name} leaves the window`] : [],
+        ),
+        ...(under?.closest('#image-gallery-close') === null ? ['Close is covered'] : []),
+      ]
+    }),
+  )
+
 describe('web: the image gallery', () => {
   it.layer(session, { excludeTestServices: true, timeout: '90 seconds' })(it => {
     it.effect(
@@ -244,7 +285,15 @@ describe('web: the image gallery', () => {
               }
               yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
               yield* drawn(page, `img[data-gallery-image][alt="${name(2)}"]`)
-              if (names === shots) yield* paths.shoot(page, `web-thread-ux/image-link-viewer-${viewport.name}.png`)
+              if (names === shots) {
+                yield* paths.shoot(page, `web-thread-ux/image-link-viewer-${viewport.name}.png`)
+                for (const size of windows[viewport.name === 'phone' ? 'phone' : 'desktop']) {
+                  yield* Effect.promise(() => page.setViewportSize(size))
+                  yield* Effect.promise(() => page.waitForFunction(height => innerHeight === height, size.height, { timeout: 10_000 }))
+                  assert.deepStrictEqual(yield* collisions(page), [], `at ${size.width} x ${size.height}`)
+                }
+                yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
+              }
               // The message field takes the focus back while the viewer is open.
               yield* focusDraft(page)
               yield* Effect.promise(() => page.keyboard.press('ArrowLeft'))

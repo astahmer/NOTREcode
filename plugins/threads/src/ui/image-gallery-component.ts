@@ -2,7 +2,7 @@ import { Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { type AlertDialogParts, Dialog } from '@effect/ui-kit'
 import { Match, Schema } from 'effect'
-import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
+import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
@@ -88,19 +88,27 @@ const side = css.class({
   _disabled: { opacity: 0.4, cursor: 'default' },
 })
 
+/**
+ * The height a picture may take, so its caption, Close and the strip are never drawn over each other, at any window size.
+ * Under the picture: a gap of 8 px and the caption's one line (52 px with a phone's Close). Under those, `stripRoom`: 8 px,
+ * the strip (56 px, and 12 px where its scroll bar takes room) and 16 px to the edge; a lone picture has only the edge.
+ */
+const stripRoom = '92px'
+const pictureRoom = { many: 'calc(100dvh - 168px)', one: 'calc(100dvh - 92px)' } as const
+
 const thumbBox = { width: '64px', height: '44px', borderRadius: 'sm', phone: { width: '48px', height: '36px' } } as const
 
 const styles = {
   backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center' }),
-  popup: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, maxWidth: '92vw', maxHeight: '92vh' }),
+  overStrip: css.class({ paddingTop: 2, gridTemplateRows: `minmax(0, 1fr) ${stripRoom}` }),
+  popup: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, maxWidth: '92vw' }),
   // The picture's box, which clips it: zoomed, it is a window onto the picture, as every photo viewer's stage is.
   stage: css.class({ position: 'relative', display: 'block', overflow: 'hidden', borderRadius: 'lg', backgroundColor: 'bg' }),
   // Fit, then the picture's own pixels around the pointer: a wheel is a zoom, a drag a pan, a double tap a toggle.
   image: css.class({
     display: 'block',
     maxWidth: '88vw',
-    maxHeight: '80vh',
     objectFit: 'contain',
     borderRadius: 'lg',
     backgroundColor: 'bg',
@@ -109,12 +117,17 @@ const styles = {
     userSelect: 'none',
     willChange: 'transform',
   }),
+  // One or the other, never both: two classes that set one property do not override each other.
+  alone: css.class({ maxHeight: pictureRoom.one }),
+  overStripHeight: css.class({ maxHeight: pictureRoom.many }),
   zoomed: css.class({ cursor: 'grab', _active: { cursor: 'grabbing' } }),
   // A card on the scrim: readable over it in either theme.
   caption: css.class({
     display: 'flex',
     alignItems: 'center',
     gap: 1.5,
+    maxWidth: '92vw',
+    boxSizing: 'border-box',
     paddingBlock: 0.5,
     paddingLeft: 1.5,
     paddingRight: 0.5,
@@ -128,6 +141,7 @@ const styles = {
     placeItems: 'center',
     width: 'min(480px, 80vw)',
     height: '300px',
+    maxHeight: pictureRoom.many,
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     color: 'fg-muted',
@@ -259,7 +273,7 @@ export const ImageGallery = GalleryDef.make({
           .children(
             dialog.portal(h.dialog)?.children(
               dialog.backdrop(h.div.class(styles.backdrop)),
-              dialog.viewport(h.div.class(styles.viewport)).children(
+              dialog.viewport(h.div.class(classes(styles.viewport, many && styles.overStrip))).children(
                 dialog.popup(h.div.class(styles.popup)).children(
                   dialog.title(h.h2.class(srOnly)).children(current?.name ?? 'Image'),
                   current === undefined
@@ -277,7 +291,7 @@ export const ImageGallery = GalleryDef.make({
                           .onMount(ZoomImage({ uri: current.uri }).pipe(Mount.map(fromGesture)))
                           .children(
                             h.img
-                              .class(classes(styles.image, zoom.scale > 1 && styles.zoomed))
+                              .class(classes(styles.image, many ? styles.overStripHeight : styles.alone, zoom.scale > 1 && styles.zoomed))
                               .attr('src', current.src)
                               .on('error', GalleryMessage.BrokeImage({ uri: current.uri, src: current.src }))
                               .attr('alt', current.name)
@@ -309,34 +323,39 @@ export const ImageGallery = GalleryDef.make({
                           .children(h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
                       ]
                     : []),
-                  h.div.class(styles.caption).children(
-                    h.span
-                      .attr('data-part', 'gallery-count')
-                      .children(
-                        current === undefined
-                          ? ''
-                          : current.place === null
-                            ? many
-                              ? `${h.props.index + 1} of ${images.length} · ${current.name}`
-                              : current.name
-                            : `Image ${current.place.number} of ${current.place.of} · ${current.name}`,
-                      ),
-                    // How far in the picture is, in the reader's words, the moment it is not fitted: the one number a
-                    // zoom needs to say.
-                    zoom.scale !== 1 &&
+                  h.div
+                    .class(styles.caption)
+                    .attr('data-part', 'gallery-caption')
+                    .children(
                       h.span
-                        .attr('data-part', 'gallery-zoom')
-                        .attr('role', 'status')
-                        .children(`${Math.round(zoom.scale * 100)}%`),
-                    dialog
-                      .initialFocus(h.button)
-                      .attr('type', 'button')
-                      .class(classes(styles.close, phoneTargets))
-                      .attr('id', 'image-gallery-close')
-                      .attr('aria-label', 'Close')
-                      .on('click', GalleryMessage.Closed())
-                      .children(closeGlyph(h)),
-                  ),
+                        .class(truncate)
+                        .attr('data-tip', current?.name)
+                        .attr('data-part', 'gallery-count')
+                        .children(
+                          current === undefined
+                            ? ''
+                            : current.place === null
+                              ? many
+                                ? `${h.props.index + 1} of ${images.length} · ${current.name}`
+                                : current.name
+                              : `Image ${current.place.number} of ${current.place.of} · ${current.name}`,
+                        ),
+                      // How far in the picture is, in the reader's words, the moment it is not fitted: the one number a
+                      // zoom needs to say.
+                      zoom.scale !== 1 &&
+                        h.span
+                          .attr('data-part', 'gallery-zoom')
+                          .attr('role', 'status')
+                          .children(`${Math.round(zoom.scale * 100)}%`),
+                      dialog
+                        .initialFocus(h.button)
+                        .attr('type', 'button')
+                        .class(classes(styles.close, phoneTargets))
+                        .attr('id', 'image-gallery-close')
+                        .attr('aria-label', 'Close')
+                        .on('click', GalleryMessage.Closed())
+                        .children(closeGlyph(h)),
+                    ),
                   ...(many
                     ? [
                         h.div
