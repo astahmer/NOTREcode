@@ -450,7 +450,60 @@ const interruptBesideBackground = step => async () => {
     }
 }
 
+/** Asks the CLI to stop one task, by the id it gave it; the answer, or `{ error }` when none came. */
+const stopTask = async taskId => {
+  const requestId = `req_${crypto.randomUUID().slice(0, 8)}`
+  write({ type: 'control_request', request_id: requestId, request: { subtype: 'stop_task', task_id: taskId } })
+  return soft(
+    waitFor(event => event.kind === 'stdout' && event.line.type === 'control_response' && event.line.response?.request_id === requestId, 10_000, 'stop ack'),
+  )
+}
+const taskNamed = role =>
+  events.find(event => event.kind === 'stdout' && event.line.subtype === 'task_started' && event.line.description === role)?.line.task_id
+/** Stops one background command beside a running step, another with no turn running, then one that is gone and one that never was. */
+const stopOneTask = async () => {
+  const forever = 'while :; do sleep 0.2; done'
+  const me = await start(['--permission-mode', 'bypassPermissions'])
+  watched.set('cli', me.pid)
+  linedUp.push(
+    [command('stopped-in-turn', forever, { run_in_background: true })],
+    [command('stopped-idle', forever, { run_in_background: true })],
+    [command('kept', forever, { run_in_background: true })],
+    [command('step', 'sleep 6; echo slept')],
+    [text('done')],
+  )
+  send('start three background commands, then run a step')
+  for (const role of ['stopped-in-turn', 'stopped-idle', 'kept', 'step']) await commandStarted(role)
+  processes('before the first stop')
+  await stopTask(taskNamed('stopped-in-turn'))
+  await waitUntil(() => gone(watched.get('stopped-in-turn')), 5_000)
+  processes('after the first stop')
+  await soft(waitFor(resultAfter(0), 60_000, 'result'))
+  // Whether the CLI starts a turn of its own for the stopped command shows within this.
+  await new Promise(resolve => setTimeout(resolve, 3_000))
+  record('note', { idle: true })
+  await stopTask(taskNamed('stopped-idle'))
+  await waitUntil(() => gone(watched.get('stopped-idle')), 5_000)
+  await new Promise(resolve => setTimeout(resolve, 5_000))
+  processes('5 s after the second stop')
+  await stopTask(taskNamed('stopped-idle'))
+  await stopTask('no-such-task')
+  send('after the stops')
+  await soft(waitFor(resultAfter(events.filter(isResult).length), 60_000, 'follow-up result'))
+  processes('after the follow-up')
+  me.kill('SIGTERM')
+  await soft(waitFor(exited(me.pid), 15_000, 'exit'))
+  await noteEnds(3_000)
+  for (const [role, pid] of watched)
+    if (role !== 'cli' && !gone(pid)) {
+      process.kill(pid, 'SIGKILL')
+      record('note', { cleanedUp: role })
+    }
+}
+
 const scenarios = {
+  // Does stopping one background command end only that one, with and without a turn running?
+  'stop-one-task': stopOneTask,
   // Does an interrupt end the background commands with the step?
   'interrupt-beside-background-commands': interruptBesideBackground('echo first line; sleep 45; echo slept'),
   // The same while the step's command ignores the signals a program can ignore.

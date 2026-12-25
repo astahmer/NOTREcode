@@ -137,6 +137,7 @@ export const defaultOperationRights = {
   'agent.steer.deliver': 'steer',
   'agent.interrupt': 'steer',
   'agent.backgroundCommands': 'read',
+  'agent.stopBackgroundCommand': 'steer',
   'agent.mode': 'steer',
   'agent.delegate': 'steer',
   'threads.handoff': 'steer',

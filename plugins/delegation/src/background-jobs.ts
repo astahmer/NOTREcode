@@ -2,6 +2,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { type Message, messagesList } from '@notrecode/threads/contracts'
+import type { shellThreadJobs } from '@notrecode/tools-core/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { oneLine } from './turn-children.ts'
 
@@ -10,7 +11,8 @@ import { oneLine } from './turn-children.ts'
  * it nowhere"). A CLI starts one with a `Bash` call that asks for `run_in_background`, or a `Monitor` call; its first
  * result only says it started, and the `task_notification` that ends it is mapped to a second result of that same call
  * carrying a `status`. A command that held its turn too long is moved to the background by the CLI itself: its call asked for
- * nothing, and its first result says it was moved. So a call with no such result still runs, read from the thread alone: no process is asked.
+ * nothing, and its first result says it was moved. So a call with no such result still runs, read from the thread alone: no
+ * process is asked. The commands of NOTREcode's own agent are the shell tools' jobs (`shell.threadJobs`), listed among them.
  */
 
 const BashInput = Schema.Struct({
@@ -35,12 +37,15 @@ const decodePrinted = Schema.decodeUnknownOption(Printed)
 export const finishedLingerMs = 10 * 60_000
 
 interface BackgroundJob {
-  readonly callId: string
+  /** What `agent.stopBackgroundCommand` takes: the call that started it, or the job's own id. */
+  readonly id: string
+  /** The call that started it, where the thread holds one to go to; null for a job of NOTREcode's own agent. */
+  readonly callId: string | null
   /** The command on one line, or its description when the call names one. */
   readonly name: string
   /** The command itself on one line, when the name is its description. */
   readonly command: string
-  readonly mark: 'running' | 'passed' | 'failed' | 'unknown'
+  readonly mark: 'running' | 'passed' | 'failed' | 'stopped' | 'unknown'
   readonly startedAt: number
   /** While it runs, its live timer; null once ended or unknown. */
   readonly since: number | null
@@ -127,13 +132,23 @@ const factsOf = (message: Message): Facts => {
   return { id: message.id, seq: message.seq, at: message.at, launches, moved, ends }
 }
 
+const markOf = (status: string): BackgroundJob['mark'] => {
+  if (status === 'completed') return 'passed'
+  return status === 'stopped' || status === 'killed' ? 'stopped' : 'failed'
+}
+
+const sorted = (jobs: ReadonlyArray<BackgroundJob>): ReadonlyArray<BackgroundJob> =>
+  jobs.toSorted((a, b) => Number(b.mark === 'running') - Number(a.mark === 'running') || b.startedAt - a.startedAt)
+
 const rowsOf = (facts: ReadonlyArray<Facts>, now: number, followed: boolean): ReadonlyArray<BackgroundJob> => {
   // A job whose end can no longer be reported (no run of the thread is active to wake and post it) stops showing a
   // growing timer: it reads `No end reported` and leaves on the same linger as an ended one, counted from the thread's
   // last message.
   const lastAt = facts.at(-1)?.at ?? now
   const moved = new Set(facts.flatMap(message => message.moved))
-  const ends = new Map(facts.flatMap(message => message.ends.map(end => [end.callId, { ...end, at: message.at }] as const)))
+  const ends = new Map<string, End & { readonly at: number }>()
+  // The first end counts: a session read again after a restart can repeat it later.
+  for (const message of facts) for (const end of message.ends) if (!ends.has(end.callId)) ends.set(end.callId, { ...end, at: message.at })
   const jobs: Array<BackgroundJob> = []
   for (const message of facts)
     for (const launch of message.launches) {
@@ -143,10 +158,11 @@ const rowsOf = (facts: ReadonlyArray<Facts>, now: number, followed: boolean): Re
       const unreported = end === undefined && !followed
       if (unreported && now - lastAt > finishedLingerMs) continue
       jobs.push({
+        id: launch.callId,
         callId: launch.callId,
         name: launch.description || launch.command || launch.tool,
         command: launch.description === '' ? '' : launch.command,
-        mark: end === undefined ? (unreported ? 'unknown' : 'running') : end.status === 'completed' ? 'passed' : 'failed',
+        mark: end === undefined ? (unreported ? 'unknown' : 'running') : markOf(end.status),
         startedAt: message.at,
         since: end === undefined && !unreported ? message.at : null,
         result: end?.result ?? '',
@@ -158,18 +174,82 @@ const rowsOf = (facts: ReadonlyArray<Facts>, now: number, followed: boolean): Re
             : [end.exit, TextKit.elapsed({ since: message.at, now: end.at })].filter(piece => piece !== '').join(' · '),
       })
     }
-  return jobs.toSorted((a, b) => Number(b.mark === 'running') - Number(a.mark === 'running') || b.startedAt - a.startedAt)
+  return sorted(jobs)
 }
+
+type ShellJobs = Pick<typeof shellThreadJobs.output.Type, 'own' | 'ended'>
+type ShellEnded = ShellJobs['ended'][number]
+
+const howShellEnded = (job: ShellEnded): string => {
+  if (job.status === 'killed') return 'stopped'
+  if (job.status === 'timedOut') return 'time limit reached'
+  return job.exitCode === null ? 'did not start' : `exit ${String(job.exitCode)}`
+}
+
+const shellMark = (job: ShellEnded): BackgroundJob['mark'] => {
+  if (job.status === 'killed') return 'stopped'
+  return job.status === 'exited' && job.exitCode === 0 ? 'passed' : 'failed'
+}
+
+/** The commands NOTREcode's own agent left running, as the shell tools know them; ended ones only within `finishedLingerMs`. */
+const ofShell = (jobs: ShellJobs, now: number): ReadonlyArray<BackgroundJob> => [
+  ...jobs.own.map((job): BackgroundJob => ({
+    id: job.jobId,
+    callId: null,
+    name: oneLine(job.name, 120),
+    command: '',
+    mark: 'running',
+    startedAt: job.startedAt,
+    since: job.startedAt,
+    result: '',
+    outcome: '',
+  })),
+  ...jobs.ended
+    .filter(job => now - job.endedAt <= finishedLingerMs)
+    .map((job): BackgroundJob => {
+      const how = howShellEnded(job)
+
+      return {
+        id: job.jobId,
+        callId: null,
+        name: oneLine(job.name, 120),
+        command: '',
+        mark: shellMark(job),
+        startedAt: job.startedAt,
+        since: null,
+        result: how,
+        outcome: `${how} · ${TextKit.elapsed({ since: job.startedAt, now: job.endedAt })}`,
+      }
+    }),
+]
 
 /** The thread's background commands, running first then newest first; ended ones only within `finishedLingerMs` of `now`. */
 const of = (messages: ReadonlyArray<Message>, now: number, followed: boolean): ReadonlyArray<BackgroundJob> => rowsOf(messages.map(factsOf), now, followed)
 
-/** The newest messages looked at: a command older than them either ended long ago or its thread moved on. */
+/** The newest messages looked at when a thread is read anew. */
 const reach = 300
 /** The most new messages taken as an addition; a reader further behind reads the newest `reach` again. */
 const step = 100
 /** Threads remembered at once, per reader: a few hundred short lines each. */
 const remembered = 128
+
+/**
+ * What a reader keeps: the newest `reach` messages, and of the older ones only what concerns a command still listed. A dev
+ * server outlives the newest messages of a busy thread, so its row stays until it ended and left the list. A command that
+ * left goes without its message: kept there after its end was dropped, it would read as running again.
+ */
+const keptOf = (facts: ReadonlyArray<Facts>, rows: ReadonlyArray<BackgroundJob>): ReadonlyArray<Facts> => {
+  if (facts.length <= reach) return facts
+  const listed = new Set(rows.map(row => row.id))
+  const older = facts.slice(0, -reach).map(message => ({
+    ...message,
+    launches: message.launches.filter(launch => listed.has(launch.callId)),
+    moved: message.moved.filter(id => listed.has(id)),
+    ends: message.ends.filter(end => listed.has(end.callId)),
+  }))
+
+  return [...older.filter(message => message.launches.length + message.moved.length + message.ends.length > 0), ...facts.slice(-reach)]
+}
 
 /**
  * Reads a thread's background commands for the cost of the messages that came since the last look. An open page asks
@@ -188,26 +268,40 @@ const make = () => {
     if (!oldest.done) known.delete(oldest.value)
   }
 
-  const factsSince = (threadId: string, before: ReadonlyArray<Facts>) =>
+  const newestOf = (threadId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: reach })
+
+      return page.messages.toReversed().map(factsOf)
+    })
+
+  const factsAfter = (threadId: string, before: ReadonlyArray<Facts>) =>
     Effect.gen(function* () {
       const last = before.at(-1)
-      if (last === undefined) return undefined
+      if (last === undefined) return yield* newestOf(threadId)
       const kernel = yield* Kernel
       const page = yield* kernel.invoke(messagesList, { thread: threadId, order: 'asc', cursor: Math.max(0, last.seq - 1), limit: step })
-      if (page.next !== null || page.messages[0]?.id !== last.id) return undefined
+      if (page.messages[0]?.id !== last.id) return yield* newestOf(threadId)
+      if (page.next === null) return page.messages.length === 1 ? before : [...before, ...page.messages.slice(1).map(factsOf)]
+      // Too far behind for an addition: the newest messages again, after what is known of the older ones.
+      const newest = yield* newestOf(threadId)
+      const first = newest[0]?.seq ?? 0
 
-      return page.messages.length === 1 ? before : [...before, ...page.messages.slice(1).map(factsOf)].slice(-reach)
+      return [...before.filter(message => message.seq < first), ...newest]
     })
 
   const read = Effect.fn('background jobs read')(function* (threadId: string) {
-    const kernel = yield* Kernel
     const { participant } = yield* CurrentInvocation
     const key = `${threadId}\u0000${JSON.stringify(participant)}`
-    const added = yield* factsSince(threadId, known.get(key) ?? [])
-    const facts = added ?? (yield* kernel.invoke(messagesList, { thread: threadId, order: 'desc', limit: reach })).messages.toReversed().map(factsOf)
-    remember(key, facts)
+    const facts = yield* factsAfter(threadId, known.get(key) ?? [])
 
-    return (now: number, followed: boolean) => rowsOf(facts, now, followed)
+    return (now: number, followed: boolean) => {
+      const rows = rowsOf(facts, now, followed)
+      remember(key, keptOf(facts, rows))
+
+      return rows
+    }
   })
 
   return { read }
@@ -215,5 +309,7 @@ const make = () => {
 
 export class BackgroundJobs {
   static readonly of = of
+  static readonly ofShell = ofShell
+  static readonly sorted = sorted
   static readonly make = make
 }

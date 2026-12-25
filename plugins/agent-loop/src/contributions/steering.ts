@@ -5,7 +5,16 @@ import { runsCancel, runsDriving, runsGet } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend } from '@notrecode/threads/contracts'
 import { Array, Effect, Option } from 'effect'
 import { BackgroundCommands } from '../background-commands.ts'
-import { agentBackgroundCommands, agentInterrupt, agentRun, agentSteer, agentSteerDeliver, NothingToRun, steerParts } from '../contracts.ts'
+import {
+  agentBackgroundCommands,
+  agentInterrupt,
+  agentRun,
+  agentSteer,
+  agentSteerDeliver,
+  agentStopBackgroundCommand,
+  NothingToRun,
+  steerParts,
+} from '../contracts.ts'
 import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
@@ -108,6 +117,7 @@ export const steeringDomain: ContributionDomain = {
             return { ...found, text: BackgroundCommands.beforePress(found) }
           }),
       }),
+      contribute(agentStopBackgroundCommand).impl({ name: 'native', strength: 'default', run: BackgroundCommands.stopOne }),
       /**
        * The loop reads its steering messages at every step boundary, and a step runs one model call: nothing here can take
        * one sooner, so the message goes when the step in flight ends. A runtime with a live session (a warm CLI) answers

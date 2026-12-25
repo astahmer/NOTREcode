@@ -1,11 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { liveTimeout, openLiveSession, openStatus, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import { liveTimeout, openLiveSession, openSession, openStatus, platform, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
- * The context column's Background jobs card on the real dev app with real seeded messages: a passing job reads as one
- * row (title, muted command, `exit 0 · …` at right) and a job nobody reports an end for reads `No end reported` with an
- * empty ring, not a growing timer. Screenshots under `plugins/delegation/artifacts/background-jobs/` with
+ * The context column's Background commands card on the real dev app. With real seeded messages: a passing command reads
+ * as one row (title, muted command, `exit 0 · …` at right) and one nobody reports an end for reads `No end reported` with
+ * an empty ring, not a growing timer. With two commands a scripted turn really left running: each row has its Stop, and
+ * pressing one ends that command alone. Screenshots under `plugins/delegation/artifacts/background-jobs/` with
  * `NOTRECODE_SCREENSHOTS=1`.
  */
 
@@ -14,10 +15,10 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const title = 'Background jobs scratch thread'
+const title = 'Background commands scratch thread'
 type Page = Parameters<typeof seeAttached>[0]
 
-const openThread = (page: Page, viewport: Viewport, thread: string) =>
+const openThread = (page: Page, viewport: Viewport, thread: string, title: string) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.reload())
     yield* seeAttached(page, '#connection[data-status="connected"]')
@@ -56,10 +57,11 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
   })
 
 const Created = Schema.Struct({ id: Schema.String })
+const Listed = Schema.Struct({ rows: Schema.Array(Schema.Struct({ name: Schema.String, mark: Schema.String })) })
 
 const card = (thread: string, id: string) => `[data-thread-panel="${thread}"] [data-part="context-column"] [data-context-card="${id}"]`
 
-describe('web: the Background jobs card', () => {
+describe('web: the Background commands card', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'a finished job is one row with its exit and time, and a job nobody reports reads No end reported',
@@ -119,10 +121,10 @@ describe('web: the Background jobs card', () => {
           })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            yield* openThread(page, viewport, thread)
+            yield* openThread(page, viewport, thread, title)
             if (viewport.name === 'desktop') {
               yield* seeAttached(page, card(thread, 'delegation.background-jobs'))
-              // A card nobody opened stays on its one line (`ContextCardFolds`): the person opens Background jobs.
+              // A card nobody opened stays on its one line (`ContextCardFolds`): the person opens Background commands.
               yield* Effect.promise(() =>
                 page.locator(`${card(thread, 'delegation.background-jobs')} [data-part="context-card-head"][aria-expanded="false"]`).click(),
               )
@@ -157,6 +159,79 @@ describe('web: the Background jobs card', () => {
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       liveTimeout,
+    )
+
+    // A real browser every time: the size of the Stop under a finger is a claim about boxes.
+    it.effect(
+      'Stop on one running command ends it and leaves the other running',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-background-commands-' })
+          const request = 'Start the two commands'
+          const [ended, kept] = ['tail -f /dev/null', 'sleep 600']
+          const script = JSON.stringify(
+            viewports.flatMap(viewport => [
+              {
+                match: `${request} on ${viewport.name}`,
+                toolCalls: [ended, kept].map((command, index) => ({
+                  id: `${viewport.name}-${String(index)}`,
+                  name: 'shell_run',
+                  params: { command, background: true },
+                })),
+              },
+              { match: `${request} on ${viewport.name}`, text: ['Both run in the background.'] },
+            ]),
+          )
+          const { open, paths, pageErrors, invoke } = yield* openSession(script, {
+            devArgs: ['--project', project],
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          yield* fs.makeDirectory(path.join(paths.artifacts, 'background-jobs'), { recursive: true })
+          yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'], model: 'scripted/default' }] })
+          yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
+          for (const viewport of viewports) {
+            const title = `Two commands on ${viewport.name}`
+            const { id: thread } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title, project }))
+            yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: `${request} on ${viewport.name}` }] })
+            yield* invoke('agent.run', { threadId: thread, agent: 'default', wait: true })
+            const marks = Effect.map(invoke('delegation.threadBackgroundJobs', { threadId: thread }), read =>
+              Object.fromEntries(Schema.decodeUnknownSync(Listed)(read).rows.map(row => [row.name, row.mark])),
+            )
+            assert.deepStrictEqual(yield* marks, { [ended]: 'running', [kept]: 'running' }, `${viewport.name}: the turn ended and both commands run on`)
+
+            const page = yield* open(viewport)
+            yield* openThread(page, viewport, thread, title)
+            const phone = viewport.name === 'phone'
+            if (phone) {
+              const strip = `[data-thread-panel="${thread}"] [data-part="context-strip"] button`
+              yield* openStatus(page, `[data-thread-panel="${thread}"]`)
+              yield* seeVisible(page, strip)
+              yield* Effect.promise(() => page.locator(strip).click())
+            }
+            const commands = phone ? '[data-part="context-sheet"] [data-context-card="delegation.background-jobs"]' : card(thread, 'delegation.background-jobs')
+            yield* seeAttached(page, commands)
+            yield* Effect.promise(() => page.locator(`${commands} [data-part="context-card-head"][aria-expanded="false"]`).click())
+            const stopOf = (command: string) => page.locator(`${commands} [data-context-row-action="stop"][aria-label="Stop ${command}"]`)
+            for (const command of [ended, kept]) yield* Effect.promise(() => stopOf(command).waitFor({ state: 'visible', timeout: 10_000 }))
+            const box = yield* Effect.promise(() => stopOf(ended).boundingBox())
+            if (phone) assert.isAtLeast(Math.round(Math.min(box?.width ?? 0, box?.height ?? 0)), 44, 'a finger hits Stop')
+            assert.isAtMost((box?.x ?? viewport.width) + (box?.width ?? 0), viewport.width, `${viewport.name}: Stop is inside the page`)
+            yield* paths.shoot(page, `background-jobs/${viewport.name}-02-running.png`)
+
+            yield* Effect.promise(() => stopOf(ended).click())
+            yield* seeText(page, commands, 'stopped · ')
+            yield* Effect.promise(() => stopOf(ended).waitFor({ state: 'detached', timeout: 10_000 }))
+            yield* Effect.promise(() => stopOf(kept).waitFor({ state: 'visible', timeout: 10_000 }))
+            assert.deepStrictEqual(yield* marks, { [ended]: 'stopped', [kept]: 'running' }, `${viewport.name}: only the pressed command ended`)
+            yield* paths.shoot(page, `background-jobs/${viewport.name}-03-one-stopped.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // A dev server's boot, a browser's, and two turns.
+      180_000,
     )
   })
 })

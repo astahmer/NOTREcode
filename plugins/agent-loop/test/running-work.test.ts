@@ -58,8 +58,9 @@ const input = {
     },
   ],
   backgroundJobs: [
-    { callId: 'job-1', name: 'watch', command: 'node --watch src', mark: 'running', startedAt: 3_000, since: null },
-    { callId: 'job-2', name: 'old', command: 'true', mark: 'passed', startedAt: 1_000, since: null },
+    { id: 'job-1', callId: 'job-1', name: 'watch', command: 'node --watch src', mark: 'running', startedAt: 3_000, since: null },
+    { id: 'job-2', callId: 'job-2', name: 'old', command: 'true', mark: 'passed', startedAt: 1_000, since: null },
+    { id: 'job-3', callId: null, name: 'pnpm dev', command: '', mark: 'running', startedAt: 4_000, since: null },
   ],
   runs: [
     { runId: 'tests-1', kind: 'tests.run', state: 'running', createdAt: 5_000 },
@@ -76,6 +77,7 @@ describe('what a thread waits on', () => {
       [
         ['host:test:vitest', 'test', 'vitest', 1_000],
         ['job:job-1', 'command', 'watch', 3_000],
+        ['job:job-3', 'command', 'pnpm dev', 4_000],
         ['run:tests-1', 'run', 'Tests', 5_000],
       ],
     )
@@ -90,6 +92,8 @@ describe('what a thread waits on', () => {
         open: { _tag: 'Command', command: 'timeline.tool.reveal', input: { callId: 'job-1' } },
       },
     )
+    // Our own agent's job names no call of the thread: it is named, and opens nothing.
+    assert.isNull(items.find(item => item.id === 'job:job-3')?.open)
     assert.deepInclude(
       items.find(item => item.id === 'run:tests-1'),
       {
@@ -113,7 +117,7 @@ describe('what a thread waits on', () => {
     for (const each of [input, { ...input, subagents: outsideTurn }, { ...input, runId: '' }, { ...input, runId: '', subagents: outsideTurn }])
       assert.deepStrictEqual(
         RunningWork.of(each).map(item => item.id),
-        ['host:test:vitest', 'job:job-1', 'run:tests-1'],
+        ['host:test:vitest', 'job:job-1', 'job:job-3', 'run:tests-1'],
       )
   })
 

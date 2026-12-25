@@ -6,12 +6,12 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Host } from '@notrecode/host'
-import { runsApprove, runsGet, type RunState } from '@notrecode/runs'
+import { runsApprove, runsGet, runsList, type RunState } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { fsWrite, shellKill, shellOutput, shellRun } from '@notrecode/tools-core/contracts'
 import { Deferred, Effect, Schedule, type Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentBackgroundCommands } from '../src/contracts.ts'
+import { agentBackgroundCommands, agentStopBackgroundCommand } from '../src/contracts.ts'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
 import { scratch, session, type SessionOptions } from './harness.ts'
 
@@ -49,6 +49,7 @@ const turn = <A, E>(
   },
   use: (turn: {
     readonly runId: string
+    readonly threadId: string
     readonly dirs: Effect.Success<typeof scratch>
     readonly kernel: Kernel['Service']
     readonly stop: (force?: boolean) => Effect.Effect<unknown, unknown>
@@ -80,6 +81,7 @@ const turn = <A, E>(
 
         return yield* use({
           runId,
+          threadId: thread.id,
           dirs,
           kernel,
           stop: force => kernel.invoke(agentInterrupt, { runId, ...(force === true ? { force } : {}) }).pipe(withInvocation(human('alice'))),
@@ -290,6 +292,35 @@ describe('a command the agent started in the background on purpose', () => {
         assert.strictEqual((yield* kernel.invoke(shellOutput, left).pipe(withInvocation(human('alice')))).status, 'running')
         yield* kernel.invoke(shellKill, left).pipe(withInvocation(human('alice')))
       }),
+    ),
+  )
+
+  live('its own Stop ends it alone: the turn goes on, the thread names it once, and no turn starts', () =>
+    turn(
+      {
+        ...besideBackground,
+        before: [background, { name: 'shell_run', params: { command: 'echo $$ > other.pid; echo > other.flag; exec sleep 62', background: true } }],
+      },
+      ({ kernel, threadId, dirs, stop, state, reaches, said }) =>
+        Effect.gen(function* () {
+          const host = yield* Host
+          const child = yield* childOf(dirs)
+          yield* dirs.exists('other.flag').pipe(Effect.repeat({ schedule: often, until: value => value }), Effect.timeout('10 seconds'))
+          const [job, other] = [Number(yield* dirs.read('job.pid')), Number(yield* dirs.read('other.pid'))]
+          const press = (id: string) => kernel.invoke(agentStopBackgroundCommand, { threadId, id }).pipe(withInvocation(human('alice')))
+          const name = 'echo $$ > job.pid; echo > job.flag; exec sleep 60'
+          assert.deepStrictEqual(yield* press('job-1'), { stopped: true, text: `Stopped ${name}.` })
+          assert.deepStrictEqual([yield* host.isAlive(job), yield* host.isAlive(other), yield* child.alive], [false, true, true])
+          assert.strictEqual(yield* state, 'running', 'the turn ended with the command')
+          assert.deepStrictEqual(yield* press('job-1'), { stopped: false, text: 'This background command had already ended.' })
+          assert.include((yield* Effect.flip(press('job-9'))).message, 'could not be stopped')
+          assert.strictEqual((yield* said).split(`The user stopped a background command: ${name}.`).length - 1, 1)
+
+          yield* stop(true)
+          yield* reaches('cancelled')
+          const turns = (yield* kernel.invoke(runsList, { threadId, limit: 20 })).filter(run => run.kind === 'agent.turn')
+          assert.strictEqual(turns.length, 1, 'stopping a command started a turn')
+        }),
     ),
   )
 })

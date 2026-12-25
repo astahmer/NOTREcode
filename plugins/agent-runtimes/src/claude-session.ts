@@ -205,6 +205,14 @@ const interruptInput = (requestId: string) => `${JSON.stringify({ type: 'control
 const backgroundInput = (requestId: string) =>
   `${JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'background_tasks' } })}\n`
 
+/**
+ * What a warm Claude Code reads to stop one of its background tasks (`stop-one-task-2.1.354.ndjson`): the others and the
+ * turn go on, and no turn starts for it. Its answer says `success` for a task that is not there too, so only the task's
+ * own `task_notification` proves the stop.
+ */
+const stopTaskInput = (input: { readonly requestId: string; readonly taskId: string }) =>
+  `${JSON.stringify({ type: 'control_request', request_id: input.requestId, request: { subtype: 'stop_task', task_id: input.taskId } })}\n`
+
 const newRequestId = () => `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
 
 /** How long a person's message waits behind a command before the command makes way: a quick one ends sooner. */
@@ -453,11 +461,13 @@ const answerOnce = <A, E, R>(key: string, answer: Effect.Effect<A, E, R>): Effec
 const idleCapFor = (totalBytes: number) => Math.min(16, Math.max(1, Math.floor(totalBytes / 2 / 1024 ** 3)))
 
 export const ClaudeSessions = {
+  sessionIds,
   steerInput,
   interruptInput,
   takenInput,
   withdrawInput,
   backgroundInput,
+  stopTaskInput,
   newRequestId,
   makeWay,
   moveCommand,

@@ -83,7 +83,7 @@ const runKinds = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
           reason: {
             ...plainReason,
             label: backgroundLabel(work),
-            detail: `${sources.definition.id} reports their end on this thread. Stop leaves them running; Force stop, offered while a turn runs, ends them.`,
+            detail: `${sources.definition.id} reports their end on this thread. Stop leaves them running. Background commands, beside the thread, stops one; Force stop, offered while a turn runs, ends them all.`,
           },
         })
         let first = waitsFor(outcome)

@@ -52,6 +52,11 @@ const CardAction = Schema.Struct({
   beside: Schema.optionalKey(Schema.NonEmptyString),
   /** `true`: drawn in the card's title row where the card is wide enough, an icon when it has one; its footer otherwise. */
   head: Schema.optionalKey(Schema.Boolean),
+  /**
+   * On a row's action: what it says from the press until a read no longer offers it (`Stopping…` on Stop). The column
+   * stays open and reads that card again meanwhile. Without it a press hands over to what the command opens.
+   */
+  busy: Schema.optionalKey(Schema.NonEmptyString),
 })
 type CardAction = typeof CardAction.Type
 
@@ -200,6 +205,8 @@ const ActionView = Schema.Struct({
   beside: Schema.optionalKey(Schema.String),
   /** Drawn in the card's title row where it is wide enough; absent: the card's footer. */
   head: Schema.optionalKey(Schema.Boolean),
+  /** What a row's action says from the press until a read no longer offers it. */
+  busy: Schema.optionalKey(Schema.String),
 })
 
 const RowView = Schema.Struct({
@@ -342,6 +349,7 @@ const actionViewOf = (action: CardAction, values: Schema.Json): typeof ActionVie
   quiet: action.quiet ?? false,
   ...(action.beside === undefined ? {} : { beside: action.beside }),
   ...(action.head === true ? { head: true } : {}),
+  ...(action.busy === undefined ? {} : { busy: action.busy }),
 })
 
 /**

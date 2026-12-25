@@ -29,6 +29,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { type PlacementFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
+import { shellThreadJobs } from '@notrecode/tools-core/contracts'
 import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Cause, Clock, Duration, Effect, Option, RcMap, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
@@ -82,6 +83,7 @@ import {
   subagentsCard,
   subagentsCardBody,
   backgroundJobsCard,
+  stopBackgroundCommand,
   turnSubagentsItem,
   threadSubagentsItem,
 } from './ui-metadata.ts'
@@ -367,7 +369,7 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   const items = [resultsNoticeItem, turnSubagentsItem, threadSubagentsItem, rowSubagentsItem, subagentsCardBody, ...callSubagentItems]
-  if (input.slot === undefined) return [...input.entries, subagentsCard, subagentsBand, backgroundJobsCard, ...items]
+  if (input.slot === undefined) return [...input.entries, subagentsCard, subagentsBand, backgroundJobsCard, stopBackgroundCommand, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 
@@ -2514,7 +2516,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               const active = yield* kernel
                 .invoke(runsList, { threadId: input.threadId, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 20 })
                 .pipe(Effect.orElseSucceed(() => []))
-              const rows = rowsAt(now, active.length > 0)
+              // Without the shell tools NOTREcode's own agent starts no command.
+              const shell = yield* kernel
+                .invoke(shellThreadJobs, { threadId: input.threadId })
+                .pipe(
+                  Effect.catchTag('ResolutionError', error =>
+                    error.kind === 'UnknownOperation' ? Effect.succeed({ own: [], ended: [] }) : Effect.fail(error),
+                  ),
+                )
+              const rows = BackgroundJobs.sorted([...rowsAt(now, active.length > 0), ...BackgroundJobs.ofShell(shell, now)])
               const runningCount = rows.filter(row => row.mark === 'running').length
 
               return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }

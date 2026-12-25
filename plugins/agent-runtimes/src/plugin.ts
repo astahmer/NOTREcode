@@ -124,7 +124,14 @@ const decodePendingWake = Schema.decodeUnknownOption(Schema.fromJsonString(Pendi
 const decodeLateLine = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
-      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.Literal('task_notification'), task_id: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        type: Schema.Literal('system'),
+        subtype: Schema.Literal('task_notification'),
+        task_id: Schema.optionalKey(Schema.String),
+        tool_use_id: Schema.optionalKey(Schema.String),
+        status: Schema.optionalKey(Schema.String),
+        summary: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      }),
       Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
     ]),
   ),
@@ -141,6 +148,17 @@ const answersMessage = (text: string) =>
  */
 const wakesOn = (taskIds: ReadonlyArray<string>) => (text: string) =>
   !answersMessage(text) && Option.exists(decodeLateLine(text), line => line.type === 'result' || line.task_id === undefined || taskIds.includes(line.task_id))
+
+/**
+ * The end of a task a person stopped between turns: the CLI starts no turn for it and tells its model with the next
+ * message (`stop-one-task-2.1.354.ndjson`), so a wake on it would wait for an answer that never comes.
+ */
+const stoppedTask = (taskIds: ReadonlyArray<string>) => (text: string) =>
+  Option.flatMap(decodeLateLine(text), line =>
+    line.type === 'system' && line.status === 'stopped' && line.task_id !== undefined && taskIds.includes(line.task_id)
+      ? Option.some({ taskId: line.task_id, callId: line.tool_use_id, summary: line.summary ?? null })
+      : Option.none(),
+  )
 
 /** How many idle warm Claude Code sessions this machine keeps by default (`ClaudeSessions.idleCapFor`, D1.6). */
 const warmIdleDefault = Effect.map(
@@ -474,6 +492,24 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        */
       const followFailed = (cause: Cause.Cause<unknown>) =>
         Effect.logWarning('a background task of a warm Claude Code session was not followed to its end', { cause })
+      /** Writes the end of a task stopped between turns on the call that started it, once, with no turn. */
+      const postStopped = Effect.fn('stopped background command post')(
+        function* (input: { readonly wake: PendingWake; readonly taskId: string; readonly callId: string | undefined; readonly summary: string | null }) {
+          if (input.callId === undefined) return
+          const kernel = yield* Kernel
+          const { threadId: thread, agent, user } = input.wake.turn
+          const key = `background-command-stopped:${input.wake.keeperId}:${input.taskId}`
+          const said = yield* kernel.invoke(messagesList, { thread, correlationId: key, order: 'desc', limit: 1 })
+          if (said.messages.length > 0) return
+          yield* kernel
+            .invoke(messagesSend, {
+              thread,
+              parts: [{ _tag: 'ToolResult', callId: input.callId, output: { status: 'stopped', summary: input.summary }, isError: true }],
+            })
+            .pipe(withInvocation({ participant: { id: `agent:${agent}`, kind: 'agent', onBehalfOf: user }, scope: { thread }, correlationId: key }))
+        },
+        Effect.catchCause(cause => Effect.logWarning('a stopped background command could not be written on its thread', { cause })),
+      )
       const watchBackground = (wake: PendingWake, armedBy?: string) => {
         const file = wakeFile(wake)
         // Re-armed at the start and at the end of every recovery pass: a wake this process already follows is not followed twice.
@@ -538,11 +574,29 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           yield* Effect.gen(function* () {
             const record = yield* KeeperClient.find({ home: keeperHome, runId: wake.keeperId })
             let answeredHere = false
+            let allStopped = false
+            const left = new Set(wake.taskIds)
+            const reads = wakesOn(wake.taskIds)
+            const stops = stoppedTask(wake.taskIds)
+            /** Whether a line ends this watch for a wake. A stopped task is written on its call instead, unless a live turn does so. */
+            const wakes = (text: string) =>
+              Effect.gen(function* () {
+                const stop = stops(text)
+                if (Option.isNone(stop)) return reads(text)
+                left.delete(stop.value.taskId)
+                if (!ClaudeSessions.liveBusy(wake.keeperId, armedBy)) {
+                  yield* postStopped({ wake, ...stop.value }).pipe(Effect.provideService(Kernel, kernel))
+                }
+
+                return false
+              })
             const reported = Option.isNone(record)
               ? // A keeper gone before this watcher attached (restart, reap, OOM) leaves the late lines in its spool: the
                 // wake run posts them from there.
-                Option.exists(yield* KeeperClient.readSpool({ home: keeperHome, runId: wake.keeperId }), spool =>
-                  spool.lines.some(line => line.seq > wake.after && wakesOn(wake.taskIds)(line.text)),
+                yield* KeeperClient.readSpool({ home: keeperHome, runId: wake.keeperId }).pipe(
+                  Effect.map(spool => Option.match(spool, { onNone: () => [], onSome: each => each.lines.filter(line => line.seq > wake.after) })),
+                  Effect.flatMap(lines => Effect.forEach(lines, line => wakes(line.text))),
+                  Effect.map(woken => woken.includes(true)),
                 )
               : yield* KeeperClient.attach({
                   record: record.value,
@@ -556,9 +610,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   // The answer to a message ends the watch only while its turn runs here: that turn arms a watch of its own
                   // for the work still running. Answered by another server's turn, or by one that was cut, it changes nothing.
                   until: text =>
-                    Effect.sync(() => {
+                    Effect.gen(function* () {
                       answeredHere = answersMessage(text) && ClaudeSessions.liveBusy(wake.keeperId, armedBy)
-                      return answeredHere || wakesOn(wake.taskIds)(text)
+                      if (answeredHere || (yield* wakes(text))) return true
+                      // A watch that knows no task by its id waits for any late line, so it is never over here.
+                      allStopped = wake.taskIds.length > 0 && left.size === 0
+
+                      return allStopped
                     }),
                 }).pipe(
                   Effect.scoped,
@@ -566,7 +624,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   Effect.option,
                   Effect.map(ended => Option.isSome(Option.flatten(ended))),
                 )
-            const taken = reported && !answeredHere ? yield* takeSession : 'folded'
+            const taken = reported && !answeredHere && !allStopped ? yield* takeSession : 'folded'
             // The wake turn starts before the background run ends, so the thread never looks idle between the two.
             const leftOnDisk = yield* Effect.gen(function* () {
               if (taken !== 'taken') return taken === 'denied'

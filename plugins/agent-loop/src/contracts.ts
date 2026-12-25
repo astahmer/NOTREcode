@@ -227,8 +227,7 @@ export const agentRun = defineOperation({
       description: 'Run this model on this exact account with this effort. Null effort lets the provider decide; null account leaves routing automatic.',
     }),
     movedFrom: Schema.optionalKey(RouteMove).annotate({
-      description:
-        "Set by agent.run: the agent's own model and why each account before this CLI was skipped.",
+      description: "Set by agent.run: the agent's own model and why each account before this CLI was skipped.",
     }),
     /**
      * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly
@@ -426,6 +425,25 @@ export const agentBackgroundCommands = defineOperation({
     /** False when the process that runs the turn cannot name what it left running: `ends` is then incomplete, not empty. */
     known: Schema.Boolean,
     /** The same as a sentence, for the place Force stop is offered; `''` when it ends nothing but the turn. */
+    text: Schema.String,
+  }),
+  error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
+})
+
+export const agentStopBackgroundCommand = defineOperation({
+  id: 'agent.stopBackgroundCommand',
+  kind: 'mutation',
+  exposure: ['ui', 'guest'],
+  description:
+    'Stops one command the agent of a thread left running in the background, by the id delegation.threadBackgroundJobs lists it under. The turn and every other background command go on, no turn starts, and the agent learns of it with its next message. Runs only when the user asked.',
+  input: Schema.Struct({
+    threadId: Schema.String,
+    id: Schema.String.annotate({ description: 'The id of the command in the thread’s list of background commands.' }),
+  }),
+  output: Schema.Struct({
+    /** False when it had already ended. One that still runs, or may, is a failure instead. */
+    stopped: Schema.Boolean,
+    /** What happened, as a sentence. */
     text: Schema.String,
   }),
   error: Schema.Union([AgentRunNotFound, AgentLoopFailure]),
@@ -662,8 +680,7 @@ export const agentThreadRoute = defineOperation({
 export const agentCliFallback = defineOperation({
   id: 'agent.cliFallback',
   kind: 'query',
-  description:
-    "The CLI and model a thread's next turn would run on because its API accounts have no room, or null when it stays on the API. Read-only.",
+  description: "The CLI and model a thread's next turn would run on because its API accounts have no room, or null when it stays on the API. Read-only.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id.' }),
     agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id; default: the thread’s own.' }),
@@ -682,6 +699,7 @@ export const operations = [
   agentSteerDeliver,
   agentInterrupt,
   agentBackgroundCommands,
+  agentStopBackgroundCommand,
   agentsList,
   agentsGet,
   agentsOfThread,

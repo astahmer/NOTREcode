@@ -1,4 +1,6 @@
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /**
  * DSH's per-turn subagent rows (owner item 2): under a finished turn, every subagent it started — a notrecode delegation
@@ -156,20 +158,21 @@ export const subagentsCardBody = {
 } satisfies UiContribution
 
 /**
- * The context column's Background jobs card (owner 2026-12-14: "you said a background job started but I can't see it
- * anywhere"): the thread's commands its agent runs in the background (`Bash` with `run_in_background`, `Monitor`), each
- * with its live time while it runs and how it ended for a while after. After the subagents, as their sibling.
+ * The context column's Background commands card (owner 2026-12-14: "you said a background job started but I can't see it
+ * anywhere"): the thread's commands its agent runs in the background (`Bash` with `run_in_background`, `Monitor`), and
+ * the jobs of NOTREcode's own agent, each with its live time while it runs, a Stop, and how it ended for a while after.
+ * After the subagents, as their sibling. Stop is one press, as Stop is on the turn: it ends that command alone.
  */
 export const backgroundJobsCard = {
   _tag: 'ContextCard',
   plugin: 'delegation',
   id: 'background-jobs',
-  title: 'Background jobs',
+  title: 'Background commands',
   icon: 'terminal',
   rank: 260,
   query: { operation: 'delegation.threadBackgroundJobs', input: { threadId: '{threadId}' } },
   has: { field: 'rows' },
-  summary: ['{runningText} · {count|plural:job|jobs}', '{count|plural:job|jobs}'],
+  summary: ['{runningText} · {count|plural:command|commands}', '{count|plural:command|commands}'],
   rows: {
     list: 'rows',
     label: ['{name}'],
@@ -177,5 +180,28 @@ export const backgroundJobsCard = {
     value: ['{outcome}'],
     state: 'mark',
     since: 'since',
+    actions: [
+      {
+        id: 'stop',
+        title: 'Stop',
+        busy: 'Stopping…',
+        command: 'page.delegation.stopbackgroundcommand',
+        input: { threadId: '{threadId}', id: '{id}' },
+        when: { field: 'mark', equals: 'running' },
+      },
+    ],
   },
+} satisfies UiContribution
+
+/** Stop on one background command of a thread (`agent.stopBackgroundCommand`): the turn and every other command go on. */
+export const stopBackgroundCommand = {
+  _tag: 'PageCommand',
+  plugin: 'delegation',
+  id: 'page.delegation.stopbackgroundcommand',
+  title: 'Stop a background command',
+  description:
+    'Stops the background command `id` of the thread `threadId` (`agent.stopBackgroundCommand`), as `delegation.threadBackgroundJobs` lists it. The turn and every other background command go on. Run only when the user asked.',
+  input: PageCommands.input(Schema.Struct({ threadId: Schema.NonEmptyString, id: Schema.NonEmptyString })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'agent.stopBackgroundCommand', input: { threadId: '{input.threadId}', id: '{input.id}' } },
 } satisfies UiContribution

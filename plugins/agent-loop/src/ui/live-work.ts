@@ -496,6 +496,8 @@ const workStyles = {
     touch: { minHeight: '44px' },
     phone: { minHeight: '44px' },
   }),
+  /** One that opens nothing: the same line, with nothing to press. */
+  still: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent', color: 'fg-muted' }, _active: { backgroundColor: 'transparent' } }),
   name: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   time: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
   icon: css.class({ flex: 'none', width: '12px', height: '12px', color: 'fg-subtle' }),
@@ -635,14 +637,28 @@ const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) =
     .class(workStyles.row)
     .attr('data-part', 'turn-work')
     .children(
-      ...model.work.map(item =>
-        h.button
+      ...model.work.map(item => {
+        const words = [
+          h.span.class(classes(workStyles.name, textShimmer)).attr('data-part', 'work-name').attr('data-shimmer', '').children(item.name),
+          h.span.class(workStyles.time).attr('data-part', 'work-time').children(RunningWork.elapsed(item, model.now)),
+        ]
+        const tip = item.detail === '' ? undefined : item.detail
+        if (item.open === null)
+          return h.span
+            .key(item.id)
+            .class(classes(workStyles.item, workStyles.still))
+            .attr('data-work-item', item.id)
+            .attr('data-work-kind', item.kind)
+            .attr('data-tip', tip)
+            .children(...words)
+
+        return h.button
           .key(item.id)
           .attr('type', 'button')
           .class(workStyles.item)
           .attr('data-work-item', item.id)
           .attr('data-work-kind', item.kind)
-          .attr('data-tip', item.detail === '' ? undefined : item.detail)
+          .attr('data-tip', tip)
           .attr('aria-label', `${item.name}, ${RunningWork.elapsed(item, model.now)}`)
           .on(
             'click',
@@ -650,12 +666,8 @@ const workRow = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) =
               ? LiveWorkMessage.PressedPanel({ kind: item.open.kind, params: item.open.params })
               : LiveWorkMessage.PressedCommand({ command: item.open.command, input: item.open.input }),
           )
-          .children(
-            h.span.class(classes(workStyles.name, textShimmer)).attr('data-part', 'work-name').attr('data-shimmer', '').children(item.name),
-            h.span.class(workStyles.time).attr('data-part', 'work-time').children(RunningWork.elapsed(item, model.now)),
-            h.span.class(classes(stackIcons.external, workStyles.icon)).attr('aria-hidden', 'true'),
-          ),
-      ),
+          .children(...words, h.span.class(classes(stackIcons.external, workStyles.icon)).attr('aria-hidden', 'true'))
+      }),
     )
 }
 

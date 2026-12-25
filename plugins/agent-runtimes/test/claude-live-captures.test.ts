@@ -71,6 +71,10 @@ const processes = pick(
 )
 const ended = pick(Schema.decodeUnknownOption(Schema.Struct({ ended: Schema.String })), 'note')
 const interrupts = pick(Schema.decodeUnknownOption(Schema.Struct({ request: Schema.Struct({ subtype: Schema.Literal('interrupt') }) })), 'stdin')
+const stopRequests = pick(
+  Schema.decodeUnknownOption(Schema.Struct({ request: Schema.Struct({ subtype: Schema.Literal('stop_task'), task_id: Schema.String }) })),
+  'stdin',
+)
 const exits = pick(Schema.decodeUnknownOption(Exit), 'exit')
 const tasksStarted = pick(Schema.decodeUnknownOption(TaskStarted), 'stdout')
 const keyed = pick(Schema.decodeUnknownOption(Keyed), 'stdout')
@@ -432,6 +436,35 @@ describe('recorded claude live sessions', () => {
         )
         const answer = events.find(event => event._tag === 'ToolResult' && event.callId === callId)
         assert.deepInclude(answer ?? {}, { output: { status: 'completed', summary: 'counted' }, isError: false })
+      }),
+    )
+
+    it.effect('stop-one-task: a request to stop one background command ends that one, in a turn or between turns, and starts no turn', () =>
+      Effect.gen(function* () {
+        const entries = yield* read('stop-one-task-2.1.354')
+        const seen = processes(entries).map(each => ({ at: each.at, name: each.value.processes, alive: each.value.alive.map(one => one.role).sort() }))
+        assert.deepStrictEqual(
+          seen.map(({ name, alive }) => [name, alive]),
+          [
+            ['before the first stop', ['cli', 'kept', 'step', 'stopped-idle', 'stopped-in-turn']],
+            ['after the first stop', ['cli', 'kept', 'step', 'stopped-idle']],
+            ['5 s after the second stop', ['cli', 'kept']],
+            ['after the follow-up', ['cli', 'kept']],
+          ],
+        )
+        const asked = stopRequests(entries)
+        const ends = notifications(entries).filter(each => each.value.status === 'stopped')
+        // Each stop is told by the task's own end line; the answer to the request alone says "success" for a task that is not there.
+        assert.strictEqual(ends[0]?.value.task_id, asked[0]?.value.request.task_id)
+        assert.strictEqual(ends[1]?.value.task_id, asked[1]?.value.request.task_id)
+        const unknown = asked.find(each => each.value.request.task_id === 'no-such-task')
+        assert.isTrue(
+          entries.some(entry => entry.at > (unknown?.at ?? 0) && entry.dir === 'stdout' && JSON.stringify(entry.data).includes('"subtype":"success"')),
+        )
+        // The first stop leaves the turn alone, the second starts none.
+        assert.isBelow(ends[0]?.at ?? 0, results(entries)[0]?.at ?? 0)
+        const quiet = entries.filter(entry => entry.at > (asked[1]?.at ?? 0) && entry.at < (seen[2]?.at ?? 0))
+        assert.isFalse(quiet.some(entry => entry.dir === 'model-request'))
       }),
     )
 

@@ -446,12 +446,15 @@ export const delegationSubagentsWatch = defineOperation({
   error: DelegationError,
 })
 
-/** One background command as the context column's Background jobs card lists it (`BackgroundJobs.of`). */
+/** One background command as the context column's Background commands card lists it (`BackgroundJobs`). */
 const ThreadBackgroundJob = Schema.Struct({
-  callId: Schema.String,
+  /** What `agent.stopBackgroundCommand` takes. */
+  id: Schema.String,
+  /** The call that started it, to go to in the thread; null for a job of NOTREcode's own agent. */
+  callId: Schema.NullOr(Schema.String),
   name: Schema.String,
   command: Schema.String,
-  mark: Schema.Literals(['running', 'passed', 'failed', 'unknown']),
+  mark: Schema.Literals(['running', 'passed', 'failed', 'stopped', 'unknown']),
   startedAt: Schema.Number,
   since: Schema.NullOr(Schema.Number),
   result: Schema.String,
@@ -462,7 +465,7 @@ export const delegationThreadBackgroundJobs = defineOperation({
   id: 'delegation.threadBackgroundJobs',
   kind: 'query',
   description:
-    "One thread's background commands for its context column: each `Bash` call its agent ran in the background and each `Monitor`, running first, with its live time while it runs and how it ended for ten minutes after. Read from the thread's messages; starts nothing. Read-only.",
+    "One thread's background commands for its context column: each `Bash` call its agent ran in the background, each `Monitor` and each background job of NOTREcode's own agent, running first, with its live time while it runs and how it ended for ten minutes after. `id` is what agent.stopBackgroundCommand takes. Starts nothing. Read-only.",
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the column shows.' }) }),
   output: Schema.Struct({
     rows: Schema.Array(ThreadBackgroundJob),

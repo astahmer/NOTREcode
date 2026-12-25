@@ -1,5 +1,5 @@
 import { BackgroundCommands } from '@notrecode/agent-loop/background-commands'
-import { agentBackgroundCommands, agentInterrupt, agentRun, deliveryUncertain } from '@notrecode/agent-loop/contracts'
+import { agentBackgroundCommands, agentInterrupt, agentRun, agentStopBackgroundCommand, deliveryUncertain } from '@notrecode/agent-loop/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import {
@@ -19,6 +19,7 @@ import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
 import { ExternalReceipt, intentStep, launchStep, warmStep } from '../external-receipt.ts'
 import { KeeperClient } from '../keeper/client.ts'
+import { StopTask } from '../stop-task.ts'
 import { UnreadNotice } from '../unread-notice.ts'
 import { runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
@@ -281,6 +282,22 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution> => [
         const found = { ends: tasks ?? [], leaves: [], known: tasks !== undefined || RunStates.isTerminal(detail.state) }
 
         return { ...found, text: BackgroundCommands.beforePress(found) }
+      }),
+  }),
+  /** A command Claude Code runs is stopped through the thread's session, in a turn or between turns; any other id is not its own. */
+  contribute(agentStopBackgroundCommand).around({
+    name: sources.definition.id,
+    band: 'policy',
+    wrap: next => input =>
+      Effect.gen(function* () {
+        const home = sources.keeperHome
+        if (home === null || !sources.isClaudeCode) return yield* next(input)
+        const outcome = yield* StopTask.stop({ home, threadId: input.threadId, callId: input.id }).pipe(
+          Effect.provideService(FileSystem.FileSystem, sources.fileSystem),
+          Effect.provideService(Path.Path, sources.path),
+        )
+
+        return yield* Option.isSome(outcome) ? StopTask.said(outcome.value) : next(input)
       }),
   }),
 ]

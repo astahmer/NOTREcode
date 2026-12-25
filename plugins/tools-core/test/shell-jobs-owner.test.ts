@@ -52,11 +52,43 @@ describe('a background job and the thread that started it', () => {
       const others = yield* start('/bin/sleep 31', agentIn('t2'))
       const nobodys = yield* start('/bin/sleep 32', alice)
       const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
-      assert.deepStrictEqual(jobs, { own: [{ jobId: mine, name: '/bin/sleep 30' }], unattributed: [{ jobId: nobodys, name: '/bin/sleep 32' }] })
+      const names = (each: ReadonlyArray<{ readonly jobId: string; readonly name: string }>) => each.map(job => [job.jobId, job.name])
+      assert.deepStrictEqual(names(jobs.own), [[mine, '/bin/sleep 30']])
+      assert.deepStrictEqual(names(jobs.unattributed), [[nobodys, '/bin/sleep 32']])
+      assert.deepStrictEqual(jobs.ended, [])
       assert.deepStrictEqual(yield* kernel.invoke(shellEndThreadJobs, { threadId: 't1' }), { ended: jobs.own })
       const status = (jobId: string) => Effect.map(kernel.invoke(shellOutput, { jobId }).pipe(withInvocation(alice)), job => job.status)
       assert.deepStrictEqual(yield* Effect.forEach([mine, others, nobodys], status), ['killed', 'running', 'running'])
       assert.deepStrictEqual(yield* kernel.invoke(shellEndThreadJobs, { threadId: 't1' }), { ended: [] }, 'an ended job is not named twice')
+    }),
+  )
+
+  it.live('ending one job of a thread leaves its others running, and the thread still lists how it ended', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace()
+      const start = (command: string, thread: string) =>
+        Effect.gen(function* () {
+          const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(agentIn(thread)))
+
+          return started._tag === 'Started' ? started.jobId : yield* Effect.die('a background job answers with its id')
+        })
+      const first = yield* start('/bin/sleep 30', 't1')
+      const second = yield* start('/bin/sleep 31', 't1')
+      const others = yield* start('/bin/sleep 32', 't2')
+      const end = (jobId: string) => Effect.map(kernel.invoke(shellEndThreadJobs, { threadId: 't1', jobId }), each => each.ended.map(job => job.jobId))
+      assert.deepStrictEqual(yield* end(others), [], 'a job of another thread is not this thread’s to end')
+      assert.deepStrictEqual(yield* end(first), [first])
+      const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
+      assert.deepStrictEqual(
+        jobs.own.map(job => job.jobId),
+        [second],
+      )
+      assert.deepStrictEqual(
+        jobs.ended.map(job => [job.jobId, job.status, job.endedAt >= job.startedAt]),
+        [[first, 'killed', true]],
+      )
+      assert.deepStrictEqual(yield* end(first), [], 'an ended job is not ended twice')
+      assert.strictEqual((yield* kernel.invoke(shellOutput, { jobId: others }).pipe(withInvocation(alice))).status, 'running')
     }),
   )
 

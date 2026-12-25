@@ -56,6 +56,7 @@ agent.plan.approve
 agent.run
 agent.steer
 agent.steer.deliver
+agent.stopBackgroundCommand
 agent.threadRoute
 agent.tools
 agents.enable

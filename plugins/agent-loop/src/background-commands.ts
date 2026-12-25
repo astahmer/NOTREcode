@@ -4,7 +4,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { shellEndThreadJobs, shellThreadJobs } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
-import { turnRunKind } from './contracts.ts'
+import { AgentLoopFailure, turnRunKind } from './contracts.ts'
 import { postOnce } from './engine.ts'
 
 /** A background command, or another background task, as a sentence names it. */
@@ -39,16 +39,52 @@ const asLoop = (threadId: string, key: string): Invocation => ({
   correlationId: key,
 })
 
-/** What a Force stop of a turn of this loop ends and leaves on its thread. Without the shell tools there is nothing to end. */
-const ofThread = Effect.fn('background commands read')(function* (threadId: string) {
+/** The thread's background commands of this loop. Without the shell tools there are none. */
+const threadJobs = Effect.fn('background commands list')(function* (threadId: string) {
   const kernel = yield* Kernel
-  const jobs = yield* kernel.invoke(shellThreadJobs, { threadId }).pipe(
+
+  return yield* kernel.invoke(shellThreadJobs, { threadId }).pipe(
     withInvocation(asLoop(threadId, `background-commands:${threadId}`)),
-    Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.succeed({ own: [], unattributed: [] }) : Effect.fail(error))),
+    Effect.catchTag('ResolutionError', error =>
+      error.kind === 'UnknownOperation' ? Effect.succeed({ own: [], unattributed: [], ended: [] }) : Effect.fail(error),
+    ),
   )
+})
+
+/** What a Force stop of a turn of this loop ends and leaves on its thread. */
+const ofThread = Effect.fn('background commands read')(function* (threadId: string) {
+  const jobs = yield* threadJobs(threadId)
 
   return { ends: commandsOf(jobs.own), leaves: commandsOf(jobs.unattributed) }
 })
+
+/** Stops one background command of a thread and says so there once, so its agent's next turn knows; starts no turn. */
+const stopOne = Effect.fn('background command stop')(function* (input: { readonly threadId: string; readonly id: string }) {
+  const kernel = yield* Kernel
+  const { ended } = yield* kernel.invoke(shellEndThreadJobs, { threadId: input.threadId, jobId: input.id }).pipe(
+    withInvocation(asLoop(input.threadId, `background-command-stop:${input.id}`)),
+    Effect.catchTag('ResolutionError', error => (error.kind === 'UnknownOperation' ? Effect.succeed({ ended: [] }) : Effect.fail(error))),
+  )
+  const job = ended[0]
+  if (job === undefined) {
+    const before = yield* threadJobs(input.threadId)
+    if (before.ended.some(each => each.jobId === input.id)) return { stopped: false, text: 'This background command had already ended.' }
+    return yield* new AgentLoopFailure({
+      message:
+        'This background command could not be stopped: no running session of this thread knows it, so it has probably ended with the session that started it.',
+      hint: 'Ask the agent whether it still runs.',
+    })
+  }
+  const key = `background-command-stopped:${job.jobId}@${String(job.startedAt)}`
+  yield* postOnce({
+    threadId: input.threadId,
+    parts: [{ _tag: 'Text', text: `The user stopped a background command: ${job.name}.` }],
+    key,
+    as: asLoop(input.threadId, key),
+  }).pipe(Effect.catchCause(cause => Effect.logWarning('a stopped background command could not be named on its thread', { threadId: input.threadId, cause })))
+
+  return { stopped: true, text: `Stopped ${job.name}.` }
+}, Effect.uninterruptible)
 
 /** Ends the background commands of a force-stopped turn's thread, then names them there once. */
 const endWith = Effect.fn('force stop background commands')(function* (input: { readonly threadId: string; readonly runId: string }) {
@@ -91,4 +127,4 @@ const onForceStop: Contribution = contribute(runsCancel).around({
     }),
 })
 
-export const BackgroundCommands = { listed, beforePress, ofThread, onForceStop }
+export const BackgroundCommands = { listed, beforePress, ofThread, onForceStop, stopOne }

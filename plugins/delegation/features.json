@@ -182,7 +182,7 @@
       "title": "See a working thread's subagents under its row and in its context column, each opening its own tab",
       "summary": "Under a thread whose turn works, the subagents that turn started so far, a notrecode delegation or the Claude Code CLI's own Agent call alike, as dshfiles lists them: the running ones first and newest first, each with a glyph by state, its name and its model, one page of three shown then Show N more, Show all N running for every active one at once and Show less. Every subagent opens its own thread as any other thread opens (a CLI subagent's work is mirrored into a thread linked under its parent), and each row says how long it has run. The context column's Subagents card lists the same subagents with their model, login and live time, and a press anywhere (list, card or a turn's row) opens that subagent's thread in a tab, focusing the tab already open, while a target beside a turn's row shows the call that started it; a folded subagents list still names its first three running ones with their model and time. delegation.running is the read for a whole list and delegation.threadSubagents the card's, on every channel.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["delegation.running", "delegation.threadSubagents", "delegation.threadBackgroundJobs"],
+      "operations": ["delegation.running", "delegation.threadSubagents"],
       "proof": [
         {
           "kind": "unit",
@@ -217,6 +217,25 @@
           "kind": "unit",
           "file": "plugins/delegation/test/turn-subagents.effect.test.ts",
           "test": "folded, the header names the first running subagents with their model and time, then +N"
+        }
+      ]
+    },
+    {
+      "id": "background-commands",
+      "title": "See a thread's background commands and stop one",
+      "summary": "The context column's Background commands card lists what a thread's agent left running, a Claude Code Bash or Monitor call and a shell_run of NOTREcode's own agent alike: its name, its live time and a Stop, on desktop and in the phone's sheet. Stop ends that command alone; the turn and the other commands go on, and the agent learns of it with its next message. An ended command keeps its outcome (stopped, exit 0, time limit reached) for ten minutes. delegation.threadBackgroundJobs is the list and agent.stopBackgroundCommand the Stop, on every channel.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["delegation.threadBackgroundJobs"],
+      "proof": [
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/delegation/artifacts/background-jobs/desktop-02-running.webp",
+          "phone": "plugins/delegation/artifacts/background-jobs/phone-02-running.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/delegation/test/background-jobs.system.test.ts",
+          "test": "Stop on one running command ends it and leaves the other running"
         }
       ]
     },

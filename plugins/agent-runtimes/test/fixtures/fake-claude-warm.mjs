@@ -50,6 +50,9 @@
 // FAKE_WARM_JOBS=<file>   the background tasks are commands that run (`sleep 300`, each in a process group of its own, named
 //                         `pnpm dev` and `tail -f server.log`): their pids go here, one per line. An interrupt leaves them;
 //                         SIGTERM to the CLI ends them, with one `stopped` notification each, and exits 143
+//                         A `stop_task` `control_request` ends the one it names and starts no turn; it answers `success`
+//                         for a task that is not there too (stop-one-task-2.1.354.ndjson)
+// FAKE_WARM_NO_STOP=1     does not know `stop_task`, as an older claude
 // FAKE_WARM_DEAF=1        reads an interrupt and never answers it
 // FAKE_WARM_LEDGER=1     each result carries the process's cumulative `modelUsage` (and no `model_usage_since_last_result`),
 //                         as an older warm CLI did: every turn's whole prompt is cached (reads) plus a small write
@@ -160,6 +163,21 @@ if (jobsFile !== undefined && process.env.FAKE_WARM_STUBBORN === undefined)
     write({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })
     process.stdout.write('', () => process.exit(143))
   })
+
+const stopTask = line => {
+  const answer = response => write({ type: 'control_response', response: { request_id: line.request_id, ...response } })
+  if (process.env.FAKE_WARM_NO_STOP !== undefined) return answer({ subtype: 'error', error: 'Unsupported control request subtype: stop_task' })
+  const { task_id } = line.request
+  if (backgroundTasks.delete(task_id)) {
+    signalGroup(jobs.get(task_id), 'SIGTERM')
+    jobs.delete(task_id)
+    const summary = `${names[task_id]} was stopped`
+    write({ type: 'system', subtype: 'task_updated', task_id, patch: { status: 'killed' } })
+    write({ type: 'system', subtype: 'task_notification', task_id, tool_use_id: `toolu-${task_id}`, status: 'stopped', output_file: '', summary })
+    write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(described) })
+  }
+  answer({ subtype: 'success', response: {} })
+}
 
 const lifecycle = (uuid, state) => write({ type: 'command_lifecycle', command_uuid: uuid, state, session_id: session })
 
@@ -337,6 +355,7 @@ const subagentSaysLater = async () => {
 const reportLater = async (task, { asks, calls }) => {
   const gate = process.env.FAKE_WARM_TASK_GATE
   await gated(task === 'task-1' || gate === undefined ? gate : `${gate}-2`)
+  if (!backgroundTasks.has(task)) return
   write({ type: 'assistant', session_id: session, parent_tool_use_id: `toolu-${task}`, message: { content: [{ type: 'text', text: 'background done' }] } })
   write({ type: 'system', subtype: 'task_notification', task_id: task, tool_use_id: `toolu-${task}`, status: 'completed', summary: 'background done' })
   backgroundTasks.delete(task)
@@ -453,6 +472,10 @@ process.stdin.on('data', chunk => {
     }
     if (line.type === 'control_request' && line.request?.subtype === 'cancel_async_message') {
       void withdraw(line)
+      continue
+    }
+    if (line.type === 'control_request' && line.request?.subtype === 'stop_task') {
+      stopTask(line)
       continue
     }
     if (line.type === 'control_request' && line.request?.subtype === 'background_tasks') {

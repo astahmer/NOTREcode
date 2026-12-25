@@ -31,8 +31,11 @@ describe('the context a turn exports into its shell', () => {
       const command = `printf %s "$NOTRE_THREAD_ID"; exec /bin/sleep 30`
       const started = yield* kernel.invoke(shellRun, { command, background: true }).pipe(withInvocation(agentIn('t1')))
       if (started._tag !== 'Started') return assert.fail('a background job answers with its id')
-      const own = [{ jobId: started.jobId, name: command }]
-      assert.deepStrictEqual((yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })).own, own)
+      const { own } = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
+      assert.deepStrictEqual(
+        own.map(job => [job.jobId, job.name]),
+        [[started.jobId, command]],
+      )
       const read = yield* kernel.invoke(shellOutput, { jobId: started.jobId }).pipe(withInvocation(alice))
       assert.strictEqual(read.command, command)
       assert.deepStrictEqual(yield* kernel.invoke(shellEndThreadJobs, { threadId: 't1' }), { ended: own })
