@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { loadSharp } from '@notrecode/artifacts/image'
 import { composerValue, DevSession, fill, platform, press, seeAttached, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 
 /**
@@ -72,7 +72,9 @@ const named = { match: 'Look at', text: [`Pictures: ${linked(shots)}.`] }
 const words = Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of the step.`).join('\n\n')
 const long = { match: 'A long report', text: [many.map(name => `Step \`${name}\``).join(`\n\n${words}\n\n`)] }
 const session = Layer.unwrap(
-  Effect.map(pictures, project => SessionLayer({ script: JSON.stringify([charts, charts, named, named, named, long]), devArgs: ['--project', project] })),
+  Effect.map(pictures, project =>
+    SessionLayer({ script: JSON.stringify([charts, charts, named, named, named, named, long]), devArgs: ['--project', project] }),
+  ),
 ).pipe(Layer.provideMerge(Layer.merge(platform, Digest.layerWebCrypto)))
 
 /** Pastes two generated PNGs in one clipboard event, so their order is the order they are sent in. */
@@ -100,6 +102,75 @@ const pasteImages = (page: Page) =>
       document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
     }),
   )
+
+const ImageRead = Schema.Struct({
+  id: Schema.String,
+  operation: Schema.Literal('fs.readImage'),
+  input: Schema.Struct({ path: Schema.String, size: Schema.optionalKey(Schema.String) }),
+})
+const isImageRead = Schema.is(ImageRead)
+const decodeFrame = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
+/** Several calls the page sends as one frame. */
+const isJoined = Schema.is(Schema.Struct({ calls: Schema.Array(Schema.Unknown) }))
+const isAnswer = Schema.is(Schema.Struct({ id: Schema.String }))
+
+/** Records when the page asks for each file of the workspace and when it gets it; `holds` keeps an answer back until `release`. */
+const watchReads = (page: Page, holds: (read: string) => boolean) =>
+  Effect.promise(async () => {
+    const events: Array<string> = []
+    const names = new Map<string, string>()
+    const held = new Map<string, () => void>()
+    const waiting = new Set<() => void>()
+    const tell = () => {
+      for (const look of waiting) look()
+    }
+    const add = (event: string) => {
+      events.push(event)
+      tell()
+    }
+    await page.routeWebSocket(/.*/u, socket => {
+      const server = socket.connectToServer()
+      socket.onMessage(message => {
+        const frame = decodeFrame(String(message))
+        for (const call of isJoined(frame) ? frame.calls : [frame])
+          if (isImageRead(call)) {
+            const read = `${call.input.size ?? 'whole'} ${call.input.path}`
+            names.set(call.id, read)
+            add(`asked ${read}`)
+          }
+        server.send(message)
+      })
+      server.onMessage(message => {
+        const answer = decodeFrame(String(message))
+        const read = isAnswer(answer) ? names.get(answer.id) : undefined
+        const pass = () => {
+          if (read !== undefined) add(`got ${read}`)
+          socket.send(message)
+        }
+        if (read === undefined || !holds(read)) return pass()
+        held.set(read, pass)
+        tell()
+      })
+    })
+    return {
+      events,
+      release: (read: string) => held.get(read)?.(),
+      seen: (wanted: (events: ReadonlyArray<string>) => boolean) =>
+        Effect.promise(
+          () =>
+            new Promise<void>(resolve => {
+              const look = () => {
+                if (!wanted(events)) return
+                waiting.delete(look)
+                resolve()
+              }
+              waiting.add(look)
+              look()
+            }),
+        ),
+      isHeld: (read: string) => held.has(read),
+    }
+  })
 
 const shown = (page: Page) => Effect.promise(() => page.locator('[data-gallery-image]').getAttribute('alt'))
 
@@ -364,6 +435,51 @@ describe('web: the image gallery', () => {
           yield* Effect.promise(() => Promise.all(asked))
           yield* drawn(page, `img[data-gallery-image][alt="${third.split('/').at(-1) ?? ''}"]`)
           release.resolve()
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [])
+        }),
+      // One page: a turn and a reload.
+      60_000,
+    )
+
+    // Orchestrator 2026-12-25: whole files of megabytes were answered before the small preview of the picture just opened.
+    it.effect(
+      'are asked for in the order the reader needs them: the open one’s preview, its whole file, then the ones beside it',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* DevSession
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          yield* fill(page, '#message-draft', `Look at ${linked(mine)}`)
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Pictures:')
+
+          let holding = true
+          const reads = yield* watchReads(page, read => holding && read.startsWith('preview '))
+          yield* Effect.promise(() => page.reload())
+          const previews = (events: ReadonlyArray<string>) => mine.filter(name => events.includes(`asked preview ${name}`))
+          yield* reads.seen(events => previews(events).length === 2)
+          const target = mine.find(name => !previews(reads.events).includes(name)) ?? ''
+          const beside = mine.filter(name => Math.abs(mine.indexOf(name) - mine.indexOf(target)) === 1)
+
+          yield* Effect.promise(() => page.locator(`[data-image-ref="${target}"]`).last().click())
+          yield* reads.seen(() => reads.isHeld(`preview ${target}`))
+          // The viewer is open with nothing to draw: whatever it asks for beside the preview is asked for by now.
+          yield* Effect.promise(() => page.locator(`[data-gallery-image="${target}"][aria-busy="true"]`).waitFor({ state: 'visible', timeout: 10_000 }))
+          reads.release(`preview ${target}`)
+          yield* drawn(page, `img[data-gallery-image][alt="${target.split('/').at(-1) ?? ''}"]`)
+          yield* reads.seen(events => events.includes(`got whole ${target}`))
+          holding = false
+          for (const name of mine) if (name !== target) reads.release(`preview ${name}`)
+          yield* reads.seen(events => beside.every(name => events.includes(`asked whole ${name}`)))
+
+          const at = (event: string) => reads.events.indexOf(event)
+          const order = [`asked preview ${target}`, `got preview ${target}`, `asked whole ${target}`, `got whole ${target}`]
+          for (const name of beside)
+            assert.deepStrictEqual(
+              [...order, `asked whole ${name}`].toSorted((left, right) => at(left) - at(right)),
+              [...order, `asked whole ${name}`],
+              reads.events.join('\n'),
+            )
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [])
         }),

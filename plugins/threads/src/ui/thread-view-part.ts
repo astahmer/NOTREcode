@@ -1802,7 +1802,7 @@ const FetchAhead = Command.make(
 
 /**
  * An image's whole bytes, for the gallery or for the Copy or Download that asked; a failure says so. `ahead` is the
- * picture beside the open one: nobody asked for it yet, so a failure only leaves it to be read when it is shown.
+ * picture beside the open one, or an open file whose preview is drawn: a failure only leaves it to be read when it is shown.
  */
 class LoadFull extends Command.Service<LoadFull>()('LoadFull', {
   args: {
@@ -4114,13 +4114,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         unreadable: Record.remove(model.unreadable, message.uri),
         ahead: without(model.ahead, message.uri),
       }
-      // The open picture's address was refreshed: its whole bytes are read again from the new one.
-      if (next.gallery === message.uri && message.dataUrl !== '') {
-        const opened = withFull(next)
-        const ahead = readAhead(opened.model)
-        return { ...ahead, commands: [...opened.commands, ...ahead.commands] }
-      }
-      return readAhead(next)
+      // The open picture can be drawn now (or its address was refreshed), or one beside it can.
+      const awaited = message.uri === next.gallery || besideOpen(next).includes(message.uri)
+      return awaited && message.dataUrl !== '' ? readGallery(next) : readAhead(next)
     },
     FetchedAhead: (message): ThreadViewStep => readAhead({ ...model, ahead: without(model.ahead, message.uri) }),
     NearedImage: (message): ThreadViewStep => {
@@ -4130,14 +4126,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     LoadedFull: (message): ThreadViewStep => {
       if (message.after === 'ahead') {
         const { [message.uri]: _waiting, ...others } = model.full
-        if (message.dataUrl === '') return readAhead({ ...model, full: others })
-        const read = readAhead({ ...model, full: { ...others, [message.uri]: message.dataUrl } })
+        const isOpen = message.uri === model.gallery
+        if (message.dataUrl === '') return isOpen ? readGallery({ ...model, full: others }, message.uri) : readAhead({ ...model, full: others })
+        const known = { ...model, full: { ...others, [message.uri]: message.dataUrl } }
+        const read = isOpen ? readGallery(known) : readAhead(known)
         return fetchable(message.dataUrl)
           ? { ...read, commands: [FetchAhead.make({ uri: '', src: message.dataUrl, priority: 'high' }), ...read.commands] }
           : read
       }
       const next = { ...model, full: { ...model.full, [message.uri]: message.dataUrl } }
-      if (message.after === '') return only(next)
+      if (message.after === '') return message.uri === next.gallery ? readGallery(next) : readAhead(next)
       return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
     },
     PostedMessage: (): ThreadViewStep => only(model.ownSend === null ? model : { ...model, ownSend: { ...model.ownSend, posted: true } }),
@@ -4232,14 +4230,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ReceivedNamedImages: (message): ThreadViewStep => {
       const next = { ...model, named: message.images }
       const open = next.gallery === '' && imagesOf(next).some(image => image.uri === message.open) ? { ...next, gallery: message.open } : next
-      const opened = withFull(open)
-      const strip = readAhead(opened.model)
-      return { ...strip, commands: [...opened.commands, ...strip.commands] }
+      return readGallery(open)
     },
     PreviewedImage: (message): ThreadViewStep => readNamed(model, [message.uri]),
     ReceivedEmbeds: (message): ThreadViewStep => readNamed(model, message.uris),
-    UnreadableImage: (message): ThreadViewStep =>
-      readAhead({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason }, ahead: without(model.ahead, message.uri) }),
+    UnreadableImage: (message): ThreadViewStep => {
+      const next = { ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason }, ahead: without(model.ahead, message.uri) }
+      return message.uri === next.gallery ? readGallery(next) : readAhead(next)
+    },
     RetriedImage: ({ uri }): ThreadViewStep => {
       const again = readNamed({ ...model, thumbs: Record.remove(model.thumbs, uri), unreadable: Record.remove(model.unreadable, uri) }, [uri])
       return { ...again, model: { ...again.model, unreadable: { ...again.model.unreadable, [uri]: 'Trying again…' } } }
@@ -5630,20 +5628,42 @@ const loadFull = (model: ThreadViewModel, uri: string, after: '' | 'ahead' | 'co
   return LoadFull.make({ uri, threadId: model.threadId, after, ...(seq === undefined ? {} : { seq }) })
 }
 
-/** The image the gallery shows, then the ones a step away, so a step draws at once: none of them waits for a place (`readAhead`). */
-const withFull = (model: ThreadViewModel): ThreadViewStep => {
-  if (model.gallery === '') return only(model)
+/** The images a step away from the one the gallery shows, the next one first. */
+const besideOpen = (model: ThreadViewModel) => {
   const images = imagesOf(model)
   const at = images.findIndex(image => image.uri === model.gallery)
-  const beside = at === -1 ? [] : [images[at + 1], images[at - 1]].flatMap(image => (image === undefined ? [] : [image.uri]))
-  const shown = [model.gallery, ...beside].filter(uri => hasWhole(uri) && model.unreadable[uri] === undefined)
-  // A path's preview is read beside it and says why when it cannot be: the whole file's read stays quiet.
-  const previews = readNamed(model, shown)
-  const wanted = shown.filter(uri => model.full[uri] === undefined)
+  return at === -1 ? [] : [images[at + 1], images[at - 1]].flatMap(image => (image === undefined ? [] : [image.uri]))
+}
+
+/**
+ * Asks for what the gallery needs next, none of it waiting for a place (`readAhead`): the preview of the image it shows,
+ * once that is there its whole file and the previews a step away, and only then the whole files a step away. A whole file
+ * is megabytes on the one connection, and the server may answer it before a preview asked for earlier: it is never asked
+ * for while the image in front of the reader has nothing to draw. `failed` is an image whose whole file just failed: its
+ * preview stays, and it is read again when the reader comes back to it.
+ */
+const withFull = (model: ThreadViewModel, failed = ''): ThreadViewStep => {
+  if (model.gallery === '') return only(model)
+  const readable = (uri: string) => hasWhole(uri) && model.unreadable[uri] === undefined
+  const drawn = (uri: string) => (model.thumbs[uri] ?? '') !== ''
+  const open = readable(model.gallery) ? [model.gallery] : []
+  if (!open.every(drawn)) return readNamed(model, open)
+  const beside = besideOpen(model).filter(readable)
+  const previews = readNamed(model, beside)
+  const openRead = open.every(uri => uri === failed || (model.full[uri] ?? '') !== '')
+  const wanted = (openRead ? beside.filter(drawn) : open).filter(uri => model.full[uri] === undefined)
   return {
     model: { ...previews.model, full: { ...model.full, ...Object.fromEntries(wanted.map(uri => [uri, ''])) } },
-    commands: [...previews.commands, ...wanted.map(uri => loadFull(model, uri, uri === model.gallery && uri.startsWith('artifact:') ? '' : 'ahead'))],
+    // A path's preview says why when it cannot be read: the whole file's read stays quiet.
+    commands: [...wanted.map(uri => loadFull(model, uri, uri === model.gallery && uri.startsWith('artifact:') ? '' : 'ahead')), ...previews.commands],
   }
+}
+
+/** What the open gallery needs next, then what may be read ahead beside it. */
+const readGallery = (model: ThreadViewModel, failed = ''): ThreadViewStep => {
+  const opened = withFull(model, failed)
+  const ahead = readAhead(opened.model)
+  return { ...ahead, commands: [...opened.commands, ...ahead.commands] }
 }
 
 /** Whether the browser fetches this address itself; bytes held as data are here already. */
