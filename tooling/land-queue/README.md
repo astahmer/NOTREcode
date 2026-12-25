@@ -36,7 +36,7 @@ verdict or sat in its own wait.
    in a batch, sharded or not: there is no full-gate fallback (owner, 2026-12-17, after 1518, 1525 and 1526 failed the
    host at 900 s on cachyos). Past it the consumer ends the land-git process group it started (the pid the lander's lock
    names, never a pattern; a local lander runs in its own group, so the consumer never ends itself) and every line of
-   the batch is `host-failed` with the step it timed out at (`timed out at step tests 540s`, read from the lander's
+   the batch is `host-failed` with the step it ran out of time at (`ran out of time at step tests 540s`, read from the lander's
    step files).
    The consumer drains the queue, then idles: it does not exit on an empty queue, so a line enqueued a second later
    still lands (`LANDQ_STOP_WHEN_EMPTY=1` restores ending once nothing is queued; tests use it). It ends when a lander
@@ -53,7 +53,7 @@ verdict or sat in its own wait.
    `LANDQ_HEAVY_SELECTED` unit files (1000: 5 of the 6 recorded gates over 600 s, 27 of the 553 under it, gates.jsonl
    2026-12-13) or the whole project. A gate past its budget is slow, not red: every line of that batch requeues with
    half the batch as its cap (bors-ng's split, Zuul's halved window) and the same selection; a lone line requeues once,
-   and its second timeout refuses it with the step it timed out at, to split or speed up. A heavy line's gate passes
+   and its second timeout refuses it with the step it ran out of time at, to split or speed up. A heavy line's gate passes
    `LAND_SHARD_ABOVE=0`, so land-git shards every unit file it selects over the fleet
    (`tooling/land-shard/shard-unit.ts`).
    _How a batch is priced:_ a line the records name costs its own last gate (`gateSeconds` in `gates.jsonl`); a fresh

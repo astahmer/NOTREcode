@@ -30,7 +30,10 @@ kill_gate() { # kill_gate <members|none|no-gates> → RC: the gate bash's exit c
   [ "${STUB_DEBUG:-0}" = 1 ] && cat "$T/out"
 }
 printf 'pnpm exec tsc\n' >"$T/g/typecheck.cmd"; echo 0 >"$T/g/typecheck.rc"; echo 61 >"$T/g/typecheck.secs"
-printf 'vitest run\n' >"$T/g/tests.cmd"; echo "FAIL x.test.ts" >"$T/g/tests.log"
+# As seq 3896 (2026-12-25): the rest's output is only in the shard's logs, and tests.log is not written yet.
+mkdir -p "$T/x/wt/p" "$T/g/shards"; : >"$T/x/wt/p/red.test.ts"
+printf 'vitest run\n' >"$T/g/tests.cmd"; echo "the floor ran" >"$T/g/floor.log"; printf 'p/red.test.ts\np/left.test.ts\n' >"$T/g/extra.files"
+printf ' ❯ |unit| p/red.test.ts (1 test | 1 failed) 9ms\n   × breaks 4ms\nAssertionError: the reason\n' >"$T/g/shards/m1.log.batch"
 printf 'vitest run\n' >"$T/g/system.cmd"; echo 1 >"$T/g/system.rc"; echo 468 >"$T/g/system.secs"
 date +%s >"$T/g/system.triage.start"
 kill_gate members
@@ -39,6 +42,7 @@ check "a TERM mid-step exits 143" '[ "$RC" = 143 ]'
 check "bash does not carry on after the trap" '! grep -q CARRIED-ON "$T/out"'
 check "the EXIT trap still frees the lock" '[ ! -e "$T/lock" ]'
 check "the killed gate keeps a host folder with its logs" '[ -n "$d" ] && [ -s "$d/tests.log" ]'
+check "tests.log holds the floor, what the rest had printed and its reds" 'grep -qx "the floor ran" "$d/tests.log" && grep -q "the reason" "$d/tests.log" && grep -qx " FAIL  p/red.test.ts > breaks" "$d/tests.log"'
 check "steps.tsv names an ended step with its seconds and rc" 'grep -qx "typecheck	61	0" "$d/steps.tsv"'
 check "steps.tsv names a red step with its seconds and rc" 'grep -qx "system	468	1" "$d/steps.tsv"'
 check "steps.tsv names the step still running with its seconds so far" 'grep -Eqx "tests	[0-9]+	running" "$d/steps.tsv"'
@@ -50,5 +54,5 @@ check "it frees the lock and keeps nothing" '[ ! -e "$T/lock" ] && [ -z "$(ls "$
 kill_gate no-gates
 check "a TERM before the gates folder is set exits 143" '[ "$RC" = 143 ] && ! grep -q "unbound variable" "$T/out"'
 check "it frees the lock too" '[ ! -e "$T/lock" ]'
-echo "--- $pass ok, $fail failed"
+echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]

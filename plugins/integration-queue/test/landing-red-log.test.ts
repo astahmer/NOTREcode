@@ -31,7 +31,7 @@ describe('landq.sh log', () => {
           yield* fs.writeFileString(path.join(state, 'gate-logs', name), text)
         })
       yield* write('20261217-200200-l-a/lint.log', 'an earlier run of the same branch')
-      yield* write('20261217-201500-intake/pr-9/lint.log', 'the batch partner gated alone')
+      yield* write('20261217-201500-intake-pr-9/lint.log', 'the batch partner gated alone')
       yield* write('20261217-201800-l-a/lint.log', `${lintRecord}\n`)
       yield* write('20261217-201800-l-a/fmt.log', '\u001b[31mplugins/a.ts\u001b[39m (0ms)\n')
       yield* write('20261217-201800-l-a/tests.log', 'not red')
@@ -46,6 +46,35 @@ describe('landq.sh log', () => {
       assert.notInclude(text, 'earlier run')
       assert.notInclude(text, 'later run')
       assert.isTrue(Option.isNone(yield* readRedLog({ rows: LedgerFormat.rows(ledger), seq: 9, state })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  // 2026-12-25 (seq 3896): the queue stopped the gate at its budget, and "gate log: none mirrored" was all an author got.
+  it.effect('prints the steps with no green end of a gate the queue stopped at its budget', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const state = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-red-log-' })
+      const folder = path.join(state, 'gate-logs', '20261225-091804-intake-ten1-host')
+      yield* fs.makeDirectory(folder, { recursive: true })
+      yield* fs.writeFileString(path.join(folder, 'steps.tsv'), 'lint\t18\t0\nsystem\t214\t1\ntests\t676\trunning\ntriage-system\t9\trunning\n')
+      yield* fs.writeFileString(path.join(folder, 'lint.log'), 'green')
+      yield* fs.writeFileString(path.join(folder, 'system.log'), 'the system output')
+      yield* fs.writeFileString(path.join(folder, 'tests.log'), 'the reason of a red unit test')
+      const rows = LedgerFormat.rows(
+        [
+          '6\t2026-12-25 09:05:00\tintake/ten1\tqueued\tby=a',
+          '6\t2026-12-25 09:06:00\tintake/ten1\trunning\tbatch of 1 on h (lane 1) mode=selected',
+          '6\t2026-12-25 09:18:10\tintake/ten1\trefused\tgate over its budget alone: split the line',
+          '',
+        ].join('\n'),
+      )
+      const text = Option.getOrThrow(yield* readRedLog({ rows, seq: 6, state }))
+
+      assert.include(text, `gate log: ${folder}`)
+      assert.include(text, '== system.log\nthe system output')
+      assert.include(text, '== tests.log\nthe reason of a red unit test')
+      assert.notInclude(text, 'lint.log')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

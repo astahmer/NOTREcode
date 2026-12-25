@@ -1598,6 +1598,7 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   }
   system_tests() { # the floor to completion, then the rest of the plan, which the deadline may stop (fast_wait)
     local f floor="" extra="" rc first="$SYSTEM_ALWAYS $SYSTEM_OWN"
+    printf '%s\n' $SYSTEM_RUN >"$G/system.files"
     [ -f "$G/system.floor.files" ] && first=$(tr '\n' ' ' <"$G/system.floor.files")
     date +%s >"$G/system.start"
     for f in $SYSTEM_RUN; do
@@ -1920,7 +1921,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files failed.files direct.unrun linked.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host tests.killed tests.untested system.files system.killed system.untested shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1
@@ -2003,12 +2004,17 @@ stop_steps() { # stop_steps: ends every step this gate started, writes $G/stop.l
 
 # The queue's budget kill (TERM to the gate's process group): before 2026-12-22 bash died with it, keep_gate_logs never
 # ran and the next gate wiped the folder. The trap keeps the logs and the steps file, then exits; EXIT still frees the lock.
+# A tests step writes its log when it ends: stopped before that, it gets the one a deadline writes, from what its runs had
+# printed (2026-12-25, seq 3896: five unit tests named as red beside an empty tests.log).
 # It may fire before stage() named the members or before the gates folder exists: then there is nothing to keep.
 gate_killed() {
   trap - TERM
   trap '' PIPE
   [ -n "${G:-}" ] && [ -d "$G" ] && stop_steps
   if [ -n "${G:-}" ] && [ -d "$G" ] && [ -n "${MEMBERS[0]:-}" ]; then
+    if [ -f "$G/tests.cmd" ] && [ ! -f "$G/tests.cut" ] && { [ ! -f "$G/tests.rc" ] || [ -f "$G/tests.untested" ] || [ -f "$G/tests.killed" ]; }; then
+      ( cd "$W" 2>/dev/null; lander deadline-cut "$G" tests $(rest_logs) >"$G/tests.cut" 2>"$G/tests.cut.err" ) || [ -s "$G/tests.log" ] || cp "$G/floor.log" "$G/tests.log" 2>/dev/null
+    fi
     echo "GATE_KILLED logs $(keep_gate_logs host)" 2>/dev/null
   fi
   exit 143

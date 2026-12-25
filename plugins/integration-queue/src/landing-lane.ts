@@ -41,6 +41,9 @@ const redSection = '@@landq-reds '
 /** The `checked` of a red whose step was still running: neither its rerun alone nor main has judged it. */
 const uncleared = 'uncleared'
 
+/** The `checked` of the files a stopped step had to run and has no result for. */
+const unfinished = 'unfinished'
+
 const namedLimit = 5
 
 /** The first reds by id, each cut to stay readable, and how many more there are. */
@@ -199,18 +202,33 @@ export class LaneGate {
     return `cd '${gates}' 2>/dev/null && now=$(date +%s) && c=0 && r='' && for f in *.cmd; do [ -f "$f" ] || continue; c=$((c + 1)); n=\${f%.cmd}; [ -f "$n.rc" ] && continue; t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f"); r="$r$n $((now - t))s, "; done && if [ -n "$r" ]; then printf '%s' "$r"; elif [ "$c" -gt 0 ]; then printf '${LaneGate.stepsEnded}'; fi`
   }
 
+  /**
+   * Ends the gate that holds the lander's lock, then waits up to 40 s while it stops its steps (10 s of grace) and keeps
+   * its logs: the stop of its process group that follows would end it before they are copied.
+   */
+  static readonly stopHolder =
+    'p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null && { n=0; while kill -0 "$p" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.2; n=$((n+1)); done; }; true'
+
   /** `runningSteps`'s answer when every step the gate started has ended. */
   static readonly stepsEnded = 'ended'
 
   /**
    * The lander script that reads what a gate killed at its budget had already seen fail: the gate's main (`main.sha`),
    * whether its rerun on main (`main-rerun.pid`) is alive, the lander's known reds, and per `system` and `tests` step
-   * that ended red (an `.rc` other than 0, not one the deadline killed) the lines of its log vitest's summary is made of.
-   * A step still running, or killed, answers the lines of what it has printed: the floor's log and the rest's for
-   * `tests`. `cleared` holds the reds a rerun alone found green. `redsOf` parses the answer.
+   * that ended red by itself (an `.rc` other than 0, and no `.killed` or `.untested` of a gate that stopped it) the lines
+   * of its log vitest's summary is made of. A step still running, or stopped, answers the lines of what it has printed
+   * (the floor's log and the rest's for `tests`) and `planned`: the files it had to run, less those a stored pass
+   * answered. `cleared` holds the reds a rerun alone found green, `tree` the red files the gated tree holds. `redsOf`
+   * parses the answer.
    */
-  static redSteps(input: { readonly gates: string; readonly knownReds: string }) {
-    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; run=no; p=$(cat main-rerun.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=running; printf '${redSection}main %s\n${redSection}run %s\n' "$(cat main.sha 2>/dev/null)" "$run"; kr='${input.knownReds}'; [ -n "$kr" ] && [ -f "$kr" ] && printf '${redSection}known\n' && cat "$kr"; e=$(printf '\033'); for n in system tests; do [ -f "$n.rc" ] && [ "$(cat "$n.rc")" != 0 ] && [ ! -f "$n.killed" ] && [ -f "$n.log" ] || continue; printf '\n${redSection}step %s\n' "$n"; LC_ALL=C sed "s/$e\[[0-9;]*m//g" "$n.log" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files '; done; for n in system tests; do [ -f "$n.cmd" ] || continue; [ -f "$n.rc" ] && [ ! -f "$n.killed" ] && continue; printf '\n${redSection}cleared\n'; cat floor.flaky floor.hostred "$n.flaky" "$n.hostred" 2>/dev/null; l="$n.log"; [ "$n" = tests ] && l='floor.log tests.log tests.cache.err'; printf '\n${redSection}running %s\n' "$n"; for f in $l $([ "$n" = tests ] && ls shards/*.log shards/*.log.batch 2>/dev/null); do [ -f "$f" ] && LC_ALL=C sed "s/$e\[[0-9;]*m//g" "$f" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files |^ +(✓|❯|×|↓) '; done; done; true`
+  static redSteps(input: { readonly gates: string; readonly knownReds: string; readonly tree: string }) {
+    return String.raw`cd '${input.gates}' 2>/dev/null || exit 0; tree='${input.tree}'; run=no; p=$(cat main-rerun.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null && run=running; printf '${redSection}main %s\n${redSection}run %s\n' "$(cat main.sha 2>/dev/null)" "$run"; kr='${input.knownReds}'; [ -n "$kr" ] && [ -f "$kr" ] && printf '${redSection}known\n' && cat "$kr"; e=$(printf '\033')
+plain() { LC_ALL=C sed "s/$e\[[0-9;]*m//g" "$1"; }
+stopped() { [ ! -f "$1.rc" ] || [ -f "$1.killed" ] || [ -f "$1.untested" ]; }
+planned() { if [ "$1" = system ]; then cat system.files 2>/dev/null; elif [ -s cache-plan.json ]; then grep -oE '"[^" ]+\.test\.[cm]?[jt]sx?"' cache-plan.json | tr -d '"' >landq.misses; cat floor.early floor.files extra.files 2>/dev/null | grep -xF -f landq.misses | sort -u; else cat floor.early floor.files extra.files 2>/dev/null | sort -u; fi; }
+said=$(for n in system tests; do stopped "$n" || [ "$(cat "$n.rc")" = 0 ] || [ ! -f "$n.log" ] && continue; printf '\n${redSection}step %s\n' "$n"; plain "$n.log" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files '; done
+for n in system tests; do [ -f "$n.cmd" ] && stopped "$n" || continue; printf '\n${redSection}cleared\n'; cat floor.flaky floor.hostred "$n.flaky" "$n.hostred" 2>/dev/null; l="$n.log"; [ "$n" = tests ] && l='floor.log tests.log tests.cache.err'; printf '\n${redSection}running %s\n' "$n"; for f in $l $([ "$n" = tests ] && ls shards/*.log shards/*.log.batch 2>/dev/null); do [ -f "$f" ] && plain "$f" | grep -E '^ FAIL |Failed (Tests|Suites)| Test Files |^ +(✓|❯|×|↓) '; done; printf '\n${redSection}planned %s\n' "$n"; planned "$n"; done); printf '%s\n' "$said"
+[ -d "$tree" ] && printf '\n${redSection}tree\n' && printf '%s\n' "$said" | grep -E '^ +(FAIL|❯|×) ' | grep -oE '[^ ]+\.test\.[cm]?[jt]sx?' | sort -u | while read -r f; do [ ! -f "$tree/$f" ] || echo "$f"; done; true`
   }
 
   /**
@@ -220,7 +238,10 @@ export class LaneGate {
    * own main and passed: the known reds are of that main and check its file (`checked *` never covers a system file).
    * Else `running` while the gate's rerun on main is alive, else `no`. A step left with no id prints nothing.
    * A step still running answers one `uncleared` row: the reds of the files it finished, less main's and the cleared ones
-   * (2026-12-24, seq 3574: two reds of the floor waited for their rerun alone, and the refusal named none).
+   * (2026-12-24, seq 3574: two reds of the floor waited for their rerun alone, and the refusal named none), and one
+   * `unfinished` row: its planned files with no result.
+   * A red whose file is not in the gated tree is none of the gate's: a system test runs vitest in projects it makes up,
+   * and their FAIL lines are in its output (2026-12-25, seq 3896: a line was refused for six of them).
    * 2026-12-22 (seq 2903): the mere known-reds file read as checked, and a test main had never run was "not red on main".
    */
   static redsOf(answer: string) {
@@ -235,19 +256,34 @@ export class LaneGate {
     const knownMain = LanderKnownReds.mainOf(known) ?? ''
     const redOnMain = new Set(LanderKnownReds.redIds(known))
     const sameMain = main !== '' && main === knownMain
+    const tree = Option.map(
+      Array.findFirst(sections, section => section.startsWith('tree\n')),
+      section => new Set(section.split('\n')),
+    )
+    // A tree nobody could read drops nothing: too many reds are read again, too few land one.
+    const own = (id: string) => Option.match(tree, { onNone: () => true, onSome: files => files.has(id.split(' > ', 1)[0] ?? id) })
+    const ended = (step: string) =>
+      new Set(sections.filter(section => section.startsWith(`running ${step}\n`)).flatMap(section => LanderTestLog.endedFiles(section)))
     const cleared = new Set(sections.filter(section => section.startsWith('cleared\n')).flatMap(section => section.split('\n')))
 
     return sections
       .flatMap(section => {
         if (section.startsWith('running ')) {
           const step = section.slice('running '.length).split('\n', 1)[0] ?? ''
-          const ids = LanderTestLog.finishedRedIds(section).filter(id => !redOnMain.has(id) && !cleared.has(id))
+          const ids = LanderTestLog.finishedRedIds(section).filter(id => own(id) && !redOnMain.has(id) && !cleared.has(id))
 
           return ids.length === 0 ? [] : [`${step}\t${String(ids.length)}\t${namedReds(ids)}\t${uncleared}`]
         }
+        if (section.startsWith('planned ')) {
+          const [step = '', ...files] = section.slice('planned '.length).split('\n')
+          const done = ended(step)
+          const left = files.filter(file => file !== '' && !done.has(file))
+
+          return left.length === 0 ? [] : [`${step}\t${String(left.length)}\t${namedReds(left)}\t${unfinished}`]
+        }
         if (!section.startsWith('step ')) return []
         const step = section.slice('step '.length).split('\n', 1)[0] ?? ''
-        const ids = LanderTestLog.failingIds(section).filter(id => knownMain === '' || !redOnMain.has(id))
+        const ids = LanderTestLog.failingIds(section).filter(id => own(id) && (knownMain === '' || !redOnMain.has(id)))
         if (Array.isReadonlyArrayEmpty(ids)) return []
         const checked = knownMain !== '' && sameMain && Array.isReadonlyArrayEmpty(LanderKnownReds.unchecked({ knownReds: known, ids })) ? 'yes' : value('run')
 
@@ -260,7 +296,7 @@ export class LaneGate {
   static redAtBudget(input: { readonly budget: number; readonly host: string; readonly reds: string }) {
     const steps = Array.flatMap(input.reds.split('\n'), line => {
       const [step = '', count = '', first = '', checked = ''] = line.split('\t')
-      if (step === '' || first === '' || checked === uncleared) return []
+      if (step === '' || first === '' || checked === uncleared || checked === unfinished) return []
       const more = Number(count) > 1 ? `+${String(Number(count) - 1)} more, ` : ''
       const against =
         checked === 'yes' ? 'not red on main' : checked === 'running' ? 'main rerun still running, its result goes to known reds' : 'not checked against main'
@@ -272,18 +308,22 @@ export class LaneGate {
     return Option.some(`red before its ${String(input.budget)} s budget ran out: ${steps.join('; ')}`)
   }
 
-  /** What a refusal for time adds for the reds of the steps still running: seen, and not judged by a rerun yet. */
-  static notCleared(reds: string) {
-    const steps = reds.split('\n').flatMap(line => {
-      const [step = '', count = '', names = '', checked = ''] = line.split('\t')
+  /** What a refusal for time adds for the steps it stopped: the reds no rerun has judged yet, then the files with no result. */
+  static cutShort(reds: string) {
+    const named = (kind: string, title: string) => {
+      const steps = reds.split('\n').flatMap(line => {
+        const [step = '', count = '', names = '', checked = ''] = line.split('\t')
 
-      return checked === uncleared ? [`${step} ${count}: ${names}`] : []
-    })
+        return checked === kind ? [`${step} ${count}: ${names}`] : []
+      })
 
-    return steps.length === 0 ? '' : `; red, not cleared: ${steps.join('; ')}`
+      return steps.length === 0 ? '' : `; ${title}: ${steps.join('; ')}`
+    }
+
+    return `${named(uncleared, 'red, not cleared')}${named(unfinished, 'did not finish')}`
   }
 
-  /** The budget kill's reason: the step it timed out at, that every step had ended with no verdict, or that the steps were unreadable. */
+  /** The budget kill's reason: the step it ran out of time at, that every step had ended with no verdict, or that the steps were unreadable. */
   static over(input: { readonly budget: number; readonly running: string; readonly verdictSeconds: number }) {
     const steps = input.running.replace(/,\s*$/u, '')
     const at =
@@ -291,7 +331,7 @@ export class LaneGate {
         ? `after every step ended, no verdict ${String(input.verdictSeconds)} s later`
         : steps === ''
           ? 'with no step state read from the lander'
-          : `timed out at step ${steps}`
+          : `ran out of time at step ${steps}`
 
     return `gate over its ${String(input.budget)} s budget, ${at}, after landing what it had`
   }
@@ -811,8 +851,10 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const running = yield* input.read(LaneGate.runningSteps(gates))
           if (running === LaneGate.stepsEnded && now < deadlineAt + limits.verdictSeconds && Option.isNone(yield* Ref.get(done))) continue
           const over = LaneGate.over({ budget, running, verdictSeconds: limits.verdictSeconds })
-          const reds = LaneGate.redsOf(yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS') })))
-          yield* input.run('p=$(cat /tmp/land-git.lock/pid 2>/dev/null) && [ -n "$p" ] && kill -- -$(ps -o pgid= -p "$p" | tr -d " ") 2>/dev/null; true')
+          const reds = LaneGate.redsOf(
+            yield* input.read(LaneGate.redSteps({ gates, knownReds: yield* henv('LANDER_KNOWN_REDS'), tree: yield* henv('LANDER_WT') })),
+          )
+          yield* input.run(inBash(LaneGate.stopHolder))
           if (!(yield* detached.stop(base))) yield* stopLater(base)
           yield* Fiber.interrupt(follower)
           return { code: 143, over, reds, dropped: false }
@@ -821,13 +863,15 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
     )
   })
 
+  /** The gate's output for what follows a batch: the hooks, and the mirror of the lander's gate logs. */
+  const leaveTrailer = (output: string, trailer: string) => Effect.as(fs.writeFileString(trailer, output).pipe(Effect.ignore), Option.some(trailer))
+
   /** `record_verdicts`, the shell's post-record steps aside: the log, the decisions, and the trailer file for the rest. */
   const record = Effect.fnUntraced(function* (output: string, lines: ReadonlyArray<BatchLine>, pushWhy: string, over: string, trailer: string) {
     yield* appendLog(output.replace(/\n+$/u, ''))
     yield* input.verdicts.record({ output, lines, pushWhy, over, lander: host.name })
-    yield* fs.writeFileString(trailer, output).pipe(Effect.ignore)
 
-    return Option.some(trailer)
+    return yield* leaveTrailer(output, trailer)
   })
 
   const appendRecords = Effect.fnUntraced(function* (output: string, pushed: boolean) {
@@ -976,7 +1020,9 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           const why =
             over === ''
               ? `lander ${host.name} answered nothing (${ran.code === LaneGate.neverStarted ? 'its gate never started' : `ssh ${String(ran.code)}`})`
-              : `${over}${LaneGate.notCleared(ran.reds)}`
+              : `${over}${LaneGate.cutShort(ran.reds)}`
+          // The gate was stopped, not lost: its lander kept its logs, and what follows a trailer mirrors them here.
+          if (ran.over !== '') result = yield* leaveTrailer(output, trailer)
           if (over === '') {
             yield* forget
             yield* fs.makeDirectory(path.join(input.directory, 'down'), { recursive: true }).pipe(Effect.ignore)
@@ -985,7 +1031,7 @@ export const makeLandingLane = Effect.fnUntraced(function* (input: LaneInput) {
           // A lone line whose own test went red is refused for it; a batch's red cannot be pinned on one line, so it splits.
           const red = lines.length === 1 ? LaneGate.redAtBudget({ budget: limits.budget, host: host.name, reds: ran.reds }) : Option.none<string>()
           if (Option.isSome(red)) {
-            yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `${red.value}${LaneGate.notCleared(ran.reds)}`))
+            yield* each(lines, line => ledger.append(line.seq, line.branch, 'refused', `${red.value}${LaneGate.cutShort(ran.reds)}`))
             break
           }
           if (Option.isSome(input.spareFailed)) yield* input.spareFailed.value(why)

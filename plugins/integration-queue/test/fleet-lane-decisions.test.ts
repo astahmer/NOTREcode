@@ -151,14 +151,14 @@ describe('fleet lane decisions', () => {
     ),
   )
 
-  it.live('past its budget the gate is told to land what it has, ended after the grace, names the step it timed out at, and refuses a lone line', () =>
+  it.live('past its budget the gate is told to land what it has, ended after the grace, names the step it ran out of time at, and refuses a lone line', () =>
     live(
       Effect.gen(function* () {
         const { lane, gate, step, events, sent, running } = yield* fixture
         yield* gate(gate => Effect.andThen(Effect.andThen(step('typecheck', 0), step('tests')), forever(gate)))
         const took = yield* elapsed((yield* lane()).land('selected', [{ seq: 4, branch: 'l-d' }]))
         const [failed = '', refused = ''] = yield* events(4)
-        assert.match(failed, /^host-failed gate over its 600 s budget, timed out at step tests \d+s, after landing what it had$/u)
+        assert.match(failed, /^host-failed gate over its 600 s budget, ran out of time at step tests \d+s, after landing what it had$/u)
         assert.isTrue(refused.startsWith(`refused ${lateLine}`), refused)
         assert.isTrue(sent.some(remote => remote.endsWith("/landq.deadline'")))
         assert.isTrue(sent.some(remote => remote.includes('/tmp/land-git.lock/pid')))
@@ -343,9 +343,81 @@ describe('fleet lane decisions', () => {
         yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
         const [failed = '', refused = ''] = yield* t.events(6)
         const named = '; red, not cleared: tests 2: p/a.test.ts > a, p/shard.test.ts > cut before its summary'
-        assert.match(failed, /^host-failed gate over its 600 s budget, timed out at step tests /u)
+        assert.match(failed, /^host-failed gate over its 600 s budget, ran out of time at step tests /u)
         assert.include(failed, named)
         assert.include(refused, named)
+      }),
+    ),
+  )
+
+  // 2026-12-25 (seq 3896), lines of that gate's logs: the deadline stopped its system step inside a file that runs vitest in
+  // projects it makes up, and the line was refused as red for those projects' own reds.
+  it.live('past its budget a step the deadline stopped is out of time: reds of made-up projects are not its own, and files with no result are named', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const tree = t.path.join(t.root, 'wt')
+        const ended = ['apps/web/test/chat-refs.system.test.ts', 'apps/tui/test/screen-setup.test.ts', 'plugins/backlog/test/start-once.test.ts']
+        const left = ['tooling/cache/test/run-unit.system.test.ts', 'plugins/threads/test/written-by-people.test.ts']
+        yield* Effect.forEach([...ended, ...left], file =>
+          Effect.andThen(t.fs.makeDirectory(t.path.dirname(t.path.join(tree, file)), { recursive: true }), t.fs.writeFileString(t.path.join(tree, file), '')),
+        )
+        const env = t.path.join(t.queue, 'probe', 'host-a.env')
+        yield* t.fs.writeFileString(env, `${yield* t.fs.readFileString(env)}LANDER_WT=${tree}\n`)
+        yield* t.gate(gate =>
+          Effect.gen(function* () {
+            const write = (name: string, lines: ReadonlyArray<string>) => t.fs.writeFileString(t.path.join(t.gates, name), `${lines.join('\n')}\n`)
+            yield* write('system.untested', ['300'])
+            yield* write('system.files', [ended[0] ?? '', left[0] ?? ''])
+            yield* t.step(
+              'system',
+              1,
+              [
+                ' ✓  system  apps/web/test/chat-refs.system.test.ts (1 test) 13050ms',
+                ' ❯  unit  imported.test.ts (1 test | 1 failed) 5ms',
+                '   × needs the patch 3ms',
+                '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯',
+                ' FAIL   unit  imported.test.ts > needs the patch',
+                ' Test Files  1 failed (1)',
+                ' ❯  unit  exported.test.ts (1 test | 1 failed) 4ms',
+                '   × imports by name 2ms',
+                '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯',
+                ' FAIL   unit  exported.test.ts > imports by name',
+                ' Test Files  1 failed (1)',
+                '',
+              ].join('\n'),
+            )
+            yield* t.step('tests')
+            yield* write('floor.files', [ended[1] ?? ''])
+            yield* write('extra.files', [ended[2] ?? '', left[1] ?? '', 'p/served.test.ts'])
+            yield* write('cache-plan.json', [JSON.stringify({ task: 'vitest', files: 4, hits: 1, missFiles: [ended[1], ended[2], left[1]] })])
+            yield* t.fs.makeDirectory(t.path.join(t.gates, 'shards'))
+            yield* write('shards/m1.log', [
+              ' ❯  unit  apps/tui/test/screen-setup.test.ts (1 test | 1 failed) 12292ms',
+              '   ❯ the setup screen (1)',
+              '     × lists the steps the installation still owes 12289ms',
+            ])
+            yield* write('shards/m1.log.batch', [
+              ' ❯  unit  plugins/backlog/test/start-once.test.ts (6 tests | 1 failed) 2438ms',
+              '   ❯ backlog.start runs one attempt per item (6)',
+              '     × concurrent starts by one agent produce one attempt 1282ms',
+            ])
+
+            return yield* forever(gate)
+          }),
+        )
+        const trailer = yield* (yield* t.lane()).land('selected', [{ seq: 6, branch: 'l-f' }])
+        const [failed = '', refused = ''] = yield* t.events(6)
+        const named = [
+          'red, not cleared: tests 2: apps/tui/test/screen-setup.test.ts > the setup screen > lists the steps the installation still owes, plugins/backlog/test/start-once.test.ts > backlog.start runs one attempt per item > concurrent starts by one agent produce one attempt',
+          'did not finish: system 1: tooling/cache/test/run-unit.system.test.ts; tests 1: plugins/threads/test/written-by-people.test.ts',
+        ].join('; ')
+        assert.match(failed, /^host-failed gate over its 600 s budget, ran out of time at step tests /u)
+        assert.isTrue(refused.startsWith(`refused ${lateLine}`), refused)
+        assert.include(failed, named)
+        assert.include(refused, named)
+        assert.notInclude(`${failed}${refused}`, 'ported.test.ts')
+        assert.isTrue(Option.isSome(trailer), 'the gate logs its lander kept are not mirrored')
       }),
     ),
   )

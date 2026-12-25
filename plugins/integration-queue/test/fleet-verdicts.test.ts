@@ -261,7 +261,7 @@ describe('fleet verdicts', () => {
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(false)
-        const over = 'gate over its 600 s budget, timed out at step tests 540s, after landing what it had'
+        const over = 'gate over its 600 s budget, ran out of time at step tests 540s, after landing what it had'
         yield* verdicts.record({ output: '', lines, pushWhy: '', over, lander: 'h' })
         for (const { seq } of lines) {
           assert.deepStrictEqual(yield* events(seq), [`host-failed ${over}`, 'queued requeued after a timeout in a batch of 4: the next batch takes at most 2'])
@@ -272,15 +272,15 @@ describe('fleet verdicts', () => {
     ),
   )
 
-  it.effect('a lone line past its budget is refused at once, naming the step it timed out at (PR #36: no identical re-gate)', () =>
+  it.effect('a lone line past its budget is refused at once, naming the step it ran out of time at (PR #36: no identical re-gate)', () =>
     run(
       Effect.gen(function* () {
         const { verdicts, events } = yield* fixture(false)
-        const over = 'gate over its 600 s budget, timed out at step system 560s, after landing what it had'
+        const over = 'gate over its 600 s budget, ran out of time at step system 560s, after landing what it had'
         yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'h' })
         assert.deepStrictEqual(yield* events(2), [
           `host-failed ${over}`,
-          'refused gate over its budget alone: split the line or speed up the step it timed out at, then requeue (600 s budget, timed out at step system 560s, after landing what it had)',
+          'refused gate over its budget alone: split the line or speed up the step it ran out of time at, then requeue (600 s budget, ran out of time at step system 560s, after landing what it had)',
         ])
       }),
     ),
@@ -304,7 +304,7 @@ describe('fleet verdicts', () => {
           yield* events(1),
           Array.flatten(Array.makeBy(3, () => ['host-failed spare lander: ssh 255', 'queued requeued after a spare lander failed'])),
         )
-        const over = 'gate over its 600 s budget, timed out at step system 560s, after landing what it had'
+        const over = 'gate over its 600 s budget, ran out of time at step system 560s, after landing what it had'
         yield* verdicts.record({ output: '', lines: lines.slice(1, 2), pushWhy: '', over, lander: 'emi' })
         assert.deepStrictEqual(yield* events(2), [`host-failed spare lander: ${over}`, 'queued requeued after a spare lander failed'])
         const { verdicts: main, events: after } = yield* fixture(false)

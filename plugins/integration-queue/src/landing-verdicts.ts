@@ -12,7 +12,7 @@ import { RowNotes } from './landing-row-notes.ts'
  * budget kill are host failures (requeued twice, then refused; once after a host short of memory), a missing verdict otherwise is infrastructure, and any
  * other kind is a refusal unless the guard excuses it as main's red. A gate past its budget is slow, not red (plan item
  * 51, after bors-ng and Zuul's window halving): every line of a batch requeues with half the batch as its next cap and
- * the same selection, and a lone line is refused on its first timeout with the step it timed out at (owner, 2026-12-17:
+ * the same selection, and a lone line is refused on its first timeout with the step it ran out of time at (owner, 2026-12-17:
  * a line that cannot pass its selected gate in the budget is refused, never given a longer gate; 2026-12-18, PR #36: the
  * lone re-gate ran the same selection on the same budget and timed out again, one wasted gate per chunk). WITHDRAWN is a
  * line the lander left out because `cancel` withdrew it while it ran: the ledger ends it as cancelled (`LedgerFormat.settled`).
@@ -109,7 +109,7 @@ export const makeLandingVerdicts = (input: {
           seq,
           branch,
           'refused',
-          `gate over its budget alone: split the line or speed up the step it timed out at, then requeue (${why.replace(/^gate over its /u, '')})`,
+          `gate over its budget alone: split the line or speed up the step it ran out of time at, then requeue (${why.replace(/^gate over its /u, '')})`,
         )
       }
       return yield* ledger.append(seq, branch, 'queued', TimeoutRules.requeue(batchSize))

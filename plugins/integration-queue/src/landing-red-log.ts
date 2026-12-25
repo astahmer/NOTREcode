@@ -42,23 +42,35 @@ class RedLogRules {
     )
   }
 
-  /** The newest `<ts>-<member>` gate folder between the batch's start and its verdict, as a path below `gate-logs`. */
+  /**
+   * The newest gate folder of a member between the batch's start and its verdict: `<ts>-<member>` of a refusal, else
+   * `<ts>-<member>-host` of a gate the queue stopped at its budget. A `/` of a branch is a `-` in its folder's name.
+   */
   static gateFolder(input: {
     readonly names: ReadonlyArray<string>
     readonly members: ReadonlyArray<string>
     readonly from: Option.Option<string>
     readonly to: string
   }) {
-    const found = Array.findLast([...input.names].sort(), name => {
+    const members = input.members.map(member => member.replaceAll('/', '-'))
+    const inTime = [...input.names].sort().filter(name => {
       const stamp = name.slice(0, 15)
-      if (!/^\d{8}-\d{6}$/u.test(stamp) || stamp > input.to) return false
-      if (Option.isSome(input.from) && stamp < input.from.value) return false
-      return input.members.some(member => name.slice(16) === member.split('/')[0])
+
+      return /^\d{8}-\d{6}$/u.test(stamp) && stamp <= input.to && !(Option.isSome(input.from) && stamp < input.from.value)
     })
-    return Option.map(found, name => {
-      const stamp = name.slice(0, 15)
-      const member = input.members.find(candidate => name.slice(16) === candidate.split('/')[0]) ?? ''
-      return `${stamp}-${member}`
+
+    return Option.orElse(
+      Array.findLast(inTime, name => members.includes(name.slice(16))),
+      () => Array.findLast(inTime, name => members.some(member => name.slice(16) === `${member}-host`)),
+    )
+  }
+
+  /** The steps a kept `steps.tsv` (`<step>\t<seconds>\t<rc|running>`) shows without a green end; a triage row is no step. */
+  static notGreen(steps: string) {
+    return steps.split('\n').flatMap(line => {
+      const [step = '', , end = ''] = line.split('\t')
+
+      return step === '' || end === '' || end === '0' || step.startsWith('triage-') ? [] : [step]
     })
   }
 
@@ -103,7 +115,10 @@ export const readRedLog = Effect.fn('landing red log read')(function* (input: {
   ]
   if (Option.isNone(folder)) return Option.some([...header, `gate log: none mirrored under ${logs} for this run`].join('\n'))
   const files = yield* fs.readDirectory(folder.value).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-  const wanted = reds.length === 0 ? ['tail-40.log'] : reds.flatMap(red => [`${red}.log`, `${red}.m3.log`])
+  // A gate stopped at its budget names no `reds=`: its kept list of steps says which had no green end.
+  const steps =
+    reds.length > 0 ? reds : RedLogRules.notGreen(yield* fs.readFileString(path.join(folder.value, 'steps.tsv')).pipe(Effect.orElseSucceed(() => '')))
+  const wanted = steps.length === 0 ? ['tail-40.log'] : steps.flatMap(red => [`${red}.log`, `${red}.m3.log`])
   const sections = yield* Effect.forEach(
     wanted.filter(name => files.includes(name)),
     name =>
