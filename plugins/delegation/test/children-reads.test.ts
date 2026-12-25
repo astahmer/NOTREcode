@@ -4,6 +4,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { runKind, runsGet, runsList, runsPlugin } from '@notrecode/runs'
@@ -464,12 +465,14 @@ describe("reading a coordinator's children in batches", () => {
   // 2026-12-24: every minute the check read ten whole turns of each child that ever failed, 1,450 rows a pass, to find a limit among them.
   it.live('looks for turns stopped on a limit without reading the turns of children that failed on something else', () =>
     Effect.gen(function* () {
-      const read = { lists: 0, runs: 0, single: 0 }
+      const read = { lists: 0, runs: 0, single: 0, accounts: 0 }
+      const accountsList = defineOperation({ id: 'accounts.list', kind: 'query', description: 'The accounts.', input: Schema.Struct({}), output: Schema.Json })
       const passed = yield* Deferred.make<void>()
       let passes = 0
       const counted = definePlugin({
         id: 'fixture-counted',
         version: '1.0.0',
+        operations: [accountsList],
         setup: Effect.succeed([
           // A pass starts by asking who failed, so the second time that is asked the first pass is over.
           contribute(runsList).around({
@@ -489,6 +492,7 @@ describe("reading a coordinator's children in batches", () => {
                 return output
               }),
           }),
+          contribute(accountsList).impl({ name: 'count-accounts', run: () => Effect.sync(() => ((read.accounts += 1), [])) }),
           contribute(runsGet).finalize({ name: 'count-single', band: 'outermost', map: output => Effect.sync(() => ((read.single += 1), output)) }),
         ]),
       })
@@ -506,6 +510,7 @@ describe("reading a coordinator's children in batches", () => {
         assert.isAbove(read.runs, 0, 'the case holds failed children')
         assert.isAtMost(read.runs, threads.length, 'one run of each child')
         assert.strictEqual(read.single, 0, 'no failure is opened to learn that it is not a limit')
+        assert.strictEqual(read.accounts, 0, 'the accounts are read for a child that waits for a limit alone')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)))
     }),
   )

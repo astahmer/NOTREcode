@@ -2183,17 +2183,6 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         ).pipe(Effect.mapError(storage('read delegations')))
         if (rows.length === 0) return
         const turnKinds = yield* TurnRuns.kindsOf(kernel)
-        // A turn a person or the fleet routed reads its account here; a kernel without ai-accounts skips neither.
-        const accounts = yield* kernel.invokeEncoded('accounts.list', {}).pipe(
-          Effect.map(views =>
-            Option.match(decodeAccountLimits(views), {
-              onNone: (): ReadonlyArray<AccountLimit> => [],
-              onSome: listed =>
-                listed.map(view => ({ id: view.account.id, enabled: view.account.enabled ?? true, exhaustedUntil: view.quota?.exhaustedUntil ?? null })),
-            }),
-          ),
-          Effect.orElseSucceed((): ReadonlyArray<AccountLimit> => []),
-        )
         const turns = yield* TurnRuns.latestOfFailed({
           threads: rows.map(row => row.child_thread),
           turnKinds,
@@ -2201,6 +2190,24 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           // Most children that ever failed did so on something no wait fixes: their turns are not read every minute.
           worth: SettledTurn.stoppedOnLimit,
         })
+        const waitsForLimit = (row: (typeof rows)[number]) => {
+          const latest = turns.get(row.child_thread)
+          return latest !== undefined && row.limit_resumed_run === null && SettledTurn.stoppedOnLimit(latest)
+        }
+        // A turn a person or the fleet routed reads its account here; a kernel without ai-accounts skips neither. Nearly every
+        // sweep finds no child that waits for a limit, so the accounts are read for one that does, not every minute.
+        const accounts: ReadonlyArray<AccountLimit> = !rows.some(waitsForLimit)
+          ? []
+          : yield* kernel.invokeEncoded('accounts.list', {}).pipe(
+              Effect.map(views =>
+                Option.match(decodeAccountLimits(views), {
+                  onNone: (): ReadonlyArray<AccountLimit> => [],
+                  onSome: listed =>
+                    listed.map(view => ({ id: view.account.id, enabled: view.account.enabled ?? true, exhaustedUntil: view.quota?.exhaustedUntil ?? null })),
+                }),
+              ),
+              Effect.orElseSucceed((): ReadonlyArray<AccountLimit> => []),
+            )
         yield* Effect.forEach(
           rows,
           row =>
@@ -2216,7 +2223,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 return
               }
               // Settled without the run's own record: not a limit, or a failure a resume already answered.
-              if (!SettledTurn.stoppedOnLimit(latest) || row.limit_resumed_run !== null) return
+              if (!waitsForLimit(row)) return
               const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: latest.runId }))
               const runAccount = Option.getOrNull(
                 Option.flatMap(detail, found =>
