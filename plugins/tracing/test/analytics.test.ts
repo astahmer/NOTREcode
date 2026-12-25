@@ -1,7 +1,10 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Clock, Effect, Layer } from 'effect'
+import { OffThreadReadFailed, OffThreadReads } from '@notrecode/storage/off-thread-reads'
+import { Clock, Context, Effect, FileSystem, Layer } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { analyticsOperations } from '../src/analytics.ts'
 import { memoryUsageStore } from '@notrecode/usage/store'
@@ -62,6 +65,44 @@ const seeded = (spans: ReadonlyArray<FinishedSpan>, options: { readonly maxSpans
 const reader = () => makeKernel([makeTracingPlugin({ store: {} }), usagePlugin, chatPlugin])
 
 describe('analytics.operations', () => {
+  it.effect('reads through the reader beside the server, with the same answer, and a stopped reader is a clear error', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const filename = `${yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-analytics-' })}/traces.sqlite`
+      yield* Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        yield* seeded([
+          spanOf({ operation: 'chat.invoke', startedAt: now - 60_000, durationMs: 7 }),
+          spanOf({ operation: 'usage.record', startedAt: now - 50_000, durationMs: 2, failed: true }),
+        ])
+        const kernel = yield* reader()
+        const onTheServer = yield* kernel.invoke(analyticsOperations, {})
+        assert.lengthOf(onTheServer.operations, 2)
+
+        const sql = yield* SqlClient.SqlClient
+        const beside = Context.get(yield* Layer.build(SqliteClient.layer({ filename, readonly: true })), SqlClient.SqlClient)
+        const read: Array<string> = []
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* OffThreadReads.offer(sql, {
+              read: (text, params) => {
+                read.push(text)
+                return beside.unsafe<object>(text, params).pipe(Effect.mapError(error => new OffThreadReadFailed({ message: error.message, hint: '' })))
+              },
+            })
+            assert.deepStrictEqual(yield* kernel.invoke(analyticsOperations, {}), onTheServer)
+          }),
+        )
+        // The totals, the slowest calls, what was seen, the two oldest hours, then the durations, callers and errors.
+        assert.lengthOf(read, 8)
+
+        yield* OffThreadReads.offer(sql, { read: () => Effect.fail(new OffThreadReadFailed({ message: 'the reader stopped', hint: 'Try again.' })) })
+        const error = yield* Effect.flip(kernel.invoke(analyticsOperations, {}))
+        assert.include(error, { _tag: 'TraceStoreError', hint: 'Try again.' })
+      }).pipe(Effect.provide(Layer.mergeAll(memoryUsageStore, SqliteClient.layer({ filename }))))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('reports calls, failures, failure rate and the nearest-rank p50/p95 per operation, and no payload', () =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis

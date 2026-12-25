@@ -2,6 +2,7 @@ import { Since, sinceMillis } from '@notrecode/activity/contracts'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
+import { OffThreadReadFailed, OffThreadReads } from '@notrecode/storage/off-thread-reads'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { DurationBuckets } from './duration-buckets.ts'
@@ -229,18 +230,26 @@ const bucketRanks = (buckets: ReadonlyArray<readonly [number, number]>) => {
 const SeenRow = Schema.Struct({ operationId: Schema.String })
 const OldestRow = Schema.Struct({ hour: Schema.NullOr(Schema.Number) })
 
-const storeError = (error: { readonly message: string }) => new TraceStoreError({ reason: `trace store query failed: ${error.message}` })
+const storeError = (error: { readonly message: string }) =>
+  new TraceStoreError({
+    reason: `trace store query failed: ${error.message}`,
+    ...(error instanceof OffThreadReadFailed ? { hint: error.hint } : {}),
+  })
 
 /** The oldest hour the named callers hold, as epoch milliseconds: what `callersSince` answers. */
 const callersSinceOf = (sql: SqlClient.SqlClient) =>
-  SqlSchema.findOne({ Request: Schema.Void, Result: OldestRow, execute: () => sql`SELECT MIN(hour) AS hour FROM trace_callers` })(undefined).pipe(
+  SqlSchema.findOne({ Request: Schema.Void, Result: OldestRow, execute: () => OffThreadReads.rows(sql, sql`SELECT MIN(hour) AS hour FROM trace_callers`) })(
+    undefined,
+  ).pipe(
     Effect.map(row => (row.hour === null ? null : row.hour * hourMillis)),
     Effect.mapError(storeError),
   )
 
 /** The oldest hour the totals hold, as epoch milliseconds: what `countedSince` answers. */
 const countedSinceOf = (sql: SqlClient.SqlClient) =>
-  SqlSchema.findOne({ Request: Schema.Void, Result: OldestRow, execute: () => sql`SELECT MIN(hour) AS hour FROM trace_hourly` })(undefined).pipe(
+  SqlSchema.findOne({ Request: Schema.Void, Result: OldestRow, execute: () => OffThreadReads.rows(sql, sql`SELECT MIN(hour) AS hour FROM trace_hourly`) })(
+    undefined,
+  ).pipe(
     Effect.map(row => (row.hour === null ? null : row.hour * hourMillis)),
     Effect.mapError(storeError),
   )
@@ -249,7 +258,8 @@ const countedSinceOf = (sql: SqlClient.SqlClient) =>
  * `analytics.operations`: the trace store read as statistics. Calls, failures and callers come from the hourly totals,
  * which outlive the spans; named callers, total time and the slowest calls from the hourly rows per caller; p50 and p95 from
  * the hourly duration buckets, or from the spans when they still hold every call; sizes only from the spans still stored. The live generation names the plugin behind each one and the operations
- * nothing called. `sql` is the store's own client, captured by the plugin's setup.
+ * nothing called. `sql` is the store's own client, captured by the plugin's setup. A wide window walks every stored span, so
+ * each statement asks for the reader beside the server (`OffThreadReads`).
  */
 export const operationAnalytics =
   (sql: SqlClient.SqlClient) =>
@@ -257,7 +267,10 @@ export const operationAnalytics =
     const totals = SqlSchema.findAll({
       Request: TotalsRequest,
       Result: TotalsRow,
-      execute: query => sql`WITH counted AS (
+      execute: query =>
+        OffThreadReads.rows(
+          sql,
+          sql`WITH counted AS (
           SELECT operation_id, caller, SUM(calls) AS calls, SUM(failures) AS failures
           FROM trace_hourly WHERE (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
             AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
@@ -311,26 +324,34 @@ export const operationAnalytics =
           (SELECT duration_us FROM ranked WHERE ranked.operation_id = tallies.operation_id AND ranked.position = (95 * ranked.total + 99) / 100) AS "p95Us",
           (SELECT COUNT(*) FROM ranked WHERE ranked.operation_id = tallies.operation_id) AS timed
         FROM tallies ORDER BY tallies.weight DESC, tallies.calls DESC, tallies.operation_id ASC`,
+        ),
     })
     const callersOf = SqlSchema.findAll({
       Request: Schema.Struct({ ...WindowRequest.fields, operations: Schema.Array(Schema.String) }),
       Result: CallerRow,
-      execute: query => sql`SELECT operation_id AS "operationId", participant AS caller, via, SUM(calls) AS calls, SUM(failures) AS failures,
+      execute: query =>
+        OffThreadReads.rows(
+          sql,
+          sql`SELECT operation_id AS "operationId", participant AS caller, via, SUM(calls) AS calls, SUM(failures) AS failures,
           SUM(timed_us) AS "timedUs", MAX(slowest_us) AS "slowestUs"
         FROM trace_callers
         WHERE operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
           AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
         GROUP BY operation_id, participant, via ORDER BY calls DESC, participant ASC, via ASC`,
+        ),
     })
     const errorsOf = SqlSchema.findAll({
       Request: Schema.Struct({ ...WindowRequest.fields, operations: Schema.Array(Schema.String) }),
       Result: ErrorRow,
-      execute:
-        query => sql`SELECT operation_id AS "operationId", CASE error_tag WHEN '' THEN 'unknown' ELSE error_tag END AS "errorTag", SUM(failures) AS failures
+      execute: query =>
+        OffThreadReads.rows(
+          sql,
+          sql`SELECT operation_id AS "operationId", CASE error_tag WHEN '' THEN 'unknown' ELSE error_tag END AS "errorTag", SUM(failures) AS failures
         FROM trace_hourly
         WHERE failures > 0 AND operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
           AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
         GROUP BY 1, 2 ORDER BY 3 DESC, 2 ASC`,
+        ),
     })
     const slowCalls = SqlSchema.findAll({
       Request: Schema.Struct({
@@ -340,27 +361,39 @@ export const operationAnalytics =
         rows: Schema.Int,
       }),
       Result: SlowRow,
-      execute: query => sql`SELECT operation_id AS "operationId", participant AS caller, via, slowest_us AS "slowestUs", slowest_at_us AS "startUs",
+      execute: query =>
+        OffThreadReads.rows(
+          sql,
+          sql`SELECT operation_id AS "operationId", participant AS caller, via, slowest_us AS "slowestUs", slowest_at_us AS "startUs",
           slowest_thread AS thread
         FROM trace_callers
         WHERE slowest_us > 0 AND (${query.operation} IS NULL OR operation_id = ${query.operation}) AND operation_id NOT IN ${sql.in(query.openEnded)}
           AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour}) AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
         ORDER BY slowest_us DESC, slowest_at_us DESC LIMIT ${query.rows}`,
+        ),
     })
     const durations = SqlSchema.findAll({
       Request: Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number), operations: Schema.Array(Schema.String) }),
       Result: BucketRow,
-      execute: query => sql`SELECT operation_id AS "operationId", CAST(part.key AS INTEGER) AS bucket, SUM(part.value) AS calls
+      execute: query =>
+        OffThreadReads.rows(
+          sql,
+          sql`SELECT operation_id AS "operationId", CAST(part.key AS INTEGER) AS bucket, SUM(part.value) AS calls
         FROM trace_durations, json_each(trace_durations.buckets) part
         WHERE operation_id IN ${sql.in(query.operations)} AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
           AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
         GROUP BY operation_id, bucket`,
+        ),
     })
     const seen = SqlSchema.findAll({
       Request: Schema.Struct({ sinceHour: Schema.NullOr(Schema.Number), untilHour: Schema.NullOr(Schema.Number) }),
       Result: SeenRow,
-      execute: window => sql`SELECT DISTINCT operation_id AS "operationId" FROM trace_hourly
+      execute: window =>
+        OffThreadReads.rows(
+          sql,
+          sql`SELECT DISTINCT operation_id AS "operationId" FROM trace_hourly
         WHERE (${window.sinceHour} IS NULL OR hour >= ${window.sinceHour}) AND (${window.untilHour} IS NULL OR hour < ${window.untilHour})`,
+        ),
     })
     return Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -538,12 +571,16 @@ export const skillAnalytics =
     const totals = SqlSchema.findAll({
       Request: SkillRequest,
       Result: SkillRow,
-      execute: query => sql`SELECT subject AS skill, SUM(calls) AS loads,
+      execute: query =>
+        OffThreadReads.rows(
+          sql,
+          sql`SELECT subject AS skill, SUM(calls) AS loads,
           SUM(CASE WHEN caller = 'human' THEN 0 ELSE calls END) AS "byAgents", SUM(failures) AS failures, MAX(last_us) AS "lastUs"
         FROM trace_hourly
         WHERE operation_id = ${skillLoadOperation} AND subject != '' AND (${query.sinceHour} IS NULL OR hour >= ${query.sinceHour})
           AND (${query.untilHour} IS NULL OR hour < ${query.untilHour})
         GROUP BY subject ORDER BY loads DESC, skill ASC LIMIT ${query.limit}`,
+        ),
     })
     return Effect.all([
       totals({ sinceHour: hourOf(input.since), untilHour: untilHourOf(input.until), limit: input.limit ?? 20 }).pipe(Effect.mapError(storeError)),
