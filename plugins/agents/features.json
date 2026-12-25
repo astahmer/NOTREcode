@@ -57,6 +57,26 @@
           "kind": "screenshot",
           "desktop": "plugins/agents/artifacts/presets-tab-desktop-dark.png",
           "phone": "plugins/agents/artifacts/presets-tab-phone-dark.png"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "its models are an ordered list of routes: add one, pick who pays, move it up, switch one off, save them all"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "a fallback picks its own harness: the model moves into that CLI’s namespace and the plan reads it with the others"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agents/artifacts/cli-fallback-desktop.webp",
+          "phone": "plugins/agents/artifacts/cli-fallback-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agents/artifacts/cli-fallback-open-desktop.webp",
+          "phone": "plugins/agents/artifacts/cli-fallback-open-phone.webp"
         }
       ]
     },

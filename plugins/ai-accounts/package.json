@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./account-names": "./src/account-names.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./default-agents": "./src/default-agents.ts",

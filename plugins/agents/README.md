@@ -24,6 +24,10 @@ A fallback route may name the CLI that runs it (`"harness": "vibe"`, with a mode
 starts on the first route with room, on the API or on that CLI, and the thread says which account took it and why the
 ones before it were skipped.
 
+The editor lists an agent's models in the order they are tried: name, who pays, the CLI that runs it when it is not
+NOTREcode, and at the right what holds now (`Runs next`, `Limit reached until 14:20`). A click opens one row to change
+the model, the account and the program that runs it, or to move it, turn it off or remove it. ![The models of an agent](artifacts/cli-fallback-desktop.webp)
+
 ## Templates
 
 A template is an agent draft, not a third concept (Claude Code subagents, opencode agents and Raycast's "Create from

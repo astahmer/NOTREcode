@@ -1,7 +1,23 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { fill, liveTimeout, openLiveSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-plugin/testing'
+import {
+  fill,
+  liveTimeout,
+  notreCli,
+  openLiveSession,
+  openSession,
+  paletteRow,
+  phone,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeText,
+  seeVisible,
+  stubCli,
+  type Viewport,
+} from '@notrecode/web-plugin/testing'
 
 /**
  * The Agents panel (DSH's Agents › Directory) on the real dev app: a person creates an agent, gives it a brief and a
@@ -64,6 +80,17 @@ describe('web: the Agents panel', () => {
           // A fallback: whichever other model the scratch install can call.
           yield* Effect.promise(() => page.locator('[data-agent-add-option]').first().click())
           yield* seeAttached(page, '#agents-panel [data-agent-route="1"][data-route-enabled="true"]')
+          // Moved with the keys, a row stays open and keeps the focus, also when it can go no further.
+          const added = yield* Effect.promise(() => page.locator('#agents-panel [data-agent-route="1"]').getAttribute('data-route-model'))
+          yield* clickOn(page, '#agents-panel [data-route-toggle="1"]')
+          for (const [from, direction, to] of [
+            [1, 'up', 0],
+            [0, 'down', 1],
+          ] as const) {
+            yield* press(page, `#agents-panel [data-route-${direction}="${from}"]`, 'Enter')
+            yield* seeAttached(page, `#agents-panel [data-agent-route="${to}"][data-route-model="${added}"][data-open="true"]:focus-within`)
+          }
+          yield* clickOn(page, '#agents-panel [data-route-toggle="1"]')
           yield* clickOn(page, '#agents-panel [data-select-field="agent-effort"]')
           yield* clickOn(page, '[data-select-option="agent-effort"][data-value="high"]')
           yield* clickOn(page, '#agents-panel [data-agent-action="save"]')
@@ -99,6 +126,106 @@ describe('web: the Agents panel', () => {
           yield* seeVisible(page, `#agents-panel [data-agent-thread="${used.threads[0]?.threadId ?? ''}"]`, 20_000)
           yield* paths.shoot(page, 'threads-desktop.png')
 
+          assert.deepStrictEqual(pageErrors, [], 'no page or console error')
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    // Owner ask sfp94rvk: @executor goes on with the Vibe CLI when its API accounts are spent.
+    it.effect(
+      'the models of an agent read as a list, say why one cannot run, and open on what changes it, on a desktop and a phone',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const { paths, open, pageErrors, home, invoke } = yield* openSession(script, {
+            artifacts: path.resolve(import.meta.dirname, '..', 'artifacts'),
+          })
+          yield* invoke('config.set', { key: 'ai-accounts.enabled', value: true })
+          yield* invoke('config.set', { key: 'agent-runtimes.enabled', value: true })
+          yield* invoke('config.set', { key: 'ai-accounts.cli', value: { vibe: { binary: yield* stubCli('vibe') } } })
+          // References only: no key exists behind them, and nothing here calls a provider.
+          yield* invoke('accounts.add', { id: 'go-1', kind: 'api', provider: 'opencode-go', displayName: 'OpenCode Go', secret: 'secret:SCRATCH_GO_KEY' })
+          yield* invoke('accounts.add', { id: 'mistral-1', kind: 'api', provider: 'mistral', displayName: 'Mistral API', secret: 'secret:SCRATCH_MISTRAL_KEY' })
+          yield* invoke('accounts.add', { id: 'vibe-cli-1', kind: 'vibe', displayName: 'Mistral plan' })
+          // What a turn reports when the CLI's sign-in ended: a page may not call it.
+          yield* notreCli(home, ['ops', 'run', 'accounts.markRefused', JSON.stringify({ account: 'vibe-cli-1', refusal: 'auth', message: 'sign in again' })])
+          const model = 'vibe/deepseek-v4-1-flash-1017'
+          yield* invoke('config.set', {
+            key: 'agent-loop.agents',
+            value: [
+              {
+                id: 'executor',
+                model: 'opencode-go/deepseek-v4.1-flash',
+                account: 'go-1',
+                fallbacks: [
+                  { model: 'mistral/deepseek-v4-1-flash-1017', account: 'mistral-1' },
+                  { model, account: 'vibe-cli-1', harness: 'vibe' },
+                ],
+              },
+            ],
+          })
+          const route = `#agents-panel [data-agent-route="2"][data-route-model="${model}"]`
+
+          // Each model's whole name, and each account's, is inside its own box: nothing cut, nothing hidden behind a control.
+          const cutNames = (page: Page) =>
+            Effect.promise(() =>
+              page
+                .locator('#agents-panel [data-agent-route] :is([data-route-name], [data-route-payer])')
+                .evaluateAll(names => names.filter(name => name.scrollWidth > name.clientWidth + 1 || name.clientWidth === 0).map(name => name.textContent)),
+            )
+
+          // A closed row reads as the model, who pays and what runs it, and why it cannot run now.
+          const rowsRead = (page: Page) =>
+            Effect.gen(function* () {
+              for (const [index, name, payer] of [
+                ['0', 'deepseek-v4.1-flash', 'OpenCode Go'],
+                ['1', 'deepseek-v4-1-flash-1017', 'Mistral API'],
+                ['2', 'deepseek-v4-1-flash-1017', 'Mistral plan, runs in Mistral Vibe'],
+              ] as const) {
+                yield* seeText(page, `#agents-panel [data-route-name="${index}"]`, name)
+                yield* seeText(page, `#agents-panel [data-route-payer="${index}"]`, payer)
+                yield* seeText(page, `#agents-panel [data-route-state="${index}"]`, 'Signed out')
+              }
+            })
+
+          const large = yield* open(desktop)
+          yield* openAgents(large)
+          yield* clickOn(large, '#agents-panel [data-agent-row="executor"] [aria-current]')
+          yield* seeAttached(large, route)
+          yield* rowsRead(large)
+          yield* Effect.promise(() => large.locator('#agents-panel [data-agent-action="add-model"]').scrollIntoViewIfNeeded())
+          assert.deepStrictEqual(yield* cutNames(large), [], 'every model and account name reads in full on a desktop')
+          yield* seeText(large, '#agents-panel [data-agent-plan="stuck"]', 'Nothing can run now.')
+          yield* paths.shoot(large, 'cli-fallback-desktop.png')
+          yield* clickOn(large, `${route} [data-route-toggle]`)
+          yield* seeText(large, `${route} [data-route-harness="2"]`, 'Mistral Vibe')
+          yield* seeText(large, `${route} [data-route-account-chip="2"]`, 'Mistral plan')
+          yield* paths.shoot(large, 'cli-fallback-open-desktop.png')
+
+          const small = yield* open(phone)
+          yield* paletteRow({ page: small, query: 'Open Agents', value: 'action:panel.open:agents' })
+          yield* seeVisible(small, '#agents-panel [data-agents-list]')
+          yield* clickOn(small, '#agents-panel [data-agent-row="executor"] [aria-current]')
+          yield* rowsRead(small)
+          yield* Effect.promise(() => small.locator('#agents-panel [data-agent-action="add-model"]').scrollIntoViewIfNeeded())
+          assert.deepStrictEqual(yield* cutNames(small), [], 'every model and account name reads in full on a phone')
+          const heightOf = (selector: string) =>
+            Effect.map(
+              Effect.promise(() => small.locator(selector).boundingBox()),
+              box => box?.height ?? 0,
+            )
+          assert.isAtLeast(yield* heightOf(`${route} [data-route-toggle]`), 44, 'a thumb hits the row')
+          const signIn = '#agents-panel [data-agent-plan-sign-in]'
+          assert.isAtLeast(yield* heightOf(signIn), 44, 'a thumb hits Sign in')
+          yield* paths.shoot(small, 'cli-fallback-phone.png')
+          yield* clickOn(small, `${route} [data-route-toggle]`)
+          for (const action of ['up', 'down', 'switch', 'remove'])
+            assert.isAtLeast(yield* heightOf(`${route} [data-route-${action}="2"]`), 44, `a thumb hits ${action}`)
+          yield* Effect.promise(() => small.locator('#agents-panel [data-agent-action="add-model"]').scrollIntoViewIfNeeded())
+          yield* paths.shoot(small, 'cli-fallback-open-phone.png')
+          // The next step, not only the reason: the page it opens has each account's own Sign in.
+          yield* clickOn(small, signIn)
+          yield* seeText(small, '#accounts-details-vibe-cli-1', 'Sign in')
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
         }).pipe(Effect.scoped),
       liveTimeout,
