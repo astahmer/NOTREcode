@@ -4,6 +4,7 @@ export { Host, layerNode } from './host.ts'
 export { HeavyRuns } from './heavy-runs.ts'
 export { JjWidth } from './jj-width.ts'
 export { LaunchPriority } from './launch-priority.ts'
+export { LockHolder } from './lock-holder.ts'
 export {
   denyNetworkProfile,
   denyNetworkWrapper,

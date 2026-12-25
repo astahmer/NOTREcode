@@ -922,6 +922,9 @@ language, the `XDG_*` and pnpm folders and the launcher's update command, by nam
 project is the installation home unless `install` got `--project`. The launchd agent is `Interactive`: without that
 macOS throttles its CPU and disk use, which a server in a terminal does not meet.
 
+A lock left by a server that went down with the whole machine does not keep the next one out: a process that started after
+`serve.lock` was written, and is no `notre serve`, only got the old number (`@notrecode/host`, `LockHolder`).
+
 The old server watches its successor for `server.probationMs` (default 30 s; `NOTRECODE_SERVE_PROBATION_MS` overrides it)
 and starts no new run meanwhile. A successor that dies before it binds, or within that window, gives the port back: the
 old server binds the same address again, names itself in the lock and in `servers/served.json`, starts work again and

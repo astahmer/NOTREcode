@@ -1,4 +1,4 @@
-import { Host } from '@notrecode/host'
+import { Host, LockHolder } from '@notrecode/host'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { diskConfig } from './disk-config.ts'
@@ -332,7 +332,7 @@ const whereRequestsWait: Effect.Effect<string, CliFailure, FileSystem.FileSystem
   return `looked in ${home}, where no \`notre serve\` is running, but this installation paired ${first}: run \`notre web requests --server ${first}\` to read the requests that server records (names: ${names}; \`notre servers list\` shows them), or on that machine run \`${theirs}\`.`
 })
 
-/** `<home>/servers/serve.lock`: the pid of the one `notre serve` this home runs. Liveness is checked, never a heartbeat. */
+/** `<home>/servers/serve.lock`: the pid of the one `notre serve` this home runs. Liveness is checked (`LockHolder`), never a heartbeat. */
 const ServeLock = Schema.Struct({ pid: Schema.Int })
 
 /** The pid the lock names now: after a takeover, the server a draining one handed its port to. */
@@ -347,15 +347,14 @@ const holder = Effect.fn('served lock holder')(function* (home: string) {
 })
 
 /**
- * Whether a live `notre serve` holds `home`: its lock names a pid that still runs. Only that server recovers the home's
+ * Whether a live `notre serve` holds `home`: its lock names a process that still runs and wrote it (`LockHolder`). Only that server recovers the home's
  * runs; any other process that boots a kernel over it would adopt them on its own plugin set.
  */
 const heldLive = (home: string) =>
   Effect.gen(function* () {
     const pid = yield* holder(home)
     if (Option.isNone(pid)) return false
-    const host = yield* Host
-    return yield* host.isAlive(pid.value)
+    return yield* LockHolder.holds({ pid: pid.value, lock: yield* lockFile(home) })
   }).pipe(Effect.orElseSucceed(() => false))
 
 const lockFile = Effect.fn('lock file')(function* (home: string) {
@@ -393,8 +392,8 @@ const heldBy = Effect.fn('held by')(function* (options: { readonly home: string;
 
 /**
  * Claims the home for this `notre serve` until the scope closes: one server per installation, because two would both run
- * the home's triggers, schedules and recorded address. `wx` on the lock decides a race; a lock whose pid died is removed
- * and claimed once. A lock that cannot be read or decoded refuses (fail closed) and names the file.
+ * the home's triggers, schedules and recorded address. `wx` on the lock decides a race; a lock whose pid died, or now
+ * belongs to another program, is removed and claimed once. A lock that cannot be read or decoded refuses (fail closed) and names the file.
  *
  * `takeover` (`notre serve --restart`) claims a home a live server holds: the lock is renamed over with this pid, and the
  * answer is the pid it replaces, which then hands its port over and drains. `None` when nobody held it.
@@ -415,12 +414,13 @@ const claim = (options: { readonly home: string; readonly notreCommand: string; 
           `${file} names no \`notre serve\` this command can check, so another one may already serve ${options.home}`,
           `If no \`notre serve\` runs for this home, remove ${file} and start again.`,
         )
-      if ((yield* host.isAlive(held.value.pid)) && options.takeover === true) {
+      const isHeld = yield* LockHolder.holds({ pid: held.value.pid, lock: file })
+      if (isHeld && options.takeover === true) {
         yield* fs.writeFileString(`${file}.tmp`, JSON.stringify({ pid: host.pid }), { mode: 0o600 })
         yield* fs.rename(`${file}.tmp`, file)
         return Option.some(held.value.pid)
       }
-      if (yield* host.isAlive(held.value.pid)) {
+      if (isHeld) {
         const refusal = yield* heldBy({ ...options, pid: held.value.pid, file })
         return yield* refusal
       }

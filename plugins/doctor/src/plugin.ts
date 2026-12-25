@@ -6,7 +6,7 @@ import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { databaseSize } from '@notrecode/runtime-contracts/database-size'
 import { healthList } from '@notrecode/runtime-contracts/health'
 import { pluginsHistory } from '@notrecode/plugin-host/contracts'
-import { Host, ProcessStanding } from '@notrecode/host'
+import { Host, LockHolder, ProcessStanding } from '@notrecode/host'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
@@ -677,11 +677,19 @@ export const doctorPlugin = definePlugin({
     /** The priority of this home's `notre serve`: a lowered one makes the whole app wait behind builds, and no restart by itself ends it. */
     const serverCheck = Effect.fn('doctor server')(function* () {
       const host = yield* Host
-      const pidIn = (file: string) =>
-        fs.readFileString(path.join(config.home, 'servers', file)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ServerPid)), Effect.option)
+      const pathOf = (file: string) => path.join(config.home, 'servers', file)
+      const pidIn = (file: string) => fs.readFileString(pathOf(file)).pipe(Effect.flatMap(Schema.decodeUnknownEffect(ServerPid)), Effect.option)
       const [recorded, held] = yield* Effect.all([pidIn('served.json'), pidIn('serve.lock')])
-      // A pid only one of them names may belong to another program by now (`notre serve status` says so).
-      if (Option.isNone(recorded) || Option.isNone(held) || recorded.value.pid !== held.value.pid || !(yield* host.isAlive(held.value.pid)))
+      // A pid only one of them names may belong to another program by now (`notre serve status` says so), and after a crash
+      // of the machine so may one both name.
+      const isServed = (pid: number) =>
+        Option.isNone(spawner)
+          ? host.isAlive(pid)
+          : LockHolder.holds({ pid, lock: pathOf('serve.lock') }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs),
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+            )
+      if (Option.isNone(recorded) || Option.isNone(held) || recorded.value.pid !== held.value.pid || !(yield* isServed(held.value.pid)))
         return ok('server', 'no `notre serve` runs for this home')
       const standing = yield* ProcessStanding.of(held.value.pid).pipe(Effect.provideService(FileSystem.FileSystem, fs))
       if (!ServerPriority.lowered(standing))

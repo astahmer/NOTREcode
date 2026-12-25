@@ -50,6 +50,8 @@ const inspect = Effect.fn('serve inspect')(function* (home: string) {
   const lockPid = Option.getOrUndefined(yield* served.holder(home).pipe(Effect.orElseSucceed(() => Option.none<number>())))
   const unverified: ServeState = { _tag: 'Unverified', pid: record.value.pid, lockPid }
   if (lockPid !== record.value.pid) return unverified
+  // Both files are the old server's after a crash: its number may be another program's now.
+  if (!(yield* served.heldLive(home))) return stopped
   const url = record.value.url.replace(/\/$/u, '')
   const reachable = yield* answers(url).pipe(Effect.provide(FetchHttpClient.layer))
   const serving: ServeState = {

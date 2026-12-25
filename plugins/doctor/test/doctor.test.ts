@@ -9,6 +9,7 @@ import { healthReport } from '@notrecode/runtime-contracts/health'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { DoctorReport } from '@notrecode/runtime-contracts/doctor'
 import { distributionBuiltins } from '@notrecode/runtime/builtins'
 import { local, type ProfileOptions, Runtime } from '@notrecode/runtime'
@@ -329,6 +330,12 @@ describe('installation.doctor', () => {
         assert.strictEqual(lowered?.status, 'warn')
         assert.include(lowered?.summary ?? '', 'nice 10')
         assert.include(lowered?.hint ?? '', 'notre serve --restart')
+        // Files a server left before the machine went down: their number is another program's now.
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const other = yield* spawner.spawn(ChildProcess.make(globalThis.process.execPath, ['-e', 'setInterval(() => {}, 60000)'], { stdin: 'ignore' }))
+        for (const file of ['served.json', 'serve.lock']) yield* fs.writeFileString(path.join(servers, file), JSON.stringify({ pid: Number(other.pid) }))
+        yield* fs.utimes(path.join(servers, 'serve.lock'), 1_000_000_000, 1_000_000_000)
+        assert.strictEqual((yield* at(10))?.summary, 'no `notre serve` runs for this home')
       }).pipe(Effect.provide(platform)),
     30_000,
   )
