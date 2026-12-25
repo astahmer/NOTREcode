@@ -635,6 +635,17 @@ const cutFiles = {
   system: { floor: undefined, extra: 'system.extra.files', log: 'system.log' },
 } as const
 
+/** The files of a step's rest that no log in `logs` shows ended. A file that skips itself ended too. */
+const unfinishedFiles = Effect.fn('lander unfinished files')(function* (input: {
+  readonly gates: string
+  readonly step: keyof typeof cutFiles
+  readonly partial: string
+}) {
+  const ended = new Set(LanderTestLog.endedFiles(input.partial))
+
+  return (yield* readLines(yield* gateFile({ gates: input.gates, name: cutFiles[input.step].extra }))).filter(file => !ended.has(file))
+})
+
 /**
  * A test step the deadline cut after a green floor (bd84b1eb, 2026-12-22): a rest file that finished red before the cut
  * counts and goes through triage, and only the files the rest never finished are untested. Writes the step's log (the
@@ -649,8 +660,7 @@ const deadlineCut = Effect.fn('lander deadline cut')(function* (input: {
   const files = cutFiles[input.step]
   const partial = (yield* Effect.forEach(input.logs, readLog)).join('\n')
   const floor = files.floor === undefined ? '' : `${yield* readLog(yield* gateFile({ gates: input.gates, name: files.floor }))}\n`
-  const ran = LanderTestLog.ranFiles(partial)
-  const unfinished = (yield* readLines(yield* gateFile({ gates: input.gates, name: files.extra }))).filter(file => !ran.includes(file))
+  const unfinished = yield* unfinishedFiles({ gates: input.gates, step: input.step, partial })
   const reds = yield* inTree(LanderTestLog.finishedRedIds(partial))
   // Whole or not at all: the log is one of its own inputs, and the gate asks again when this died.
   yield* replaceFile({
@@ -748,10 +758,10 @@ const selectFiles = Effect.fn('lander select files')(function* (input: {
 const directWaiting = Effect.fn('lander direct waiting')(function* (input: { readonly gates: string; readonly logs: ReadonlyArray<string> }) {
   const direct = yield* readLines(yield* gateFile({ gates: input.gates, name: 'direct.files' }))
   if (direct.length === 0) return []
-  const rest = new Set(yield* readLines(yield* gateFile({ gates: input.gates, name: cutFiles.tests.extra })))
-  const ran = new Set(LanderTestLog.ranFiles((yield* Effect.forEach(input.logs, readLog)).join('\n')))
+  const partial = (yield* Effect.forEach(input.logs, readLog)).join('\n')
+  const unfinished = new Set(yield* unfinishedFiles({ gates: input.gates, step: 'tests', partial }))
 
-  return direct.filter(file => rest.has(file) && !ran.has(file))
+  return direct.filter(file => unfinished.has(file))
 })
 
 /** `LanderSelection.directNote` of a finished gate, with the whole list in `direct.unrun`; `logs` are those of a rest that was cut. */
@@ -936,6 +946,11 @@ export const program = Effect.gen(function* () {
       return yield* new LanderUsage({ message: 'usage: deadline-cut <gates> tests|system <log...>', hint: 'Run it as land-git.sh does.' })
     return yield* deadlineCut({ gates: first, step, logs: logs.slice(2) })
   }
+  if (command === 'rest-unfinished') {
+    const partial = (yield* Effect.forEach(logs.slice(1), readLog)).join('\n')
+
+    return yield* printLines(yield* unfinishedFiles({ gates: first, step: 'tests', partial }))
+  }
   if (command === 'direct-waiting') return yield* printLines(yield* directWaiting({ gates: first, logs: logs.slice(1) }))
   if (command === 'direct-note') {
     const note = yield* directNote({ gates: first, logs: logs.slice(1) })
@@ -946,7 +961,7 @@ export const program = Effect.gen(function* () {
   if (command === 'ran-files') return yield* printLines(LanderTestLog.ranFiles((yield* Effect.forEach(logs, readLog)).join('\n')))
   if (command !== 'complete')
     return yield* new LanderUsage({
-      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, direct-waiting, direct-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
+      message: `unknown command ${command ?? ''} (failing-ids, finished-red-ids, test-times, ended-files, ran-files, deadline-cut, rest-unfinished, direct-waiting, direct-note, complete, kr-drop-passed, kr-reds, kr-for-main, kr-unchecked, kr-record, kr-rerun, kr-main-reds, known-flaky, triage-new, triage-rerun, triage-flakes, triage-verdict, triage-early, triage-skip, host-death, host-retry-steps, host-verdict, static-shadow-steps, static-shadow-record, map-age-note, carry-change-ids, rebase-resolve, clean-checkout, derived-commit, derived-rerun-files, record-answer, select-files, select-reason, shard-work, cache-hits, reuse, listed-files, derived-owned, budget-slow, budget-full, budget-note, floor-split, red-before, red-first, red-line, repro, log-tail)`,
       hint: 'Run it as land-git.sh does.',
     })
   if (LanderTestLog.complete(yield* readLog(first))) return

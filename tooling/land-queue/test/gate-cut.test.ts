@@ -10,5 +10,7 @@ describe.concurrent('a gate cut by its deadline', () => {
     'refuses a red in the cache run still running': { part: 'cache', checks: 2 },
     'gives the direct tests more time than the rest, and names the ones that did not run': { part: 'direct', checks: 2 },
     'cuts a rest whose direct tests all ended': { part: 'direct-ended', checks: 1 },
+    'lets a rest whose files all ended store its passes, for a short time': { part: 'storing', checks: 3 },
+    'gives no such time to a rest still running, nor past the limit of the queue': { part: 'storing-cut', checks: 2 },
   })
 })
