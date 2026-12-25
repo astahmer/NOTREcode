@@ -149,7 +149,7 @@ export const Surface = Mount.makeStream(
         const onPointerDown = (event: PointerEvent) => {
           pressedOwn = event.target instanceof Element && event.target.closest(`[${layerUi}]`) !== null
           if (pressedOwn) return
-          if (current.active.length > 0) report({ _tag: 'Dismissed' })
+          report({ _tag: 'Dismissed' })
           pointerType = event.pointerType
           // A touch long-press selects with pointercancel and no pointerup: `selectionchange` carries the result.
           dragging = event.pointerType !== 'touch'
@@ -180,8 +180,10 @@ export const Surface = Mount.makeStream(
           const together = new Set(pressed.flatMap(({ id }) => groups.find(each => each.ids.includes(id))?.ids ?? [id]))
           report({ _tag: 'PressedMark', ids: current.annotations.flatMap(({ id }) => (together.has(id) ? [id] : [])), line: first.line })
         }
+        // The layer knows whether a popover is open: `current` learns it only after the popover is drawn, and a key pressed
+        // in between was dropped.
         const onKey = (event: KeyboardEvent) => {
-          if (event.key === 'Escape' && current.active.length > 0) report({ _tag: 'Dismissed' })
+          if (event.key === 'Escape') report({ _tag: 'Dismissed' })
         }
         const onSelectionChange = () => {
           if (dragging || pressedOwn) return

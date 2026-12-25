@@ -49,7 +49,7 @@ const passageBox = (page: Page, text: string) =>
   )
 
 /** A desktop selection is a mouse drag over the passage; a phone's is the touch selection the page settles on. */
-const selectPassage = (page: Page, viewport: Viewport, words = passage) =>
+const selectPassage = (page: Page, viewport: Viewport, words = passage): Effect.Effect<void> =>
   Effect.gen(function* () {
     const box = yield* passageBox(page, words)
     assert.isNotNull(box, 'the answer holds the passage')
@@ -59,6 +59,9 @@ const selectPassage = (page: Page, viewport: Viewport, words = passage) =>
       yield* Effect.promise(() => page.mouse.down())
       yield* Effect.promise(() => page.mouse.move(box.last.right - 1, box.last.top + box.last.height / 2, { steps: 8 }))
       yield* Effect.promise(() => page.mouse.up())
+      // On a busy machine the conversation can still move under the drag, as when the first annotation's chip appears.
+      const after = yield* passageBox(page, words)
+      if (after?.first.top !== box.first.top || after?.first.left !== box.first.left) yield* selectPassage(page, viewport, words)
       return
     }
     // A long-press is the platform's own gesture: Playwright has none, so the finger lands, then the selection appears
@@ -605,6 +608,23 @@ describe('web: annotations', () => {
             yield* shoot('13-one-line-open')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* Effect.promise(() => page.locator('[data-annotations="mark-popover"]').waitFor({ state: 'detached' }))
+            // Escape in the same moment the popover is drawn closes it too, before the page has settled.
+            yield* Effect.promise(() =>
+              page.evaluate(
+                () =>
+                  new Promise<void>(resolve => {
+                    const drawn = new MutationObserver(() => {
+                      if (document.querySelector('[data-annotations="mark-popover"]') === null) return
+                      drawn.disconnect()
+                      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+                      resolve()
+                    })
+                    drawn.observe(document.body, { childList: true, subtree: true })
+                    document.querySelector<HTMLElement>('[data-annotation-pin]')?.click()
+                  }),
+              ),
+            )
+            yield* Effect.promise(() => page.locator('[data-annotations="mark-popover"]').waitFor({ state: 'detached', timeout: 5000 }))
             // The underlined text of either one opens the same two.
             const middle = { x: (text?.first.left ?? 0) + 20, y: (text?.first.top ?? 0) + (text?.first.height ?? 0) / 2 }
             yield* Effect.promise(() => (viewport.touch === true ? page.touchscreen.tap(middle.x, middle.y) : page.mouse.click(middle.x, middle.y)))
