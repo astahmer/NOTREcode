@@ -216,7 +216,7 @@ export const agentRun = defineOperation({
     threadId: Schema.String,
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
-        'provider/model (`claude-code/haiku`), or a bare id (`haiku`) that one CLI runtime lists: the turn runs there; an id several CLIs list is refused with the full ids to pick from.',
+        'provider/model (`claude-code/haiku`), or a bare id (`haiku`) that one CLI lists; an id several CLIs list is refused with the full ids to pick from.',
     }),
     agent: Schema.optionalKey(Schema.String),
     profile: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -239,7 +239,7 @@ export const agentRun = defineOperation({
     }),
     isolation: Schema.optionalKey(TurnIsolation).annotate({
       description:
-        'Run this turn without the skills, instructions and settings of its account profile and thread: `workspace` works in its own folder alone, `no-tools` only answers. An external CLI that cannot do it refuses the turn. Ignored when the call joins an active turn.',
+        'Run this turn without the skills, instructions and settings of its account profile and thread: `workspace` works in its own folder alone, `no-tools` only answers. A CLI that cannot do it refuses. Ignored when the call joins an active turn.',
     }),
     wait: Schema.optionalKey(Schema.Boolean),
     /** The id a new turn gets, so a caller can watch it before it starts (delegation's wake trigger); ignored when the call joins an active turn. */
@@ -275,7 +275,7 @@ export const agentRun = defineOperation({
       }),
     ).annotate({
       description:
-        'A message posted as the caller only once the turn starts or joins the active one, so a refused run leaves nothing in the thread. A goal round sets `postWhenJoined: false` to wait for its own turn.',
+        'A message posted as the caller once the turn starts or joins the active one: a refused run posts nothing. `postWhenJoined: false` waits for its own turn.',
     }),
     idempotencyKey: idempotencyKeyField,
   }),
@@ -410,7 +410,7 @@ export const agentsList = defineOperation({
     "The configured agents (the default one included) with model, system prompt, tools and approval mode. `includeModels: true` adds each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it: process time, no tokens.",
   input: Schema.Struct({
     includeModels: Schema.optionalKey(Schema.Boolean).annotate({
-      description: "Also return each external agent CLI's model catalog in `modelChoices`, as an earlier read recorded it: no CLI starts. Off by default.",
+      description: "Also return each agent CLI's recorded model catalog in `modelChoices`; no CLI starts. Off by default.",
     }),
     readModels: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'With includeModels: start each stale CLI profile once to read its catalog (process time, no tokens). Off by default.',
@@ -551,7 +551,7 @@ export const agentEvents = defineOperation({
   kind: 'subscription',
   exposure: ['ui', 'guest'],
   description:
-    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Each delivery carries the `cursor` it came from: pass it as `after` to resume there. `Lagged`: the watcher fell behind; with `restarted`, the event log began again: read the thread again.',
+    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Pass a delivery’s `cursor` as `after` to resume there. `Lagged`: the watcher fell behind; with `restarted`, the event log began again: read the thread again.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),
