@@ -243,6 +243,7 @@ These come from the owner's question of 2026-12-23, "why are our tests slow? how
   - What the cases share (the scene files of every plugin, the bundled viewer, one Chromium) is made before them and not inside the first case. That preparation keeps the 120 s limit it had inside a case: it took over 60 s once on cachyos, which was swapping.
   - Measured 2026-12-24, slowest case: 21.5 s on cachyos at load 20 to 25, 12.7 s on emi-wsl, 4.4 s on m1 at load 50 to 65. Before: up to 118 s for the one case.
 - [x] The other panels that asked for their list before they read their address, as the UI kit did: a row pressed as the list appeared could be undone by the address read that followed. Commands start in the order they are listed, so 20 panels now list the address read first, and the tree rule `url-state` refuses the other order ^pane7rdr
+- [ ] Delete the scratch folder `~/fleet/scratch/speed/l-scene-rest` on emi-wsl, left by the browser-test work (thread cfaed66c): ssh timed out at every try up to 2026-12-25 and the host is not to be woken for it. Do it when emi is next on, after checking that no process runs in the folder ^em7scr4t
 
 ## Red on a busy host: what is left (2026-12-24)
 
