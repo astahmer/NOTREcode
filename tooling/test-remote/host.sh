@@ -137,12 +137,18 @@ gate_fenced() {
   [[ -n $run_slice ]] || return 1
   for pid in $(gate_shells); do grep -q "/$gate_slice/" "$proc/$pid/cgroup" 2>/dev/null || return 1; done
 }
-# Beside a gate nothing starts, with two exceptions, each while no other run is there: one run when the gate is fenced, and
-# one after each gate that ended while runs waited (`owed`), so gates back to back do not hold a run for ever.
-beside_gate() {
-  local spare
+# The switch of a host that cannot fence a gate (a Mac): the file `beside-gate` names the MB, past the reserve, that must be free
+# for one unit or system run to start beside one. No file, or no whole number from 1 in it: off. Answers in `got`.
+seat_mb() { line_of "$root/beside-gate"; [[ $got =~ ^[1-9][0-9]*$ ]] && ! gate_fenced; }
+takes_seat() { [[ $1 = unit || $1 = system ]]; } # PROJECT
+# Beside a gate nothing starts, with three exceptions, each while no other run is there: one run when the gate is fenced, one
+# unit or system run where `beside-gate` allows it, and one after each gate that ended while runs waited (`owed`), so gates back
+# to back do not hold a run for ever. Where `beside-gate` counts, a unit or system run needs its memory after a gate too.
+beside_gate() { # [PROJECT]
+  local spare got
   [[ -z $(ids running) ]] || return 1
   spare=$(spare_mb)
+  if takes_seat "${1:-unit}" && seat_mb; then [[ $spare -ge $got ]]; return; fi
   if [[ -e $root/owed ]]; then [[ $spare -gt $worker_mb ]]; else gate_fenced && [[ $spare -ge $((beside_mb + gate_grows_mb)) ]]; fi
 }
 # Whether a run that starts beside a gate gets a memory limit: only Linux has the slices for one.
@@ -273,9 +279,9 @@ within_limit() { # WORKERS; prints how many of them may start
   if [[ $left -lt $1 ]]; then echo "$left"; else echo "$1"; fi
 }
 # Whole workers this host has room for now: measured idle CPU less the young runs, and spare memory.
-room() { local room_is spare_is; measure_room; echo "$room_is"; }
+room() { local room_is spare_is; measure_room "${1:-unit}"; echo "$room_is"; } # [PROJECT]
 # The same for the process that serves the queue, without a subshell: answers in `room_is`, and the memory it read in `spare_is`.
-measure_room() {
+measure_room() { # PROJECT, which counts beside a gate only
   local idle young mem spare
   # Readings from the last time the queue ran say nothing about now.
   [[ -z $(find "$root/idle" -mmin +1 2>/dev/null) ]] || rm -f -- "$root/idle"
@@ -286,7 +292,7 @@ measure_room() {
   [[ $mem -lt $cpu ]] && cpu=$mem
   [[ $cpu -lt 0 ]] && cpu=0
   # A landing gate has the host.
-  if gate_runs; then if beside_gate; then cpu=1; else cpu=0; fi; fi
+  if gate_runs; then if beside_gate "$1"; then cpu=1; else cpu=0; fi; fi
   room_is=$cpu
   [[ ! -e $root/host-limits ]] || room_is=$(within_limit "$cpu")
 }
@@ -419,7 +425,7 @@ ahead() { # short|any ROOM ID RANK (landing, urgent or -) PROJECT
 # A heavy run that has to wait is passed over when waiting for this queue's own runs cannot help it, or while as many
 # heavy runs of its kind as the host takes are running; else it keeps its turn, so small runs do not take its memory for ever.
 next_run() {
-  local id project owner order busy r workers last seconds class now rank got taken= pass=" "
+  local id project owner order busy r workers last seconds class now rank got taken= pass=" " seat=yes others=yes
   now=$(date +%s)
   # Read once, not for each run that waits: this is asked every second, and a look goes through every run the host keeps.
   for r in $(ids running); do { read -r owner <"$runs/$r/owner" && read -r workers <"$runs/$r/workers"; } 2>/dev/null && taken="$taken $owner $workers"; done
@@ -427,11 +433,17 @@ next_run() {
   else for r in typecheck tests; do heavy_full "$r" && pass="$pass$r "; done; fi
   # Beside a gate a typecheck waits for all the memory its limit allows it, and the runs behind it go on.
   limits_memory && gate_runs && [[ $(spare_mb) -lt $((beside_typecheck_mb + gate_grows_mb)) ]] && pass="$pass typecheck "
+  # Where `beside-gate` counts, a run that may not start now is passed over for one that may. When none may, the first keeps its turn.
+  if [[ -n ${gate:-} ]] && seat_mb; then
+    beside_gate unit || seat=; beside_gate typecheck || others=
+    [[ -n $seat$others ]] || seat=yes others=yes
+  fi
   ids waiting | while read -r id; do
     # Its client may take it back this moment.
     { read -r project <"$runs/$id/project" && read -r owner <"$runs/$id/owner" && read -r order <"$runs/$id/order"; } 2>/dev/null || continue
     # Under the same limit it would end the same way.
     [[ -n ${gate:-} && -e $runs/$id/alone ]] && continue
+    if takes_seat "$project"; then [[ -n $seat ]] || continue; else [[ -n $others ]] || continue; fi
     heavy_kind "$project"; [[ $pass = *" $got "* ]] && continue
     busy=0; set -- $taken; while [[ $# -gt 0 ]]; do [[ $1 = "$owner" ]] && busy=$((busy + $2)); shift 2; done
     last=$order; { read -r last <"$root/served/$owner"; } 2>/dev/null
@@ -701,11 +713,11 @@ drain() {
         break
       done
       [[ $disk -lt $min_disk_mb ]] && lane=
-      measure_room; free=$room_is
       # Its client may take it back at any moment, and a sum with nothing in it would end this queue.
       line_of "$runs/$id/order" ''; [[ -n $got ]] || continue
+      oldest=$((got / 1000)); line_of "$runs/$id/project"; measure_room "$got"; free=$room_is
       want=$(cat "$runs/$id/want")
-      oldest=$(( got / 1000 )); waited=$(( $(date +%s) - oldest ))
+      waited=$(( $(date +%s) - oldest ))
       # A machine that is always busy still serves: one worker at low priority, memory permitting.
       [[ $free -lt 1 && -z $gate && $waited -ge $starve_seconds && $(spare_mb) -gt $worker_mb && $used = " " ]] && free=1
       [[ $free -lt 1 ]] && short_seat "$id" && free=1
@@ -714,7 +726,7 @@ drain() {
         [[ $free -gt $want ]] && free=$want
         # The gate may have ended since this look began, and the room is then that of a free machine. The limit holds one
         # worker: of 116 runs under it, 2 of the 12 with more were ended by it, and none of the 104 with one (2026-12-24).
-        [[ -n $gate ]] && limits_memory && free=1
+        [[ -z $gate ]] || free=1
         take "$id" taken || continue # its client took it back this moment
         rm -f -- "$root/owed" "$runs/$id"/{limit,lost}
         # A gate that ended since this look at the queue owes its start to this run, not to a second one.
@@ -741,8 +753,9 @@ drain() {
       fi
       note_wait "${held:-cpu}" "$id"
     elif [[ $walked = *waiting* ]]; then
-      # Passed over: a heavy run, or one that waits for a moment without a gate to be repeated.
+      # Passed over: a heavy run, one that waits for a moment without a gate to be repeated, or one `beside-gate` does not name.
       held=heavy; [[ -z $gate ]] || while read -r r _ id; do [[ $r != waiting || ! -e $runs/$id/alone ]] || held=gate; done <<<"$walked"
+      [[ -z $gate ]] || ! seat_mb || held=gate
       note_wait "$held"
     fi
     read -r -t 1 -u 8 _ || true
@@ -825,7 +838,7 @@ report() { # ID
   [[ -e $dir/requeued ]] && echo "repeated $(cat "$dir/requeued")"
   if [[ $(state_of "$id") = waiting ]] && gate_runs; then
     if { read -r since <"$dir/alone"; } 2>/dev/null; then since=$((since + alone_seconds - $(date +%s))); echo "ends-in $((since > 0 ? since : 0))"
-    elif ! beside_gate; then echo "behind-gate $(behind_gate "$id")"; fi
+    elif ! beside_gate "$(cat "$dir/project")"; then echo "behind-gate $(behind_gate "$id")"; fi
   fi
   sed 's/^/event /' "$dir/events"
   echo "queued-before $(ids waiting | grep -n -x "$id" | cut -d: -f1)"
@@ -865,7 +878,7 @@ case $verb in
   # `ls` an argument or a line may be added at the end, never removed or moved.
   status)
     walked=$(walk -v 'done')
-    space=$(room); landing=${7:--}; heavy_waits "${5:-unit}" && space=0
+    space=$(room "${5:-unit}"); landing=${7:--}; heavy_waits "${5:-unit}" && space=0
     echo "cores $(cores)"; echo "room $space"; echo "ahead-short $(ahead short "$space" "${1:-}" "$landing" "${5:-unit}")"; echo "ahead-any $(ahead any "$space" "${1:-}" "$landing" "${5:-unit}")"; echo "free-disk-mb $(disk_mb)"; echo "min-disk-mb $min_disk_mb"; echo "free-mb $(free_mb)"; echo "queued $(ids waiting | wc -l | tr -d ' ')"
     echo "running-workers $(for r in $(ids running); do cat "$runs/$r/workers"; done | awk '{s+=$1} END{print s+0}')"
     command -v flock >/dev/null || echo "lacks flock"
@@ -876,7 +889,7 @@ case $verb in
     fi
     [[ -d $root/repo.git ]] && echo "tip $(git -C "$root/repo.git" rev-parse -q --verify refs/heads/main 2>/dev/null)"
     [[ -n ${2:-} ]] && git -C "$root/repo.git" cat-file -e "$2^{commit}" 2>/dev/null && echo "has-base yes"
-    gate_runs && ! beside_gate && echo "gate yes"
+    gate_runs && ! beside_gate "${5:-unit}" && echo "gate yes"
     echo "waiting-limit $waiting_limit"
     waiting_of "${3:-}" "${4:-}" | sed 's/^/mine /'
     # The requested files arrive on fd 0; the times this host recorded for them go back.

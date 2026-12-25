@@ -161,13 +161,18 @@ Two reads answer what an agent otherwise opens an ssh session for:
     `fj.slice` of the user's own systemd (`NOTRECODE_TEST_DETACHED_SLICE`; empty: none) at the idle CPU weight, main-check's
     helper with them. Weights count only between neighbours, so the gate has to be in a user slice too, `gate.slice`:
     `land-shard/host-slice.ts` puts its shards there. A Mac has no such weights: there a run has the lowest priority.
-  - No new run starts, with two exceptions, each only while no other run is there. One is a gate whose every part is in
+  - No new run starts, with three exceptions, each only while no other run is there. One is a gate whose every part is in
     `gate.slice`: one run with one worker beside it, ended as a whole at 3 GB without swap (`NOTRECODE_TEST_DETACHED_BESIDE_MB`),
     a typecheck at 4 GB (`NOTRECODE_TEST_DETACHED_BESIDE_TYPECHECK_MB`), and only while 1.5 GB more are free for the gate. A run
     at that limit that reads its own dropped file pages again, 10,000 a second for 30 s (`NOTRECODE_TEST_DETACHED_CRAWL_PAGES`,
     `NOTRECODE_TEST_DETACHED_CRAWL_SECONDS`), is ended and says that it needs more. A run
     that cannot be put under its limit does not start. The other: after each gate that ended while runs waited, one of them
-    starts, also when the next gate is already there, so gates back to back do not hold a run for ever.
+    starts, also when the next gate is already there, so gates back to back do not hold a run for ever. The third is a switch
+    for a host that cannot fence a gate, a Mac: `echo 4500 > ~/.cache/notrecode/test-remote/detached/beside-gate` there lets one
+    unit or system run start beside a gate, with one worker, while 4,500 MB are free past the 1.5 GB that always stay free. Such a
+    run then needs that memory after a gate too. Typechecks, preflights and acceptance runs are passed over and keep their turn
+    after a gate. The queue reads the file each time it picks a run, and `rm` ends it; a file with no whole number from 1 is off.
+    It starts nothing more and stops nothing that runs.
   - A run a gate has kept waiting for 10 minutes goes to another allowed host without one, and says so. `run` and `wait` move
     it, `wait` only from the workspace that sent it. With one allowed host it stays, and `wait` says why.
   - A red run whose every red is a time limit, beside a gate, says so in one line. It stays red: run it again.
