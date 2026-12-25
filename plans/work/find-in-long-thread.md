@@ -15,7 +15,9 @@ summary for carrying on, and tell the agent in one plain line how to search the 
 
 Measured with 40 questions about facts from random places in 5 past threads: summary alone 7 right, key moments 2, first lines 17, a search in
 messages 25, a search in messages and tool output 38, the same with a strong order to search first 37. The built message search: 29 (21 of 25
-message questions, 8 of 15 tool output questions), one run on a scratch copy of those threads.
+message questions, 8 of 15 tool output questions), one run on a scratch copy of those threads. Since 2026-12-25 it reads tool calls and results too
+when no message holds every word: 37 (23 of 25, 14 of 15) with 66 calls instead of 112, again one run, on threads of 16 MB at most. A thread as large as the
+longest real one takes 0.4 to 1.1 s and holds the server 29 ms at most (verification/bench/thread-search).
 
 - [ ] `threads.search` searches one thread and answers message ids; the line under our own summary and in the block of a restarted agent says how, and that tool output is not searched. Close when it is on main (from bs548vza) ^fndmsg2k
 - [ ] A search result over all threads opens at the message found: the hit needs that message's id, the jump exists (`timeline.message.reveal`) (from bs548vza) ^fndjmp3w

@@ -415,6 +415,18 @@ export const ThreadSearchMessage = Schema.Struct({
 })
 export type ThreadSearchMessage = typeof ThreadSearchMessage.Type
 
+/** One tool call or tool result found by a search inside its thread, in the message `id`. */
+export const ThreadSearchOutput = Schema.Struct({
+  id: Schema.String,
+  seq: Seq,
+  at: Millis,
+  kind: Schema.Literals(['call', 'result']),
+  /** The tool called; a result does not name it. */
+  tool: Schema.optionalKey(Schema.String),
+  snippet: Schema.String,
+})
+export type ThreadSearchOutput = typeof ThreadSearchOutput.Type
+
 /** One thread found by `threads.search`: the snippet shows the matched entry, `matches` counts matched entries. */
 export const ThreadSearchHit = Schema.Struct({
   thread: Thread,
@@ -424,6 +436,8 @@ export const ThreadSearchHit = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
   /** The messages that match, best first, when the search named one thread. */
   messages: Schema.optionalKey(Schema.Array(ThreadSearchMessage)),
+  /** The tool calls and results that match, best first, when the search read them; `matches` counts them only when no message matched. */
+  outputs: Schema.optionalKey(Schema.Array(ThreadSearchOutput)),
 })
 export type ThreadSearchHit = typeof ThreadSearchHit.Type
 
@@ -432,7 +446,7 @@ export const threadsSearch = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Full-text search over thread titles and message text, best match first; a thread id, its unique prefix or a link with `thread=<id>` lists that thread first, archived or not. Each hit carries the thread, a snippet, the id of its `message` and the number of matches. Archived threads need `includeArchived`. With `thread`, the hit lists the matching messages of that thread, also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. Tool calls and their output are not searched, so nothing found does not mean it never happened.',
+    'Full-text search over thread titles and message text, best match first; a thread id, its unique prefix or a link with `thread=<id>` lists that thread first, archived or not. Each hit carries the thread, a snippet, the id of its `message` and the number of matches. Archived threads need `includeArchived`. With `thread`, the hit lists the matching messages of that thread, also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. When no message holds every word, its tool calls and their output are read too, newest first, and listed as `outputs`: { thread, around: <id>, limit: 1 } opens one whole. `notSearched` says what was left out; nothing found there is not proof it never happened.',
   input: Schema.Struct({
     query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
     project: Schema.optionalKey(Schema.String),
@@ -441,6 +455,9 @@ export const threadsSearch = defineOperation({
     startedBy: Schema.optionalKey(StartedByInput),
     thread: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty())).annotate({
       description: 'Search this one thread, archived or not, without the thread filters. `limit` then counts messages (default 12).',
+    }),
+    toolOutput: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'With `thread`: read its tool calls and their output even when a message holds every word. Takes up to two seconds in a very long thread.',
     }),
   }),
   output: Schema.Struct({

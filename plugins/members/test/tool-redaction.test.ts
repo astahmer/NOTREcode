@@ -15,6 +15,7 @@ import {
   redactedResult,
   threadsExport,
   threadsFork,
+  threadsSearch,
 } from '@notrecode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { membersAdd, orgsCreate, type Right, threadsShare } from '../src/contracts.ts'
@@ -73,6 +74,20 @@ const toolParts = (messages: ReadonlyArray<{ readonly parts: ReadonlyArray<Messa
   messages.flatMap(message => message.parts.filter(part => part._tag === 'ToolCall' || part._tag === 'ToolResult'))
 
 describe('tool arguments and results for a reader who cannot approve (multiplayer D24)', () => {
+  it.effect('a search finds tool output only for those who may approve, and does not say that it matched', () =>
+    Effect.gen(function* () {
+      const { kernel, thread } = yield* setUp
+      const search = (query: string, reader: Invocation) => kernel.invoke(threadsSearch, { thread, query }).pipe(withInvocation(reader))
+      const found = yield* search('accepted', approver)
+      assert.strictEqual(found.hits[0]?.outputs?.length, 1)
+      const hidden = yield* search('accepted', viewer)
+      assert.deepStrictEqual(hidden, yield* search('never-printed', viewer), 'a word that matched and one that did not answer the same')
+      assert.deepStrictEqual(hidden.notSearched, ['tool calls and their output, which only someone who may approve them reads'])
+      const both = yield* search('running accepted', viewer)
+      assert.deepStrictEqual([both.hits[0]?.messages?.length, both.hits[0]?.outputs], [1, undefined])
+    }).pipe(Effect.provide(database)),
+  )
+
   it.effect('a viewer who forks a thread gets the copy it could read, never the arguments', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] })])

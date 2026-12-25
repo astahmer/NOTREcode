@@ -119,7 +119,7 @@ describe('context compaction', () => {
     }),
   )
 
-  live('under a summary, an agent with the thread tools is told how to find what it left out, and what is not searched', () =>
+  live('under a summary, an agent with the thread tools is told how to find what it left out, and how to open tool output', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const answered: Array<ModelRequest> = []
@@ -154,7 +154,7 @@ describe('context compaction', () => {
               content: `Summary of the earlier conversation (older messages were compacted):\n\nSUMMARY-ONE\n\n${historyHint(thread.id)}\n\nsecond question`,
             },
           ])
-          assert.include(historyHint(thread.id), 'Tool calls and their output are not searched yet')
+          assert.include(historyHint(thread.id), 'Tool calls and their output are found too when no message holds the words')
         }),
       )
     }),

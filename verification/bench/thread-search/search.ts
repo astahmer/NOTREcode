@@ -18,6 +18,7 @@ import { Console, Effect, FileSystem, Layer, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { threadsSearch } from '../../../plugins/threads/src/contracts.ts'
 import { makeThreadsPlugin } from '../../../plugins/threads/src/index.ts'
+import { held } from './held.ts'
 
 const argv = await Effect.runPromise(Effect.flatMap(Stdio.Stdio, stdio => stdio.args).pipe(Effect.provide(NodeServices.layer)))
 const option = (name: string, fallback: string): string => {
@@ -95,27 +96,6 @@ const fill = Effect.gen(function* () {
     }).pipe(sql.withTransaction)
   yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`
 })
-
-/** The longest gap between two turns of a fiber that only yields, while `work` runs. */
-const held = <A, E, R>(work: Effect.Effect<A, E, R>) =>
-  Effect.gen(function* () {
-    let longest = 0
-    let last = performance.now()
-    const turn = Effect.sync(() => {
-      const now = performance.now()
-      longest = Math.max(longest, now - last)
-      last = now
-    })
-    yield* Effect.forkChild(Effect.forever(Effect.andThen(turn, Effect.yieldNow)))
-    yield* Effect.yieldNow
-    const started = performance.now()
-    const answer = yield* work
-    const ms = performance.now() - started
-    yield* Effect.yieldNow
-    yield* turn
-
-    return { answer, ms, longest }
-  }).pipe(Effect.scoped)
 
 const queries: ReadonlyArray<{ readonly query: string; readonly project?: string; readonly thread?: string }> = [
   { query: 'you' },

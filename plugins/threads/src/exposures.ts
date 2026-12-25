@@ -48,6 +48,7 @@ export const entries: ReadonlyArray<Exposure> = [
           lines: [
             '{thread.id}\t{thread.title}\t{matches} match(es)\t{snippet}[[\tarchived {thread.archivedAt|time}]]',
             { each: 'messages', lines: ['  {id}\t{at|time}\t{author.id}\t{snippet}'] },
+            { each: 'outputs', lines: ['  {id}\t{at|time}\ttool {kind}[[ {tool}]]\t{snippet}'] },
           ],
           empty: 'nothing matched.',
         },

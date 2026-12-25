@@ -70,3 +70,27 @@ with or without the index. Every search for one word, and every search in one th
 - The answers are compared by `plugins/threads/test/search-pieces.test.ts` against the one statement used before. In these
   runs they were equal, order included, for every query of three letters and more, at both sizes and on both hosts. That was
   before several words got an order of their own; the test now compares one word only.
+
+## Tool output of one long thread
+
+No index holds tool calls and their output; a search inside one thread reads them when no message answers.
+
+```sh
+node verification/bench/thread-search/outputs.ts --file <scratch.db> [--messages 70000] [--bytes 108000000]
+```
+
+2026-12-25, one made-up thread as large as the longest real one (70,000 messages, 108 MB, all of it tool calls and results), on
+both hosts in use by others (m1 at a load of 35, cachyos at 3). The reader beside it asks for 50 messages of another thread,
+one page after the other. m1 / cachyos:
+
+| query                            | answer, ms    | held at most, ms | page alone, ms | page beside it, ms | slowest page, ms |
+| -------------------------------- | ------------- | ---------------- | -------------- | ------------------ | ---------------- |
+| a word of the newest messages    | 384 / 649     | 3 / 5            | 1.1 / 1.9      | 2.0 / 3.4          | 6 / 5            |
+| a word of the oldest messages    | 361 / 603     | 3 / 9            | 0.5 / 1.0      | 2.0 / 3.5          | 4 / 6            |
+| a word nobody wrote              | 400 / 594     | 5 / 4            | 0.6 / 1.3      | 1.8 / 3.5          | 3 / 6            |
+| two rare words (3,750 matches)   | 1,090 / 1,023 | 14 / 7           | 0.5 / 1.1      | 5.0 / 5.1          | 9 / 10           |
+| a word in most messages (57,798) | 586 / 1,023   | 6 / 11           | 0.5 / 0.9      | 3.3 / 4.6          | 7 / 7            |
+| six words in nearly all (69,683) | 827 / 1,058   | 29 / 22          | 0.5 / 0.9      | 5.8 / 5.2          | 33 / 34          |
+
+The last row held 57 and 70 ms while every match was scored and sorted; now only the sets of words they hold are. The file was
+in memory: from a cold disk the search takes longer and ends after two seconds, saying from which message on it had read.

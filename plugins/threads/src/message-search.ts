@@ -1,13 +1,12 @@
 import type { Thread, ThreadSearchHit, ThreadSearchMessage } from './contracts.ts'
 import { Clock, Duration, Effect } from 'effect'
+import { FoundText } from './found-text.ts'
 import { type SearchWord, ThreadSearch } from './search.ts'
 import type { FoundMessage, ThreadsStore } from './store.ts'
+import { ToolOutputSearch } from './tool-output-search.ts'
 
 /** Messages one search of a thread answers with: what the 40-question trial of 2026-12-24 gave its agents. */
 const defaultLimit = 12
-
-/** Characters of a hit before and after the word it was found by. */
-const around = { before: 120, after: 200 }
 
 /** A query with more words than this is a sentence: its words of three letters or fewer match half of every thread. */
 const sentenceWords = 8
@@ -16,6 +15,9 @@ const sentenceWords = 8
 const walkBounds = { page: 200, characters: 2_000_000, time: Duration.seconds(1) }
 
 const toolOutput = 'tool calls and their output'
+
+/** Said when a message already holds every word: reading the tool output costs up to two seconds, so it is asked for. */
+const toolOutputUnread = `${toolOutput}, because a message holds every word (\`toolOutput: true\` reads them too)`
 
 interface Found {
   readonly messages: ReadonlyArray<FoundMessage>
@@ -29,24 +31,6 @@ const telling = (words: ReadonlyArray<string>): ReadonlyArray<string> => {
   if (words.length <= sentenceWords) return words
   const long = words.filter(word => word.length > 3 || /\d/u.test(word))
   return long.length === 0 ? words : long
-}
-
-/** One line around the word fewest of the found messages hold: the word that tells this message from the others. */
-const snippetOf = (input: { readonly text: string; readonly words: ReadonlyArray<string>; readonly heldBy: ReadonlyMap<string, number> }): string => {
-  const text = input.text.replace(/\s+/gu, ' ').trim()
-  const lower = text.toLowerCase()
-  const rarest = input.words
-    .filter(word => lower.includes(word))
-    .reduce<string | undefined>((best, word) => (best === undefined || (input.heldBy.get(word) ?? 0) < (input.heldBy.get(best) ?? 0) ? word : best), undefined)
-  const at = rarest === undefined ? 0 : lower.indexOf(rarest)
-  const start = Math.max(0, at - around.before)
-  const end = Math.min(text.length, at + (rarest?.length ?? 0) + around.after)
-  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`
-}
-
-const holders = (texts: ReadonlyArray<string>, words: ReadonlyArray<string>): ReadonlyMap<string, number> => {
-  const lowered = texts.map(text => text.toLowerCase())
-  return new Map(words.map(word => [word, lowered.filter(text => text.includes(word)).length]))
 }
 
 /**
@@ -115,7 +99,10 @@ const indexed = Effect.fn('threads search index')(function* (input: {
   return found
 })
 
-/** `threads.search` inside one thread: its messages that match, best first, each with the id `messages.list` opens it by. */
+/**
+ * `threads.search` inside one thread: its messages that match, best first, each with the id `messages.list` opens it by.
+ * When no message holds every word, or the caller asks, its tool calls and their output are read too.
+ */
 export class MessageSearch {
   static readonly run = Effect.fn('threads search one thread')(function* (input: {
     readonly store: ThreadsStore
@@ -123,6 +110,8 @@ export class MessageSearch {
     readonly thread: Thread
     readonly query: string
     readonly limit: number | undefined
+    readonly toolOutput: boolean
+    readonly toolOutputBytes: number | undefined
   }) {
     const { store, thread } = input
     const limit = input.limit ?? defaultLimit
@@ -132,7 +121,7 @@ export class MessageSearch {
     const found: Found = input.indexed
       ? yield* indexed({ store, thread: thread.id, words: asked, limit })
       : yield* walk({ store, thread: thread.id, words, limit })
-    const heldBy = holders(
+    const heldBy = FoundText.holders(
       found.messages.map(message => message.text),
       words,
     )
@@ -141,15 +130,34 @@ export class MessageSearch {
       seq,
       at,
       author,
-      snippet: snippetOf({ text, words, heldBy }),
+      snippet: FoundText.snippet({ text, words, heldBy }),
     }))
-    const [best] = messages
-    const hits: ReadonlyArray<ThreadSearchHit> = best === undefined ? [] : [{ thread, snippet: best.snippet, matches: found.matches, messages }]
+    const answered = found.messages.some(message => {
+      const text = message.text.toLowerCase()
+      return words.every(word => text.includes(word))
+    })
+    const tools =
+      answered && !input.toolOutput ? undefined : yield* ToolOutputSearch.run({ store, thread: thread.id, words, limit, bytes: input.toolOutputBytes })
+    const outputs = tools?.outputs ?? []
+    const first = messages[0] ?? outputs[0]
+    const hits: ReadonlyArray<ThreadSearchHit> =
+      first === undefined
+        ? []
+        : [
+            {
+              thread,
+              snippet: first.snippet,
+              matches: messages.length > 0 ? found.matches : (tools?.matches ?? 0),
+              messages,
+              ...(outputs.length === 0 ? {} : { outputs }),
+            },
+          ]
 
     return {
       hits,
       notSearched: [
-        toolOutput,
+        ...(tools === undefined ? [toolOutputUnread] : []),
+        ...(tools?.stoppedAt === undefined ? [] : [`${toolOutput} before seq ${String(tools.stoppedAt)}`]),
         ...(input.indexed ? ThreadSearch.leftOut(asked) : []),
         ...(found.stoppedAt === undefined ? [] : [`messages before seq ${String(found.stoppedAt)}`]),
       ],

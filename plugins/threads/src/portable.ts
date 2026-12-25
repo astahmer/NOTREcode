@@ -231,6 +231,8 @@ export interface ThreadsOptions {
   readonly turnFill?: TurnFillOptions
   /** Free bytes on the disk that holds a file, asked before the search index is built. Absent, it is built unasked. */
   readonly freeDiskBytes?: (file: string) => Effect.Effect<number, unknown>
+  /** Bytes of tool calls and their output one search inside a thread reads at most. Default 150 MB; two seconds end it too. */
+  readonly toolOutputBytes?: number
   /** How many thread changes `threads.watch` keeps for a client that resumes with `since`; older ones answer `Gone`. */
   readonly watchHistory?: number
   /** A caller that walks more messages of one thread than this, page by page, is named in the log. Default 5,000. */
@@ -542,6 +544,8 @@ export const makePortableThreadsPlugin = (
               thread: yield* store.resolveThread(input.thread),
               query: input.query,
               limit: input.limit,
+              toolOutput: input.toolOutput === true,
+              toolOutputBytes: options.toolOutputBytes,
             })
           const limit = input.limit ?? defaultSearchLimit
           // A pasted id or link names one thread, archived or not: it leads, ahead of the text matches.

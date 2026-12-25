@@ -368,6 +368,10 @@ const decodeSeqAhead = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ s
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeFoundMessages = Schema.decodeUnknownEffect(Schema.Array(FoundMessageRow))
 const decodeSearchEntries = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ entry: Schema.Number, id: Schema.String, text: Schema.String })))
+const decodeMessageSizes = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.Number, bytes: Schema.Number })))
+const decodeStoredParts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ id: Schema.String, seq: Schema.Number, at: Schema.Number, parts: Schema.String })),
+)
 const decodeLinkedRows = Schema.decodeUnknownEffect(Schema.Array(LinkedRowDb))
 const decodeCountRows = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schema.encodeEffect(ParticipantJson)(participant), storageFailure)
@@ -1119,6 +1123,19 @@ export const makeStore = (options: {
         : sql`SELECT messages.id, messages.seq, messages.at, messages.author, thread_search_entries.text
               FROM thread_search_entries JOIN messages ON messages.id = thread_search_entries.id
               WHERE thread_search_entries.id IN ${sql.in(ids)}`.pipe(Effect.flatMap(decodeFoundMessages), Effect.mapError(storageFailure)),
+
+    /** One page of a thread's messages, newest first, with the bytes their parts take; the parts themselves stay unread. */
+    messageSizes: (input: { readonly thread: string; readonly before: number | undefined; readonly limit: number }) =>
+      sql`SELECT seq, octet_length(parts) AS bytes FROM messages
+          WHERE thread_id = ${input.thread} AND ${input.before === undefined ? sql`1 = 1` : sql`seq < ${input.before}`}
+          ORDER BY seq DESC LIMIT ${input.limit}`.pipe(Effect.flatMap(decodeMessageSizes), Effect.mapError(storageFailure)),
+
+    /** The parts of these messages as they are stored, newest first: JSON the caller reads only where it has to. */
+    storedParts: (input: { readonly thread: string; readonly seqs: ReadonlyArray<number> }) =>
+      sql`SELECT id, seq, at, parts FROM messages WHERE thread_id = ${input.thread} AND seq IN ${sql.in(input.seqs)} ORDER BY seq DESC`.pipe(
+        Effect.flatMap(decodeStoredParts),
+        Effect.mapError(storageFailure),
+      ),
 
     renameThread: (input: { readonly thread: string; readonly title: string; readonly at: number }) =>
       Effect.gen(function* () {

@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Match, Record, type Schema } from 'effect'
-import { type Message, type MessagePart, type MessagesEvent, messagesList, messagesWatch, threadsTurns } from './contracts.ts'
+import { type Message, type MessagePart, type MessagesEvent, messagesList, messagesWatch, threadsSearch, threadsTurns } from './contracts.ts'
 
 type Json = typeof Schema.Json.Type
 
@@ -53,6 +53,21 @@ export const agentRedactionPlugin = (options: { readonly patterns?: ReadonlyArra
         band: 'policy',
         match: { participant: 'agent' },
         map: page => Effect.succeed({ ...page, messages: page.messages.map(redactMessage) }),
+      }),
+      contribute(threadsSearch).finalize({
+        name: 'agents-see-redacted',
+        band: 'policy',
+        match: { participant: 'agent' },
+        map: answer =>
+          Effect.succeed({
+            ...answer,
+            hits: answer.hits.map(hit => ({
+              ...hit,
+              snippet: redactText(hit.snippet),
+              ...(hit.messages ? { messages: hit.messages.map(message => ({ ...message, snippet: redactText(message.snippet) })) } : {}),
+              ...(hit.outputs ? { outputs: hit.outputs.map(output => ({ ...output, snippet: redactText(output.snippet) })) } : {}),
+            })),
+          }),
       }),
       // A turn's label, preview and last words come from messages an agent may not read whole: its row goes the same way.
       contribute(threadsTurns).finalize({

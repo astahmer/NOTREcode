@@ -170,6 +170,9 @@ const toolContentOperations: ReadonlySet<string> = new Set([
   'runs.inspect',
 ])
 
+/** How `threads.search` names tool calls among what it left out. */
+const unsearchedTools = 'tool calls and their output'
+
 /** A step's failure text is what the tool answered, so a timeline keeps the step and its status and drops the text. */
 const redactTimeline = (timeline: RunTimeline): RunTimeline => ({
   ...timeline,
@@ -1227,12 +1230,23 @@ export const makeAccess = (options: AccessOptions) => {
       contribute(threadsSearch).finalize({
         name: 'filter-threads-search',
         band: 'policy',
-        map: output =>
+        map: (output, input) =>
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
+            const hits = output.hits.filter(hit => readableThread({ thread: hit.thread, snapshot, invocation, operation: threadsGet.id }))
+            if (input.thread === undefined || (yield* approves({ target: { thread: input.thread }, element: undefined }))) return { ...output, hits }
 
-            return { ...output, hits: output.hits.filter(hit => readableThread({ thread: hit.thread, snapshot, invocation, operation: threadsGet.id })) }
+            // That a tool's words match says what they are, so a caller without `approve` (D24) learns neither; the answer
+            // is the same whether one matched or not.
+            return {
+              ...output,
+              hits: hits.flatMap(({ outputs: _, ...hit }) => (hit.messages?.length === 0 ? [] : [hit])),
+              notSearched: [
+                `${unsearchedTools}, which only someone who may approve them reads`,
+                ...(output.notSearched ?? []).filter(left => !left.startsWith(unsearchedTools)),
+              ],
+            }
           }).pipe(Effect.orElseSucceed(() => ({ hits: [] }))),
       }),
     ),
