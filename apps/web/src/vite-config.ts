@@ -220,6 +220,29 @@ const narrowEffectUiBarrels = (): Plugin => ({
   },
 })
 
+/** Marks the copy of Effect's `Schema` only a plugin module uses. */
+const pluginModuleCopy = '?plugin-module'
+const pluginModuleBarrel = '\0notrecode:plugin-module-effect'
+
+/**
+ * A module sits in one chunk with every export any chunk asks for. Plugin modules are handed the whole `Schema`
+ * (`module-schema.ts`), so the page's first load held all of it, with the crypto, network and JSON Schema code behind it.
+ * Their file gets its own copy, built from the same source; everything under it stays shared.
+ */
+const pluginModuleSchema = (): Plugin => ({
+  name: 'notrecode:plugin-module-schema',
+  apply: 'build',
+  enforce: 'pre',
+  async resolveId(source, importer) {
+    if (source === 'effect' && importer?.endsWith('/web-plugin/src/module-schema.ts') === true) return pluginModuleBarrel
+    if (source !== 'effect/Schema' || importer !== pluginModuleBarrel) return null
+    const found = await this.resolve(source, `${repositoryRoot}apps/web/index.html`, { skipSelf: true })
+    if (found === null) throw new Error('effect/Schema was not found: update pluginModuleSchema in apps/web/src/vite-config.ts')
+    return `${found.id}${pluginModuleCopy}`
+  },
+  load: id => (id === pluginModuleBarrel ? `export * as Schema from 'effect/Schema'` : null),
+})
+
 /**
  * `vendor` is the Effect runtime the page and every chunk share: a group takes every module its test matches, also one
  * only a lazy chunk uses, so it names the packages it holds instead of taking all of `node_modules`. Measured
@@ -238,6 +261,8 @@ const lazyEffect = [
   '/effect/dist/SchemaRepresentation.js',
   '/effect/dist/internal/schema/fromJsonSchemaDocument.js',
   '/effect/dist/internal/schema/toJsonSchemaDocument.js',
+  // The whole `Schema` a plugin module is handed (`pluginModuleSchema`).
+  `/effect/dist/Schema.js${pluginModuleCopy}`,
   // The terminal panel's emulator (`plugins/terminal`, xterm.js and its addons): fetched when a terminal mounts.
   '/@xterm/',
 ]
@@ -384,6 +409,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     plugins: [
       narrowEffectUiBarrels(),
       pureContractCalls(),
+      pluginModuleSchema(),
       ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
       viteHot(),
       extractor,

@@ -42,6 +42,7 @@
     "./step-trail": "./src/step-trail.ts",
     "./provider-icon": "./src/provider-icon.ts",
     "./module": "./src/module.ts",
+    "./module-schema": "./src/module-schema.ts",
     "./errors": "./src/errors.ts",
     "./plugin-needs": "./src/plugin-needs.ts",
     "./chunk-load": "./src/chunk-load.ts",

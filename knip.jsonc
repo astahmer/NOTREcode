@@ -275,6 +275,8 @@
         "public/sw.js",
         "public/theme-boot.js",
         "test/fixtures/*.ts",
+        // `test/fixtures/schema-exchange-plugin.ts` serves this folder's module to the page by path.
+        "test/fixtures/schema-exchange/ui/*.js",
         "test/fixtures/build-skew/entry.ts",
         "test/fixtures/build-skew-offers/entry.ts",
         "test/fixtures/build-skew-restart/entry.ts",

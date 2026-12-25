@@ -67,8 +67,8 @@ const dialogApi = (plugin: string, dialogs: DialogHost | undefined): PluginDialo
 
 /**
  * The `Stream` combinators a module follows a subscription with. A curated set rather than the namespace: handing over
- * the whole module keeps every export in the page's first load (measured +13.6 kB gzip), the cost `api.Schema` already
- * pays, while these few are ones the shell's own code loads anyway.
+ * the whole module keeps every export in the page's first load (measured +13.6 kB gzip), while these few are ones the
+ * shell's own code loads anyway. `api.Schema` is whole, so it comes with the module's namespaces, from a file of its own.
  */
 const moduleStream = {
   map: Stream.map,
@@ -82,7 +82,6 @@ const moduleStream = {
 
 /** What every plugin UI module's factory and frame call reaches the kernel with. */
 export interface PluginSharedApi {
-  readonly Schema: typeof Schema
   readonly Effect: typeof Effect
   readonly Option: typeof Option
   /** Calls a kernel operation by id; the server decodes the input and checks exposure and grants as for any client. */
@@ -140,7 +139,6 @@ const sharedApi = (options: {
   readonly plugin: string
   readonly dialogs?: DialogHost | undefined
 }): PluginSharedApi => ({
-  Schema,
   Effect,
   Option,
   invoke: invokeById(options.invoke, options.invokeById),

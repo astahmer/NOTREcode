@@ -10,6 +10,25 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const fixture = `${import.meta.dirname}/fixtures/panel-palette-plugin.ts`
 const note = '[data-scratchpad]'
+const exchangePlugin = `${import.meta.dirname}/fixtures/schema-exchange-plugin.ts`
+
+/**
+ * On the built page a module's `api.Schema` is a copy beside the page's own (`pluginModuleSchema`, src/vite-config.ts):
+ * the second plugin's status item hands a class, a brand, a typed error and a refusal across, both ways, and names what
+ * did not hold. `schema-copies.test.ts` compares the two copies whole.
+ */
+const checkSchemaExchange = (page: Page) =>
+  Effect.gen(function* () {
+    const item = '[data-schema-exchange]'
+    yield* seeText(page, item, 'n1: 7')
+    assert.strictEqual(yield* Effect.promise(() => page.locator(item).getAttribute('data-schema-exchange')), 'ok', 'what did not cross')
+    yield* Effect.promise(() => page.locator(item).click())
+    yield* seeText(page, item, 'n3: 9')
+    const copies = yield* Effect.promise(() =>
+      page.evaluate(() => performance.getEntriesByType('resource').filter(entry => /\/module-schema-[^/]+\.js$/u.test(entry.name)).length),
+    )
+    assert.strictEqual(copies, 1, 'the copy came as one file of its own')
+  })
 
 /**
  * The focus rings drawn inside `selector`, as one line each, leaving out the element that holds the focus: opening the
@@ -80,7 +99,7 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Done.'] }]), {
-            env: { NOTRECODE_WEB_PLUGINS: fixture },
+            env: { NOTRECODE_WEB_PLUGINS: `${fixture},${exchangePlugin}` },
           })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
@@ -145,6 +164,7 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
             // The status row draws every item and wraps: a `⋯` there folded chips that draw nothing at rest (owner round 9).
             const status = page.locator('[data-wb-slot="statusbar.items"]')
             yield* Effect.promise(() => expect(status.locator('[data-wb-slot-item^="palette-proof."] button:visible')).toHaveCount(5))
+            if (viewport.name === 'desktop') yield* checkSchemaExchange(page)
             yield* shoot('03-status-inline')
             yield* Effect.promise(() => page.close())
           }

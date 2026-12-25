@@ -15,7 +15,8 @@ import { closeButton as lent18, dialogClasses as lent19 } from '@notrecode/web-p
 import { pageTurns as lent20 } from '@notrecode/web-plugin/page-sources'
 import { switchControl as lent21 } from '@notrecode/web-plugin/switch'
 import { viewer as lent22 } from '@notrecode/web-plugin/viewer'
-import { Duration as lent23, Effect as lent24, Option as lent25, Queue as lent26, Redacted as lent27, Schema as lent28, Stream as lent29 } from 'effect'
+import { Schema as lent28 } from '@notrecode/web-plugin/module-schema'
+import { Duration as lent23, Effect as lent24, Option as lent25, Queue as lent26, Redacted as lent27, Stream as lent29 } from 'effect'
 import { Base64 as lent30 } from 'effect/encoding'
 
 export const lentMembers = {

@@ -22,6 +22,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/client': 'the kernel connection',
     '@notrecode/web-plugin/browser-device': "this browser's device id in localStorage",
     '@notrecode/web-plugin/module': 'module loading',
+    '@notrecode/web-plugin/module-schema': "the whole of Effect's Schema a plugin module gets",
     '@notrecode/web-plugin/errors': 'error wording',
     '@notrecode/web-plugin/hover-card': 'the hover card surface class tokens; the views that draw it are covered by their own entries',
     '@notrecode/web-plugin/plugin-needs': 'setup data',

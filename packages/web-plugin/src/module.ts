@@ -7,6 +7,8 @@ import type { IslandParams } from './island.ts'
 import type { PanelUrl } from './url-state.ts'
 
 export interface PluginModuleEffectUi {
+  /** The whole of Effect's `Schema`, from a file of its own: the page's first load keeps only the schemas the page uses. */
+  readonly Schema: typeof import('./module-schema.ts').Schema
   /** `@effect/ui`: `Component`, `Command`, `UiSchema`, the message and event unions a component is made of. */
   readonly ui: typeof import('@effect/ui')
   /** `@effect/ui/html`: `Html`, which builds the component and draws its view. */
@@ -45,7 +47,9 @@ export const loadPluginModuleEffectUi = (): Promise<PluginModuleEffectUi> =>
     import('./island.ts'),
     import('./focused-thread.ts'),
     import('./url-state.ts'),
-  ]).then(([ui, html, kit, island, focused, url]) => ({
+    import('./module-schema.ts'),
+  ]).then(([ui, html, kit, island, focused, url, schema]) => ({
+    Schema: schema.Schema,
     ui,
     html,
     kit,

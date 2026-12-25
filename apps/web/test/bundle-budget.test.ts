@@ -170,6 +170,18 @@ describe('web bundle budget', () => {
           [],
           'an Effect UI module the shell never runs loads with the page: import it by its own path from the lazy view that needs it',
         )
+        // A plugin module is handed the whole `Schema`, from a copy of its own (`pluginModuleSchema`, vite-config.ts). Handed
+        // the page's own, it kept every schema Effect has in the first load: the page's part is smaller than the whole.
+        const schemaBytes = (options: { readonly initial: boolean; readonly file: string }) =>
+          measured.chunks
+            .filter(chunk => chunk.initial === options.initial)
+            .flatMap(chunk => chunk.modules)
+            .filter(module => module.id.endsWith(`/effect/dist/${options.file}`))
+            .reduce((sum, module) => sum + module.renderedBytes, 0)
+        const page = schemaBytes({ initial: true, file: 'Schema.js' })
+        const whole = schemaBytes({ initial: false, file: 'Schema.js?plugin-module' })
+        assert.isAbove(whole, 0, "a plugin module's Schema has no late file of its own")
+        assert.isBelow(page, whole * 0.9, `the page loads the whole Schema namespace (${page} of ${whole} B): some code of the page hands it out`)
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)

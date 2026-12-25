@@ -7,8 +7,8 @@
  *
  * A lent module keeps every export it lends in the page's first load, so a module is lent whole (`'module'`) only when
  * that costs nothing; otherwise by named export, and a costly namespace by member: the `effect` barrel doubled the vendor
- * chunk (131 kB → 286 kB gzip) and `Stream` alone is 13.6 kB, measured 2026-12-08, while `Effect`, `Option` and `Schema`
- * cost nothing (the Module API already hands them over). `@notrecode/design/css` is never lent: the island build folds every
+ * chunk (131 kB → 286 kB gzip) and `Stream` alone is 13.6 kB, measured 2026-12-08, while `Effect` and `Option` cost
+ * nothing (the Module API already hands them over) and `Schema` is lent from a copy of its own (`module-schema.ts`). `@notrecode/design/css` is never lent: the island build folds every
 `css()` call into class names, and lending it would put the runtime `css()` back in the page. Each entry grows with what a
 view needs and its measured cost;
  * `@notrecode/web/island-build` refuses an island that uses anything else.
