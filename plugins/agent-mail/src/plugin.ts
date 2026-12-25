@@ -189,14 +189,20 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
       const lastTurn = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const runs = yield* kernel.invoke(runsList, { threadId, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
-          for (const run of runs) {
-            if (run.kind !== nativeTurnKind && !run.kind.startsWith(externalTurnPrefix)) continue
-            const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: run.runId }))
-            const agent = Option.getOrUndefined(
-              Option.flatMap(detail, found => Option.flatMap(decodeTurnInput(found.input), input => Option.fromUndefinedOr(input.agent))),
-            )
-            if (run.kind === nativeTurnKind || run.kind === `${externalTurnPrefix}${agent}`) return Option.some({ runId: run.runId, agent })
+          let seen = 0
+          // Each mail asks this. The turn is nearly always among the first runs; background runs can push it further down.
+          for (const limit of [4, 50]) {
+            const runs = yield* kernel.invoke(runsList, { threadId, limit }).pipe(Effect.orElseSucceed(() => []))
+            for (const run of runs.slice(seen)) {
+              if (run.kind !== nativeTurnKind && !run.kind.startsWith(externalTurnPrefix)) continue
+              const detail = yield* Effect.option(kernel.invoke(runsGet, { runId: run.runId }))
+              const agent = Option.getOrUndefined(
+                Option.flatMap(detail, found => Option.flatMap(decodeTurnInput(found.input), input => Option.fromUndefinedOr(input.agent))),
+              )
+              if (run.kind === nativeTurnKind || run.kind === `${externalTurnPrefix}${agent}`) return Option.some({ runId: run.runId, agent })
+            }
+            if (runs.length < limit) break
+            seen = runs.length
           }
 
           return Option.none<{ readonly runId: string; readonly agent: string | undefined }>()

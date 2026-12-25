@@ -260,6 +260,40 @@ const silentRecipient = (follower: { readonly opened: Deferred.Deferred<void>; r
     ]),
   })
 
+/** Records how many runs each `runs.list` answered with. */
+const runsRead = (read: Array<number>) =>
+  definePlugin({
+    id: 'agent-mail-test-runs-read',
+    version: '0.0.0',
+    operations: [],
+    setup: Effect.succeed([
+      contribute(runsList).finalize({ name: 'count-runs', band: 'outermost', map: output => Effect.sync(() => (read.push(output.length), output)) }),
+    ]),
+  })
+
+/** Finished background runs of `thread`, all made at `at`. */
+const backgroundRuns = (input: { readonly thread: string; readonly name: string; readonly count: number; readonly at: number }) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const rows = Array.from({ length: input.count }, (_, index) => {
+      const run_id = `${input.name}-${index}`
+      return {
+        run_id,
+        kind: 'fixture.background',
+        thread_id: input.thread,
+        input: '{}',
+        snapshot: JSON.stringify({ value: 'completed', context: { runId: run_id, pendingApproval: null, approvalRequests: 0, reason: null } }),
+        state: 'completed',
+        pin_identity: 'pin',
+        pin_plugins: '[]',
+        created_at: input.at,
+        updated_at: input.at,
+        last_activity_at: input.at,
+      }
+    })
+    yield* sql`INSERT INTO runs ${sql.insert(rows)}`
+  })
+
 const session = <A, E>(
   options: {
     readonly pingPong: false | 'repeat' | 'fresh' | 'cycle'
@@ -273,6 +307,7 @@ const session = <A, E>(
     readonly reads?: Ref.Ref<number>
     readonly silent?: { readonly opened: Deferred.Deferred<void>; readonly ended: Deferred.Deferred<void> }
     readonly gate?: Gate
+    readonly runsRead?: Array<number>
   },
   use: Effect.Effect<A, E, Kernel | SqlClient.SqlClient | Scope.Scope>,
 ) =>
@@ -336,6 +371,7 @@ const session = <A, E>(
         ...(options.reads === undefined ? [] : [countingReads(options.reads)]),
         ...(options.silent === undefined ? [] : [silentRecipient(options.silent)]),
         ...(options.gate === undefined ? [] : [gated(options.gate)]),
+        ...(options.runsRead === undefined ? [] : [runsRead(options.runsRead)]),
       ],
     })
     const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
@@ -473,6 +509,39 @@ describe('agent mail', () => {
         }),
       ),
     // Boots the local runtime (SQLite) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'a mail reads the few newest runs of a thread to find its last turn, and more only when background runs hide it',
+    () => {
+      const read: Array<number> = []
+
+      return session(
+        { pingPong: false, runsRead: read },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'many runs' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'FYI: hello.' }] })
+          yield* backgroundRuns({ thread: thread.id, name: 'older', count: 10, at: 1 })
+          yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'beta', wait: true })
+          const send = Effect.gen(function* () {
+            read.length = 0
+            const mail = yield* kernel.invoke(agentsSend, { to: `thread:${thread.id}`, body: 'FYI: noted.', wake: false })
+
+            // Something else asks for one run now and then; the longest list is this send's.
+            return { agent: mail.agent, longest: Math.max(...read) }
+          })
+
+          const inFront = yield* send
+          yield* backgroundRuns({ thread: thread.id, name: 'newer', count: 6, at: (yield* Clock.currentTimeMillis) + 60_000 })
+          const behind = yield* send
+
+          assert.deepStrictEqual({ inFront, behind }, { inFront: { agent: 'beta', longest: 4 }, behind: { agent: 'beta', longest: 17 } })
+        }),
+      )
+    },
+    // Boots the local runtime (SQLite) and runs one scripted agent turn.
     15_000,
   )
 
