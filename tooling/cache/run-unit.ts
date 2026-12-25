@@ -46,6 +46,7 @@ const OwnTrace = Schema.Struct({
   listed: Schema.Array(Schema.String),
   walked: Schema.Array(Schema.String),
   probed: Schema.Array(Schema.String),
+  outside: Schema.Array(Schema.String),
   unseen: Schema.Boolean,
   addons: Schema.Boolean,
 })
@@ -371,6 +372,9 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         if (verdict.passed === 0) return yield* refuse('no test in it passed')
         // A skipped test proves nothing, and why it was skipped (a tool this host lacks, a run cut short) is in no key.
         if (verdict.passed !== verdict.tests) return yield* refuse(`only ${verdict.passed} of its ${verdict.tests} tests ran and passed`)
+        // What lies outside the checkout is in no key: a pass outlived an edit of such a file (2026-12-25).
+        const [foreign] = trace.outside
+        if (foreign !== undefined) return yield* refuse(`it used ${foreign}, outside the checkout`)
         const opened = TrackedLinks.behind(links, [...closure.read, ...closure.probed])
         const folders = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
         const walked = TrackedLinks.behind(links, closure.walked)

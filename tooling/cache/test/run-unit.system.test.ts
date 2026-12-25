@@ -644,6 +644,9 @@ export default defineConfig({
           const elsewhere = Layer.succeed(Host, { ...host, platform: host.platform === 'linux' ? 'darwin' : 'linux' })
           assert.deepStrictEqual(yield* missing(repo.context).pipe(Effect.provide(elsewhere)), all, 'a macOS pass is not a Linux pass')
           assert.deepStrictEqual(yield* missing({ ...repo.context, environment: { TZ: 'Asia/Tokyo' } }), all)
+          // `toLocaleString` answers "1,234.5" under one of these and "1.234,5" under another (served wrongly, 2026-12-25).
+          for (const name of ['LANG', 'LANGUAGE', 'LC_ALL', 'LC_NUMERIC'])
+            assert.deepStrictEqual(yield* missing({ ...repo.context, environment: { [name]: 'de_DE.UTF-8' } }), all, name)
           const stranger = yield* Stores.generateSigner()
           assert.deepStrictEqual(yield* missing({ ...repo.context, trusted: { keys: [{ name: 'ci', publicKey: stranger.publicKey }] } }), all)
           yield* repo.write('tooling/vitest/trace-reads.ts', 'export {}\n')
@@ -988,8 +991,8 @@ export default defineConfig({
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // The two sides meet outside the checkout, where no trace counts a path.
-          const meet = yield* fs.makeTempDirectoryScoped()
+          // The two sides meet in a folder no trace counts.
+          const meet = 'node_modules/.meet'
           const reading = (name: string) => `${imports}test('${name}', async () => {
   await read('ignored/${name}/now/one.txt')
   await run(Effect.gen(function* () {
@@ -1027,6 +1030,8 @@ export default defineConfig({
             'names.test.ts': `${imports}test('names', async () => { await list('docs') })\n`,
             'walk.test.ts': `${imports}test('walk', async () => { await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('docs', { recursive: true }))) })\n`,
           })
+          const meets = path.join(repo.root, meet)
+          yield* fs.makeDirectory(meets)
           const at = (name: string) => path.join(repo.root, 'ignored', name)
           for (const name of ['still/first', 'swapped/now', 'retargeted/first', 'behind/real/first']) yield* repo.write(`ignored/${name}/one.txt`, 'one')
           for (const name of ['swapped', 'retargeted', 'behind/real']) yield* repo.write(`ignored/${name}/next/one.txt`, 'two')
@@ -1035,11 +1040,11 @@ export default defineConfig({
           yield* fs.symlink('real/first', at('behind/now'))
           const swap = (name: string, change: Effect.Effect<void, unknown>) =>
             fs
-              .exists(path.join(meet, `${name}-read`))
+              .exists(path.join(meets, `${name}-read`))
               .pipe(
                 Effect.repeat({ schedule: Schedule.spaced('5 millis'), until: there => there }),
                 Effect.andThen(change),
-                Effect.andThen(fs.writeFileString(path.join(meet, `${name}-swapped`), '')),
+                Effect.andThen(fs.writeFileString(path.join(meets, `${name}-swapped`), '')),
                 Effect.forkScoped,
               )
           yield* repo.write('pkg/went.made', 'one')
@@ -1140,7 +1145,7 @@ test('has the loader and loads nothing', () => expect(load).toBeTypeOf('function
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const meet = yield* fs.makeTempDirectoryScoped()
+          const meet = 'node_modules/.meet'
           const tests = {
             // Only the second run finds the file that makes it wait for the build.
             'waits.test.ts': `${imports}test('waits', async () => {
@@ -1162,20 +1167,22 @@ test('has the loader and loads nothing', () => expect(load).toBeTypeOf('function
             'docs/one.md': 'one',
             'data/notes.txt': 'one',
           })
+          const meets = path.join(repo.root, meet)
+          yield* fs.makeDirectory(meets)
           yield* repo.write('apps/web/dist/chunk-one.js', 'one')
           const first = yield* runVitest({ context: repo.context, filters: [] })
           assert.deepStrictEqual(first.notes, [])
           // The edit makes each of them run again, now with an earlier pass whose inputs were looked at before the run.
           for (const [file, text] of Object.entries(tests)) yield* repo.write(file, `${text}// again\n`)
-          yield* fs.writeFileString(path.join(meet, 'wait'), '')
+          yield* fs.writeFileString(path.join(meets, 'wait'), '')
           yield* fs
-            .exists(path.join(meet, 'started'))
+            .exists(path.join(meets, 'started'))
             .pipe(
               Effect.repeat({ schedule: Schedule.spaced('5 millis'), until: there => there }),
               Effect.andThen(fs.rename(path.join(repo.root, 'apps/web/dist/chunk-one.js'), path.join(repo.root, 'apps/web/dist/chunk-two.js'))),
               Effect.andThen(repo.write('docs/new.made', 'one')),
               Effect.andThen(repo.write('data/notes.txt', 'two')),
-              Effect.andThen(fs.writeFileString(path.join(meet, 'built'), '')),
+              Effect.andThen(fs.writeFileString(path.join(meets, 'built'), '')),
               Effect.forkScoped,
             )
           const second = yield* runVitest({ context: repo.context, filters: [] })
