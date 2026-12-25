@@ -4,7 +4,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { NotificationKindData } from '../src/notification-kind-data.ts'
 import { type NotificationAction, NotificationEvent, NotificationKinds, NotificationSeverity, notifyPublish, PublishReceipt } from '../src/notifications.ts'
 
@@ -108,5 +108,14 @@ describe('notification contract: type fixtures', () => {
 describe('a kind written as data', () => {
   it('takes every severity an event has, and no other', () => {
     assert.deepStrictEqual(NotificationKindData.fields.severity.literals, NotificationSeverity.literals)
+  })
+
+  it('names its icon from the closed list, with a word for it', () => {
+    const decode = Schema.decodeUnknownOption(NotificationKindData)
+    const data = { id: 'fixture.tide', title: 'High tide', severity: 'info' }
+    const kept = decode({ ...data, look: { icon: 'clock', label: 'Tide' } })
+    assert.deepStrictEqual(Option.isSome(kept) ? kept.value.look : undefined, { icon: 'clock', label: 'Tide' })
+    assert.isTrue(Option.isNone(decode({ ...data, look: { icon: 'squid', label: 'Tide' } })))
+    assert.isTrue(Option.isNone(decode({ ...data, look: { icon: 'clock', label: '' } })))
   })
 })

@@ -14,6 +14,7 @@ const agentMailProducer: Participant = { id: 'agent-mail', kind: 'service' }
 export const mailReceivedKind = NotificationKinds.define({
   id: 'mail.received',
   title: 'Agent mail arrives',
+  look: { icon: 'mail', label: 'Mail' },
   version: 1,
   producer: 'agent-mail',
   severity: 'info',

@@ -1,6 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
+import { NoticeLook } from '@notrecode/runtime-contracts/notification-kind-data'
 import {
   type NotificationAction,
   NotificationClick,
@@ -200,6 +201,8 @@ export const InboxItem = Schema.Struct({
   threadTitle: Schema.optionalKey(Schema.String),
   /** `inbox.list` only: a question one choice answers, each choice as its answer in place (`questions.answer`). */
   choices: Schema.optionalKey(Schema.Array(InboxAnswer)),
+  /** `inbox.list` only: the icon and the short word a notice's kind declares, on a `notification` row whose kind has them. */
+  look: Schema.optionalKey(NoticeLook),
 })
 export type InboxItem = typeof InboxItem.Type
 

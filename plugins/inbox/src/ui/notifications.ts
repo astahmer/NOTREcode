@@ -21,7 +21,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { inboxChanged } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { countOf, emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts } from './inbox-rows.ts'
+import { countOf, emptyNotes, InboxFilter, InboxRows, InboxWrite, RepeatedRows, TabCounts, twoLines } from './inbox-rows.ts'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
 
 const noCounts: TabCounts = { unread: 0, forYou: 0, needsAction: 0, agents: 0, badge: 0, badgeTabs: [] }
@@ -210,7 +210,7 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   /** The unread dot, then the kind's mark or who asks, as one column the title and the line below start after. */
-  lead: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75 }),
+  lead: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
   /** Who asks, at the kind mark's 22 px. */
   avatar: css.class({ flex: 'none', width: '22px', height: '22px' }),
   dot: css.class({ flex: 'none', inlineSize: '6px', blockSize: '6px', borderRadius: 'round', backgroundColor: 'accent' }),
@@ -258,6 +258,8 @@ const styles = {
     phoneLayout: { paddingLeft: 0 },
     '@container (inline-size < 48rem)': { paddingLeft: 0 },
   }),
+  /** A notice's few words stay under their title on a phone too: nothing in them needs the row's whole width. */
+  words: css.class({ display: 'grid', gap: 0.5, minWidth: 0, paddingLeft: 5 }),
   choices: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 1 }),
   skip: css.class({ alignSelf: 'center', flexShrink: 0, color: 'fg-muted', '&:is(:enabled, :disabled)': { borderColor: 'border' } }),
   age: css.class({ color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
@@ -278,7 +280,6 @@ const styles = {
     overflowWrap: 'anywhere',
     whiteSpace: 'pre-line',
   }),
-  clamped: css.class({ display: '-webkit-box', overflow: 'hidden', $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' } }),
   expand: css.class({ justifySelf: 'start' }),
   occurrences: css.class({ display: 'grid', gap: 0.25, margin: 0, padding: 0, listStyle: 'none', fontSize: 'xs', color: 'fg-muted' }),
   occurrence: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
@@ -291,7 +292,7 @@ const styles = {
     cursor: 'pointer',
     _hover: { textDecoration: 'underline' },
   }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, marginTop: 0.5 }),
   touch: css.class({ phone: { minHeight: '44px', minWidth: '44px' } }),
   days: css.class({ display: 'grid', gap: 0.25 }),
 }
@@ -312,8 +313,7 @@ const stateLabels = {
   mentioned: 'Mentioned you',
   replied: 'Replied',
   finished: 'Finished',
-  notification: 'Notification',
-} satisfies Record<InboxItem['kind'], string>
+} satisfies Record<Exclude<InboxItem['kind'], 'notification'>, string>
 
 /**
  * Who asks, avatar-sized (the identity tiles' 20 px): their maker's mark when they have one, else their identity tile.
@@ -342,8 +342,15 @@ const stateTones = {
   mentioned: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
   replied: css.class({ color: 'accent-ink', fontWeight: 'medium' }),
   finished: css.class({ color: 'success-ink', fontWeight: 'medium' }),
-  notification: css.class({ color: 'fg-muted', fontWeight: 'medium' }),
-} satisfies Record<InboxItem['kind'], string>
+} satisfies Record<Exclude<InboxItem['kind'], 'notification'>, string>
+
+/** A notice's word: quiet, unless the notice says it is pressing. */
+const noticeTone = css.class({
+  color: 'fg-muted',
+  fontWeight: 'medium',
+  '&[data-tone="warning"]': { color: 'warning-ink' },
+  '&[data-tone="danger"]': { color: 'danger-ink' },
+})
 
 /**
  * What the row says to the person holding its buttons: the body carries the terminal's fallback for the same decision,
@@ -686,7 +693,7 @@ export const NotificationInboxNoDeps = Definition.make({
                     ? askerMark(h, item.actor).attr('data-part', 'avatar').attr('data-actor', item.actor)
                     : picture !== undefined
                       ? ProfilePictures.face(h, picture)
-                      : InboxRows.kindMark(h, item.kind),
+                      : InboxRows.kindMark(h, item),
                 ),
               h.span.class(styles.titleLine).children(
                 item.thread === null
@@ -725,7 +732,9 @@ export const NotificationInboxNoDeps = Definition.make({
                   closed
                     ? h.span.attr('data-part', 'state').class(answeredTone).children('Answered')
                     : item.reason === undefined
-                      ? h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind])
+                      ? item.kind === 'notification'
+                        ? h.span.attr('data-part', 'state').attr('data-tone', InboxRows.toneOf(item)).class(noticeTone).children(InboxRows.labelOf(item))
+                        : h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind])
                       : h.span.attr('data-part', 'reason').class(styles.reason).children(item.reason),
                   separator(h),
                   ...runLink(item.runId),
@@ -738,7 +747,7 @@ export const NotificationInboxNoDeps = Definition.make({
             ),
           h.div
             .attr('data-part', 'body')
-            .class(styles.body)
+            .class(item.kind === 'notification' ? styles.words : styles.body)
             .children(
               // An ask's row is its question: the chips one press answers, or what was decided here.
               item.reason !== undefined
@@ -780,7 +789,7 @@ export const NotificationInboxNoDeps = Definition.make({
                       .attr('data-clamped', String(long && !open))
                       .attr('role', 'group')
                       .attr('aria-labelledby', partId(item, 'title'))
-                      .class(styles.evidence, long && !open && styles.clamped)
+                      .class(styles.evidence, long && !open && twoLines)
                       .children(body),
                     long &&
                       h.button

@@ -38,7 +38,12 @@ const event = {
 } satisfies typeof notifyPublish.input.Type
 
 /** A kind that says what the button to its Settings section reads. */
-const worded = NotificationKinds.define({ ...kind.definition, id: 'fixture.worded', settingsLabel: 'Sign in…' })
+const worded = NotificationKinds.define({ ...kind.definition, id: 'fixture.worded', settingsLabel: 'Sign in…', look: { icon: 'key', label: 'Sign-in' } })
+
+/** A signal, not an ask, whose kind says what it is about. */
+const signal = NotificationKinds.define({ ...worded.definition, id: 'fixture.signal', severity: 'info' })
+/** A signal whose kind declares no look. */
+const plain = NotificationKinds.define({ ...kind.definition, id: 'fixture.plain', severity: 'info' })
 
 const boot = () =>
   makeKernelWithBus([
@@ -48,6 +53,8 @@ const boot = () =>
       notificationKinds: [
         { kind, owner: aliceRef },
         { kind: worded, owner: aliceRef },
+        { kind: signal, owner: aliceRef },
+        { kind: plain, owner: aliceRef },
       ],
     }),
   ])
@@ -100,6 +107,44 @@ describe('notification center state', () => {
       assert.isTrue(answers.has('elsewhere') && answers.has('misspelled'))
       assert.isUndefined(answers.get('elsewhere'))
       assert.isUndefined(answers.get('misspelled'))
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a signal’s row carries its kind’s look and how pressing it is; an ask and a kind that declares none carry neither', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const publish = (id: string, of: typeof kind, urgency?: 'warning' | 'danger') =>
+        kernel
+          .invoke(notifyPublish, {
+            ...event,
+            kind: of.id,
+            severity: of.severity,
+            eventId: `${id}-${urgency}`,
+            dedupeKey: id,
+            title: id,
+            ...(urgency === undefined ? {} : { urgency, sourceRevision: urgency === 'warning' ? 1 : 2 }),
+          })
+          .pipe(withInvocation(alice))
+      const row = Effect.fn('listed row')(function* (id: string) {
+        const found = (yield* listInbox(kernel)).items.find(item => item.title === id)
+
+        return found === undefined ? undefined : { look: found.look, urgency: found.notification?.urgency }
+      })
+      yield* publish('signal', signal, 'warning')
+      yield* publish('ask', worded)
+      yield* publish('plain', plain)
+      assert.deepStrictEqual(yield* row('signal'), { look: { icon: 'key', label: 'Sign-in' }, urgency: 'warning' })
+      assert.deepStrictEqual(yield* row('ask'), { look: undefined, urgency: undefined })
+      assert.deepStrictEqual(yield* row('plain'), { look: undefined, urgency: undefined })
+
+      // More pressing than before is news: an archived row comes back, in its new colour.
+      const id = (yield* listInbox(kernel)).items.find(item => item.title === 'signal')?.id
+      assert.isDefined(id)
+      if (id === undefined) return
+      yield* kernel.invoke(inboxArchive, { ids: [id] }).pipe(withInvocation(alice))
+      assert.isUndefined(yield* row('signal'))
+      yield* publish('signal', signal, 'danger')
+      assert.strictEqual((yield* row('signal'))?.urgency, 'danger')
     }).pipe(Effect.provide(database)),
   )
 

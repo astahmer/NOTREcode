@@ -55,6 +55,8 @@ describe('Notifications: a sign-in that ends', () => {
           yield* seeText(page, '[data-inbox-popover]', 'Sign in to Claude Home again')
           yield* seeText(page, '[data-inbox-popover]', 'Claude Work is signed out')
           yield* paths.shoot(page, 'sign-in-end-notice/bell-desktop.png')
+          const steps = page.locator('[data-inbox-popover] [data-inbox-step]')
+          assert.strictEqual(yield* Effect.promise(() => steps.count()), 2, 'the bell offers each row’s step too')
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-open-tab]').click())
           yield* seeVisible(page, '#notification-inbox', 30_000)
 
@@ -77,6 +79,11 @@ describe('Notifications: a sign-in that ends', () => {
             yield* seeText(view, '#accounts [data-account-card="claude-home"] [data-health="ending"]', 'Sign-in ending')
             yield* paths.shoot(view, `sign-in-end-notice/settings-${name}.png`)
           }
+          // The bell's button takes the same step; the page's one already read its row, so this is the other account's.
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Close settings' }).click())
+          yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
+          yield* Effect.promise(() => steps.last().click())
+          yield* seeVisible(page, '#accounts [data-account-card="claude-home"]', 30_000)
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // One served session, two pages and a handful of CLI starts.

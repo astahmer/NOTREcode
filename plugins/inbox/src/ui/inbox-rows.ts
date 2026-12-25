@@ -44,15 +44,15 @@ export const emptyNotes = {
 export const countOf = (counts: TabCounts, filter: InboxFilter) =>
   filter === 'for-you' ? counts.forYou : filter === 'needs-action' ? counts.needsAction : counts.agents
 
-/** What each kind asks, as a mark and its tone: the ones that need the person in the status inks. */
-export const kinds = {
+/** What each kind asks, as a mark and its tone: the ones that need the person in the status inks. A notice draws its icon. */
+const kinds = {
   needsApproval: { mark: '?', label: 'Needs approval', tone: 'warning' },
   failed: { mark: '!', label: 'Failed', tone: 'danger' },
   mentioned: { mark: '@', label: 'Mentioned you', tone: 'accent' },
   replied: { mark: '↩', label: 'Replied', tone: 'accent' },
   finished: { mark: '✓', label: 'Finished', tone: 'success' },
-  notification: { mark: '•', label: 'Notice', tone: 'neutral' },
-} as const satisfies Record<AttentionKind, { readonly mark: string; readonly label: string; readonly tone: string }>
+  notification: { mark: null, label: 'Notice', tone: 'neutral' },
+} as const satisfies Record<AttentionKind, { readonly mark: string | null; readonly label: string; readonly tone: string }>
 
 const iconMask = {
   display: 'inline-flex',
@@ -139,13 +139,28 @@ const inboxRowClasses = {
     display: 'flex',
     alignItems: 'center',
     gap: 0.25,
-    paddingRight: 0.5,
     opacity: 0,
     _groupHover: { opacity: 1 },
     '&:focus-within': { opacity: 1 },
     touch: { opacity: 1 },
   }),
+  beside: css.class({ paddingRight: 0.5 }),
+  /** The actions over the row's end, so a narrow list keeps its words' width; beside them where they always show. */
+  over: css.class({
+    position: 'absolute',
+    top: '4px',
+    right: '4px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-raised',
+    touch: { position: 'static', borderColor: 'transparent', backgroundColor: 'transparent' },
+  }),
 }
+
+/** Words cut after two lines. */
+export const twoLines = css.class({ display: '-webkit-box', overflow: 'hidden', $raw: { WebkitLineClamp: '2', WebkitBoxOrient: 'vertical' } })
 
 const dayOf = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'short' })
 const dayMillis = 86_400_000
@@ -194,14 +209,20 @@ export class InboxRows {
     ...new Map(items.flatMap(item => InboxRows.writerOf(item) ?? []).map(person => [ProfilePictures.keyOf(person), person] as const)).values(),
   ]
 
-  static readonly kindMark = <M>(h: Html.H<M>, kind: AttentionKind) =>
+  /** What a row is, in a word or two: its kind's, or the one its notice declares. */
+  static readonly labelOf = (item: InboxItem): string => item.look?.label ?? kinds[item.kind].label
+
+  /** A row's colour: its kind's; a notice has one only when it says it is pressing. */
+  static readonly toneOf = (item: InboxItem) => (item.kind === 'notification' ? item.notification?.urgency : undefined) ?? kinds[item.kind].tone
+
+  static readonly kindMark = <M>(h: Html.H<M>, item: InboxItem) =>
     h.span
       .class(inboxRowClasses.mark)
       .attr('data-part', 'kind')
-      .attr('data-tone', kinds[kind].tone)
-      .attr('aria-label', kinds[kind].label)
-      .attr('data-tip', kinds[kind].label)
-      .children(kinds[kind].mark)
+      .attr('data-tone', InboxRows.toneOf(item))
+      .attr('aria-label', InboxRows.labelOf(item))
+      .attr('data-tip', InboxRows.labelOf(item))
+      .children(kinds[item.kind].mark ?? h.span.class(iconMasks[item.look?.icon ?? 'bell']).attr('data-icon', item.look?.icon ?? 'bell'))
 
   /** The three tabs with their counts; `marker` is the attribute each tab carries its filter in. */
   static readonly tabList = <M>(
@@ -235,10 +256,10 @@ export class InboxRows {
   /** A row's Mark read (while unread) and Archive, keyed by the row's id. */
   static readonly rowActions = <M>(
     h: Html.H<M>,
-    options: { readonly id: string; readonly title: string; readonly unread: boolean; readonly read: M; readonly archive: M },
+    options: { readonly id: string; readonly title: string; readonly unread: boolean; readonly read: M; readonly archive: M; readonly over?: boolean },
   ) =>
     h.span
-      .class(inboxRowClasses.actions)
+      .class(inboxRowClasses.actions, options.over === true ? inboxRowClasses.over : inboxRowClasses.beside)
       .children(
         options.unread &&
           h.button

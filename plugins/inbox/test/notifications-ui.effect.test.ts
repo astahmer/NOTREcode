@@ -409,6 +409,48 @@ describe('the Notifications panel', () => {
     threadTitle: 'Docs style',
   }
 
+  it.effect('a notice reads its kind’s icon and word, coloured only when it is pressing', () =>
+    Effect.gen(function* () {
+      const s = yield* openPanel
+      const notice = (id: string, over: Partial<InboxItem>, urgency?: 'warning' | 'danger'): InboxItem => ({
+        ...plain,
+        id,
+        kind: 'notification',
+        needsYou: false,
+        thread: null,
+        title: id,
+        notification: {
+          producer: 'fixture',
+          kind: 'fixture.signal',
+          kindVersion: 1,
+          eventId: id,
+          severity: 'info',
+          ...(urgency === undefined ? {} : { urgency }),
+          subject: { kind: 'account', id },
+          actions: [],
+          groupKey: 'fixture',
+        },
+        ...over,
+      })
+      const look = { icon: 'key', label: 'Sign-in' } as const
+      const items = [notice('ended', { look }, 'danger'), notice('soon', { look }, 'warning'), notice('quiet', {})]
+      s.subscription(readKey(), InboxMessage.Loaded({ items }))
+      s.expectMount(NavigateListRows({ row: '[data-inbox-row-focus]' }))
+      const part = (id: string, name: string) => Locator.inside(Locator.attr('data-inbox-item', id), Locator.attr('data-part', name))
+      for (const [id, label, tone, icon] of [
+        ['ended', 'Sign-in', 'danger', 'key'],
+        ['soon', 'Sign-in', 'warning', 'key'],
+        ['quiet', 'Notice', 'neutral', 'bell'],
+      ] as const) {
+        s.expect(part(id, 'kind')).toHaveAttribute('data-tone', tone)
+        s.expect(part(id, 'kind')).toHaveAttribute('aria-label', label)
+        s.expect(Locator.inside(Locator.attr('data-inbox-item', id), Locator.attr('data-icon', icon))).toExist()
+        s.expect(part(id, 'state')).toHaveText(label)
+        s.expect(part(id, 'state')).toHaveAttribute('data-tone', tone)
+      }
+    }),
+  )
+
   // M68 (D162): the panel says who answered a request, as `notre inbox list --view all` does, for every manager who heard of it.
   it.effect('Needs action lists the requests someone answered under Answered, each saying who, uncounted and with nothing to press', () =>
     Effect.gen(function* () {

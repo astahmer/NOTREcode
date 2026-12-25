@@ -73,6 +73,12 @@ addressed to you, Needs action holds only rows waiting on your decision (approva
 Agents holds finished and failed runs plus agent and system notices. `needsYou` is true only for `needsApproval`, so
 `inbox.counts.needsYou` equals the Needs action count.
 
+A notice's row says what it is about: its kind declares `look: { icon, label }` (`NotificationKinds.define`, or the same field in
+a manifest's `notifications`), an icon from a closed list and one or two words. A kind that declares none reads as a bell
+and "Notice". The row has a colour only when the publisher passes `urgency`: `danger` when something stopped, `warning`
+when it soon will. A changed urgency is news, so an archived row comes back. The step a row offers on the page (Open
+Settings, or a thread's Pick a model) is a button in the bell too.
+
 A run keeps one row per recipient: the row follows the run's state (`needsApproval` → `finished`) instead of piling up,
 and leaving those states (cancel, pause, resume, a new start) removes it. Re-observing the same ask does not resurrect a
 read row; a different approval reason does re-open it. The state is read when the row is written, because observers finish

@@ -10,6 +10,7 @@ const memoryProducer: Participant = { id: 'memory', kind: 'service' }
 const notesReturnedKind = NotificationKinds.define({
   id: 'memory.notesReturned',
   title: 'Memory notes returned to active',
+  look: { icon: 'book', label: 'Memory' },
   version: 1,
   producer: 'memory',
   severity: 'info',

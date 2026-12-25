@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { css } from '@notrecode/design/css'
@@ -11,11 +11,12 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { ProfilePictures } from '@notrecode/web-plugin/profile-pictures'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { inboxCounts, InboxItem, inboxList } from '../contracts.ts'
 import { inboxChanged } from './inbox-feed.ts'
 import { revealOf } from './row-anchor.ts'
-import { emptyNotes, InboxFilter, InboxRows, InboxWrite, kinds, TabCounts } from './inbox-rows.ts'
+import { emptyNotes, InboxFilter, InboxRows, InboxWrite, TabCounts, twoLines } from './inbox-rows.ts'
 
 /**
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
@@ -193,7 +194,17 @@ const styles = {
   title: css.class({ flex: '1 1 auto', margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   tabs: css.class({ flex: 'none', paddingInline: 1 }),
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: 0.5 }),
-  row: css.class({ position: 'relative', display: 'flex', alignItems: 'stretch', borderRadius: 'sm', _hover: { backgroundColor: 'bg-hover' } }),
+  /** One shade over the whole row, its button's line too, under the pointer and to the keyboard. */
+  row: css.class({
+    position: 'relative',
+    borderRadius: 'sm',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:has([data-highlighted]), &:has(:focus-visible)': { backgroundColor: 'bg-hover' },
+  }),
+  line: css.class({ display: 'flex', alignItems: 'stretch' }),
+  /** The row's one step, under its words and beside its press, never inside it. */
+  step: css.class({ display: 'flex', marginLeft: 1.25, paddingLeft: 4, paddingBottom: 1 }),
+  stepButton: css.class({ phone: { minHeight: '44px' } }),
   /** The row's press: its mark, title, thread and age. The hover actions sit beside it, never inside it. */
   open: css.class({
     display: 'flex',
@@ -212,20 +223,17 @@ const styles = {
     textAlign: 'left',
     cursor: 'pointer',
     outline: 'none',
-    '&[data-highlighted], &:focus-visible': { backgroundColor: 'bg-hover' },
     phone: { minHeight: '56px' },
   }),
-  unreadDot: css.class({ position: 'absolute', left: '4px', top: '18px', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'accent' }),
+  unreadDot: css.class({ position: 'absolute', left: '4px', top: '16px', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'accent' }),
   text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '1 1 auto', minWidth: 0 }),
+  oneLine: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   rowTitle: css.class({
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
     fontSize: 'sm',
     color: 'fg-muted',
     '&[data-unread="true"]': { color: 'fg', fontWeight: 'medium' },
   }),
-  rowMeta: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted', fontSize: 'xs' }),
+  rowMeta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   age: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', paddingTop: 0.25 }),
   note: css.class({ paddingInline: 1.5, paddingBlock: 2, color: 'fg-muted', fontSize: 'sm', textAlign: 'center' }),
   foot: css.class({ display: 'flex', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', padding: 0.5 }),
@@ -316,24 +324,32 @@ type Model = typeof Model.Type
 const Def = Html.component({ name: 'InboxBell', model: Model, message: BellMessage, events: IslandEvents })
 type BellH = Html.H<BellMessage>
 
-const timeOf = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+/** The step a row's press takes instead of opening its thread, in the words of its button: a Settings section, or a thread's model picker. */
+const stepOf = (item: InboxItem) =>
+  item.answers?.find(
+    answer => answer.primary && (answer.command === 'page.settings.section' || (answer.command === 'page.thread.open' && answer.input['picker'] === true)),
+  )
 
 const rowContent = (h: BellH, model: Model, row: Row) => {
-  const kind = kinds[row.item.kind]
   const unread = row.item.status === 'unread'
   const writer = InboxRows.writerOf(row.item)
   const picture = writer === undefined ? undefined : model.faces[ProfilePictures.keyOf(writer)]
+  // A notice of no thread has no thread to read on in: its words are all there is, so they may take two lines.
+  const lines = row.item.kind === 'notification' && row.item.thread === null ? twoLines : styles.oneLine
   return [
     unread ? h.span.class(styles.unreadDot).attr('aria-label', 'Unread') : null,
     // A mention or a reply leads with who wrote it once their picture is read, as the panel's row does (M37), else its mark.
-    picture === undefined ? InboxRows.kindMark(h, row.item.kind) : h.span.class(styles.lead).children(ProfilePictures.face(h, picture)),
+    picture === undefined ? InboxRows.kindMark(h, row.item) : h.span.class(styles.lead).children(ProfilePictures.face(h, picture)),
     h.span
       .class(styles.text)
       .children(
-        h.span.class(styles.rowTitle).attr('data-unread', String(unread)).children(row.item.title),
-        h.span.class(styles.rowMeta).children(row.threadTitle ?? (row.item.body === '' ? kind.label : row.item.body)),
+        h.span.class(styles.rowTitle, lines).attr('data-unread', String(unread)).children(row.item.title),
+        h.span.class(styles.rowMeta, lines).children(row.threadTitle ?? (row.item.body === '' ? InboxRows.labelOf(row.item) : row.item.body)),
       ),
-    h.span.class(styles.age).children(timeOf.format(new Date(row.item.updatedAt))),
+    h.span
+      .class(styles.age)
+      .attr('data-tip', TextKit.timestamp({ at: row.item.updatedAt }))
+      .children(TextKit.age({ now: model.now, at: row.item.updatedAt, style: 'row' })),
   ]
 }
 
@@ -344,7 +360,29 @@ const actionsOf = (h: BellH, row: Row) =>
     unread: row.item.status === 'unread',
     read: BellMessage.PressedRead({ ids: [row.item.id] }),
     archive: BellMessage.PressedArchive({ id: row.item.id }),
+    over: true,
   })
+
+/** One row: its press with the hover actions, then its step's button when it has one. */
+const rowOf = (h: BellH, model: Model, row: Row, press: View.Content<BellMessage>) => {
+  const step = stepOf(row.item)
+  return h.div
+    .key(row.item.id)
+    .class('group', styles.row)
+    .children(
+      h.div.class(styles.line).children(press, actionsOf(h, row)),
+      step !== undefined &&
+        h.div.class(styles.step).children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-inbox-step', row.item.id)
+            .attr('aria-label', `${step.label} “${row.item.title}”`)
+            .class(buttonClasses.secondarySm, styles.stepButton)
+            .on('click', BellMessage.Picked({ value: row.item.id }))
+            .children(step.label),
+        ),
+    )
+}
 
 /** The list's body: its day groups, the read in flight or the empty inbox, under what failed; a failure keeps the rows. */
 const listBody = <A>(h: BellH, model: Model, entry: (row: Row) => A) => {
@@ -423,12 +461,9 @@ export const InboxBellNoDeps = Def.make({
       if (row === undefined) return $
       const closed = $.evolve({ open: false })
       const read = row.item.status === 'unread' ? closed.evolve(readNow($.model, [row.item.id])).run(Write.make({ write: 'read', ids: [row.item.id] })) : closed
-      // A thread that lost its model opens on its picker, as the row's Pick a model does in the panel.
-      const picker = row.item.answers?.find(answer => answer.primary && answer.command === 'page.thread.open' && answer.input['picker'] === true)
-      if (picker !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'thread.open', input: picker.input }))
-      // A notice whose one step is in Settings opens that section, as the row's Open Settings does in the panel.
-      const settings = row.item.answers?.find(answer => answer.primary && answer.command === 'page.settings.section')
-      if (settings !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'settings.section', input: settings.input }))
+      // The row and its button take the same step, as the row's button does in the panel.
+      const step = stepOf(row.item)
+      if (step !== undefined) return read.emit(IslandEvents.RunCommand({ command: step.command.slice('page.'.length), input: step.input }))
       if (row.item.thread === null) return read.emit(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
       // A comment's row opens at its discussion: the message or tool call it hangs on comes into view.
       return read.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }), ...revealOf(row.item.anchor))
@@ -483,18 +518,17 @@ export const InboxBellNoDeps = Def.make({
                   ...head(h, model),
                   h.div.class(styles.list).children(
                     ...listBody(h, model, row =>
-                      h.div
-                        .key(row.item.id)
-                        .class('group', styles.row)
-                        .children(
-                          h.button
-                            .attr('type', 'button')
-                            .attr('data-inbox-row', row.item.id)
-                            .class(styles.open)
-                            .on('click', BellMessage.Picked({ value: row.item.id }))
-                            .children(...rowContent(h, model, row)),
-                          actionsOf(h, row),
-                        ),
+                      rowOf(
+                        h,
+                        model,
+                        row,
+                        h.button
+                          .attr('type', 'button')
+                          .attr('data-inbox-row', row.item.id)
+                          .class(styles.open)
+                          .on('click', BellMessage.Picked({ value: row.item.id }))
+                          .children(...rowContent(h, model, row)),
+                      ),
                     ),
                   ),
                   h.div.class(styles.foot).children(
@@ -548,17 +582,16 @@ export const InboxBellNoDeps = Def.make({
                 ...head(h, model),
                 h.div.class(styles.list).children(
                   ...listBody(h, model, row =>
-                    h.div
-                      .key(row.item.id)
-                      .class('group', styles.row)
-                      .children(
-                        menu
-                          .item({ element: h.div, value: row.item.id })
-                          .attr('data-inbox-row', row.item.id)
-                          .class(styles.open)
-                          .children(...rowContent(h, model, row)),
-                        actionsOf(h, row),
-                      ),
+                    rowOf(
+                      h,
+                      model,
+                      row,
+                      menu
+                        .item({ element: h.div, value: row.item.id })
+                        .attr('data-inbox-row', row.item.id)
+                        .class(styles.open)
+                        .children(...rowContent(h, model, row)),
+                    ),
                   ),
                 ),
                 h.div

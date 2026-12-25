@@ -4,6 +4,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation, type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { type CoreParticipantKind } from '@notrecode/kernel/vocabulary'
 import { Cause, Context, Effect, Option, Schema } from 'effect'
+import type { NoticeLook } from './notification-kind-data.ts'
 
 /**
  * The neutral notification contract: what a producer publishes, and the operations an optional receiver (the center, a
@@ -82,6 +83,13 @@ const notificationSeverities = ['blocking', 'failed', 'ready', 'info'] as const
 export const NotificationSeverity = Schema.Literals(notificationSeverities)
 export type NotificationSeverity = typeof NotificationSeverity.Type
 
+/**
+ * How pressing an `info` notice is, when it is: `danger` says something stopped, `warning` that it soon will. Most say
+ * nothing and stay without a colour, so the ones that do stand out.
+ */
+export const NotificationUrgency = Schema.Literals(['warning', 'danger'])
+export type NotificationUrgency = typeof NotificationUrgency.Type
+
 const NotificationActionStyle = Schema.Literals(['primary', 'secondary', 'danger'])
 type NotificationActionStyle = typeof NotificationActionStyle.Type
 
@@ -117,6 +125,7 @@ export const NotificationEvent = Schema.Struct({
   sourceRevision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   occurredAt: Millis,
   severity: NotificationSeverity,
+  urgency: Schema.optionalKey(NotificationUrgency),
   audience: NotificationAudience,
   subject: NotificationSubject,
   title: BoundedTitle,
@@ -414,6 +423,8 @@ export interface NotificationKindDefinition<P> {
   readonly producer: string
   /** What the button says that opens the Settings section a notice's `url` names; absent, `Open Settings`. */
   readonly settingsLabel?: string
+  /** The icon and the short word an `info` notice's row shows; absent, a bell and "Notice". */
+  readonly look?: NoticeLook
   readonly actions?: ReadonlyArray<ActionDefinition>
 }
 
@@ -461,10 +472,11 @@ const optionalFields = (input: NotifyInput<unknown>): Pick<Partial<NotificationE
   if (input.url !== undefined) fields.url = input.url
   if (input.dedupeKey !== undefined) fields.dedupeKey = input.dedupeKey
   if (input.expiresAt !== undefined) fields.expiresAt = input.expiresAt
+  if (input.urgency !== undefined) fields.urgency = input.urgency
   return fields
 }
 
-type OptionalEventKey = 'sourceRevision' | 'url' | 'dedupeKey' | 'expiresAt'
+type OptionalEventKey = 'sourceRevision' | 'url' | 'dedupeKey' | 'expiresAt' | 'urgency'
 
 export interface NotifyInput<P> {
   readonly kind: NotificationKind<P>
@@ -481,6 +493,7 @@ export interface NotifyInput<P> {
   readonly dedupeKey?: string | undefined
   readonly expiresAt?: number | undefined
   readonly sourceRevision?: number | undefined
+  readonly urgency?: NotificationUrgency | undefined
 }
 
 export class NotificationKinds {

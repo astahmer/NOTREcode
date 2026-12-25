@@ -1004,6 +1004,16 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               ],
             }
 
+      /** What the producer of a row's notice declared about its kind. */
+      const declaredKind = ({ notification: notice }: InboxItem) =>
+        notice === null ? undefined : kinds.get(kindKey(notice.producer, notice.kind, notice.kindVersion))?.kind.definition
+
+      /** A signal's row says what it is about; every other row already says what it asks. */
+      const withLook = (item: InboxItem): InboxItem => {
+        const look = item.kind === 'notification' ? declaredKind(item)?.look : undefined
+        return look === undefined ? item : { ...item, look }
+      }
+
       /**
        * A notice of no thread whose address names a Settings section has one press that opens it, here and from the bell,
        * in the words its kind declares.
@@ -1012,9 +1022,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         if (item.thread !== null || item.url === null || !item.url.startsWith('/?')) return item
         const section = decodePageSettingsUrl(item.url.slice(1)).settings
         if (section === '') return item
-        const notice = item.notification
-        const kind = notice === null ? undefined : kinds.get(kindKey(notice.producer, notice.kind, notice.kindVersion))?.kind
-        const label = kind?.definition.settingsLabel ?? 'Open Settings'
+        const label = declaredKind(item)?.settingsLabel ?? 'Open Settings'
         const open: InboxAnswer = { label, command: 'page.settings.section', input: { section }, primary: true, quiet: false }
         return { ...item, answers: [open, ...(item.answers ?? [])] }
       }
@@ -1556,7 +1564,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const limit = input.limit ?? 50
               const candidates = yield* store.list({ ...filter, cursor: input.cursor, limit: limit + 1 })
               const nextCursor = candidates.length > limit ? candidates[limit - 1]?.id : undefined
-              const items = (yield* Effect.flatMap(visible(candidates.slice(0, limit)), withAnswers)).map(item => withSettings(withPicker(item)))
+              const items = (yield* Effect.flatMap(visible(candidates.slice(0, limit)), withAnswers)).map(item => withLook(withSettings(withPicker(item))))
 
               const page = nextCursor === undefined ? { items } : { items, nextCursor }
               if (input.group !== true) return page

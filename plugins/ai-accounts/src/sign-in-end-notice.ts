@@ -25,6 +25,7 @@ const idleAfter = 14 * day
 export const signInEndKind = NotificationKinds.define({
   id: 'accounts.sign-in-ends',
   title: 'An account sign-in ends soon, or has ended',
+  look: { icon: 'key', label: 'Sign-in' },
   version: 1,
   producer: 'ai-accounts',
   severity: 'info',
@@ -149,6 +150,7 @@ export const signInEndNotices = (options: { readonly store: Pick<Store, 'list' |
         ...wordsOf({ account, notice, now, timeZone: options.timeZone, othersCanWork }),
         url: '/?settings=plugin:ai-accounts.accounts',
         occurredAt: now,
+        urgency: notice.step === 'ended' ? 'danger' : 'warning',
       }).pipe(asProducer(account.id))
       if (receipt._tag === 'Failed')
         yield* Effect.logWarning('a sign-in end notice was not stored; the next look retries', { account: account.id, reason: receipt.message })

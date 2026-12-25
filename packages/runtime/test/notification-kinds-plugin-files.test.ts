@@ -272,15 +272,17 @@ describe('kinds a manifest declares as data (M69)', () => {
     Effect.gen(function* () {
       const [rang, ...rest] = yield* accept('chime', [
         { id: 'chime.rang', title: 'The chime rang', severity: 'blocking' },
-        { id: 'chime.battery', title: 'The chime battery is low', severity: 'info', version: 2 },
+        { id: 'chime.battery', title: 'The chime battery is low', severity: 'info', version: 2, look: { icon: 'clock', label: 'Battery' } },
       ])
       assert.lengthOf(rest, 1)
       assert.strictEqual(rang?.kind.id, 'chime.rang')
       assert.strictEqual(rang?.kind.producer, 'chime')
       assert.strictEqual(rang?.kind.version, 1)
       assert.strictEqual(rang?.kind.severity, 'blocking')
+      assert.isUndefined(rang?.kind.definition.look)
       assert.deepStrictEqual(rang?.owner, { id: 'chime', kind: 'service', installation: null })
       assert.strictEqual(rest[0]?.kind.version, 2)
+      assert.deepStrictEqual(rest[0]?.kind.definition.look, { icon: 'clock', label: 'Battery' })
       assert.isTrue(Schema.is(rang?.kind.payload ?? Schema.Never)({ any: ['json', 1] }), 'its payload is any JSON object')
     }),
   )

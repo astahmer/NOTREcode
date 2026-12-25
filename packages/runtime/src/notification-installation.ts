@@ -116,6 +116,7 @@ const fromData = (plugin: string, data: NotificationKindData): ProducedNotificat
     producer: plugin,
     severity: data.severity,
     payload: dataPayload,
+    ...(data.look === undefined ? {} : { look: data.look }),
   }),
   owner: { id: plugin, kind: 'service', installation: null },
 })

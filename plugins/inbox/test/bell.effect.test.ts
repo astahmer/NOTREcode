@@ -205,6 +205,55 @@ describe('the inbox bell', () => {
     }),
   )
 
+  it.effect('a notice shows its kind’s icon and word, a colour only when it is pressing, its age, and its one step as a button', () =>
+    Effect.gen(function* () {
+      const input = { section: 'plugin:ai-accounts.accounts' }
+      const answers = [{ label: 'Sign in…', command: 'page.settings.section', input, primary: true, quiet: false }]
+      const look = { icon: 'key', label: 'Sign-in' } as const
+      const notice = (urgency?: 'warning' | 'danger'): InboxItem['notification'] => ({
+        producer: 'fixture',
+        kind: 'fixture.signal',
+        kindVersion: 1,
+        eventId: 'e1',
+        severity: 'info',
+        ...(urgency === undefined ? {} : { urgency }),
+        subject: { kind: 'account', id: 'a1' },
+        actions: [],
+        groupKey: 'fixture',
+      })
+      const of = (over: Partial<InboxItem> & Pick<InboxItem, 'id'>) => ({ item: item({ kind: 'notification', thread: null, ...over }), threadTitle: null })
+      const notices = [
+        of({ id: 'ended', look, answers, notification: notice('danger'), title: 'Claude Work is signed out', updatedAt: now - 5 * 60_000 }),
+        of({ id: 'soon', look, answers, notification: notice('warning'), title: 'Sign in to Claude Home again' }),
+        of({ id: 'plain', body: '', notification: notice(), title: 'High tide' }),
+      ]
+      const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-inbox-row', id), locator)
+      const mark = (id: string) => inRow(id, Locator.attr('data-part', 'kind'))
+      for (const compact of [true, false]) {
+        const s = yield* mounted(compact)
+        if (compact) s.childEmit(Menu, 'inbox-menu', opened)
+        else s.click(Locator.attr('id', 'open-notifications'))
+        s.subscription(listKey('for-you'), BellMessage.Listed({ rows: notices, now }))
+        s.expect(mark('ended')).toHaveAttribute('aria-label', 'Sign-in')
+        s.expect(mark('ended')).toHaveAttribute('data-tone', 'danger')
+        s.expect(inRow('ended', Locator.attr('data-icon', 'key'))).toExist()
+        s.expect(Locator.attr('data-inbox-row', 'ended')).toHaveText(/5m/u)
+        s.expect(mark('soon')).toHaveAttribute('data-tone', 'warning')
+        // Nobody declared a look for this one: a bell, a plain word, no colour and no button.
+        s.expect(mark('plain')).toHaveAttribute('data-tone', 'neutral')
+        s.expect(inRow('plain', Locator.attr('data-icon', 'bell'))).toExist()
+        s.expect(Locator.attr('data-inbox-row', 'plain')).toHaveText(/Notice/u)
+        s.expect(Locator.attr('data-inbox-step', 'plain')).toBeAbsent()
+        // The button is the row's step itself, and stands beside the row's press.
+        s.expect(inRow('soon', Locator.attr('data-inbox-step', 'soon'))).toBeAbsent()
+        s.expect(Locator.attr('data-inbox-step', 'soon')).toHaveText('Sign in…')
+        s.click(Locator.attr('data-inbox-step', 'soon'))
+          .emitted(IslandEvents.RunCommand({ command: 'settings.section', input }))
+          .resolve(Write, BellMessage.Done())
+      }
+    }),
+  )
+
   it.effect('a reply’s row opens its thread at the discussion: the message or tool call it hangs on comes into view', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)

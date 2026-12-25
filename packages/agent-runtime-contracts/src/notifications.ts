@@ -14,6 +14,7 @@ export const agentRuntimesProducer: Participant = { id: 'agent-runtimes', kind: 
 export const agentOscKind = NotificationKinds.define({
   id: 'agent.osc',
   title: 'An agent CLI asks for attention',
+  look: { icon: 'bot', label: 'Agent' },
   version: 1,
   producer: 'agent-runtimes',
   severity: 'info',

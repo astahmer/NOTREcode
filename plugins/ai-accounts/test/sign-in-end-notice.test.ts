@@ -95,6 +95,8 @@ describe('the notice before a sign-in ends', () => {
       assert.strictEqual(first[0]?.body, 'Sign-in ends by Sun 27 Dec, 02:25, and may end from Thu 24 Dec. Sign in again in Settings › Accounts.')
       assert.deepInclude(first[0]?.answers?.[0], { label: 'Sign in…', command: 'page.settings.section', input: { section: 'plugin:ai-accounts.accounts' } })
 
+      assert.deepStrictEqual([first[0]?.look, first[0]?.notification?.urgency], [{ icon: 'key', label: 'Sign-in' }, 'warning'])
+
       const second = yield* look(endsAt - 4 * day)
       assert.deepStrictEqual(
         second.map(row => [row.id, row.title]),
@@ -113,6 +115,7 @@ describe('the notice before a sign-in ends', () => {
         ended.map(row => [row.id, row.title, row.resolvedAt]),
         [[first[0]?.id, 'Claude Home is signed out', null]],
       )
+      assert.strictEqual(ended[0]?.notification?.urgency, 'danger')
       assert.include(ended[0]?.body, 'No other Claude account can take its work now.')
 
       yield* store.saveAuth(signedIn('claude-home', endsAt + 30 * day))
