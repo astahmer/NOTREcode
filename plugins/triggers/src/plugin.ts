@@ -29,6 +29,7 @@ import {
   type Fire,
   type FireOutcome,
   InvalidTrigger,
+  listedSpentTriggers,
   type ListedTrigger,
   operations,
   type SourceEvent,
@@ -967,10 +968,13 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           Effect.gen(function* () {
             const changed = yield* PubSub.subscribe(changes)
             const fired = yield* PubSub.subscribe(fires)
-            const listed = Effect.map(store.list({ enabled: input.enabled, threadId: input.threadId }), rows => ({
-              count: rows.length,
-              state: JSON.stringify(rows),
-            }))
+            const listed = Effect.map(
+              store.listed({ enabled: input.enabled, threadId: input.threadId, spentLimit: input.spentLimit ?? listedSpentTriggers }),
+              rows => ({
+                count: rows.length,
+                state: JSON.stringify(rows),
+              }),
+            )
 
             return Stream.make(undefined).pipe(
               Stream.concat(Stream.merge(Stream.fromSubscription(changed), Stream.fromSubscription(fired))),
@@ -1001,7 +1005,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           run: input =>
             Effect.gen(function* () {
               const now = yield* Clock.currentTimeMillis
-              const rows = yield* store.list({ enabled: input.enabled, threadId: input.threadId })
+              const rows = yield* store.listed({ enabled: input.enabled, threadId: input.threadId, spentLimit: input.spentLimit ?? listedSpentTriggers })
 
               return rows.map(stored => listedTrigger(stored, now))
             }),

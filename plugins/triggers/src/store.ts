@@ -123,6 +123,12 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '008-triggers-origin',
     run: statements(`CREATE INDEX triggers_origin ON triggers (origin, created_at)`),
   },
+  {
+    // `triggers.list` returns every repeating trigger that is off; without this it read every wake that ever fired to find them.
+    // migration-guard-allow: it reads the triggers table once, and holds only the repeating triggers that are off
+    id: '009-triggers-off-repeating',
+    run: statements(`CREATE INDEX triggers_off_repeating ON triggers (created_at) WHERE enabled = 0 AND once = 0`),
+  },
 ]
 
 const json = <A, I>(schema: Schema.Codec<A, I>) => Schema.fromJsonString(Schema.toCodecJson(schema))
@@ -281,6 +287,29 @@ export const makeStore = Effect.gen(function* () {
           rows => rows.map(row => ({ trigger: toTrigger(row), cursor: row.cursor }) satisfies StoredTrigger),
         ),
       ),
+
+    /**
+     * What `triggers.list` shows: every trigger that is on or repeats, whatever its age, and the newest `spentLimit`
+     * one-shots that are off. Those pile up (one per wake), so they alone are bounded, and the rest are found by index.
+     */
+    listed: (filter: { readonly enabled?: boolean | undefined; readonly threadId?: string | undefined; readonly spentLimit: number }) => {
+      // Each part names its index: without table statistics SQLite walks every wake that fired to find the few that repeat.
+      const from = (index: 'triggers_enabled' | 'triggers_off_repeating') =>
+        filter.threadId === undefined
+          ? sql`triggers INDEXED BY ${sql(index)} WHERE`
+          : sql`triggers INDEXED BY triggers_wake_thread WHERE wake_thread = ${filter.threadId} AND`
+      const on = sql`SELECT rowid FROM ${from('triggers_enabled')} enabled = 1`
+      const off = sql`SELECT rowid FROM ${from('triggers_off_repeating')} enabled = 0 AND once = 0
+        UNION ALL SELECT rowid FROM (SELECT rowid FROM ${from('triggers_enabled')} enabled = 0 AND once = 1
+          ORDER BY created_at DESC, rowid DESC LIMIT ${filter.spentLimit})`
+      const wanted = filter.enabled === undefined ? sql`${on} UNION ALL ${off}` : filter.enabled ? on : off
+
+      return query('listed')(
+        Effect.map(Effect.flatMap(sql`SELECT * FROM triggers WHERE rowid IN (${wanted}) ORDER BY created_at DESC, rowid DESC`, decodeTriggers), rows =>
+          rows.map(row => ({ trigger: toTrigger(row), cursor: row.cursor }) satisfies StoredTrigger),
+        ),
+      )
+    },
 
     /** Inserts or replaces the definition; replacing keeps the counters and resets the cursor only when the source changed. */
     put: (trigger: Trigger) =>

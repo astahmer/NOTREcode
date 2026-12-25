@@ -1,7 +1,18 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Fire, ListedTrigger, Trigger, triggersDisable, triggersEnable, triggersGet, triggersHistory, triggersList, wakeThreadOf } from '../contracts.ts'
+import {
+  Fire,
+  listedSpentTriggers,
+  ListedTrigger,
+  Trigger,
+  triggersDisable,
+  triggersEnable,
+  triggersGet,
+  triggersHistory,
+  triggersList,
+  wakeThreadOf,
+} from '../contracts.ts'
 import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
@@ -71,7 +82,7 @@ export const TriggersMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String, focus: Schema.optionalKey(Schema.String) },
 })
 
-/** `triggers.list`: every trigger, newest first, with no thread filter: this section is the installation's. */
+/** `triggers.list` with no thread filter: this section is the installation's. Of the one-shots that are off it holds the newest. */
 export class LoadTriggers extends Command.Service<LoadTriggers>()('triggers-island/LoadTriggers', {
   args: {},
   success: TriggersMessage,
@@ -572,6 +583,8 @@ export const TriggersNoDeps = TriggersDef.make({
     const spent = inSlot('spent')
     const liveCount = model.triggers.filter(trigger => slotOf(trigger) !== 'spent').length
     const spentCount = model.triggers.length - liveCount
+    // The list holds only the newest one-shots that are off: at its limit there may be older ones, so no count claims to be all.
+    const more = model.triggers.filter(trigger => trigger.once && !trigger.enabled).length >= listedSpentTriggers
     const searching = model.query.trim() !== ''
 
     return h.section
@@ -581,7 +594,7 @@ export const TriggersNoDeps = TriggersDef.make({
       .attr('aria-busy', String(model.busy))
       .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
-        PanelParts.header(h, { title: 'Triggers', count: model.triggers.length === 0 ? undefined : model.triggers.length }),
+        PanelParts.header(h, { title: 'Triggers', count: model.triggers.length === 0 || more ? undefined : model.triggers.length }),
         model.error === '' && model.listFailure === ''
           ? h.p.attr('id', 'triggers-error')
           : h.p
@@ -606,7 +619,7 @@ export const TriggersNoDeps = TriggersDef.make({
                   marker: 'data-trigger-view',
                   options: [
                     { value: 'live', label: `Live ${liveCount}` },
-                    { value: 'spent', label: `Spent ${spentCount}` },
+                    { value: 'spent', label: `Spent ${spentCount}${more ? '+' : ''}` },
                   ],
                   onPick: view => TriggersMessage.ClickedView({ view }),
                 }),

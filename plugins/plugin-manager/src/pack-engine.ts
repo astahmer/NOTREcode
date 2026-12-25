@@ -1644,7 +1644,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             )
           : []
       const triggers =
-        wants('triggers') && view.registered.has(triggersList.id) ? (yield* call(triggersList, {})).filter(trigger => trigger.origin === 'api').map(specOf) : []
+        wants('triggers') && view.registered.has(triggersList.id) ? (yield* call(triggersList, { spentLimit: 1_000 })).filter(trigger => trigger.origin === 'api').map(specOf) : []
       const mcpServers = wants('mcpServers') && view.registered.has(mcpServersConfig.id) ? (yield* call(mcpServersConfig, {})).map(each => each.server) : []
       const prompts =
         wants('prompts') && view.registered.has(promptsList.id)

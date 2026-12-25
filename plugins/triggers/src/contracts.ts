@@ -224,12 +224,22 @@ export const triggersCreate = defineOperation({
   error: TriggerError,
 })
 
+/** How many one-shot triggers that are off `triggers.list` returns unless `spentLimit` asks for another number. */
+export const listedSpentTriggers = 100
+
 export const triggersList = defineOperation({
   id: 'triggers.list',
   kind: 'query',
   exposure: ['default'],
-  description: 'Triggers, newest first; filter by enabled state or by the thread a wake action targets.',
-  input: Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), threadId: Schema.optionalKey(Schema.String) }),
+  description:
+    'Triggers, newest first: every one that is on or repeats, and the newest one-shots that are off (100 unless `spentLimit` says otherwise). Filter by enabled state or by the thread a wake action targets.',
+  input: Schema.Struct({
+    enabled: Schema.optionalKey(Schema.Boolean),
+    threadId: Schema.optionalKey(Schema.String),
+    spentLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000 }))).annotate({
+      description: 'How many one-shot triggers that are off (they fired, or were cancelled) to return, newest first; default 100.',
+    }),
+  }),
   output: Schema.Array(ListedTrigger),
   error: TriggerError,
 })

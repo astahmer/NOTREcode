@@ -228,6 +228,22 @@ describe('Triggers on Effect UI', () => {
     }),
   )
 
+  // The list holds the newest 100 one-shots that are off, so at 100 there may be more and the tab must not claim a total.
+  it.effect('scene: a list at its limit of spent triggers says there may be more', () =>
+    Effect.gen(function* () {
+      const spent = Array.from({ length: 100 }, (_, index) =>
+        wait({ id: `s${index}`, enabled: false, fires: 1, lastFiredAt: now, nextAt: null, nextText: null }),
+      )
+      const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
+      s.resolve(LoadTriggers, TriggersMessage.Loaded({ now, triggers: [nightly(), ...spent] }))
+        .resolve(LoadThreadTitles, titled)
+        .expect(Locator.attr('data-trigger-view', 'spent'))
+        .toHaveText('Spent 100+')
+        .expect(Locator.attr('data-trigger-view', 'live'))
+        .toHaveText('Live 1')
+    }),
+  )
+
   it.effect('scene: an opened row opens the thread its trigger wakes', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TriggersNoDeps, {}).pipe(Effect.map(s => s.resolve(triggersUrl.reading, triggersUrl.defaults)))
