@@ -221,14 +221,13 @@ export const agentRun = defineOperation({
     agent: Schema.optionalKey(Schema.String),
     profile: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
-        'The agent profile (role, `agents.list`) whose brief an external CLI turn appends to its system prompt, when `agent` names that CLI. agent.run sets it itself for a role on a CLI model route.',
+        'The agent profile (role, `agents.list`) whose brief an external CLI turn adds to its system prompt, when `agent` names that CLI. agent.run sets it for a role on a CLI route.',
     }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({
       description: 'Run this model on this exact account with this effort. Null effort lets the provider decide; null account leaves routing automatic.',
     }),
     movedFrom: Schema.optionalKey(RouteMove).annotate({
-      description:
-        "Set by agent.run: the agent's own model and why each account before this CLI was skipped.",
+      description: "Set by agent.run: the agent's own model, and why this CLI runs it.",
     }),
     /**
      * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly
@@ -236,7 +235,7 @@ export const agentRun = defineOperation({
      */
     execution: Schema.optionalKey(ExecutionBinding).annotate({
       description:
-        'Run the turn as one named account on the fleet worker that holds it (`{ workerId, account, model }`). External CLI runtimes only: the native loop, another account or worker and the CLI’s ambient login are refused.',
+        'Run the turn as one account on the fleet worker that holds it (`{ workerId, account, model }`). External CLIs only: the native loop, another account or worker and the CLI’s own login are refused.',
     }),
     isolation: Schema.optionalKey(TurnIsolation).annotate({
       description:
@@ -260,11 +259,11 @@ export const agentRun = defineOperation({
     /** A Boolean with its own flag, not `true`-only: a generated command read that as the confirm `--yes` sets (M72, D171). */
     freshSession: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'External CLI runtimes (Claude Code, Codex, …) start a new CLI session for this turn, not the stored one; the next run resumes it. The native loop ignores it. Ignored when the call joins an active turn.',
+        'An external CLI starts a new session for this turn; the next run resumes it. The native loop ignores it. Ignored when the call joins an active turn.',
     }),
     retry: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'Run the last turn again when nothing is pending, instead of refusing with NothingToRun; an external CLI resumes its session with the latest input. A thread with no input is still refused.',
+        'Run the last turn again when nothing is pending; an external CLI resumes its session with the latest input. A thread with no input is refused.',
     }),
     message: Schema.optionalKey(
       Schema.Struct({
@@ -614,7 +613,7 @@ export const agentThreadRoute = defineOperation({
   id: 'agent.threadRoute',
   kind: 'mutation',
   description:
-    "Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when the call names one, else the thread's own, else its creator's: a person's Use for new threads, the route an agent's own turn runs on. An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves. Runs only when a goal, a trigger or a plan is being created for the thread.",
+    "Gives a thread the route its automation (a goal, a trigger, a plan) runs on, before that automation is created: `route` when given, else the thread's own, else its creator's (a person's Use for new threads, the route of an agent's turn). An MCP client names one or uses the thread's. Saved as the thread's `agent-loop.modelRoute`; refused with TurnRouteMissing when nothing resolves. Runs only when a goal, a trigger or a plan is being created for the thread.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id the automation belongs to.' }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({ description: 'The route to record; omitted keeps the thread’s own or its creator’s.' }),
@@ -634,11 +633,10 @@ export const agentThreadRoute = defineOperation({
 export const agentCliFallback = defineOperation({
   id: 'agent.cliFallback',
   kind: 'query',
-  description:
-    "The CLI and model a thread's next turn would run on because its API accounts have no room, or null when it stays on the API. Read-only.",
+  description: "The CLI and model a thread's next turn would run on while its API accounts have no room, else null. Read-only.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id.' }),
-    agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id; default: the thread’s own.' }),
+    agent: Schema.optionalKey(Schema.String).annotate({ description: 'Default: the thread’s own.' }),
   }),
   output: Schema.NullOr(Schema.Struct({ harness: Schema.String, model: Schema.String })),
   error: AgentLoopFailure,

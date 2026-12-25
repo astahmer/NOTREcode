@@ -207,6 +207,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'agent.cliFallback',
+    reason: 'asked by the limit wait of plugins/delegation before it holds a turn back; a person reads the route on the turn itself',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'agent.run',
     reason: 'starts a model turn on pending messages: chat, -p, the REPL and the web composer call it after messages.send',
   },
