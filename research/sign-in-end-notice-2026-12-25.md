@@ -58,3 +58,13 @@ Round 4 scored the shared row with its icon, its word ("Sign-in"), its colour, i
 4. The notice writes 18:34, the account's card 06:34 PM.
 
 After round 4 the warning took the words of point 1. No seat has scored them. Point 3 is plan item `^k5d8s3qv`.
+
+## Council on the bell's two hover buttons
+
+Mark read and Archive covered the first line of a title in the bell. They now sit on the line of the row's own button, or in
+the place of the age when the row has none. One look, on the three `bell-*` pictures: Opus 7, Gemini 7, under the target of 8.
+Both seats: no word is covered, not cluttered. What they name, none of it built:
+
+1. The buttons sit bottom right on a row with a button and top right on the others, so their place moves from row to row.
+2. A tick and a box without words. They do have the tooltips "Mark read" and "Archive", which a picture does not show.
+3. The time stands alone on the second line of a short account name's title.

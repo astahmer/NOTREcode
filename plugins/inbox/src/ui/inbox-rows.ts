@@ -148,7 +148,6 @@ const inboxRowClasses = {
   /** The actions over the row's end, so a narrow list keeps its words' width; beside them where they always show. */
   over: css.class({
     position: 'absolute',
-    top: '4px',
     right: '4px',
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -157,6 +156,10 @@ const inboxRowClasses = {
     backgroundColor: 'bg-raised',
     touch: { position: 'static', borderColor: 'transparent', backgroundColor: 'transparent' },
   }),
+  /** Beside the row's first line. */
+  top: css.class({ top: '4px' }),
+  /** On the line of the row's step, centred on its 28 px button. */
+  foot: css.class({ bottom: '7px' }),
 }
 
 /** Words cut after two lines. */
@@ -256,10 +259,10 @@ export class InboxRows {
   /** A row's Mark read (while unread) and Archive, keyed by the row's id. */
   static readonly rowActions = <M>(
     h: Html.H<M>,
-    options: { readonly id: string; readonly title: string; readonly unread: boolean; readonly read: M; readonly archive: M; readonly over?: boolean },
+    options: { readonly id: string; readonly title: string; readonly unread: boolean; readonly read: M; readonly archive: M; readonly over?: 'top' | 'foot' },
   ) =>
     h.span
-      .class(inboxRowClasses.actions, options.over === true ? inboxRowClasses.over : inboxRowClasses.beside)
+      .class(inboxRowClasses.actions, ...(options.over === undefined ? [inboxRowClasses.beside] : [inboxRowClasses.over, inboxRowClasses[options.over]]))
       .children(
         options.unread &&
           h.button

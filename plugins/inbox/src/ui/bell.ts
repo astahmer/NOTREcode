@@ -235,6 +235,8 @@ const styles = {
   }),
   rowMeta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   age: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', paddingTop: 0.25 }),
+  /** An age as wide as the two hover actions: they take its place, so they cover no word and the row keeps its lines. */
+  ageRoom: css.class({ minWidth: '56px', textAlign: 'right', touch: { minWidth: 0 } }),
   note: css.class({ paddingInline: 1.5, paddingBlock: 2, color: 'fg-muted', fontSize: 'sm', textAlign: 'center' }),
   foot: css.class({ display: 'flex', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', padding: 0.5 }),
   footItem: css.class({
@@ -347,20 +349,21 @@ const rowContent = (h: BellH, model: Model, row: Row) => {
         h.span.class(styles.rowMeta, lines).children(row.threadTitle ?? (row.item.body === '' ? InboxRows.labelOf(row.item) : row.item.body)),
       ),
     h.span
-      .class(styles.age)
+      // A row with a step has its actions on the step's line; the phone's sheet shows them beside the words.
+      .class(styles.age, model.compact === true && stepOf(row.item) === undefined && styles.ageRoom)
       .attr('data-tip', TextKit.timestamp({ at: row.item.updatedAt }))
       .children(TextKit.age({ now: model.now, at: row.item.updatedAt, style: 'row' })),
   ]
 }
 
-const actionsOf = (h: BellH, row: Row) =>
+const actionsOf = (h: BellH, model: Model, row: Row) =>
   InboxRows.rowActions(h, {
     id: row.item.id,
     title: row.item.title,
     unread: row.item.status === 'unread',
     read: BellMessage.PressedRead({ ids: [row.item.id] }),
     archive: BellMessage.PressedArchive({ id: row.item.id }),
-    over: true,
+    over: model.compact === true && stepOf(row.item) !== undefined ? 'foot' : 'top',
   })
 
 /** One row: its press with the hover actions, then its step's button when it has one. */
@@ -370,7 +373,7 @@ const rowOf = (h: BellH, model: Model, row: Row, press: View.Content<BellMessage
     .key(row.item.id)
     .class('group', styles.row)
     .children(
-      h.div.class(styles.line).children(press, actionsOf(h, row)),
+      h.div.class(styles.line).children(press, actionsOf(h, model, row)),
       step !== undefined &&
         h.div.class(styles.step).children(
           h.button
