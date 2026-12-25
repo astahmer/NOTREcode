@@ -177,6 +177,23 @@ const rowsOf = (facts: ReadonlyArray<Facts>, now: number, followed: boolean): Re
   return sorted(jobs)
 }
 
+/**
+ * The counts of the card and the words of its heading, short enough for a desktop column: `1 running · 1 ended` was cut
+ * there. A command nobody reports an end for is not called ended.
+ */
+const counted = (rows: ReadonlyArray<BackgroundJob>) => {
+  const count = rows.length
+  const running = rows.filter(row => row.mark === 'running').length
+  const unknown = rows.filter(row => row.mark === 'unknown').length
+  const ended = count - running - unknown
+  // The first of these that any row has: what runs matters more than what is over.
+  const [part, word] = [[running, 'running'] as const, [ended, 'ended'] as const].find(([some]) => some > 0) ?? ([unknown, 'unknown'] as const)
+  const said = part === count ? `${String(count)} ${word}` : `${String(part)} of ${String(count)} ${word}`
+  const countText = count === 0 ? '' : said
+
+  return { count, running, countText }
+}
+
 type ShellJobs = Pick<typeof shellThreadJobs.output.Type, 'own' | 'ended'>
 type ShellEnded = ShellJobs['ended'][number]
 
@@ -311,5 +328,6 @@ export class BackgroundJobs {
   static readonly of = of
   static readonly ofShell = ofShell
   static readonly sorted = sorted
+  static readonly counted = counted
   static readonly make = make
 }

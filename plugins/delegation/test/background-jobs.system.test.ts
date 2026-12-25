@@ -218,6 +218,7 @@ describe('web: the Background commands card', () => {
             const box = yield* Effect.promise(() => stopOf(ended).boundingBox())
             if (phone) assert.isAtLeast(Math.round(Math.min(box?.width ?? 0, box?.height ?? 0)), 44, 'a finger hits Stop')
             assert.isAtMost((box?.x ?? viewport.width) + (box?.width ?? 0), viewport.width, `${viewport.name}: Stop is inside the page`)
+            yield* seeText(page, `${commands} [data-part="context-card-head"]`, '2 running')
             yield* paths.shoot(page, `background-jobs/${viewport.name}-02-running.png`)
 
             yield* Effect.promise(() => stopOf(ended).click())
@@ -225,6 +226,13 @@ describe('web: the Background commands card', () => {
             yield* Effect.promise(() => stopOf(ended).waitFor({ state: 'detached', timeout: 10_000 }))
             yield* Effect.promise(() => stopOf(kept).waitFor({ state: 'visible', timeout: 10_000 }))
             assert.deepStrictEqual(yield* marks, { [ended]: 'stopped', [kept]: 'running' }, `${viewport.name}: only the pressed command ended`)
+            yield* seeText(page, `${commands} [data-part="context-card-head"]`, '1 of 2 running')
+            const cut = yield* Effect.promise(() =>
+              page
+                .locator(`${commands} [data-part="context-card-summary"]`)
+                .evaluate(said => [said, said.parentElement].filter(part => part !== null && part.scrollWidth > part.clientWidth).length),
+            )
+            assert.strictEqual(cut, 0, `${viewport.name}: the whole heading fits`)
             yield* paths.shoot(page, `background-jobs/${viewport.name}-03-one-stopped.png`)
             yield* Effect.promise(() => page.close())
           }

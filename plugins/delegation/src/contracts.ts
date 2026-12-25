@@ -466,8 +466,8 @@ export const delegationThreadBackgroundJobs = defineOperation({
     rows: Schema.Array(ThreadBackgroundJob),
     count: Schema.Int,
     running: Schema.Int,
-    /** `2 running`, or `''` when none runs, so the card's summary says it only then. */
-    runningText: Schema.String,
+    /** What the card's heading says: `2 running`, `1 of 2 running` once one is over, `2 ended`; `''` with no row. */
+    countText: Schema.String,
   }),
   error: DelegationError,
 })
