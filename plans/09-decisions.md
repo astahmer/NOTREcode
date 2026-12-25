@@ -393,8 +393,10 @@ What the guards spend their time on (cachyos, 24 gates since 2026-12-24 19:52, a
 
 1. No cachyos gate had the host to itself: in all 58 gates since 2026-12-23 12:00 other test runs or jobs ran beside the guards, 2 to 10 workers in 42 of them.
 2. Those 42 were slower than the other 16 by about a fifth, comparing each guard file with its own median (1.03 against 0.86); counting only runs of the fleet queue it is a tenth (1.03 against 0.94, only 3 gates without one). The link is weak (correlation 0.25 and 0.15), and on m1 there is none (0.04, 112 gates). So the load costs something, and it is not the main cause.
-3. The static steps of the gate itself are not the cause: the 44 files took 157 s without regen, map and typecheck beside them and 129 s with them, on a host that was busy both times (load 23 and 25).
+3. Whether regen, map and typecheck slow the guards when they really have to run is not known. The first comparison (157 and 129 s) did not count: a gate overlapped both runs. In the clean rounds of 2026-12-25 the three steps were served from the cache in 3 to 10 s, and the 44 files took 74 s with 4 workers and 83 s with 6, one round each: 6 workers gain nothing.
 4. The guards are work, not waiting for one file: the longest file is 0.41 of the wall time, and four workers are busy with tests for 2.8 of it. Six files of `apps/cli/test` take 43 % of all guard seconds, `render-parity-runs` and `render-parity-triggers` alone 20 %.
+5. The guards end later the longer the gate's own system step runs, which starts up to 4 more workers (two days): on cachyos 124 s for a step of 30 to 90 s (21 gates), 167 s for 90 to 200 s (33) and 238 s above (8); on m1 75, 104 and 98 s. This is a correlation: a busy host makes both long.
+6. Work beside a gate pays more than the gate does. In one day, unit runs of `test:remote` beside a gate's first part showed a time limit in 30 of 112 runs on cachyos and 20 of 79 on m1; with no gate there, in 42 of 473 and 28 of 704. Part of it is that long runs overlap a gate more easily. Decided: no longer waits, one named rerun instead (`^gst4wm7k`).
 
 What `detached.test.ts` spends its time on (cachyos, alone: 129 s, 150 s of CPU for its children, of which 88 s in the system):
 
