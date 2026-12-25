@@ -127,7 +127,7 @@
     {
       "id": "accounts",
       "title": "Each CLI turn runs as the account it leased",
-      "summary": "Before each CLI process the runtime asks which account and profile environment the turn runs as (agent.external.account); a quota or sign-in refusal before any output is reported with agent.external.accountFailed and retry: true moves the turn to the next account, in that account's own profile. The run list names the account the turn ran on. Rate-limit windows the CLI reports are recorded through agent.external.rateLimits, so routing knows the account is spent.",
+      "summary": "Before each CLI process the runtime asks which account and profile environment the turn runs as (agent.external.account); a quota or sign-in refusal is reported with agent.external.accountFailed, and before any output retry: true moves the turn to the next account, in that account's own profile. A sign-in that ends half way, or accounts that are all signed out or spent, start one follow-up turn that goes on on another account or waits and says why (quotaResume). The run list names the account the turn ran on. Rate-limit windows the CLI reports are recorded through agent.external.rateLimits, so routing knows the account is spent.",
       "surfaces": ["agent", "server"],
       "operations": ["agent.external.account", "agent.external.accountFailed", "agent.external.rateLimits", "agent.external.planCheck", "agent.external.room"],
       "settings": ["ai-accounts.agents", "ai-accounts.remoteTurns"],
@@ -141,6 +141,16 @@
           "kind": "system",
           "file": "plugins/agent-runtimes/test/accounts.system.test.ts",
           "test": "when every account is refused, the run fails with the router message and its way out"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/sign-in-ends.system.test.ts",
+          "test": "goes on by itself on the next account when the sign-in ended half way"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-runtimes/test/sign-in-ends.system.test.ts",
+          "test": "waits for a sign-in when every account is signed out, through any number of sign-ins that free none"
         },
         {
           "kind": "system",

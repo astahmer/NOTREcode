@@ -647,8 +647,10 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const recorded = (reading: Omit<AuthStatus, 'account' | 'checkedAt'>) =>
       Effect.gen(function* () {
         const status = { account: account.id, checkedAt, ...reading }
+        // Read before it is replaced: only a sign-in that is new wakes a waiting turn, not each check of one that holds.
+        const before = (yield* deps.store.state(account.id)).auth?.state
         yield* deps.store.saveAuth(status)
-        if (status.state === 'authenticated') yield* signalSignedIn()
+        if (status.state === 'authenticated' && before !== 'authenticated') yield* signalSignedIn()
 
         return status
       })

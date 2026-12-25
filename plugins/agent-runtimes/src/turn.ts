@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
+import { quotaResumePrefix } from '@notrecode/agent-loop/queue'
 import { AskedForCall, AskedOnRunCard, questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
 import { type InvokeError } from '@notrecode/kernel/errors'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
@@ -229,6 +230,22 @@ const planStopHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
     ? `The work so far is kept, and the turn ${goesOnText(input)} To run it sooner, ${switchRoute(input)}`
     : `The work so far is kept. Wait for the reset and call agent.run again, or ${switchRoute(input)} To let this account go past its plan, allow extra usage on it in the Subscriptions panel: the provider bills it.`
 
+/**
+ * The way out of a turn whose account is no longer signed in. It never names a limit: a parent that reads one starts the
+ * turn again itself, beside the follow-up.
+ */
+const signInHint = (input: SpentTurn & { readonly goesOn: boolean; readonly worked: boolean; readonly account: string }) => {
+  const kept = input.worked ? ' The work so far is kept.' : ''
+  const again = `sign it in again with \`notre accounts login ${input.account}\``
+  if (!input.goesOn) return `The sign-in of ${input.account} ended.${kept} To go on, ${again} and call agent.run again, or ${switchRoute(input)}`
+  const next =
+    input.only.length === 1
+      ? `as soon as ${input.only.join('')} is signed in again`
+      : `now on another account ${input.only.length === 0 ? 'this thread may use' : `of ${input.only.join(', ')}`} that has room, else as soon as one has room or is signed in`
+
+  return `The sign-in of ${input.account} ended.${kept} The turn goes on by itself: ${next}. To use ${input.account} again, ${again}.`
+}
+
 /** How long a running turn waits before it asks about its plan again when nobody answered. */
 const planRecheckMs = 60_000
 
@@ -286,6 +303,9 @@ const spentPlans = (input: SpentTurn) =>
 /** The key of every wait on a spent plan's reset starts so: a retry replaces the turns that hold one. */
 export const quotaResetWait = 'quota-reset:'
 
+/** The key of every wait for an account to be signed in starts so. */
+const signInWait = 'sign-in:'
+
 /** The explained wait of a turn parked on a spent plan's reset: every surface draws it as "Quota spent · retrying in …". */
 const quotaWaitSpec = (input: SpentTurn & { readonly until: number }) => ({
   kind: 'timer' as const,
@@ -312,16 +332,28 @@ export const refusalOf = (text: string): 'quota' | 'auth' | null => {
 
 const noAccount: ExternalAccountLease = { account: null, environment: {} }
 
-/** How many sign-in waits one turn survives before it fails, so a signal that never frees an account cannot spin it. */
-const maxSignInWaits = 8
+/**
+ * How many sign-in waits one turn survives before it fails, so a signal that never frees an account cannot spin it. The
+ * sign-in of any provider's account sends that signal, so a night of them must not use the waits up.
+ */
+const maxSignInWaits = 100
+
+/**
+ * How long a turn waits for a sign-in before it asks for an account again on its own. Another account may have room again,
+ * or have answered its usage check since, and neither sends the sign-in signal. A hundred of these outlast a weekend.
+ */
+const signInRecheckMs = 30 * 60_000
+
+/** Whether an account plugin's refusal says an account is signed out. Its hint is not read: that names the sign-in for any cause. */
+const signedOutIn = (message: string) => /signed[ -]?out|not signed in/iu.test(message)
 
 /** Whether a refusal is about sign-in, the one case a parked turn can resume once an account is signed in. */
 const signInWaitable = (error: ExternalAccountUnavailable) =>
   /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(`${error.message} ${error.hint}`)
 
-const signInWaitSpec = (error: { readonly message: string; readonly hint: string }) => ({
+const signInWaitSpec = (error: { readonly message: string; readonly hint: string }, now: number) => ({
   kind: 'event' as const,
-  until: null,
+  until: now + signInRecheckMs,
   event: accountsSignedInEvent,
   reason: {
     label: 'Waiting for sign-in',
@@ -407,11 +439,11 @@ export interface TurnDeps {
   /** Refuse a turn when no account plugin answers `accounts.list`, instead of running the CLI's own login. */
   readonly requiresAccountPlugin: boolean
   /**
-   * Called once a drive settles a turn that a spent plan ended, before the turn fails: the runtime decides there whether
-   * a strict follow-up goes on with it (`quotaResume`), and answers whether one does. `worked` says the turn had already
-   * produced something.
+   * Called once a drive settles a turn that its account ended (a spent plan, a sign-in that ended), before the turn fails:
+   * the runtime decides there whether a strict follow-up goes on with it (`quotaResume`), and answers whether one does.
+   * `worked` says the turn had already produced something.
    */
-  readonly quotaSpent: (spent: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) => Effect.Effect<boolean, never, Kernel>
+  readonly goOn: (ended: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) => Effect.Effect<boolean, never, Kernel>
   /** A program run once on the worker, in the run directory, before a remote turn's CLI (`remoteSetup`); absent by default. */
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
@@ -2305,7 +2337,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             signInWaits < maxSignInWaits
           ) {
             signInWaits += 1
-            yield* scope.wait(`sign-in:${signInWaits}`, signInWaitSpec(error))
+            yield* scope.wait(`${signInWait}${signInWaits}`, signInWaitSpec(error, yield* Clock.currentTimeMillis))
             continue
           }
           // The run reason carries only the message, so the way out goes in it too.
@@ -2318,7 +2350,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   message: notDispatched.message,
                   hint: `${notDispatched.hint} The next account could not take the turn either: ${leaseFailure.message}`,
                 })
-          if (refused === undefined) return yield* mapped
+          if (refused === undefined) {
+            // Refused before any CLI started, for accounts that come back (a sign-in, a reset): the follow-up waits for them.
+            const comesBack =
+              notDispatched === null && error._tag === 'ExternalAccountUnavailable' && (signedOutIn(error.message) || refusalOf(error.message) === 'quota')
+            if (!comesBack || isolation !== undefined || !(yield* deps.goOn({ runId, threadId: input.threadId, worked: false }))) return yield* mapped
+
+            return yield* new ExternalAgentFailure({
+              message: `${error.message}. The turn goes on by itself as soon as one of them has room or is signed in`,
+              hint: error.hint,
+            })
+          }
           // A failed fallback lease must not discard the completed CLI's receipt: Retry would see only a dispatch.
           if (refused.planStop !== undefined) return { ...refused, planStop: `${refused.planStop}. ${mapped.message}` }
           const reason = (yield* Ref.get(failure)) ?? refused.stderr
@@ -2694,12 +2736,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': 'plan-spent' })
           continue
         }
-        // Refused half way: only the CLI's own report counts (a working turn's stderr can say anything), and the turn is not
-        // started over here. Its session keeps the work, so the follow-up goes on from there.
-        const refusedMidway = !silent && result.signal === null && reported !== null && refusalOf(reported) === 'quota'
+        // Refused half way, by a spent plan or a sign-in that ended: only the CLI's own report counts (a working turn's stderr
+        // can say anything), and the turn is not started over here. Its session keeps the work, so the follow-up goes on there.
+        const refusedMidway = !silent && result.signal === null && reported !== null ? refusalOf(reported) : null
         const refusedAtStart =
           (reported !== null || result.exitCode !== 0) && silent && result.signal === null ? refusalOf(`${reported ?? ''}\n${result.stderr}`) : null
-        const refusal = refusedMidway ? 'quota' : refusedAtStart
+        const refusal = refusedMidway ?? refusedAtStart
         // Once per turn: a session that is gone (a carried copy the CLI cannot load, a profile wiped) is not a failure of the
         // turn, which runs again in a fresh session told what it continues.
         if (cut === null && resumable !== null && silent && result.signal === null && lostSessionIn(`${reported ?? ''}\n${result.stderr}`)) {
@@ -2737,7 +2779,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           )
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
-        if (!answer.retry || refusedMidway || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
+        if (!answer.retry || refusedMidway !== null || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
           return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount], refusal }
         failed.push(ranAccount)
         refused = { ...result, account: ranAccount, failedAccounts: failed, refusal }
@@ -2809,13 +2851,20 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (admission._tag === 'ready') pinned = admission
         else if (admission._tag === 'refused') {
           if (
-            deps.waitForSignIn &&
             admission.reason === 'no-account' &&
-            /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(`${admission.message} ${admission.hint}`) &&
+            // A follow-up exists to outlast its account, so it waits whatever the setting says for a turn a person starts.
+            (runId.startsWith(quotaResumePrefix)
+              ? signedOutIn(admission.message)
+              : deps.waitForSignIn &&
+                /signed[ -]?out|not signed in|sign (?:it|the skipped accounts|an account|in)|accounts\.login/iu.test(
+                  `${admission.message} ${admission.hint}`,
+                )) &&
             signInWaits < maxSignInWaits
           ) {
             signInWaits += 1
-            yield* scope.wait(`sign-in:${signInWaits}`, signInWaitSpec(admission))
+            // As for a refill below: an open page leaves the turn that failed for this one.
+            if (scope.mode !== 'replay') yield* deps.publish({ _tag: 'StepStarted', runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 })
+            yield* scope.wait(`${signInWait}${signInWaits}`, signInWaitSpec(admission, yield* Clock.currentTimeMillis))
             check += 1
             continue
           }
@@ -3015,9 +3064,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     // What a worker's turn wrote stays on that worker: going on elsewhere would go on without it.
     const elsewhere = worked && (yield* Ref.get(currentHost)) !== 'local'
     const goesOn =
-      outcome.refusal === 'quota' && scope.mode === 'forward' && isolation === undefined && !elsewhere
-        ? yield* deps.quotaSpent({ runId, threadId: input.threadId, worked }).pipe(Effect.provideService(Kernel, kernel))
+      outcome.refusal !== undefined && scope.mode === 'forward' && isolation === undefined && !elsewhere
+        ? yield* deps.goOn({ runId, threadId: input.threadId, worked }).pipe(Effect.provideService(Kernel, kernel))
         : false
+
+    const wayOut = () => {
+      if (outcome.refusal === 'quota') return (worked ? planStopHint : quotaHint)({ ...endedTurnOf(input), goesOn })
+      if (outcome.refusal === 'auth' && typeof outcome.account === 'string')
+        return signInHint({ ...endedTurnOf(input), goesOn, worked, account: outcome.account })
+
+      return failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint })
+    }
 
     if (outcome.planStop !== undefined)
       return yield* new ExternalAgentFailure({ message: outcome.planStop, hint: planStopHint({ ...endedTurnOf(input), goesOn }) })
@@ -3031,10 +3088,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         })
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint:
-          outcome.refusal === 'quota'
-            ? (worked ? planStopHint : quotaHint)({ ...endedTurnOf(input), goesOn })
-            : failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+        hint: wayOut(),
       })
     }
     // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.
@@ -3063,7 +3117,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     if (outcome.exitCode !== 0 && stopped === null)
       return yield* new ExternalAgentFailure({
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
-        hint: failureHint({ binary: deps.binary, threadId: input.threadId, agent: input.agent, fullAccess, asks, protocolHint: deps.protocol.failureHint }),
+        hint: wayOut(),
       })
     if (stopped !== null)
       yield* Effect.logInfo('the external agent stopped its turn after answering; the run settles with what it did', {

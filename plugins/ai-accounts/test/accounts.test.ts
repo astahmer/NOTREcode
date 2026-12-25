@@ -5,7 +5,7 @@ import { CallerGrant } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, FileSystem, Option, Path, Schedule, Schema, Tracer } from 'effect'
+import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import {
@@ -285,6 +285,46 @@ describe('accounts.login', () => {
         assert.strictEqual(after?.auth?.state, 'authenticated')
       }).pipe(Effect.provide(NodeServices.layer)),
     20_000,
+  )
+  // A turn that waits for a sign-in counts how often it was woken, so a check of an account that never signed out stays quiet.
+  it.live('a sign-in wakes the waiting turns once, not again on every status check that still reads it', () =>
+    Effect.gen(function* () {
+      const where = yield* scratch
+      const woken = yield* Ref.make(0)
+      const signal = defineOperation({
+        id: 'runs.signal',
+        kind: 'mutation',
+        description: 'Counts the signals.',
+        input: Schema.Struct({ event: Schema.String }),
+        output: Schema.Struct({}),
+      })
+      const { kernel } = yield* accountsKernel({
+        accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: true } }), probeTimeoutMs: 2_000 },
+        plugins: [
+          definePlugin({
+            id: 'fixture-signal',
+            version: '1.0.0',
+            operations: [signal],
+            setup: Effect.succeed([
+              contribute(signal).impl({
+                name: 'count',
+                run: () =>
+                  Effect.as(
+                    Ref.update(woken, count => count + 1),
+                    {},
+                  ),
+              }),
+            ]),
+          }),
+        ],
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+      const first = yield* kernel.invoke(accountsStatus, { account: 'cc-1' })
+      assert.strictEqual(first.state, 'authenticated')
+      assert.strictEqual(yield* Ref.get(woken), 1)
+      yield* kernel.invoke(accountsStatus, { account: 'cc-1' })
+      assert.strictEqual(yield* Ref.get(woken), 1)
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
   it.effect('an interactive login is refused to a transport caller, while the instructions still answer', () =>
     Effect.gen(function* () {
