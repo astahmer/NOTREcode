@@ -22,8 +22,9 @@ import {
  * Nothing goes out until the person presses it, and the row offers no pause. On a phone the reason is cut before Send now
  * is, and Send now takes a thumb over 44 px.
  *
- * The scripted limit names no refill, so the page is then handed the same answer with one: the line names the time. That a
- * real wait carries it is `plugins/agent-runtimes/test/quota-resume.system.test.ts`.
+ * The scripted limit names no refill, so the page is then handed the same thread with one: the turn waits for it in place of
+ * the failed one, and both the turn's line and the queue's say that it goes on by itself. That a real wait carries the time,
+ * and that an open page follows it, is `plugins/agent-runtimes/test/quota-resume.system.test.ts`.
  *
  * Screenshots under `plugins/agent-loop/artifacts/queue-held/` with `NOTRECODE_SCREENSHOTS=1`.
  */
@@ -46,7 +47,31 @@ interface Refill {
   at: number | null
 }
 
-/** Hands the page `agent.queue.list` answers whose hold ends at `refill.at`, once that is set. */
+/** The failed turn's last word, told as the turn that waits for the refill (agent-runtimes `quotaWaitSpec`). */
+const waitingUntil = (at: number) =>
+  JSON.stringify({
+    state: 'waiting',
+    reason: null,
+    pendingApproval: null,
+    pendingWait: {
+      key: 'quota-reset:1',
+      kind: 'timer',
+      until: at,
+      event: null,
+      reason: {
+        label: 'Quota spent',
+        detail: 'Every account this turn could use is spent.',
+        hint: 'It runs on its own at that reset. To run it sooner, switch the account.',
+        attempt: null,
+        attempts: null,
+        retryNow: null,
+      },
+    },
+  }).slice(1, -1)
+
+const failedTurn = /"state":"failed","reason":"(?:[^"\\]|\\.)*","pendingApproval":null(?:,"pendingWait":null)?/gu
+
+/** Hands the page a queue hold that ends at `refill.at` and the turn that waits for it, once that is set. */
 const nameRefill = (page: Page, refill: Refill) =>
   Effect.promise(() =>
     page.routeWebSocket(
@@ -55,7 +80,13 @@ const nameRefill = (page: Page, refill: Refill) =>
         const server = ws.connectToServer()
         if (ws.protocols().includes('vite-hmr')) return
         ws.onMessage(message => server.send(message))
-        server.onMessage(message => ws.send(refill.at === null ? message : String(message).replaceAll('"continuesAt":null', `"continuesAt":${refill.at}`)))
+        server.onMessage(message =>
+          ws.send(
+            refill.at === null
+              ? message
+              : String(message).replaceAll('"continuesAt":null', `"continuesAt":${refill.at}`).replaceAll(failedTurn, waitingUntil(refill.at)),
+          ),
+        )
       },
     ),
   )
@@ -91,6 +122,7 @@ describe('web: the queue says why it waits after a failed turn', () => {
 
             yield* Effect.promise(() => page.locator('#approval #approve').first().click())
             yield* seeVisible(page, '#run-failure', 30_000)
+            yield* seeText(page, '#run-hint', 'Switch the account, or press Add fallback in the model picker')
             yield* openStatus(page, '', '[data-part="queue-header"]')
             yield* seeText(page, '[data-part="queue-state"]', 'On hold')
             yield* seeText(page, '[data-part="queue-hold"]', 'the turn failed: scripted quota is exhausted')
@@ -136,7 +168,8 @@ describe('web: the queue says why it waits after a failed turn', () => {
             tonight.setHours(23, 40, 0, 0)
             refill.at = tonight.getTime()
             yield* Effect.promise(() => page.reload())
-            yield* seeVisible(page, '#run-failure', 30_000)
+            yield* seeText(page, '#run-wait', 'It runs on its own at that reset.')
+            yield* seeGone(page, '#run-failure')
             yield* openStatus(page, '', '[data-part="queue-header"]')
             yield* seeText(page, '[data-part="queue-state"]', 'On hold')
             yield* seeText(page, '[data-part="queue-hold"]', 'usage limit')

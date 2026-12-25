@@ -851,14 +851,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const { model, reasoningEffort } = Option.getOrElse(turn, (): Partial<typeof ExternalTurnInput.Type> => ({}))
           // `retry`: a turn stopped after it answered has read its message, so nothing is pending and its input goes again.
           yield* kernel.invoke(agentRun, {
-              threadId: spent.threadId,
-              agent: definition.id,
-              runId,
-              retry: true,
-              ...profileOf(turn),
-              ...(model === undefined ? {} : { model }),
-              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-            })
+            threadId: spent.threadId,
+            agent: definition.id,
+            runId,
+            retry: true,
+            ...profileOf(turn),
+            ...(model === undefined ? {} : { model }),
+            ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+          })
         }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn refused for quota did not start', { cause })))
       /** Starts that follow-up beside the failing turn, and answers whether one starts. */
       const followQuota = (spent: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) =>
