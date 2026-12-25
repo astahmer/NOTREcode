@@ -24,7 +24,7 @@ const used = Effect.fn('account used')(function* (home: string, account: string,
 describe('Notifications: a sign-in that ends', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'one row per account says when to sign in again or that it is signed out, and its button opens Settings › Accounts',
+      'one row per account says by when it will be signed out or that it is signed out, and its button opens Settings › Accounts',
       () =>
         Effect.gen(function* () {
           const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-sign-in-notice-' })
@@ -52,7 +52,7 @@ describe('Notifications: a sign-in that ends', () => {
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('[data-rail-foot] #open-notifications').click())
           yield* Effect.promise(() => page.locator('[data-inbox-popover] [data-inbox-filter="agents"]').click())
-          yield* seeText(page, '[data-inbox-popover]', 'Sign in to Claude Home again')
+          yield* seeText(page, '[data-inbox-popover]', 'Claude Home will be signed out by')
           yield* seeText(page, '[data-inbox-popover]', 'Claude Work is signed out')
           yield* paths.shoot(page, 'sign-in-end-notice/bell-desktop.png')
           const steps = page.locator('[data-inbox-popover] [data-inbox-step]')
@@ -67,7 +67,7 @@ describe('Notifications: a sign-in that ends', () => {
             [small, phone.name],
           ] as const) {
             yield* Effect.promise(() => view.locator('#notification-inbox [data-inbox-view="agents"]').click())
-            yield* seeText(view, '#notification-inbox', 'and may end any time now', 30_000)
+            yield* seeText(view, '#notification-inbox', 'It still works, but could stop sooner.', 30_000)
             yield* seeText(view, '#notification-inbox', 'Claude Work is signed out')
             const buttons = view.locator('#notification-inbox [data-answer="Sign in…"]')
             assert.strictEqual(yield* Effect.promise(() => buttons.count()), 2, 'each account has one row with one button')

@@ -56,3 +56,5 @@ Round 4 scored the shared row with its icon, its word ("Sign-in"), its colour, i
 2. "in Settings › Accounts" repeats the button and cuts the signed-out text in the bell.
 3. The button opens the accounts, where Sign in has to be pressed once more. Gemini would start the sign-in at once.
 4. The notice writes 18:34, the account's card 06:34 PM.
+
+After round 4 the warning took the words of point 1. No seat has scored them. Point 3 is plan item `^k5d8s3qv`.

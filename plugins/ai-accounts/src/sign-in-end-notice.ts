@@ -14,11 +14,9 @@ import type { AccountState, Store } from './store.ts'
 const signInEndProducer: Participant = { id: 'ai-accounts', kind: 'service' }
 
 const day = 86_400_000
-/** A week ahead leaves a weekend to sign in; the second one comes the day before the sign-in may start to fail. */
+/** A week ahead leaves a weekend to sign in; the second one comes a day before a CLI may end it early (up to three days). */
 const firstNotice = 7 * day
 const secondNotice = 4 * day
-/** A CLI may end a sign-in up to this long before the date it names, so the text names a span and never one moment. */
-const earlyEnd = 3 * day
 /** An account no turn used for this long gets the second notice and the ended one only. */
 const idleAfter = 14 * day
 
@@ -72,8 +70,8 @@ const format = (timeZone: string, options: Intl.DateTimeFormatOptions) => {
 }
 
 /**
- * The notice's words. The bell's list shows about the first 25 letters of the title and 35 of the body, so the title opens
- * with the step, or with the account that stopped, and the body with the date, or with what the stop means.
+ * The notice's words: the title says which account and by when, the body what that means now. A CLI may end a sign-in up to
+ * three days before the date it names, so the date is the latest one and the body says it could stop sooner.
  */
 const wordsOf = (options: {
   readonly account: Account
@@ -89,18 +87,11 @@ const wordsOf = (options: {
     const others = options.othersCanWork ? `Your other ${provider} accounts take its work until then.` : `No other ${provider} account can take its work now.`
     return { title: `${name} is signed out`, body: `It does no work until you sign in again in Settings › Accounts. ${others}` }
   }
-  const dayOf = format(options.timeZone, { weekday: 'long', day: 'numeric', month: 'long' })
   const shortDayOf = format(options.timeZone, { weekday: 'short', day: 'numeric', month: 'short' })
   const timeOf = format(options.timeZone, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const latest = `${shortDayOf(notice.endsAt)}, ${timeOf(notice.endsAt)}`
-  const earliest = notice.endsAt - earlyEnd
-  const step = 'Sign in again in Settings › Accounts.'
-  if (now >= notice.endsAt) return { title: `Sign in to ${name} again`, body: `Sign-in was due to end on ${latest}. ${step}` }
-  const from = now >= earliest ? 'any time now' : `from ${shortDayOf(earliest)}`
-  return {
-    title: notice.step === 'first' ? `Sign in to ${name} again before ${dayOf(earliest)}` : `Sign in to ${name} again`,
-    body: `Sign-in ends by ${latest}, and may end ${from}. ${step}`,
-  }
+  if (now >= notice.endsAt) return { title: `Sign in to ${name} again`, body: `Sign-in was due to end on ${latest}. Sign in again in Settings › Accounts.` }
+  return { title: `${name} will be signed out by ${latest}`, body: 'It still works, but could stop sooner.' }
 }
 
 const asProducer =

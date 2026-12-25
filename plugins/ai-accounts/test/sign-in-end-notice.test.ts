@@ -91,8 +91,8 @@ describe('the notice before a sign-in ends', () => {
 
       const first = yield* look(endsAt - 7 * day)
       assert.lengthOf(first, 1)
-      assert.strictEqual(first[0]?.title, 'Sign in to Claude Home again before Thursday 24 December')
-      assert.strictEqual(first[0]?.body, 'Sign-in ends by Sun 27 Dec, 02:25, and may end from Thu 24 Dec. Sign in again in Settings › Accounts.')
+      assert.strictEqual(first[0]?.title, 'Claude Home will be signed out by Sun 27 Dec, 02:25')
+      assert.strictEqual(first[0]?.body, 'It still works, but could stop sooner.')
       assert.deepInclude(first[0]?.answers?.[0], { label: 'Sign in…', command: 'page.settings.section', input: { section: 'plugin:ai-accounts.accounts' } })
 
       assert.deepStrictEqual([first[0]?.look, first[0]?.notification?.urgency], [{ icon: 'key', label: 'Sign-in' }, 'warning'])
@@ -100,13 +100,13 @@ describe('the notice before a sign-in ends', () => {
       const second = yield* look(endsAt - 4 * day)
       assert.deepStrictEqual(
         second.map(row => [row.id, row.title]),
-        [[first[0]?.id, 'Sign in to Claude Home again']],
+        [[first[0]?.id, 'Claude Home will be signed out by Sun 27 Dec, 02:25']],
       )
       // The next look, and the ones after the day passed with no check since, say nothing new.
       const before = second[0]?.updatedAt
       assert.deepStrictEqual(
         (yield* look(endsAt + day)).map(row => [row.title, row.updatedAt]),
-        [['Sign in to Claude Home again', before]],
+        [['Claude Home will be signed out by Sun 27 Dec, 02:25', before]],
       )
 
       yield* store.saveAuth(signedOut('claude-home'))
@@ -125,7 +125,7 @@ describe('the notice before a sign-in ends', () => {
 
       // The next sign-in's own end opens it again.
       const next = yield* look(endsAt + 26 * day)
-      assert.isTrue(next.some(row => row.resolvedAt === null && row.title === 'Sign in to Claude Home again'))
+      assert.isTrue(next.some(row => row.resolvedAt === null && row.title === 'Claude Home will be signed out by Tue 26 Jan, 02:25'))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -160,7 +160,7 @@ describe('the notice before a sign-in ends', () => {
       assert.deepStrictEqual(yield* look(endsAt - 6 * day), [])
       assert.deepStrictEqual(
         (yield* look(endsAt - 2 * day)).map(row => [row.title, row.body]),
-        [['Sign in to Claude Idle again', 'Sign-in ends by Sun 27 Dec, 02:25, and may end any time now. Sign in again in Settings › Accounts.']],
+        [['Claude Idle will be signed out by Sun 27 Dec, 02:25', 'It still works, but could stop sooner.']],
       )
       // With no date the end itself is the first notice, and it names who carries on.
       yield* store.saveAuth(signedOut('claude-undated'))
@@ -174,7 +174,7 @@ describe('the notice before a sign-in ends', () => {
       const { store, look } = yield* setup('America/New_York')
       yield* store.insert({ account: account('claude-home', 'Claude Home'), profileOwned: true })
       yield* store.saveAuth(signedIn('claude-home', endsAt))
-      assert.include((yield* look(endsAt - 4 * day))[0]?.body, 'Sign-in ends by Sat 26 Dec, 20:25')
+      assert.include((yield* look(endsAt - 4 * day))[0]?.title, 'will be signed out by Sat 26 Dec, 20:25')
       const refused = yield* Effect.flip(Schema.decodeUnknownEffect(AiAccountsOptions)({ timeZone: 'Paris' }))
       assert.include(String(refused), 'use a name like Europe/Paris')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

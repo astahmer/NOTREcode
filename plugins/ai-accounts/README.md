@@ -323,13 +323,13 @@ Claude Code names the date a sign-in ends; the last status check stores it. Ever
 plugin looks at the stored readings, starts no CLI, and keeps one `accounts.sign-in-ends` notice per account, for the
 installation owner:
 
-| When                               | The notice says                                                   |
-| ---------------------------------- | ----------------------------------------------------------------- |
-| Seven days before the date         | sign in again before the day it may start to fail                 |
-| Four days before                   | it may end from that day, or any time now, and at the latest when |
-| Once the CLI says it is signed out | it is signed out, and whether another account can take its work   |
+| When                               | The notice says                                                  |
+| ---------------------------------- | ---------------------------------------------------------------- |
+| Seven days before the date         | by when it will be signed out; it still works, could stop sooner |
+| Four days before                   | the same, as a new notice                                        |
+| Once the CLI says it is signed out | it is signed out, and whether another account can take its work  |
 
-A CLI may end a sign-in up to three days before the date it names, so the text gives a span. An account no turn used for
+A CLI may end a sign-in up to three days before the date it names, so the text gives it as the latest day. An account no turn used for
 14 days gets no first notice; one never used gets no signed-out notice. The notice closes once a check reads a later date
 or the account is turned off. A check that failed, or a CLI that names no date, proves nothing: it neither sends nor
 closes one. Days are written in `timeZone`. The row waits in Notifications under Agents, and its button opens Settings ›
