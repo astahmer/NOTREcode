@@ -1,6 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { healthReport, type HealthReportInput } from '@notrecode/health/contracts'
 import { Host } from '@notrecode/host'
+import { contribute } from '@notrecode/kernel/contribution'
+import { makeKernel } from '@notrecode/kernel/kernel'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Logger, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { KeeperClient } from '../src/keeper/client.ts'
@@ -11,6 +16,39 @@ import type { KeeperSpec } from '../src/keeper/wire.ts'
  * built apart and is on no test machine by default, so a script stands for it here: what these cases hold is that a
  * turn never fails because of it.
  */
+
+/** The health list's place: what a keeper's start reports. */
+const reportsInto = (reports: Array<HealthReportInput>) =>
+  definePlugin({
+    id: 'test-health',
+    version: '1.0.0',
+    operations: [healthReport],
+    setup: Effect.succeed([
+      contribute(healthReport).impl({
+        name: 'capture',
+        run: input =>
+          Effect.sync(() => {
+            reports.push(input)
+
+            return {
+              entry: {
+                key: `${input.source}|${input.problem}`,
+                source: input.source,
+                problem: input.problem,
+                hint: input.hint,
+                state: input.status === 'recovered' ? ('recovered' as const) : ('failing' as const),
+                count: 1,
+                firstAt: 0,
+                lastAt: 0,
+                lastError: input.error ?? null,
+                notifiedAt: null,
+              },
+              notified: false,
+            }
+          }),
+      }),
+    ]),
+  })
 
 /** Starts a keeper with `script` as the native one (null: a path where nothing is), and reads the answer of a small CLI under it. */
 const turnUnder = (script: ((paths: { readonly started: string }) => string) | null, needs: Partial<Pick<KeeperSpec, 'leftover'>> = {}) =>
@@ -32,6 +70,8 @@ const turnUnder = (script: ((paths: { readonly started: string }) => string) | n
     const logger = Logger.make<unknown, void>(entry => {
       if (entry.logLevel === 'Warn') warnings.push(String(entry.message))
     })
+    const reports: Array<HealthReportInput> = []
+    const kernel = yield* makeKernel([reportsInto(reports)])
     const record = yield* KeeperClient.start(spawner, {
       home,
       program,
@@ -47,7 +87,7 @@ const turnUnder = (script: ((paths: { readonly started: string }) => string) | n
       account: null,
       session: null,
       ...needs,
-    }).pipe(Effect.provide(Logger.layer([logger])))
+    }).pipe(Effect.provide(Logger.layer([logger])), Effect.provideService(Kernel, kernel))
     yield* Effect.addFinalizer(() => host.signal({ pid: record.pid, signal: 'SIGKILL' }).pipe(Effect.ignore))
     const lines: Array<string> = []
     yield* KeeperClient.attach({
@@ -59,7 +99,7 @@ const turnUnder = (script: ((paths: { readonly started: string }) => string) | n
     }).pipe(Effect.scoped)
     const [pid = '', ...args] = (yield* fs.readFileString(started).pipe(Effect.orElseSucceed(() => ''))).trim().split(' ')
 
-    return { home, program, pictures, lines, warnings, record, native: { pid: Number(pid), args: args.join(' ') } }
+    return { home, program, pictures, lines, warnings, reports, record, native: { pid: Number(pid), args: args.join(' ') } }
   })
 
 const keeper = `${import.meta.dirname}/../src/keeper/keeper-main.ts`
@@ -75,6 +115,11 @@ describe('a native keeper', () => {
         assert.strictEqual(turn.native.args, `run-native for ${turn.home}`)
         assert.deepStrictEqual(turn.lines, [turn.pictures])
         assert.deepStrictEqual(turn.warnings, [])
+        assert.deepStrictEqual(
+          turn.reports.map(each => each.status),
+          ['recovered'],
+          'an earlier failure is answered',
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // The keeper behind the script starts as a node process from source: seconds on a loaded machine.
     40_000,
@@ -88,6 +133,7 @@ describe('a native keeper', () => {
         assert.strictEqual(turn.native.args, '', 'the native one never started')
         assert.deepStrictEqual(turn.lines, [turn.pictures])
         assert.deepStrictEqual(turn.warnings, [])
+        assert.deepStrictEqual(turn.reports, [], 'not a failure, so nobody is told')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // The built-in keeper starts as a node process from source: seconds on a loaded machine.
     40_000,
@@ -111,6 +157,11 @@ describe('a native keeper', () => {
           assert.include(turn.warnings[0], fault.reason)
           assert.include(turn.warnings[0], 'notre config unset agent-runtimes.keeperProgram')
           assert.notInclude(turn.warnings[0], 'not-for-logs')
+          assert.lengthOf(turn.reports, 1, 'the person is told, not only the log')
+          assert.notStrictEqual(turn.reports[0]?.status, 'recovered')
+          assert.isDefined(turn.reports[0]?.notifyEveryMillis, 'a notification at the first one')
+          assert.include(turn.reports[0]?.error, fault.reason)
+          assert.include(turn.reports[0]?.hint, 'notre config unset agent-runtimes.keeperProgram')
           if (fault.script !== null) assert.isFalse(yield* host.isAlive(turn.native.pid), 'nothing of the native one is left')
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       // The native one gets 5 s to listen, then the built-in one starts as a node process from source.

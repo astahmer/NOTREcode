@@ -19,6 +19,10 @@ priv const DRAIN_LIMIT_MS: u64 = 20000
 priv const CLOSE_GRACE_MS: u64 = 10000
 priv const SETTLE_MS: u64 = 1000
 priv const PS_LIMIT_MS: u64 = 5000
+/// While the disk refuses the log, how long until it is tried again.
+priv const SAVE_AGAIN_MS: u64 = 5000
+/// From this much text on that is only in memory, the thread is told again each time it doubled.
+priv const TELL_AGAIN: u64 = 33554432
 priv const START_SLACK_S: i64 = 2
 priv const STDERR_LINES: u64 = 20
 
@@ -33,6 +37,7 @@ priv const SIGINT: i32 = 2
 priv const SIGKILL: i32 = 9
 priv const SIGPIPE: i32 = 13
 priv const SIGTERM: i32 = 15
+priv const SIGXFSZ: i32 = 25
 
 priv const SLOT_LISTENER: u64 = 0
 priv const SLOT_STDIN: u64 = 1
@@ -147,12 +152,11 @@ priv struct Range {
     priv to: u64,
 }
 
-/// Where the spool holds one line's entry; `held` is its index in memory when the spool could not take it.
+/// Where the spool holds one line's entry; `at` says nothing while only memory has it (`in_memory`).
 @derive(Copy)
 priv struct Kept {
     priv at: u64,
     priv len: u64,
-    priv held: Option<u64>,
 }
 
 priv struct Conn {
@@ -174,6 +178,8 @@ priv struct Conn {
     priv part: u64,
     priv told_launch: bool,
     priv told_exit: bool,
+    /// A turn that came once the CLI had ended (`stays_on`): its message never reached this CLI, whoever stopped that.
+    priv after_end: bool,
     priv mute: bool,
     priv gone: bool,
 }
@@ -240,10 +246,26 @@ priv struct Keeper {
     priv drain_limit: u64,
 
     priv lines: Vec<Kept>,
+    /// The entries the spool did not take yet, whole: those of the lines from number `held_from` + 1 on.
     priv held: Vec<Vec<u8>>,
+    priv held_from: u64,
+    /// Every line up to this one is in the spool.
+    priv written: u64,
+    /// The size of the entries that are only in memory, and what it was when the thread was last told.
+    priv unwritten: u64,
+    priv told: Option<u64>,
     priv spool: i32,
     priv spool_size: u64,
     priv spool_torn: bool,
+    /// Whether the spool says whose it is, and whether it lacks the last acknowledged line or the CLI's end.
+    priv opened: bool,
+    priv ack_owed: bool,
+    priv exit_owed: bool,
+    /// The system's error for the last write to the spool; 0 while they succeed.
+    priv refusal: i32,
+    priv retry_at: u64,
+    /// Why the helper would have ended, while it stays for lines nobody else has.
+    priv holding: Option<str>,
     priv acked: u64,
 
     priv conns: Vec<Conn>,
@@ -597,7 +619,8 @@ priv fn read_session(c: std.json.Cursor) -> Option<Session> fails { std.json.Bad
 }
 
 /// The version of the launch data, frames, spool and record this helper speaks: `keeperProtocol` in ../src/keeper/wire.ts.
-priv const PROTOCOL: i64 = 1
+/// Keeps and deletes a session's lines as the built-in keeper with this fingerprint does (`test/keeper-wire.test.ts`): 6c20d2fc31a8a318
+priv const PROTOCOL: i64 = 2
 
 priv fn is_spec_field(name: str) -> bool {
     match name {
@@ -717,25 +740,136 @@ priv fn write_record(mut k: Keeper) -> bool needs { Sys } {
     } catch { std.os.Errno { .. } => false }
 }
 
+/// Appends to the spool from `at` in `scratch` on; false, with the reason in `refusal`, when the system does not take it all.
+priv fn append_from(mut k: Keeper, start: u64) -> bool needs { Sys } {
+    let at: u64 = start
+    while at < k.scratch.len() {
+        let count: i64 = try { Sys.write(k.spool, k.scratch.view_of()[at..])? } catch { std.os.Errno { code } => -code.to_i64() }
+        if count < 0 {
+            let code: i32 = (-count).to_i32()
+            if code == std.os.EINTR || code == std.os.EAGAIN { continue }
+            k.refusal = code
+            // Half an entry stands there now: the next one begins on a line of its own.
+            if at > start { k.spool_torn = true }
+            return false
+        }
+        at += count.to_u64()
+        k.spool_size += count.to_u64()
+    }
+    true
+}
+
 /// Appends `scratch`, one entry with its newline, and says where it went.
 priv fn append_spool(mut k: Keeper) -> Option<u64> needs { Sys } {
     if k.spool < 0 {
-        k.spool = open_file(k.spec.spool, std.os.O_RDWR | std.os.O_CREAT | std.os.O_APPEND)
-        if k.spool < 0 { return .None }
+        let flags: i32 = std.os.O_RDWR | std.os.O_CREAT | std.os.O_APPEND | std.os.O_CLOEXEC
+        let fd: i32 = try { Sys.open(c_path(k.spec.spool), flags, 384)? } catch { std.os.Errno { code } => -code }
+        if fd < 0 {
+            k.refusal = -fd
+            return .None
+        }
+        k.spool = fd
     }
     if k.spool_torn {
-        if write_file(k.spool, b"\n") == 0 { return .None }
-        k.spool_size += 1
+        let entry: Vec<u8> = k.scratch.view_of().to_vec()
+        reset(mut k.scratch)
+        k.scratch.push_byte('\n')
+        if !append_from(mut k, 0) { return .None }
         k.spool_torn = false
+        reset(mut k.scratch)
+        k.scratch.push_bytes(entry)
     }
     let at: u64 = k.spool_size
-    let written: u64 = write_file(k.spool, k.scratch.view_of())
-    k.spool_size += written
-    if written < k.scratch.len() {
-        k.spool_torn = written > 0
-        return .None
+    if append_from(mut k, 0) { .Some(at) } else { .None }
+}
+
+/// Keeps one line's entry in memory until `save` wrote it.
+priv fn hold(mut k: Keeper, text: [u8]) {
+    reset(mut k.scratch)
+    k.scratch.push_bytes(b"{\"_tag\":\"Line\",\"seq\":")
+    k.scratch.push_u64(k.lines.len() + 1)
+    k.scratch.push_bytes(b",\"text\":")
+    push_json(mut k.scratch, text)
+    k.scratch.push_bytes(b"}\n")
+    if k.held.is_empty() { k.held_from = k.lines.len() }
+    k.held.push(k.scratch.view_of().to_vec())
+    k.lines.push(Kept { at: 0, len: k.scratch.len() })
+    k.unwritten += k.scratch.len()
+}
+
+/// The index in `held` of the line at `index`, while the spool does not have it.
+priv fn in_memory(k: Keeper, index: u64) -> Option<u64> {
+    if index < k.written { .None } else { .Some(index - k.held_from) }
+}
+
+/// Writes what the spool lacks, in order: whose it is, the lines, how far a server read, and how the CLI ended. A line
+/// leaves memory only once it is written. False when the system refused a write.
+priv fn flush(mut k: Keeper) -> bool needs { Sys } {
+    if !k.opened {
+        // Whose lines these are, also once the record is gone: a text recovered from here is stored once.
+        reset(mut k.scratch)
+        k.scratch.push_str("{\"_tag\":\"Opened\",\"token\":\"${k.token}\"}\n")
+        if append_spool(mut k) is .None { return false }
+        k.opened = true
     }
-    .Some(at)
+    while k.written < k.lines.len() {
+        let index: u64 = k.written - k.held_from
+        reset(mut k.scratch)
+        k.scratch.push_bytes(k.held[index])
+        let .Some(at) = append_spool(mut k) else { return false }
+        k.lines[k.written].at = at
+        k.unwritten -= k.lines[k.written].len
+        k.held[index] = []
+        k.written += 1
+    }
+    k.held = []
+    if k.ack_owed {
+        reset(mut k.scratch)
+        k.scratch.push_str("{\"_tag\":\"Ack\",\"seq\":${k.acked}}\n")
+        if append_spool(mut k) is .None { return false }
+        k.ack_owed = false
+    }
+    if k.exit_owed {
+        reset(mut k.scratch)
+        k.scratch.push_bytes(b"{\"_tag\":\"Exit\",")
+        let entry: std.bytes.Bytes = std.bytes.Bytes.new()
+        push_exit(mut entry, k)
+        k.scratch.push_bytes(entry.view_of())
+        k.scratch.push_bytes(b"}\n")
+        if append_spool(mut k) is .None { return false }
+        k.exit_owed = false
+    }
+    true
+}
+
+/// Tells the thread, as a numbered line of its own (`src/keeper/log-notice.ts`), that lines are only in memory: at the
+/// first refusal, then each time their size doubled.
+priv fn tell_refused(mut k: Keeper) {
+    if k.told is .Some(before) && k.unwritten < std.num.max(TELL_AGAIN, before * 2) { return }
+    k.told = .Some(k.unwritten)
+    let full: bool = k.refusal == std.os.ENOSPC || k.refusal == (if std.os.linux() { 122 } else { 69 })
+    let reason: str = if full { "the disk is full" } else { "the system refused it with error ${k.refusal}" }
+    let lines: u64 = k.lines.len() - k.written
+    let notice: str = "{\"event\":\"keeper-log\",\"log\":{\"_tag\":\"Unwritten\",\"lines\":$lines,\"bytes\":${k.unwritten},\"reason\":\"$reason\"}}"
+    hold(mut k, std.bytes.of_str(notice))
+}
+
+/// Tries the spool with everything it lacks. Losing a line is worse than the memory: what the disk refuses stays here.
+priv fn save(mut k: Keeper, now: u64) needs { Sys } {
+    k.refusal = 0
+    if flush(mut k) {
+        if k.told.is_none() { return }
+        k.told = .None
+        hold(mut k, b"{\"event\":\"keeper-log\",\"log\":{\"_tag\":\"Written\"}}")
+        if flush(mut k) { return }
+    }
+    k.retry_at = now + SAVE_AGAIN_MS
+    tell_refused(mut k)
+}
+
+/// While the disk refuses, only the loop's timer tries it again: a server acknowledges each line it reads.
+priv fn save_soon(mut k: Keeper, now: u64) needs { Sys } {
+    if k.refusal == 0 { save(mut k, now) } else { tell_refused(mut k) }
 }
 
 priv fn push_exit(mut out: std.bytes.Bytes, k: Keeper) {
@@ -948,7 +1082,7 @@ priv fn start(program: str, argv: Vec<str>, env: Vec<str>, cwd: Option<str>, std
     let attrs: std.sys.SpawnAttrs = std.sys.SpawnAttrs { words: [0; 48] }
     let none: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
     let pipes: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
-    pipes.words[0] = 1u64 << (SIGPIPE - 1).to_u64()
+    pipes.words[0] = (1u64 << (SIGPIPE - 1).to_u64()) | (1u64 << (SIGXFSZ - 1).to_u64())
     let _ = Sys.actions_init(mut actions)
     let _ = Sys.attrs_init(mut attrs)
     if cwd is .Some(folder) { let _ = Sys.actions_dir(mut actions, c_path(folder)) }
@@ -1099,13 +1233,9 @@ priv fn step_drain(mut k: Keeper, now: u64) needs { Sys } {
     if (k.cli_out >= 0 || k.cli_err >= 0) && now < k.drain_by { return }
     finish_output(mut k)
     finish_errors(mut k)
-    reset(mut k.scratch)
-    k.scratch.push_bytes(b"{\"_tag\":\"Exit\",")
-    let entry: std.bytes.Bytes = std.bytes.Bytes.new()
-    push_exit(mut entry, k)
-    k.scratch.push_bytes(entry.view_of())
-    k.scratch.push_bytes(b"}\n")
-    let _ = append_spool(mut k)
+    // Tried also after a refusal: it comes once, and the helper may leave before the timer looks again.
+    k.exit_owed = true
+    save(mut k, now)
     k.phase = .Ended
 }
 
@@ -1134,20 +1264,8 @@ priv fn keep_line(mut k: Keeper, line: Range, now: u64) needs { Sys } {
     let text: std.bytes.Bytes = std.bytes.Bytes.with_capacity(line.to - line.from)
     push_text(mut text, k.out.pending.view_of()[line.from..line.to])
     if k.spec.session.is_some() { count_line(mut k, text.view_of(), k.lines.len() + 1, now) }
-    reset(mut k.scratch)
-    k.scratch.push_bytes(b"{\"_tag\":\"Line\",\"seq\":")
-    k.scratch.push_u64(k.lines.len() + 1)
-    k.scratch.push_bytes(b",\"text\":")
-    push_json(mut k.scratch, text.view_of())
-    k.scratch.push_bytes(b"}\n")
-    let len: u64 = k.scratch.len()
-    match append_spool(mut k) {
-        .Some(at) => k.lines.push(Kept { at: at, len: len, held: .None }),
-        .None => {
-            k.held.push(k.scratch.view_of().to_vec())
-            k.lines.push(Kept { at: 0, len: len, held: .Some(k.held.len() - 1) })
-        },
-    }
+    hold(mut k, text.view_of())
+    save_soon(mut k, now)
     k.last_seen = now
 }
 
@@ -1433,6 +1551,7 @@ priv fn accept_all(mut k: Keeper, now: u64) needs { Sys } {
             part: 0,
             told_launch: false,
             told_exit: false,
+            after_end: false,
             mute: false,
             gone: false,
         })
@@ -1449,7 +1568,7 @@ priv fn to_cli(mut k: Keeper, text: str) {
 priv fn push_ask(mut out: std.bytes.Bytes, mut k: Keeper, seq: u64) needs { Sys } {
     let line: Kept = k.lines[seq - 1]
     out.push_byte('{')
-    if line.held is .Some(index) {
+    if in_memory(k, seq - 1) is .Some(index) {
         out.push_bytes(k.held[index][LINE_TAG..line.len - 1])
         return
     }
@@ -1470,7 +1589,9 @@ priv fn greet(mut k: Keeper, i: u64, c: std.json.Cursor) needs { Sys } fails { s
     }
     let after: std.json.Cursor = c.field("after")?
     let next: u64 = if after.kind()? is .Null { k.lines.len() } else { after.as_u64()? }
-    k.conns[i].next_line = next + 1
+    // A turn that could not read the mark from the session's file asks for the lines no server stored too.
+    let from: u64 = if c.opt_bool("unstored")? ?? false { std.num.min(next, k.acked) } else { next }
+    k.conns[i].next_line = from + 1
     k.conns[i].pid = c.opt_i64("pid")?
     k.conns[i].reaps = (c.opt_bool("reap")? ?? false) && k.spec.session.is_some()
     if (c.opt_bool("control")? ?? true) && !k.conns[i].reaps {
@@ -1478,6 +1599,7 @@ priv fn greet(mut k: Keeper, i: u64, c: std.json.Cursor) needs { Sys } fails { s
         k.conns[i].control = k.controls
         k.controllers.push(k.controls)
     }
+    k.conns[i].after_end = k.holding.is_some() && k.conns[i].control > 0
     k.conns[i].attached = true
     k.conns[i].told_launch = k.spawned
     let out: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -1550,9 +1672,8 @@ priv fn take_frame(mut k: Keeper, i: u64, line: [u8], now: u64) needs { Sys } fa
         let seq: u64 = whole(c, "seq")?
         if seq <= k.acked { return }
         k.acked = seq
-        reset(mut k.scratch)
-        k.scratch.push_str("{\"_tag\":\"Ack\",\"seq\":$seq}\n")
-        let _ = append_spool(mut k)
+        k.ack_owed = true
+        save_soon(mut k, now)
     } else if tag == "Launch" {
         let input: std.json.Cursor = c.field("input")?
         let end: bool = c.field("end")?.as_bool()?
@@ -1635,7 +1756,7 @@ priv fn fill(mut k: Keeper, i: u64) needs { Sys } {
         let room: u64 = k.conns[i].outbox.len()
         if room >= OUTBOX { return }
         let line: Kept = k.lines[k.conns[i].next_line - 1]
-        if line.held is .Some(index) {
+        if in_memory(k, k.conns[i].next_line - 1) is .Some(index) {
             k.conns[i].outbox.push_bytes(k.held[index])
             k.conns[i].next_line += 1
             continue
@@ -1659,7 +1780,7 @@ priv fn fill(mut k: Keeper, i: u64) needs { Sys } {
         let out: std.bytes.Bytes = std.bytes.Bytes.new()
         out.push_str("{\"_tag\":\"Exit\",\"lines\":${k.lines.len()},")
         push_exit(mut out, k)
-        out.push_str(",\"asked\":${asked(k)}}\n")
+        out.push_str(",\"asked\":${asked(k) && !k.conns[i].after_end}}\n")
         k.conns[i].outbox.push_bytes(out.view_of())
     }
 }
@@ -1780,6 +1901,7 @@ priv fn turn(mut k: Keeper) needs { Sys, std.sys.ProcSys } {
     step_clear(mut k, now)
     step_drain(mut k, now)
     step_look(mut k, now)
+    if k.refusal != 0 && now >= k.retry_at { save(mut k, now) }
     if k.record_stale {
         k.record_stale = false
         if k.spec.session.is_some() && k.cli > 0 { let _ = write_record(mut k) }
@@ -1897,6 +2019,19 @@ priv fn over(mut k: Keeper, now: u64) -> Option<str> needs { Sys } {
     .None
 }
 
+/// Whether the helper stays although its work is over: the CLI ended, and lines are neither on disk nor with a server. It
+/// ends when the disk took them, a server read them or says Done, or the installation's folder is gone, where nobody finds
+/// it again.
+priv fn stays_on(mut k: Keeper) -> bool needs { Sys } {
+    if !(k.phase is .Ended) || k.done { return false }
+    let unsafe_lines: bool = std.num.max(k.acked, k.written) < k.lines.len()
+    let read_now: bool = k.holding.is_some() && attached(k) > 0
+    let stays: bool = (unsafe_lines || read_now) && Sys.access(c_path(parent_of(k.spec.record)), 0) == 0
+    // A Kill or a server making room set it: a turn told so would wait for this helper to go instead of reading.
+    k.closing = !stays
+    stays
+}
+
 priv fn keep(mut k: Keeper) needs { Sys, std.sys.ProcSys, std.sys.Fs } {
     while true {
         turn(mut k)
@@ -1904,7 +2039,16 @@ priv fn keep(mut k: Keeper) needs { Sys, std.sys.ProcSys, std.sys.Fs } {
             stop_rest(mut k)
             return
         }
-        let .Some(cause) = over(mut k, now_ms()) else { continue }
+        // What ended it stays the reason, whatever a server asks for while the lines are read.
+        let cause: str = ""
+        if k.holding is .Some(first) { cause = first.clone() } else {
+            let .Some(why) = over(mut k, now_ms()) else { continue }
+            cause = why.clone()
+        }
+        if stays_on(mut k) {
+            k.holding = .Some(cause)
+            continue
+        }
         let by: Option<i64> = match cause {
             "kill" => k.kill_by,
             "end-input" => k.end_input_by,
@@ -1913,7 +2057,8 @@ priv fn keep(mut k: Keeper) needs { Sys, std.sys.ProcSys, std.sys.Fs } {
         }
         log_end(k, cause, by, .None)
         let warm: bool = k.spec.session.is_some()
-        let settled: bool = if warm { cause == "kill" || (cause != "unanswered" && k.acked >= k.lines.len()) } else { cause == "done" || cause == "end-input" }
+        // Also after a kill: what no server stored is only here.
+        let settled: bool = if warm { cause != "unanswered" && k.acked >= k.lines.len() } else { cause == "done" || cause == "end-input" }
         leave(mut k)
         if k.launch && settled { let _ = Sys.unlink(c_path(k.spec.spool)) }
         stop_rest(mut k)
@@ -2001,6 +2146,8 @@ priv fn run() -> u8 needs { Sys, std.sys.ProcSys, std.sys.Fs } {
     // Never what was wrong with it: the spec holds the CLI's credentials.
     let spec: Spec = try { read_spec(line.view_of())? } catch { std.json.Bad { .. } => return EXIT_SPEC }
     let _ = Sys.signal(SIGPIPE, 1)
+    // A log longer than this process may write is a refusal like a full disk, not its end.
+    let _ = Sys.signal(SIGXFSZ, 1)
     let blocked: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
     let old: std.sys.SigSet = std.sys.SigSet { words: [0; 16] }
     blocked.words[0] = stop_signals()
@@ -2044,9 +2191,19 @@ priv fn run() -> u8 needs { Sys, std.sys.ProcSys, std.sys.Fs } {
         drain_limit: 0,
         lines: [],
         held: [],
+        held_from: 0,
+        written: 0,
+        unwritten: 0,
+        told: .None,
         spool: -1,
         spool_size: 0,
         spool_torn: false,
+        opened: false,
+        ack_owed: false,
+        exit_owed: false,
+        refusal: 0,
+        retry_at: 0,
+        holding: .None,
         acked: 0,
         conns: [],
         controls: 0,

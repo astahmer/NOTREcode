@@ -17,7 +17,7 @@ const Owner = Schema.Struct({ home: Schema.String, pid: Schema.Int })
  * whenever a frame, the spec, the record or the spool changes (`test/keeper-wire.test.ts` notices). It is never sent a
  * spec with `steerServer` or `leftover`, which it does not know: those turns run under the built-in one.
  */
-export const keeperProtocol = 1
+export const keeperProtocol = 2
 
 export const KeeperSpec = Schema.Struct({
   /** `keeperProtocol` of the server that wrote it. The built-in keeper is always the server's own build and ignores it. */

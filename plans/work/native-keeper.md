@@ -42,6 +42,18 @@ the user's preferences, the terminal, the DNS settings and the launch service. O
 refused `nice`, so the five seconds ran at normal priority. Not covered: memory and start time on a Mac, a real CLI, `ps`
 (denied, so whatever needs it was not exercised), and more than these scenarios.
 
+On 2026-12-25 the owner asked for it on their own Mac, and the version with protocol 2 ran on m1 between 13:12 and 13:20,
+under the same proved sandbox. Built on Linux from `helper.blood` and `gate.blood`, twice, byte for byte the same:
+501,152 bytes, sha256 `e14378d8f09e13f232375db832acfbbf8e39b70ad1de0d96d66203c00ec48e39`. The Blood runtime in it is the
+one read on 2026-12-24; the one new call out of it is `connect`, from `gate.blood`.
+
+- 25 of 25 scenarios the same as the built-in keeper, 20 MB of output among them, and the keeper's system tests green with
+  it in place of the built-in one. The built-in one passed the same files there first. No process was left.
+- Covered that way: a server replaced during a turn, a keeper killed during a turn, a full disk, and a command left behind
+  by a CLI that dies or is stopped.
+- For the command left behind, `ps` was a stand-in that listed only the test's own processes: the sandbox refuses the real
+  one. The same scenario ran with the real `ps` on Linux.
+
 ## What the program does, read and traced (2026-12-24)
 
 - **Our own source** (3,463 lines) read in full. It starts programs in one place, connects in one place and listens in one
@@ -79,5 +91,5 @@ server, not in it.
 
 - [ ] Make the disk scan several times faster in TypeScript: read each folder synchronously in a process or worker of its own instead of one Effect per file; same answer on a tree with shared files, and measure a Mac ^dsk5cnfs
 - [x] A command that waits for a fleet run holds no Node process: a small program stands in for it (instead of the watcher in the server first planned here) ^fwt4chrs
-- [ ] The native keeper writes the `Opened` entry (its token) before the first line of its spool, as the built-in one does since 25 December 2026: without it a text recovered from a dead native session is only checked against other recoveries, so it can be stored a second time beside the one a stopped turn posted; write it in `append_spool`, compile, and run the shared keeper tests on it ^nkpn4t7x
-- [ ] The native keeper says on the thread when its disk refuses the log (`src/keeper/log-notice.ts`) and stays while lines no server has are unwritten, as the built-in one does since 25 December 2026; needed before anybody switches it on (the landing lead, 25 December 2026); then run `keeper-log.system.test.ts` on it. Its memory needs nothing: `keep_line` in `helper.blood` keeps only where each line stands in the log ^nkfd7rmq
+- [x] The native keeper writes the `Opened` entry (its token) before the first line of its spool, so a text recovered from a dead native session is stored once ^nkpn4t7x
+- [x] The native keeper says on the thread when its disk refuses the log (`src/keeper/log-notice.ts`), and stays while lines no server has are unwritten ^nkfd7rmq

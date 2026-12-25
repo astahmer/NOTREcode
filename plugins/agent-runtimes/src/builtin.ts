@@ -104,7 +104,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }),
   keeperProgram: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description:
-      "The full path of the native keeper, a small program that holds each local turn's CLI in about 1 MB instead of about 50 MB. Applies to sessions started afterwards. When it is missing, does not start or belongs to another version, the turn runs under the built-in keeper and the server's log says why. OpenCode and Antigravity turns always run under the built-in one, which also does what only they need. Default: the built-in keeper.",
+      "The full path of the native keeper, a small program that holds each local turn's CLI in about 1 MB instead of about 50 MB. Applies to sessions started afterwards. When it is missing, does not start or belongs to another version, the turn runs under the built-in keeper, and `notre health list` and a notification say why. OpenCode and Antigravity turns always run under the built-in one, which also does what only they need. Default: the built-in keeper.",
   }),
   mcpGateway: Schema.Boolean.annotate({
     description:

@@ -73,7 +73,7 @@ const open = Effect.fn('helper open')(function* (helper: string, setup: Setup) {
       .replaceAll(listening.token, 'TOKEN')
       .replace(/"(childPid|pid|port|keeper|by|at)":\d+/g, '"$1":0')
       // Today's helper quotes the CLI's command line here and leaves the signal out; the native ones name the signal.
-      .replace(/"signal":"(Unknown: ChildProcess\.exitCode|Process interrupted)[^"]*"/g, '"signal":"SIGNAL"')
+      .replace(/"signal":"(Unknown: ChildProcess\.exitCode|Process interrupted)(?:[^"\\]|\\.)*"/g, '"signal":"SIGNAL"')
       // Each says in its own words why the system refused to start the CLI.
       .replace(/the CLI could not start: [^"]*"/g, 'the CLI could not start"')
   const connect = Effect.gen(function* () {
@@ -119,7 +119,18 @@ const open = Effect.fn('helper open')(function* (helper: string, setup: Setup) {
     Effect.orElseSucceed(() => 'no spool'),
   )
 
-  return { child, record: listening, started, connect, launch, left, spooled }
+  /** Whether the process the CLI wrote down in `tool` is gone, now or within 5 s. */
+  const toolGone = Effect.gen(function* () {
+    const pid = (yield* fs.readFileString(path.join(home, 'tool'))).trim()
+    yield* Effect.forEach(['tool', 'rows'], file => fs.remove(path.join(home, file), { force: true }))
+    const alive = spawner
+      .exitCode(ChildProcess.make('/bin/sh', ['-c', `kill -0 ${pid}`], { stdout: 'ignore', stderr: 'ignore' }))
+      .pipe(Effect.map(code => code === 0))
+    const gone = yield* alive.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), while: each => each }), Effect.timeoutOption('5 seconds'))
+    if (Option.isNone(gone)) return yield* Effect.die('a process the CLI started still runs')
+  })
+
+  return { child, record: listening, started, connect, launch, left, spooled, toolGone }
 })
 
 /** One turn from its first line to its end: all frames, the spool before `Done`, and what is left after it. */
@@ -144,6 +155,35 @@ const wholeTurn =
 const write = (json: string) => `{"_tag":"Write","text":${json}}`
 const session = { idleMs: 200, backgroundPinMs: 60_000, unansweredMs: 60_000 }
 
+/** A warm session stopped after two printed lines, of which a server stored `stored`: its lines stay exactly when one is not stored. */
+const stoppedSession = (stored: number) => (helper: string) =>
+  Effect.gen(function* () {
+    const turn = yield* open(helper, { script: 'echo one; echo two; exec sleep 60', session: { ...session, idleMs: 60_000 } })
+    const server = yield* turn.connect
+    yield* server.hello()
+    yield* server.sees('Welcome')
+    yield* turn.launch(server, null, false)
+    yield* server.sees('"seq":2')
+    if (stored > 0) yield* server.send({ _tag: 'Ack', seq: stored })
+    yield* server.send({ _tag: 'Kill' })
+    yield* server.sees('"_tag":"Exit"')
+    const left = yield* turn.left
+    const kept = left.files.some(file => file.startsWith('keepers/run.spool: ') && file.includes('"text":"one"') && file.includes('"text":"two"'))
+    if (kept !== stored < 2) return yield* Effect.die(kept ? 'stored lines were left behind' : 'lines no server stored are gone')
+
+    return { frames: server.seen(), left }
+  })
+
+/**
+ * A command in a process group of its own, as Claude Code starts one, and the line that announces it. `rows` says of both
+ * processes what `ps` would: where a sandbox refuses `ps`, a stand-in on the PATH prints it.
+ */
+const startsTool = [
+  'set -m; sleep 300 & tool=$!; set +m; echo $tool > tool',
+  `printf '%s 1 %s Fri Dec 25 11:46:12 2026    \\n%s %s %s Fri Dec 25 11:46:12 2026    \\n' $$ $$ $tool $$ $tool > rows`,
+  `echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"sleep 300"}}]}}'`,
+].join('\n')
+
 const scenarios = {
   'line endings': wholeTurn({ script: String.raw`printf 'a\r\nb\rc\n\n  d \ne\r'; sleep 0.2; printf '\nlast'` }),
   'odd bytes': wholeTurn({
@@ -152,6 +192,9 @@ const scenarios = {
   'a character split between two writes': wholeTurn({ script: String.raw`printf 'x\360\237'; sleep 0.2; printf '\230\200y\n'` }),
   'a 3 MB line, then 2000 short ones': wholeTurn({
     script: `awk 'BEGIN { s = "0123456789abcdef"; while (length(s) < 3000000) s = s s; print s; for (i = 0; i < 2000; i++) print "line " i }'`,
+  }),
+  '20 MB of output': wholeTurn({
+    script: `awk 'BEGIN { s = "0123456789abcdef"; while (length(s) < 1000) s = s s; for (i = 0; i < 20000; i++) print i " " s }'`,
   }),
   'half a character, NUL and escapes typed in': wholeTurn({ script: 'cat' }, [
     write(String.raw`"half \ud83d alone\n"`),
@@ -250,6 +293,37 @@ const scenarios = {
       // Nobody wants a stopped CLI's lines, so the helper leaves without waiting for Done.
       yield* server.send({ _tag: 'Kill' })
       yield* server.sees('"_tag":"Exit"')
+
+      return { frames: server.seen(), left: yield* turn.left }
+    }),
+  'a stopped session whose lines no server stored': stoppedSession(0),
+  'a stopped session with one line not stored': stoppedSession(1),
+  'a stopped session whose lines are all stored': stoppedSession(2),
+  'a CLI that dies while its command runs': (helper: string) =>
+    Effect.gen(function* () {
+      // The helper notes the command's group a second after the line that announces it.
+      const turn = yield* open(helper, { script: `${startsTool}\nsleep 3; kill -9 $$`, session: { ...session, idleMs: 60_000 } })
+      const server = yield* turn.connect
+      yield* server.hello()
+      yield* server.sees('Welcome')
+      yield* turn.launch(server, null, false)
+      yield* server.sees('"_tag":"Exit"')
+      yield* turn.toolGone
+      yield* server.send({ _tag: 'Done' })
+
+      return { frames: server.seen(), left: yield* turn.left }
+    }),
+  'a stop with a command that ignores it': (helper: string) =>
+    Effect.gen(function* () {
+      const turn = yield* open(helper, { script: `trap '' TERM; sleep 300 & echo $! > tool; echo up; wait; sleep 300` })
+      const server = yield* turn.connect
+      yield* server.hello()
+      yield* server.sees('Welcome')
+      yield* turn.launch(server)
+      yield* server.sees('"seq":1')
+      yield* server.send({ _tag: 'Kill' })
+      yield* server.sees('"_tag":"Exit"')
+      yield* turn.toolGone
 
       return { frames: server.seen(), left: yield* turn.left }
     }),

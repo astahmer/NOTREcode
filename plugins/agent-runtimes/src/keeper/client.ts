@@ -1,4 +1,5 @@
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
+import { reportHealth } from '@notrecode/health/contracts'
 import { Host, OwnEntry } from '@notrecode/host'
 import { processState } from '@notrecode/kernel/process-state'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Semaphore, Stream } from 'effect'
@@ -165,6 +166,13 @@ const find = Effect.fn('keeper find')(function* (options: { readonly home: strin
 /** How long a native keeper gets to listen before the built-in one takes its place: it needs some 20 ms on a busy host. */
 const nativeListenMs = 5_000
 
+/** What the health list says while sessions that should run under the native keeper do not. */
+const nativeFallback = {
+  source: 'agent-runtimes.keeper',
+  problem: 'the native keeper did not start, so new sessions run under the built-in one',
+  hint: 'Nothing is lost: sessions work as before and use more memory. After an update of NOTREcode, build the native keeper again from the same version. Otherwise check the path in `agent-runtimes.keeperProgram`, or go back for good with `notre config unset agent-runtimes.keeperProgram`.',
+}
+
 /**
  * Starts a keeper for one CLI turn and returns its record once it listens. With `program` that is the native one, and
  * the built-in one when it does not start: a keeper runs its CLI only once a server attached, so the first ran nothing.
@@ -195,11 +203,15 @@ const start = Effect.fn('keeper start')(function* (
       // Not SIGTERM: a keeper that leaves in order removes the turn's folders, and the built-in one still needs them.
       giveUp: 'SIGKILL',
     }).pipe(
+      Effect.tap(reportHealth({ ...nativeFallback, status: 'recovered' })),
       Effect.asSome,
       Effect.catch(error =>
         Effect.logWarning(
           `The native keeper ${program} did not start (${error.message}): this session runs under the built-in one. Check the path, or stop using it with \`notre config unset agent-runtimes.keeperProgram\`.`,
-        ).pipe(Effect.as(Option.none<KeeperRecord>())),
+        ).pipe(
+          Effect.andThen(reportHealth({ ...nativeFallback, error: `${program}: ${error.message}`, notifyEveryMillis: Duration.toMillis('1 day') })),
+          Effect.as(Option.none<KeeperRecord>()),
+        ),
       ),
     )
     if (Option.isSome(native)) return native.value
