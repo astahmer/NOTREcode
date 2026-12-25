@@ -6,7 +6,8 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 /**
  * A page an agent wrote, opened from the message that names it, on the real `notre serve`: its policy is what a frame
  * inherits, and the development page has none. The press opens a browser tab at 1280 and 390 px, the page's own script
- * runs, and nothing it tries reaches the server, the app's storage or the app's window. A link that leads out of the
+ * runs, and nothing it tries reaches the server, the app's storage or the app's window. Copy link beside it gives an
+ * address that opens the same page when pasted into a new tab. A link that leads out of the
  * thread's folder is refused in one line; its path can be copied, and the setting it names opens its folder.
  * A page's pictures and styles in its own folder are drawn; a link out of it is not, and one line counts what is missing.
  * A picture that is not there says so in one line, and Try again draws it.
@@ -206,6 +207,24 @@ describe('web: a named page in a browser tab', () => {
             })
             assert.strictEqual(yield* Effect.promise(() => tab.title()), 'weekly.html')
             yield* shoot(tab, `${name}-02-page.png`)
+
+            // Copy link gives an address of its own: pasted into a new tab it opens the same page.
+            yield* Effect.promise(() => page.bringToFront())
+            yield* Effect.promise(() => copy.click())
+            yield* waitStep({
+              page,
+              step: 'the link is copied',
+              locator: page.locator('[data-path-copy="reports/weekly.html"][data-tip="Copied"]').first(),
+              state: 'visible',
+            })
+            const copied = yield* pastedIn(page)
+            const pasted = yield* Effect.promise(() => page.context().newPage())
+            yield* Effect.promise(() => pasted.goto(copied))
+            const same = pasted.frameLocator('iframe[data-file-page="page"]')
+            yield* waitStep({ page: pasted, step: 'the page behind the copied link', locator: same.locator('body[data-done="yes"]'), state: 'attached' })
+            assert.strictEqual(yield* Effect.promise(() => same.locator('#total').innerText()), '42 runs')
+            assert.strictEqual(copied, tab.url(), 'the address the press opens')
+            yield* Effect.promise(() => pasted.close())
 
             // The files beside a page: its own are drawn, a link that leads out of the folders is refused like the page itself.
             const picture = yield* Effect.promise(() => tab.screenshot({ type: 'png' }))
