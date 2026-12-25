@@ -22,5 +22,5 @@ stubRows('the queue of one host', {
   'worker-limit': 6,
   looks: 4,
   notes: 5,
-  turns: 5,
+  turns: 9,
 })

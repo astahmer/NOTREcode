@@ -80,10 +80,10 @@ Two reads answer what an agent otherwise opens an ssh session for:
   run was sent, so a new owner name does not go first. A run that waited
   20 s on a host that never gets idle, and has no landing gate, starts with one worker at low priority.
 - **A short run does not wait behind long ones.** A run of at most 60 seconds, by the times the host recorded
-  (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones that are not landing runs, and any run that has waited 60 minutes
-  (`NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS`) goes before both, the oldest first. On a host with no room, one unit run of at most 240 seconds
+  (`NOTRECODE_TEST_DETACHED_SHORT_SECONDS`), goes before longer ones that are not landing runs, and any run that has waited 15 minutes
+  goes before both, the oldest first. `echo 1800 > ~/.cache/notrecode/test-remote/detached/overtake-seconds` on a host makes that 30 there, at the next pick. On a host with no room, one unit run of at most 240 seconds
   (`NOTRECODE_TEST_DETACHED_SEAT_SECONDS`) at a time still starts,
-  with one worker, beside the long ones but not beside a gate, and only while its memory is free. The nightly run never uses the 60 minutes.
+  with one worker, beside the long ones but not beside a gate, and only while its memory is free. The nightly run never goes ahead this way.
 - **A run starts only in memory that is free for it.** A worker counts as 900 MB (`NOTRECODE_TEST_DETACHED_WORKER_MB`), a typecheck, a preflight
   and a system or acceptance run as at least 3 GB (`NOTRECODE_TEST_DETACHED_HEAVY_MB`), and 1.5 GB always stay free
   (`NOTRECODE_TEST_DETACHED_RESERVE_MB`). In a run's first 60 s (`NOTRECODE_TEST_DETACHED_GROW_SECONDS`) the memory it has not taken yet is
