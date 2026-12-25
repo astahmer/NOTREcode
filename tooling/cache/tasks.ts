@@ -62,8 +62,11 @@ const harnessEnv = ['NOTRECODE_CACHE_', 'NOTRECODE_TRACE_', 'NOTRECODE_TEST_REMO
 /** Whether a variable is removed from a keyed run: a run cannot depend on what it never saw. */
 export const harnessOnly = (name: string) => harnessEnv.some(prefix => name.startsWith(prefix))
 
+/** Node formats numbers, dates and sorted names by these. */
+const isLocale = (name: string) => name === 'LANG' || name === 'LANGUAGE' || name.startsWith('LC_')
+
 /** `NOTRECODE_*` variables switch features on in tests; the rest change Node itself. */
 export const vitestEnv = (environment: Readonly<Record<string, string | undefined>>) =>
   Object.keys(environment)
-    .filter(name => (name.startsWith('NOTRECODE_') || nodeEnv.includes(name) || name === 'CI') && !harnessOnly(name))
+    .filter(name => (name.startsWith('NOTRECODE_') || nodeEnv.includes(name) || isLocale(name) || name === 'CI') && !harnessOnly(name))
     .sort()

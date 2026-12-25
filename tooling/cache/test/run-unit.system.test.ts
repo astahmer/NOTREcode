@@ -644,6 +644,9 @@ export default defineConfig({
           const elsewhere = Layer.succeed(Host, { ...host, platform: host.platform === 'linux' ? 'darwin' : 'linux' })
           assert.deepStrictEqual(yield* missing(repo.context).pipe(Effect.provide(elsewhere)), all, 'a macOS pass is not a Linux pass')
           assert.deepStrictEqual(yield* missing({ ...repo.context, environment: { TZ: 'Asia/Tokyo' } }), all)
+          // `toLocaleString` answers "1,234.5" under one of these and "1.234,5" under another (served wrongly, 2026-12-25).
+          for (const name of ['LANG', 'LANGUAGE', 'LC_ALL', 'LC_NUMERIC'])
+            assert.deepStrictEqual(yield* missing({ ...repo.context, environment: { [name]: 'de_DE.UTF-8' } }), all, name)
           const stranger = yield* Stores.generateSigner()
           assert.deepStrictEqual(yield* missing({ ...repo.context, trusted: { keys: [{ name: 'ci', publicKey: stranger.publicKey }] } }), all)
           yield* repo.write('tooling/vitest/trace-reads.ts', 'export {}\n')
