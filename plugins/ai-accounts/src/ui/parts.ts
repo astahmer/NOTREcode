@@ -131,6 +131,29 @@ const laneNote = (input: { readonly quota: AccountView['quota']; readonly now: n
   return `Quota spent for ${labels.join(', ')}, so routing skips ${labels.length === 1 ? 'that lane' : 'those lanes'}${until}. Wait for the reset, top up, or add another account.`
 }
 
+/** From how long before its end a sign-in shows on the closed card; the CLI may end one up to three days early. */
+const signInSoon = 7 * 24 * 60 * 60_000
+
+interface SignInEnd {
+  /** `soon` and `passed` show on the closed card; `later` and `unknown` only in the account's details. */
+  readonly when: 'soon' | 'passed' | 'later' | 'unknown'
+  readonly text: string
+}
+
+/**
+ * When an account has to be signed in again, in words. Null for an account that is not signed in or that uses a key: it
+ * has no sign-in to end. A CLI that names no date reads as unknown, never as fine.
+ */
+const signInEnd = (input: { readonly view: AccountView; readonly now: number }): SignInEnd | null => {
+  const { account, auth } = input.view
+  if (auth?.state !== 'authenticated' || account.secret !== null || account.kind === 'api') return null
+  const endsAt = auth.signInEndsAt
+  if (endsAt === undefined) return { when: 'unknown', text: 'When this sign-in ends: unknown. Check again asks its CLI.' }
+  if (endsAt === null) return { when: 'unknown', text: 'When this sign-in ends: unknown. Its CLI names no date.' }
+  if (endsAt <= input.now) return { when: 'passed', text: `This sign-in was due to end ${momentText(endsAt)}. Check again.` }
+  return { when: endsAt - input.now <= signInSoon ? 'soon' : 'later', text: `Sign in again before ${momentText(endsAt)}` }
+}
+
 /** The status while a check runs: shown at once, so the press is never seconds of nothing. */
 const checkingStatus = (status: AccountStatus): AccountStatus => ({ ...status, health: 'checking', label: 'Checking…' })
 
@@ -356,6 +379,7 @@ export class AccountParts {
   static readonly momentText = momentText
   static readonly accountStatus = accountStatus
   static readonly laneNote = laneNote
+  static readonly signInEnd = signInEnd
   static readonly checkingStatus = checkingStatus
   static readonly statusDot = statusDot
   static readonly accountCard = accountCard

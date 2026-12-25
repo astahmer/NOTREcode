@@ -57,7 +57,15 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'accounts.status',
-    render: { _tag: 'Text', lines: ['{account}\t{state}[[ ({method})]][[ — {detail}]]'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{account}\t{state}[[ ({method})]][[ — {detail}]]',
+        // Only a signed-in CLI has a sign-in to end; a key is not one.
+        '[[{state|map:authenticated=yes,*=|guard}sign in again before {signInEndsAt|time}]]',
+        '[[{state|map:authenticated=yes,*=|guard}{method|map:api-key=,github-token=,*=yes|guard}when this sign-in ends: {signInEndsAt|missing:unknown}]]',
+      ],
+    },
   },
 
   {

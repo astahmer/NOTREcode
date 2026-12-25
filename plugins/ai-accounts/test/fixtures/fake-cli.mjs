@@ -6,7 +6,7 @@
 //
 // argv: --as <kind> --fixture <json> <the driver's own args…>
 // The fixture maps a profile directory's basename to { loggedIn, method, email, orgName, orgId, integration, rolling,
-// weekly, monthly, premiumUsed, premiumLimit, usageEndpoint, fiveHour, sevenDay, resetsAt, usageMissing, signedInFile, extra, primary, secondary, spawnLog }; `spawnLog`
+// loginExpiresAt, weekly, monthly, premiumUsed, premiumLimit, usageEndpoint, fiveHour, sevenDay, resetsAt, usageMissing, signedInFile, extra, primary, secondary, spawnLog }; `spawnLog`
 // gets one line per start.
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { appendFileSync, existsSync } from 'node:fs'
@@ -67,6 +67,7 @@ const claude = () => {
       email: profile?.email ?? null,
       orgName: profile?.orgName ?? null,
       orgId: profile?.orgId ?? null,
+      ...(profile?.loginExpiresAt === undefined ? {} : { loginExpiresAt: profile.loginExpiresAt }),
     })
     return
   }

@@ -112,7 +112,8 @@ const styles = {
     overflowWrap: 'anywhere',
     whiteSpace: 'pre-wrap',
   }),
-  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', '&[data-sign-in-ends="soon"], &[data-sign-in-ends="passed"]': { color: 'warning-ink' } }),
+  below: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: 1 }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
 }
 
@@ -411,6 +412,12 @@ export const AccountsNoDeps = AccountsDef.make({
     const ticked = tickedOf(model)
     const staying = (model.dsh?.rows ?? []).filter(row => row.action === 'skipped' || row.action === 'conflict')
     const empty = model.accounts.length === 0 && found.length === 0
+    /** When the account has to be signed in again: always in its details, on the closed card only once it is near. */
+    const signInNote = (view: AccountView) => {
+      const end = AccountParts.signInEnd({ view, now: model.now })
+      if (end === null) return null
+      return { near: end.when === 'soon' || end.when === 'passed', line: h.p.class(styles.note).attr('data-sign-in-ends', end.when).children(end.text) }
+    }
     /** What opens under a card: usage, the last check's words, the sign-in line with Copy, and Check again. */
     const detailsPane = (view: AccountView) => {
       const account = view.account
@@ -418,6 +425,7 @@ export const AccountsNoDeps = AccountsDef.make({
         const note = AccountParts.laneNote({ quota: entry.quota, now: model.now })
         return note === null ? null : h.p.class(styles.note).attr('data-state', 'limited-lane').children(note)
       }
+      const signIn = signInNote(view)
       const line = loginLine(account, model.instructions[account.id])
       const windows = view.quota?.windows ?? []
       const prose = line === '' ? '' : (model.instructions[account.id]?.instructions ?? '')
@@ -450,6 +458,7 @@ export const AccountsNoDeps = AccountsDef.make({
               .children(exhaustedText(view.quota.exhaustedUntil)),
           view.quota?.exhausted !== true && laneNote(view),
           !(checked === null || checked === '') && h.p.class(styles.note).children(checked),
+          signIn?.line,
           prose !== '' && h.p.class(styles.note).children(prose),
           line !== '' && h.pre.class(styles.shell).children(h.code.attr('id', id(`login-${account.id}`)).children(line)),
           h.div.class(styles.actions).children(
@@ -470,6 +479,8 @@ export const AccountsNoDeps = AccountsDef.make({
       const open = model.opened.includes(account.id)
       const signIn = loginLine(account, model.instructions[account.id]) !== '' && view.auth?.state !== 'authenticated'
       const quota = QuotaWindowView.compact(h, { windows: view.quota?.windows ?? [], now: model.now })
+      const signInEnds = signInNote(view)
+      const near = signInEnds?.near === true ? signInEnds.line : null
       return [
         AccountParts.accountCard(h, {
           view: { ...view, account: { ...account, displayName: AccountNames.readable(account) } },
@@ -478,7 +489,7 @@ export const AccountsNoDeps = AccountsDef.make({
           detail: 'plan',
           expanded: open,
           // Open, its details carry every window in full: the card's own lines step aside so each window shows once.
-          quota: quota === null || open ? [] : [quota],
+          quota: open ? [] : near === null ? (quota === null ? [] : [quota]) : [h.div.class(styles.below).children(quota, near)],
           actions: [
             h.button
               .attr('type', 'button')

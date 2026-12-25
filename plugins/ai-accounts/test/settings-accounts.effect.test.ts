@@ -197,6 +197,44 @@ describe('Accounts on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a sign-in that ends soon is on the closed card; a far one and an unknown one only in the details', () =>
+    Effect.gen(function* () {
+      const day = 86_400_000
+      const signedIn = (id: string, kind: 'claude' | 'codex' | 'api', patch: { readonly signInEndsAt?: number | null }) =>
+        account(id, kind, { auth: { account: id, state: 'authenticated', method: null, detail: 'signed in', checkedAt: 1, ...patch } })
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      s.subscription(
+        readKey(),
+        AccountsMessage.Loaded({
+          now: readAt,
+          logins: [],
+          accounts: [
+            signedIn('soon', 'claude', { signInEndsAt: readAt + 2 * day }),
+            signedIn('later', 'claude', { signInEndsAt: readAt + 30 * day }),
+            signedIn('undated', 'codex', { signInEndsAt: null }),
+            signedIn('key', 'api', {}),
+          ],
+          instructions: [],
+        }),
+      )
+        .expect(Locator.attr('data-sign-in-ends', 'soon'))
+        .toHaveText(/^Sign in again before /)
+        .expect(Locator.attr('data-sign-in-ends', 'later'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-sign-in-ends', 'unknown'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'accounts-details-later'))
+        .expect(Locator.attr('data-sign-in-ends', 'later'))
+        .toHaveText(/^Sign in again before /)
+        .click(Locator.attr('id', 'accounts-details-key'))
+        .expect(Locator.attr('data-sign-in-ends', 'unknown'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'accounts-details-undated'))
+        .expect(Locator.attr('data-sign-in-ends', 'unknown'))
+        .toHaveText('When this sign-in ends: unknown. Its CLI names no date.')
+    }),
+  )
+
   it.effect('scene: reads both Mistral billing buckets and names any missing allowance', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})

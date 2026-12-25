@@ -30,6 +30,15 @@ describe('accounts reads print text', () => {
     assert.deepStrictEqual(textOf(accountsStatus.id, status), ['sample\tunauthenticated (api-key) — the secret is not set'])
   })
 
+  it('status names when a CLI sign-in ends, says unknown without a date, and says neither for a key', () => {
+    const signedIn = { account: 'sample', state: 'authenticated', method: 'claude.ai', detail: 'signed in', checkedAt } as const
+    const first = 'sample\tauthenticated (claude.ai) — signed in'
+    const endsAt = Date.UTC(2026, 11, 27, 1, 25, 14)
+    assert.deepStrictEqual(textOf(accountsStatus.id, { ...signedIn, signInEndsAt: endsAt }), [first, 'sign in again before 2026-12-27T01:25:14.000Z'])
+    assert.deepStrictEqual(textOf(accountsStatus.id, { ...signedIn, signInEndsAt: null }), [first, 'when this sign-in ends: unknown'])
+    assert.deepStrictEqual(textOf(accountsStatus.id, { ...signedIn, method: 'api-key' }), ['sample\tauthenticated (api-key) — signed in'])
+  })
+
   it('quota names the account and why nothing was read', () => {
     const quota: typeof accountsQuota.output.Type = {
       account: 'sample',

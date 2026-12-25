@@ -166,6 +166,21 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/ai-accounts/test/accounts.test.ts",
+          "test": "status carries the date from the one check it already runs, and a turn keeps it; a CLI without a date is unknown"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/settings-sign-in-end.system.test.ts",
+          "test": "the closed card names a near end, and the details name a far one or say it is unknown"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/ai-accounts/artifacts/sign-in-end/closed-desktop.webp",
+          "phone": "plugins/ai-accounts/artifacts/sign-in-end/closed-phone.webp"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/ai-accounts/test/drivers.test.ts",
           "test": "copilot and vibe have no status command: the driver says so with a recovery path"
         },

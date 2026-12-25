@@ -81,6 +81,11 @@ export const AuthStatus = Schema.Struct({
   providerAnswer: Schema.optionalKey(Schema.Literals(['accepted', 'refused'])),
   /** The subscription plan the CLI's status names (`max`, `team`); absent when it names none. */
   plan: Schema.optional(Schema.String),
+  /**
+   * When the CLI says this sign-in ends, so the account has to be signed in again before then. Null: the CLI names no end
+   * date, which is unknown, never "does not end". Absent: no check has asked yet, or the account signs in with a key.
+   */
+  signInEndsAt: Schema.optionalKey(Schema.NullOr(Millis)),
   checkedAt: Millis,
 })
 export type AuthStatus = typeof AuthStatus.Type

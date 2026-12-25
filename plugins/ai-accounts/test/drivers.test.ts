@@ -71,6 +71,17 @@ describe('auth status parsing', () => {
     assert.strictEqual(claude.parse(output(['Error: something else'], 1)).state, 'unknown')
   })
 
+  it('claude auth status names when the sign-in ends; a missing or unreadable date is unknown and the sign-in still reads', () => {
+    assert(claude !== null)
+    const read = (fields: { readonly loginExpiresAt?: string | number | null }) =>
+      claude.parse(output([JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', storedLoginOrganizationUuid: 'org-1', ...fields })]))
+    const dated = read({ loginExpiresAt: '2026-12-27T01:25:14.000Z' })
+    assert.strictEqual(dated.signInEndsAt, Date.UTC(2026, 11, 27, 1, 25, 14))
+    assert.notInclude(JSON.stringify(dated), 'org-1')
+    for (const fields of [{}, { loginExpiresAt: null }, { loginExpiresAt: 'soon' }, { loginExpiresAt: 7 }])
+      assert.deepInclude(read(fields), { state: 'authenticated', signInEndsAt: null }, JSON.stringify(fields))
+  })
+
   it('codex login status prints on stderr and exits 1 when signed out', () => {
     assert(codex !== null)
     assert.deepInclude(codex.parse(output([], 0, ['Logged in using ChatGPT'])), { state: 'authenticated', method: 'chatgpt' })

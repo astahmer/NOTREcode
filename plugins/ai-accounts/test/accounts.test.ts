@@ -1222,6 +1222,56 @@ describe('the accounts an active profile declares', () => {
   )
 })
 
+describe('when a sign-in ends', () => {
+  const endsAt = Date.UTC(2026, 11, 27, 1, 25, 14)
+
+  it.live('status carries the date from the one check it already runs, and a turn keeps it; a CLI without a date is unknown', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const where = yield* scratch
+      const spawnLog = `${where.profilesRoot}.spawns`
+      const { kernel } = yield* accountsKernel({
+        accounts: {
+          cli: fakeCli(where.fakeCli, {
+            'cc-1': { loggedIn: true, loginExpiresAt: new Date(endsAt + 400 * 86_400_000).toISOString(), spawnLog },
+            'codex-1': { loggedIn: true },
+          }),
+        },
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+      yield* kernel.invoke(accountsAdd, { id: 'codex-1', kind: 'codex' })
+      const status = yield* kernel.invoke(accountsStatus, { account: 'cc-1' })
+      assert.strictEqual(status.signInEndsAt, endsAt + 400 * 86_400_000)
+      assert.deepStrictEqual((yield* fs.readFileString(spawnLog)).trim().split('\n'), ['auth status --json'])
+      yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'cc-1',
+        windows: [{ id: 'five_hour', usedPercent: 10, resetsAt: null, status: 'allowed' }],
+      })
+      const listed = (yield* kernel.invoke(accountsList, {})).find(each => each.account.id === 'cc-1')
+      assert.strictEqual(listed?.auth?.signInEndsAt, endsAt + 400 * 86_400_000, 'a turn that reports its limits keeps the date')
+      assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'codex-1' })).signInEndsAt, null)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a date that has passed while turns still run belongs to an earlier sign-in and is dropped', () =>
+    Effect.gen(function* () {
+      const where = yield* scratch
+      const { kernel } = yield* accountsKernel({
+        accounts: { cli: fakeCli(where.fakeCli, { 'cc-1': { loggedIn: true, loginExpiresAt: '2020-01-01T00:00:00.000Z' } }) },
+      })
+      yield* kernel.invoke(accountsAdd, { id: 'cc-1', kind: 'claude' })
+      assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'cc-1' })).signInEndsAt, Date.UTC(2020, 0, 1))
+      yield* kernel.invoke(accountsObserveRateLimits, {
+        account: 'cc-1',
+        windows: [{ id: 'five_hour', usedPercent: 10, resetsAt: null, status: 'allowed' }],
+      })
+      const auth = (yield* kernel.invoke(accountsList, {}))[0]?.auth
+      assert.strictEqual(auth?.state, 'authenticated')
+      assert.isUndefined(auth?.signInEndsAt)
+    }),
+  )
+})
+
 describe('a probe of an official CLI that never answers', () => {
   /**
    * Measured by the user (2026-11-26): right after `codex login` created the account's profile, `notre accounts status

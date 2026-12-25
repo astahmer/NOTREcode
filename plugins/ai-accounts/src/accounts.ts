@@ -197,6 +197,15 @@ const periodSlack = 5 * 60_000
 /** Who a reading named, kept when a later one proves the sign-in without naming anybody. */
 const identityOf = (auth: AuthStatus | null) => (auth?.identity === undefined ? {} : { identity: auth.identity })
 
+/**
+ * When the last status check said the sign-in ends, kept when a turn or a usage read proves the sign-in without naming a
+ * date. A date that has passed while the sign-in still works belongs to an earlier sign-in, so it is dropped.
+ */
+const signInEndOf = (auth: AuthStatus | null, now: number) => {
+  const endsAt = auth?.signInEndsAt
+  return endsAt === undefined || (endsAt !== null && endsAt <= now) ? {} : { signInEndsAt: endsAt }
+}
+
 /** How the reason of a hold a reading recorded starts: a later reading with headroom lifts it (`recordHold`). */
 const planSpent = 'plan spent: '
 
@@ -646,7 +655,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const checkedAt = yield* Clock.currentTimeMillis
     const recorded = (reading: Omit<AuthStatus, 'account' | 'checkedAt'>) =>
       Effect.gen(function* () {
-        const status = { account: account.id, checkedAt, ...reading }
+        // A CLI that names no end date says so in the record: unknown, told apart from a check that never ran.
+        const undated = reading.state === 'authenticated' && account.secret === null ? { signInEndsAt: null } : {}
+        const status = { account: account.id, checkedAt, ...undated, ...reading }
         // Read before it is replaced: only a sign-in that is new wakes a waiting turn, not each check of one that holds.
         const before = (yield* deps.store.state(account.id)).auth?.state
         yield* deps.store.saveAuth(status)
@@ -1506,6 +1517,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       method: state.auth?.method ?? null,
       detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
       ...identityOf(state.auth),
+      ...signInEndOf(state.auth, now),
       checkedAt: now,
     })
     yield* signalSignedIn()
@@ -1643,6 +1655,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
                   : 'signed in (its CLI answered a usage read)',
             ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
             ...identityOf(state.auth),
+            ...signInEndOf(state.auth, read.success.checkedAt),
             checkedAt: read.success.checkedAt,
           })
           yield* signalSignedIn()

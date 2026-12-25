@@ -26,6 +26,8 @@ interface StatusReading {
   readonly identity?: Identity
   /** The subscription plan the CLI names (`max`, `team`), when it names one. */
   readonly plan?: string | undefined
+  /** When the CLI says the sign-in ends; null when it names no date this version can read. */
+  readonly signInEndsAt?: number | null
 }
 
 interface QuotaReading {
@@ -111,6 +113,8 @@ const ClaudeStatus = Schema.Struct({
   orgId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   orgName: Schema.optionalKey(Schema.NullOr(Schema.String)),
   subscriptionType: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  // Any JSON: a date in a shape this version does not know reads as no date, and the sign-in itself still reads.
+  loginExpiresAt: Schema.optionalKey(Schema.Json),
 })
 const decodeClaudeStatus = Schema.decodeUnknownOption(ClaudeStatus)
 
@@ -242,6 +246,7 @@ const claudeDriver: Driver = {
       const method = decoded.value.authMethod ?? null
       const email = decoded.value.email ?? undefined
       const organization = decoded.value.orgName ?? decoded.value.orgId ?? undefined
+      const endsAt = decoded.value.loginExpiresAt
       const identity =
         email === undefined && organization === undefined
           ? undefined
@@ -252,6 +257,7 @@ const claudeDriver: Driver = {
         detail: `signed in${method === null ? '' : ` with ${method}`}`,
         ...(identity === undefined ? {} : { identity }),
         plan: decoded.value.subscriptionType ?? undefined,
+        signInEndsAt: typeof endsAt === 'string' ? isoMillis(endsAt) : null,
       }
     },
   },

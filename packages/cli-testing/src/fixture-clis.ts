@@ -9,6 +9,8 @@ import { checkout } from './checkout.ts'
 export interface FixtureProfiles {
   readonly [profile: string]: {
     readonly loggedIn: boolean
+    /** The end of the sign-in, as `claude auth status --json` prints it. */
+    readonly loginExpiresAt?: string
     readonly secondary?: number
     readonly resetsAtSeconds?: number
     readonly premiumUsed?: number

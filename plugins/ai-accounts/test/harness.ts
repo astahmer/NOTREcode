@@ -37,6 +37,8 @@ export type FakeProfiles = Record<
     readonly email?: string
     readonly orgName?: string
     readonly orgId?: string
+    /** When Claude's sign-in ends, as `auth status --json` prints it. */
+    readonly loginExpiresAt?: string
     readonly fiveHour?: number
     readonly sevenDay?: number
     readonly resetsAt?: string
