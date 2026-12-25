@@ -931,8 +931,8 @@ While the server answers, that costs one request and starts no Node.
 - The server it starts has the program, project, profile, port and address of the last one, with hot reload off. The last
   one noted them in `servers/last-serve.json`, so the guard needs one start on a build that writes that file.
 - When the files of the program that served last were cleaned away, the `notre` in the `PATH` the guard was installed with
-  starts the server. With none there, one notification and `serve.log` say so. A new Node or a moved `notre` needs
-  `notre serve install` again.
+  starts the server. `serve install` refuses a `PATH` without it. When it goes later, one notification and `serve.log` say
+  so. A new Node or a moved `notre` needs `notre serve install` again.
 - After three starts that did not stay it pauses and shows a notification. A new build, `notre serve install` or a server
   that runs ends the pause.
 - `notre serve status` says whether it is installed, when it last looked, when and why it last started a server, and

@@ -137,12 +137,22 @@ const install = Effect.fn('serve guard install')(function* (options: GuardInstal
   }
 
   const environment = yield* (yield* Host).env
+  const kept = yield* shellEnvironment({ environment, home })
+  const folders = kept.searchPath?.split(':') ?? []
+  // What starts the server once the build that ran last is cleaned away (`serveGuard.script`).
+  const found = yield* Effect.filter(folders, folder => fs.exists(path.join(folder, 'notre')).pipe(Effect.orElseSucceed(() => false)))
+  if (found.length === 0)
+    return yield* failure(
+      'the PATH the guard would keep has no `notre`, so it could start no server once an update removes the build that runs now; nothing was changed',
+      'Run it from a login shell: `/bin/zsh -lic "notre serve install"`. If that finds no `notre`, add the folder that holds it to your PATH first.',
+      'config_invalid',
+    )
   yield* writable(
     Effect.gen(function* () {
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
       yield* fs.makeDirectory(path.join(home, 'servers'), { recursive: true, mode: 0o700 })
       yield* fs.makeDirectory(path.join(home, 'logs'), { recursive: true, mode: 0o700 })
-      yield* fs.writeFileString(file, plist({ home, ...(yield* shellEnvironment({ environment, home })) }))
+      yield* fs.writeFileString(file, plist({ home, ...kept }))
       if (options.directory === undefined) yield* serveGuard.forget(home)
     }),
   )

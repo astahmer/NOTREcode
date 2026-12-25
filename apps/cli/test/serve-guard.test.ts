@@ -90,7 +90,8 @@ const scratch = Effect.gen(function* () {
     `case $1 in bootstrap) : > '${root}/loaded';; bootout) rm -f '${root}/loaded';; print) [ -e '${root}/loaded' ];; esac`,
   )
   const argsOf = (name: string) => fs.readFileString(path.join(root, `${name}.args`)).pipe(Effect.orElseSucceed(() => ''))
-  const mac: HostShape = { ...node, platform: 'darwin' }
+  yield* fake('notre', '')
+  const mac: HostShape = { ...node, platform: 'darwin', env: Effect.map(node.env, env => ({ ...env, PATH: `${bin}:/usr/bin:/bin` })) }
   const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provide(Layer.merge(output.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: root, NOTRECODE_HOME: home } })))),
@@ -431,6 +432,17 @@ describe('notre serve install on a Mac', () => {
       assert.isTrue(yield* node.isAlive(server.pid), 'the server goes on')
       assert.include(yield* status, 'guard: not installed')
       yield* install({ remove: true })
+    }),
+  )
+
+  live('refuses a PATH without `notre`, which a guard that starts the installed build needs', () =>
+    Effect.gen(function* () {
+      const { fs, path, root, install, argsOf } = yield* scratch
+      yield* fs.remove(path.join(root, 'bin', 'notre'))
+      const refused = yield* Effect.flip(install())
+      assert.include(refused.message, 'has no `notre`')
+      assert.isFalse(yield* fs.exists(path.join(root, 'Library')), 'nothing was written')
+      assert.strictEqual(yield* argsOf('launchctl'), '')
     }),
   )
 
