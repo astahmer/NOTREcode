@@ -181,4 +181,32 @@ describe("the context column's Background jobs card", () => {
       assert.strictEqual(card?.rows[0]?.value, rows[0]?.outcome)
     }),
   )
+
+  it.effect('a thread read piece by piece says the same as one read whole, and forgets what left the newest 300', () =>
+    Effect.gen(function* () {
+      const pieces: ReadonlyArray<Message> = [
+        ...thread,
+        message(5, 10_000, [{ _tag: 'ToolCall', callId: 'late', tool: 'Bash', input: { command: 'sleep 90' } }]),
+        message(6, 11_000, [{ _tag: 'Text', text: 'waiting' }]),
+        message(7, 12_000, [
+          { _tag: 'ToolResult', callId: 'late', output: { text: 'Command was manually backgrounded by user with ID: b9.' }, isError: false },
+        ]),
+        message(8, 13_000, [{ _tag: 'ToolResult', callId: 'late', output: { status: 'stopped', summary: null }, isError: false }]),
+      ]
+      const stored: Array<Message> = []
+      const read = (page: { readonly order: 'asc' | 'desc'; readonly limit: number; readonly cursor?: number }) =>
+        Effect.sync(() => {
+          const after = stored.filter(each => each.seq > (page.cursor ?? 0))
+          const messages = (page.order === 'asc' ? after : after.toReversed()).slice(0, page.limit)
+          return { messages, next: messages.length < after.length ? (messages.at(-1)?.seq ?? null) : null }
+        })
+      const known = BackgroundJobs.reader()
+      for (const piece of pieces) {
+        stored.push(piece)
+        assert.deepStrictEqual(BackgroundJobs.of(yield* known('t1', read), 20_000, true), BackgroundJobs.of(stored, 20_000, true), `after message ${piece.seq}`)
+      }
+      for (let seq = 9; seq <= 320; seq++) stored.push(message(seq, 14_000, [{ _tag: 'Text', text: 'more' }]))
+      assert.deepStrictEqual(BackgroundJobs.of(yield* known('t1', read), 20_000, true), [])
+    }),
+  )
 })

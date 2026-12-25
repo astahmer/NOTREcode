@@ -6,9 +6,9 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
-import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Ref } from 'effect'
-import { delegationPageTurnChildren, delegationThreadSubagents } from '../src/contracts.ts'
+import { type MessagePart, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { ConfigProvider, Effect, FileSystem, Layer, Ref, type Schema } from 'effect'
+import { delegationPageTurnChildren, delegationThreadBackgroundJobs, delegationThreadSubagents } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 /** Counts the messages every `messages.list` hands out. */
@@ -112,6 +112,55 @@ describe("a page of turns' subagents", () => {
           yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'after' }] })
           assert.deepStrictEqual((yield* page).names, ['Count the apples'])
           assert.deepStrictEqual((yield* page).names, ['Count the apples'], 'and keeps listing it')
+        }),
+      ),
+    // Boots the local runtime.
+    15_000,
+  )
+})
+
+describe("a thread's background jobs", () => {
+  // 2026-12-25: the card read the newest 300 messages, whole, at each tool call that started or ended.
+  it.live(
+    'reads only what came since the last time, and still tells a command that ran, was moved or ended across two reads',
+    () =>
+      withDelegation(read =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* plainThread(40)
+          const post = (part: MessagePart) => kernel.invoke(messagesSend, { thread: threadId, parts: [part] })
+          const call = (callId: string, input: Schema.Json) => post({ _tag: 'ToolCall', callId, tool: 'Bash', input })
+          const result = (callId: string, output: Schema.Json) => post({ _tag: 'ToolResult', callId, output, isError: false })
+          const jobs = Effect.gen(function* () {
+            yield* Ref.set(read, 0)
+            const { rows } = yield* kernel.invoke(delegationThreadBackgroundJobs, { threadId })
+
+            return { rows: rows.map(row => [row.callId, row.name]), read: yield* Ref.get(read) }
+          })
+          const outcomes = Effect.map(kernel.invoke(delegationThreadBackgroundJobs, { threadId }), ({ rows }) => rows.map(row => [row.callId, row.mark]))
+
+          yield* call('asked', { command: 'pnpm test', run_in_background: true })
+          yield* call('held', { command: 'jj rebase', description: 'Merge the line' })
+          assert.deepStrictEqual(yield* jobs, { rows: [['asked', 'pnpm test']], read: 42 })
+          assert.deepStrictEqual(yield* jobs, { rows: [['asked', 'pnpm test']], read: 0 })
+
+          // The call was seen by the first read, the result that says it was moved comes after it.
+          yield* result('held', { text: 'Rebased\nCommand was moved to the background (ID: b1) after running for 30s.' })
+          yield* call('plain', { command: 'ls' })
+          yield* result('plain', { text: 'a.ts' })
+          const moved = yield* jobs
+          assert.sameDeepMembers(moved.rows, [
+            ['asked', 'pnpm test'],
+            ['held', 'Merge the line'],
+          ])
+          assert.strictEqual(moved.read, 3)
+
+          yield* result('held', { status: 'completed', summary: 'done (exit code 0)' })
+          yield* result('asked', { status: 'failed', summary: 'exit code 1' })
+          assert.sameDeepMembers(yield* outcomes, [
+            ['held', 'passed'],
+            ['asked', 'failed'],
+          ])
         }),
       ),
     // Boots the local runtime.

@@ -1,6 +1,6 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Message } from '@notrecode/threads/contracts'
-import { Option, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { oneLine } from './turn-children.ts'
 
 /**
@@ -125,6 +125,108 @@ const of = (messages: ReadonlyArray<Message>, now: number, followed: boolean): R
   return jobs.toSorted((a, b) => Number(b.mark === 'running') - Number(a.mark === 'running') || b.startedAt - a.startedAt)
 }
 
+/** How many of a thread's newest messages are looked through: a command older than them ended long ago or its thread moved on. */
+const window = 300
+
+/** Threads remembered at once, so a server that runs for weeks keeps a bounded list. */
+const remembered = 256
+
+/** The longest start of a command or summary kept: the card shows far less. */
+const keptText = 2_000
+
+/**
+ * The same messages with only what `of` reads: the commands that run or ran in the background, those with no result yet
+ * (the CLI may still move them), and the results that moved or ended one. The newest message stays, for its time.
+ */
+const reduced = (messages: ReadonlyArray<Message>): ReadonlyArray<Message> => {
+  const answered = new Set<string>()
+  const moved = new Set<string>()
+  for (const message of messages)
+    for (const part of message.parts) {
+      if (part._tag !== 'ToolResult') continue
+      answered.add(part.callId)
+      if (wasMoved(decodePrinted(part.output))) moved.add(part.callId)
+    }
+  const kept = new Set<string>()
+  const calls = messages.map(message =>
+    message.parts.flatMap((part): ReadonlyArray<Message['parts'][number]> => {
+      if (part._tag !== 'ToolCall') return []
+      const launch = launchOf(part, moved.has(part.callId) || !answered.has(part.callId))
+      if (launch === undefined) return []
+      kept.add(part.callId)
+      const asked = launchOf(part, false) !== undefined
+      const input = {
+        command: launch.command.slice(0, keptText),
+        description: launch.description.slice(0, keptText),
+        ...(asked ? { run_in_background: true } : {}),
+      }
+
+      return [{ _tag: 'ToolCall', callId: part.callId, tool: part.tool, input }]
+    }),
+  )
+  const results = (message: Message) =>
+    message.parts.flatMap((part): ReadonlyArray<Message['parts'][number]> => {
+      if (part._tag !== 'ToolResult' || !kept.has(part.callId)) return []
+      const { callId, isError } = part
+      const ended = decodeEnded(part.output)
+      if (Option.isSome(ended))
+        return [{ _tag: 'ToolResult', callId, output: { status: ended.value.status, summary: (ended.value.summary ?? '').slice(0, keptText) }, isError }]
+
+      // The one line `wasMoved` looks for, without the output before it.
+      return moved.has(callId) ? [{ _tag: 'ToolResult', callId, output: { text: 'Command was moved to the background (ID: ' }, isError }] : []
+    })
+
+  return messages.flatMap((message, index) => {
+    const parts = [...(calls[index] ?? []), ...results(message)]
+    return parts.length === 0 && index < messages.length - 1 ? [] : [{ ...message, parts }]
+  })
+}
+
+interface Page {
+  readonly messages: ReadonlyArray<Message>
+  readonly next: number | null
+}
+type ReadPage<E, R> = (page: {
+  readonly thread: string
+  readonly order: 'asc' | 'desc'
+  readonly limit: number
+  readonly cursor?: number
+}) => Effect.Effect<Page, E, R>
+
+/**
+ * What the newest messages of a thread say about its background commands, oldest first, for `of`. The card asks at every
+ * tool call that starts or ends, and stored messages never change: a thread already looked through is read from there on.
+ */
+const reader = () => {
+  const known = new Map<string, ReadonlyArray<Message>>()
+  const keep = (threadId: string, messages: ReadonlyArray<Message>) => {
+    const newest = messages.at(-1)?.seq ?? 0
+    const facts = reduced(messages.filter(message => message.seq > newest - window))
+    // Two reads at once: the one that saw less does not replace the other's.
+    if (newest < (known.get(threadId)?.at(-1)?.seq ?? 0)) return facts
+    known.delete(threadId)
+    known.set(threadId, facts)
+    const oldest = known.size > remembered ? known.keys().next() : undefined
+    if (oldest?.done === false) known.delete(oldest.value)
+
+    return facts
+  }
+
+  return <E, R>(threadId: string, read: ReadPage<E, R>) =>
+    Effect.gen(function* () {
+      const before = known.get(threadId)
+      const seen = before?.at(-1)?.seq
+      if (before !== undefined && seen !== undefined) {
+        const since = yield* read({ thread: threadId, order: 'asc', cursor: seen, limit: window })
+        if (since.next === null) return since.messages.length === 0 ? before : keep(threadId, [...before, ...since.messages])
+      }
+      const page = yield* read({ thread: threadId, order: 'desc', limit: window })
+
+      return page.messages.length === 0 ? [] : keep(threadId, page.messages.toReversed())
+    })
+}
+
 export class BackgroundJobs {
   static readonly of = of
+  static readonly reader = reader
 }
