@@ -1196,7 +1196,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // provider's: the turn it starts reads the same messages, and a refusal of it starts a chain of its own.
               // Joining the parked one would leave the switch waiting for a reset it no longer needs.
               const asksNow = !followsUp && (input.message !== undefined || input.retry === true || input.freshSession === true)
-              const parked = asksNow ? yield* parkedOnQuota(thread.id) : []
+              // Send now on such a wait starts a follow-up of its own (`quotaResumePrefix`), which replaces the one still waiting:
+              // under this lock, so what follows the ended turn joins this one instead of starting an ordinary turn first.
+              const parked = asksNow || followsUp ? (yield* parkedOnQuota(thread.id)).filter(runId => runId !== input.runId) : []
               yield* Effect.forEach(
                 parked,
                 runId =>
