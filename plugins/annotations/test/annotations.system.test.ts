@@ -241,7 +241,7 @@ describe('web: annotations', () => {
               yield* seeVisible(page, '[data-annotation-pin="1"]')
               yield* Effect.promise(() => page.locator('[data-annotation-pin="1"]').hover())
             }
-            yield* seeText(page, '[data-annotations="mark-comment"]', 'Make the count configurable')
+            yield* seeText(page, '[data-annotations="mark-popover"] [data-annotation-comment]', 'Make the count configurable')
             yield* shoot('03-marked')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
 
@@ -760,8 +760,10 @@ describe('web: annotations', () => {
             // Deleting one leaves the other, under its own number.
             yield* Effect.promise(() => page.getByRole('button', { name: 'Delete annotation 1' }).click())
             yield* seeText(page, '[data-annotations="open"]', '1 annotation')
-            yield* Effect.promise(() => page.waitForFunction(() => document.querySelectorAll('[data-annotations="mark-entry"]').length === 1))
-            yield* seeText(page, '[data-annotations="mark-comment"]', 'Make the count configurable')
+            yield* Effect.promise(() =>
+              page.waitForFunction(() => document.querySelectorAll('[data-annotations="mark-popover"] [data-annotation]').length === 1),
+            )
+            yield* seeText(page, '[data-annotations="mark-popover"] [data-annotation-comment]', 'Make the count configurable')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page or console error')
@@ -823,7 +825,7 @@ describe('web: annotations', () => {
                 .locator('[data-annotation-quote] > span')
                 .evaluateAll(spans => spans.map(span => ({ ellipsis: getComputedStyle(span).webkitLineClamp, cut: span.scrollHeight > span.clientHeight }))),
             )
-            assert.deepStrictEqual(cut, Array(2).fill({ ellipsis: '4', cut: true }), 'a passage shown in part ends in …')
+            assert.deepStrictEqual(cut, Array(2).fill({ ellipsis: '3', cut: true }), 'a passage shown in part ends in …')
             yield* shoot('12-long-list')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* fill(page, '#message-draft', 'See my notes')

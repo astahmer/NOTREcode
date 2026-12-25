@@ -4,7 +4,8 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Annotation } from '@notrecode/annotations/contracts'
 import { AnnotationsChipNoDeps } from '../src/ui/chip.ts'
-import { CallDrafts, Dismiss, DraftsMessage, FocusField, RestoreDrafts } from '../src/ui/drafts-view.ts'
+import { CallDrafts, Dismiss, DraftsMessage, RestoreDrafts } from '../src/ui/drafts-view.ts'
+import { FocusField } from '../src/ui/annotation-list.ts'
 import { AnnotationsLayerNoDeps, LayerMessage, WriteDraft } from '../src/ui/layer.ts'
 import type { ShownAnnotation } from '../src/ui/local-drafts.ts'
 import { AnnotationsPanelNoDeps } from '../src/ui/panel.ts'
@@ -149,7 +150,7 @@ describe('the composer chip', () => {
       s.expect(HtmlLocator.role('alert')).toHaveText('Not saved: The server is offline')
       s.expect(HtmlLocator.role('button', { name: 'Edit annotation 2' })).toExist()
       s.expect(HtmlLocator.role('button', { name: 'Delete annotation 2' })).toExist()
-      s.click(HtmlLocator.role('button', { name: 'Save annotation 2 again' }))
+      s.click(HtmlLocator.role('button', { name: 'Retry annotation 2' }))
       s.expectHas(CallDrafts.make({ threadId: 't1', action: 'retry', id: 'local:k2', comment: '' }))
       s.resolve(CallDrafts, DraftsMessage.Answered())
 
@@ -376,11 +377,11 @@ describe('the timeline layer', () => {
       s.expect(Locator.attr('data-annotation-pin', '2')).toHaveText('2')
       s.fire(Locator.attr('data-annotation-pin', '1'), 'mouseenter')
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toHaveCount(1)
-      s.expect(Locator.attr('data-annotations', 'mark-comment')).toHaveText('comment 1')
+      s.expect(Locator.attr('data-annotation-comment', '')).toHaveText('comment 1')
       // Another pin replaces it: never two popovers.
       s.fire(Locator.attr('data-annotation-pin', '2'), 'mouseenter')
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toHaveCount(1)
-      s.expect(Locator.attr('data-annotations', 'mark-comment')).toHaveText('comment 2')
+      s.expect(Locator.attr('data-annotation-comment', '')).toHaveText('comment 2')
       s.fire(Locator.attr('data-annotation-pin', '2'), 'mouseleave')
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toBeAbsent()
       s.click(Locator.attr('data-annotation-pin', '1'))
@@ -400,7 +401,30 @@ describe('the timeline layer', () => {
       s.mounted(Surface, { _tag: 'Placed', margin: false, pins: [] })
       s.expect(Locator.attr('data-annotation-pin', '1')).toBeAbsent()
       s.mounted(Surface, { _tag: 'PressedMark', ids: ['a1'], line: { left: 20, top: 200, right: 300, bottom: 220 } })
-      s.expect(Locator.attr('data-annotations', 'mark-comment')).toHaveText('comment 1')
+      s.expect(Locator.attr('data-annotation-comment', '')).toHaveText('comment 1')
+    }),
+  )
+
+  it.effect('its popover lists an annotation as the composer does, and Cancel leaves the comment as it was', () =>
+    Effect.gen(function* () {
+      const chipScene = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
+      chipScene.subscription('drafts', drafts([annotation(1)]))
+      chipScene.emitted(IslandEvents.SendableChanged({ ids: ['a1'] }))
+      chipScene.click(chip)
+      chipScene.expectMount(Dismiss({}))
+      const s = yield* layer()
+      s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [annotation(1)] } }))
+      s.mounted(Surface, { _tag: 'PressedMark', ids: ['a1'], line: { left: 20, top: 200, right: 300, bottom: 220 } })
+      const entry = 'Annotation 1passage 1comment 1'
+      chipScene.expect(HtmlLocator.role('listitem')).toHaveText(entry)
+      s.expect(HtmlLocator.role('listitem')).toHaveText(entry)
+
+      s.click(HtmlLocator.role('button', { name: 'Edit annotation 1' }))
+      s.mounted(FocusField)
+      s.type(HtmlLocator.role('textbox', { name: 'Comment on annotation 1' }), 'sharper')
+      s.click(HtmlLocator.role('button', { name: 'Cancel' }))
+      s.expect(HtmlLocator.role('listitem')).toHaveText(entry)
+      assert.lengthOf(s.pending, 0)
     }),
   )
 
@@ -413,7 +437,7 @@ describe('the timeline layer', () => {
       const place = (ids: ReadonlyArray<string>) =>
         s.mounted(Surface, { _tag: 'Placed', margin: true, pins: [{ ids, left: 820, room: 60, top: 100, bottom: 120 }] })
       const box = Locator.attr('data-annotations', 'mark-popover')
-      const entries = Locator.attr('data-annotations', 'mark-entry')
+      const entries = HtmlLocator.role('listitem')
       show([annotation(1), { ...annotation(2), id: 'local:k2', state: 'failed', error: 'The server is offline' }])
       place(['a1', 'local:k2'])
       const pin = Locator.attr('data-annotation-pin', '1–2')
@@ -456,7 +480,7 @@ describe('the timeline layer', () => {
       const s = yield* layer()
       s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [annotation(1), annotation(2)] } }))
       s.mounted(Surface, { _tag: 'PressedMark', ids: ['a1', 'a2'], line: { left: 20, top: 200, right: 300, bottom: 220 } })
-      s.expect(Locator.attr('data-annotations', 'mark-entry')).toHaveCount(2)
+      s.expect(HtmlLocator.role('listitem')).toHaveCount(2)
       s.expect(Locator.attr('data-annotations', 'mark-popover')).toHaveAttribute('aria-label', 'Annotations 1 and 2')
     }),
   )
