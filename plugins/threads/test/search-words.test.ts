@@ -161,7 +161,12 @@ describe('the words of the search entries', () => {
   it.effect.each(earlierBuilds)('a database of a build $build gets what it lacks with the start, the words after it, and keeps its entries', ({ missing }) =>
     Effect.gen(function* () {
       const sql = yield* earlier
-      yield* Effect.forEach(missing, id => sql`DELETE FROM _migrations WHERE plugin = 'threads' AND id = ${id}`)
+      // None of these builds knew who opened a turn, or which part of a thread its turns cover.
+      const later = ['027-turn-authors', '029-thread-turn-spans']
+      yield* Effect.forEach([...missing, ...later], id => sql`DELETE FROM _migrations WHERE plugin = 'threads' AND id = ${id}`)
+      yield* sql`DROP TRIGGER thread_turn_reads_added`
+      yield* sql`DROP TABLE thread_turn_spans`
+      yield* sql`ALTER TABLE thread_turns DROP COLUMN author_id`
       if (missing.includes('022-thread-turns')) {
         yield* sql`DROP TABLE thread_turns`
         yield* sql`DROP TABLE thread_turn_reads`

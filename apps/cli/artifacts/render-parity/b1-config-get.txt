@@ -10,4 +10,5 @@ $ notre config get --plugin threads
    threads.respectHolds              true   default
    threads.detectProjectImages       true   default
    threads.longReadRows              5000   default
+   threads.rowReadThreads            20     default
 

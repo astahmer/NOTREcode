@@ -457,7 +457,13 @@ export const makeThreadTurns = (
       }
     })
     const resume = Effect.sleep(fill.resumeAfter ?? Duration.minutes(1)).pipe(
-      Effect.andThen(Effect.flatMap(sql`SELECT DISTINCT thread_id FROM thread_turn_spans WHERE after > 0`, decodeThreadIds)),
+      Effect.andThen(
+        Effect.flatMap(
+          // whole-table-read: a few short rows per thread whose turns were read, once per start, a minute after it
+          sql`SELECT DISTINCT thread_id FROM thread_turn_spans WHERE after > 0`,
+          decodeThreadIds,
+        ),
+      ),
       Effect.map(rows => {
         const asked = [...unfinished]
         for (const row of rows) ask(row.thread_id)

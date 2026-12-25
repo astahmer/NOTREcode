@@ -23,6 +23,14 @@ const archivedUsage =
 const sharing = 'It counts the tables that hold other people, when somebody asks whether the server can go back to one user.'
 
 export const unread: ReadonlyArray<Unread> = [
+  {
+    file: 'plugins/threads/src/thread-turns.ts',
+    begins: 'SELECT id, seq, at, json_extract(author',
+    why: 'The order is a word of the text: up when a turn is read on, down when the older ones are filled in.',
+    sent: ['ASC', 'DESC'].map(
+      order => `SELECT id, seq, at, json_extract(author, '$.kind') FROM messages WHERE thread_id = ? AND seq > ? AND seq <= ? ORDER BY seq ${order} LIMIT ?`,
+    ),
+  },
   { file: 'plugins/backlog/src/import-dsh.ts', why: dsh },
   { file: 'plugins/memory/src/import-dsh.ts', why: dsh },
   { file: 'plugins/usage/src/usage-import-dsh.ts', why: dsh },
