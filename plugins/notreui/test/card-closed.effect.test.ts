@@ -11,11 +11,12 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { threadsPlugin } from '@notrecode/threads'
+import { makeThreadsPlugin, threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { notreuiClosedWatch, replyPartKind } from '../src/contracts.ts'
 import { notreuiPlugin } from '../src/plugin.ts'
 import card from '../src/ui/card.ts'
@@ -208,5 +209,27 @@ describe('a closed notreui card', () => {
         'the newest message, the card and the messages the person sent',
       )
     }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('notreui-closed-reads.db')), Effect.provide(NodeServices.layer)),
+  )
+
+  // The server ends a page of what a person wrote early while a thread's turns are not worked out: the card asks on.
+  it.live('closes though the message after it sits behind pages that ended early', () =>
+    Effect.gen(function* () {
+      const threads = makeThreadsPlugin({ turnFill: { pause: '1 hour', calm: 0, resumeAfter: '1 hour' } })
+      const kernel = yield* makeKernelWithBus([threads, notreuiPlugin(), agentStandIn])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'long' }).pipe(withInvocation(alice))
+      const say = (who: typeof alice, text: string) =>
+        kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(who))
+      yield* say(bot, `Pick.\n\n<!--notreui\n${region}\n-->`)
+      yield* say(alice, 'Something else.')
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`WITH RECURSIVE n(seq) AS (SELECT 3 UNION ALL SELECT seq + 1 FROM n WHERE seq < 3000)
+        INSERT INTO messages (id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at)
+        SELECT 'm-' || seq, ${thread.id}, seq, '[{"_tag":"Text","text":"working"}]', '{"id":"bot","kind":"agent","installation":null}', NULL, NULL, 'c', seq FROM n`
+      const first = yield* kernel.invoke(messagesList, { thread: thread.id, author: 'human', order: 'desc', limit: 5 }).pipe(withInvocation(alice))
+      assert.deepStrictEqual([first.messages, first.partial], [[], true], 'the first page ends before the message')
+
+      const element = yield* mount(kernel, { threadId: thread.id, text: region })
+      yield* settled(element, 'the card to close', () => closedOf(element) === 'true')
+    }).pipe(Effect.scoped, Effect.provide(temporaryDatabase('notreui-closed-early.db')), Effect.provide(NodeServices.layer)),
   )
 })
