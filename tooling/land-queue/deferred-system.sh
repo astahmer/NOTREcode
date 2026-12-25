@@ -28,6 +28,9 @@ mkdir -p "$out/logs" || exit 1
 find "$out/logs" -type f -mtime +7 -exec rm -f {} + 2>/dev/null
 . "$here/give-way.sh"
 give_way_from "$out" || exit 1
+# One worker in the host's shared count (taken_workers, tooling/test-remote/disk.sh) until this ends.
+others=$HOME/.cache/notrecode/test-remote/detached/other-workers
+mkdir -p "$others" && echo 1 >"$others/$$" && trap 'rm -f "$others/$$"' EXIT
 say() { local IFS=$'\t'; echo "DEFERRED	$*"; }
 sweep() { # a server whose test died is reparented and stays: ended here, by the gates' own rule
   local p; for p in $(node "$here/orphan-sweep.ts" --root "$PWD" --budget-seconds 0 --pids 2>/dev/null); do

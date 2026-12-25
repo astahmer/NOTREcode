@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # fj: detached fleet jobs that wait their turn and are never cut by the caller's own time limit.
-#   fj run [--alone|--first] [--max SECONDS] NAME -- COMMAND...   prints the job id at once
+#   fj run [--alone|--first] [--max SECONDS] [--workers N] NAME -- COMMAND...   prints the job id at once
 #   fj wait ID [SECONDS]    wait until it has ended, SECONDS at most (default 3600: a dropped connection is not noticed by every
 #                           client), print state and the log's end: 0 ended, 75 still going, 1 its process is gone, 2 no such job
 #   fj log ID | fj ls | fj stop ID
@@ -14,11 +14,14 @@
 # No job starts beside a landing gate (its own, or files a gate elsewhere sent here), with two exceptions: a gate that ended
 # while the job waited lets it start though the next gate is there, and a gate in gate.slice (Linux) has one job beside it,
 # under a memory limit. On Linux none starts under 3000 MB of free memory, and a shortage ends a job as a whole.
+# A job counts in the host's `workers N` (host-limits of the test queue) with --workers, else the --maxWorkers in its command, else
+# a full place. It starts with what is left of the limit, from one worker up, and waits while nothing is left. After 5 minutes of
+# that (FJ_KEEP_AFTER) the next free worker is kept for it.
 set -uo pipefail
 export PATH=$HOME/.nix-profile/bin:/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:$PATH
 S=$HOME/fleet/scratch; J=$S/fj; mkdir -p "$J"
 here=$(cd "$(dirname "$0")" && pwd); gate=${FJ_GATE_LOCK:-/tmp/land-git.lock}; shards=${FJ_GATE_SHARDS:-/tmp/land-shard-gates}; floor=${FJ_MIN_DISK_MB:-10000}
-proc=${FJ_PROC:-/proc}; queue=${FJ_QUEUE:-$HOME/.cache/notrecode/test-remote/detached/runs}
+proc=${FJ_PROC:-/proc}; queue=${FJ_QUEUE:-$HOME/.cache/notrecode/test-remote/detached}
 [ -f "$here/disk.sh" ] || { echo "fj: $here/disk.sh is missing; copy tooling/test-remote/disk.sh of a checkout there" >&2; exit 78; }
 . "$here/disk.sh"
 room() { local free; free=$(free_disk_mb "$S"); [ "$free" -ge "$floor" ] || { disk_refusal "$free" "$floor"; return 1; }; }
@@ -54,35 +57,61 @@ may_start() { local now g; now=$(gates); limit=(); [ -n "$now" ] || { memory_for
   for g in $seen; do [ "$g" = starting ] || grep -qx "$g" <<<"$now" || { memory_for 3000; return; }; done
   [ "$seen" != starting ] || seen=$now
   [ "$1" != 1 ] && [ ${#box[@]} -gt 0 ] && fenced && memory_for 4500 &&
-    ! grep -qlx running "$queue"/*/state 2>/dev/null; }
+    ! grep -qlx running "$queue"/runs/*/state 2>/dev/null; }
+# The workers a command asks for by itself: the largest --maxWorkers in it, else a full place.
+asked_by() { local n; n=$(grep -oE -- '--maxWorkers[= ][1-9][0-9]*' <<<"$*" | grep -oE '[0-9]+$' | sort -n | tail -n 1); echo "${n:-$(full_place)}"; }
+# Takes this job's workers from what the host has left, or fails when that is nothing. Under the lock the queue takes too
+# (disk.sh), so one of them sees what the other started. A lock that does not come is no reason to stand still.
+# A job that has waited long counts one worker already, in other-workers/<pid>, so the queue leaves the next free one alone. Only
+# one job does so at a time: two would each count the other's and wait for ever.
+short=; keep_after=${FJ_KEEP_AFTER:-300}; mark=$queue/other-workers/$$
+claim() { local limit left keeper
+  mkdir -p "$queue/other-workers"; exec 6>>"$queue/workers.lock"; flock -w 5 6 || true
+  limit=$(worker_limit "$queue"); workers=$asked
+  if [ -n "$limit" ]; then
+    left=$((limit - $(taken_workers "$queue" "$J"))); [ ! -e "$mark" ] || left=$((left + 1))
+    [ "$left" -ge "$workers" ] || workers=$left
+  fi
+  if [ "$workers" -ge 1 ]; then echo "$workers" > "$d/workers"; date +%s > "$d/start"; echo running > "$d/state"; rm -f "$mark"
+  elif short=${short:-$SECONDS}; [ ! -e "$mark" ] && [ $((SECONDS - short)) -ge "$keep_after" ]; then
+    keeper=$(cat "$J/keeper" 2>/dev/null)
+    if [ -z "$keeper" ] || [ ! -e "$queue/other-workers/$keeper" ] || ! kill -0 "$keeper" 2>/dev/null; then echo $$ > "$J/keeper"; echo 1 > "$mark"; fi
+  fi
+  exec 6>&-; [ "$workers" -ge 1 ] || { sleep 1; return 1; }; }
+# may_start, for a job that waits: one that a gate or the memory holds back keeps no worker from the queue meanwhile.
+free_to_start() { may_start "$1" || { rm -f "$mark"; return 1; }; }
+# The disk may have filled while this job waited.
+begin() { room || { echo "refused: the disk is nearly full" > "$d/state"; echo 75 > "$d/rc"; exit 75; }; claim; }
 # A Mac has no slices: while a gate runs, a job's processes move to the efficiency cores.
 macfence() { local want have=; while kill -0 "$1" 2>/dev/null; do want=-B; [ -z "$(gates)" ] || want=-b
   if [ "$want" = -b ] || [ "$want" != "$have" ]; then ps -Ao pid=,pgid= | awk -v g="$2" '$2==g{print $1}' | while read -r p; do taskpolicy $want -p "$p" 2>/dev/null; done; have=$want; fi; sleep 3; done; }
 slots() { if [ -n "$(gates)" ]; then echo 1; elif firstalive; then seq 1 $((many-1)); else seq 1 $many; fi; }
 case "${1:-ls}" in
-run) shift; alone=0; max=600; unset FJ_PG # a job that starts another one does not take it along when it is cut
-  while :; do case "$1" in --alone) alone=1; shift;; --first) alone=first; shift;; --max) max=$2; shift 2;; *) break;; esac; done
+run) shift; alone=0; max=600; said=; unset FJ_PG # a job that starts another one does not take it along when it is cut
+  while :; do case "$1" in --alone) alone=1; shift;; --first) alone=first; shift;; --max) max=$2; shift 2;; --workers) said=$2; shift 2;; *) break;; esac; done
+  case $said in 0* | *[!0-9]*) say "--workers takes a whole number from 1"; exit 2;; esac
   name=$1; shift; [ "${1:-}" = -- ] && shift
   room >&2 || exit 75
   id=$(date +%H%M%S)-$name-$RANDOM; d=$J/$id; mkdir -p "$d"; pwd > "$d/cwd"; printf '%s\n' "$*" > "$d/cmd"; echo waiting > "$d/state"
-  perl -MPOSIX -e 'fork and exit; POSIX::setsid(); open STDIN,"</dev/null"; open STDOUT,">>",$ARGV[0]; open STDERR,">&STDOUT"; shift; exec @ARGV' "$d/log" "$0" _job "$d" "$alone" "$max" "$@"
+  perl -MPOSIX -e 'fork and exit; POSIX::setsid(); open STDIN,"</dev/null"; open STDOUT,">>",$ARGV[0]; open STDERR,">&STDOUT"; shift; exec @ARGV' "$d/log" "$0" _job "$d" "$alone" "$max" "$said" "$@"
   # Before the id, which callers read as the last line.
   say "$0 wait $id, over ssh, ends with the job: start it as a background command and go on, its end wakes you"
   echo "$id";;
-_job) d=$2; alone=$3; max=$4; shift 4; echo $$ > "$d/pid"
+_job) d=$2; alone=$3; max=$4; said=$5; shift 5; asked=${said:-$(asked_by "$@")}; echo $$ > "$d/pid"
+  trap 'rm -f "$mark"' EXIT
   exec 8>"$J/rw"
-  if [ "$alone" = first ]; then echo $$ > "$J/lead-$$"; trap 'rm -f "$J/lead-$$"' EXIT; trap 'exit 143' TERM
-    exec 9>"$J/lane-first"; flock 9; until may_start first; do sleep 1; done; flock -s 8
+  if [ "$alone" = first ]; then echo $$ > "$J/lead-$$"; trap 'rm -f "$J/lead-$$" "$mark"' EXIT; trap 'exit 143' TERM
+    exec 9>"$J/lane-first"; flock 9; until free_to_start first && begin; do sleep 1; done; flock -s 8
   else
   # A job that runs alone blocks the whole host, so it lets every ordinary waiting job go first.
   if [ "$alone" = 1 ]; then echo "waiting alone" > "$d/state"; while grep -lx waiting "$J"/*/state >/dev/null 2>&1; do sleep 5; done; fi
   exec 7>"$J/turn"; flock 7
-  if [ "$alone" = 1 ]; then flock -x 8; until may_start 1; do sleep 1; done; else flock -s 8; got=
-    until [ -n "$got" ]; do may_start 0 && for n in $(slots); do exec 9>"$J/slot-$n"; flock -n 9 && { got=$n; break; }; done; [ -n "$got" ] || sleep 1; done; fi
+  if [ "$alone" = 1 ]; then flock -x 8; until free_to_start 1 && begin; do sleep 1; done; else flock -s 8; got=
+    until [ -n "$got" ]; do free_to_start 0 && for n in $(slots); do exec 9>"$J/slot-$n"; flock -n 9 && { begin && got=$n; break; }; done; [ -n "$got" ] || sleep 1; done; fi
   flock -u 7; exec 7>&-; fi
-  # The disk may have filled while this job waited.
-  room || { echo "refused: the disk is nearly full" > "$d/state"; echo 75 > "$d/rc"; exit 75; }
-  echo running > "$d/state"; date +%s > "$d/start"; uptime > "$d/load"
+  uptime > "$d/load"
+  # Told to the command only where it would else take another number: the variable goes before Vitest's own --maxWorkers.
+  if [ -n "$said" ] || [ "$workers" -lt "$asked" ]; then export VITEST_MAX_WORKERS=$workers NOTRECODE_TYPECHECK_CHECKERS=$workers; fi
   f=; [ ${#box[@]} -gt 0 ] && { fence 8>&- 9>&- & f=$!; }
   export FJ_PG=$d/pgid
   if [ "$(uname)" = Darwin ]; then ( until [ -s "$FJ_PG" ]; do [ -f "$d/rc" ] && exit; sleep 1; done; macfence $$ "$(cat "$FJ_PG")" ) 8>&- 9>&- & f=$!; fi
@@ -138,7 +167,7 @@ checkout) shift; more=; [ "${1:-}" = --more ] && { more=1; shift; }
   flock -u 9; exec 9>&-
   echo "$dir"
   # Packages are second names of the store's files: a further checkout costs its own files only.
-  cd "$dir" && "$here/$(basename "$0")" run install -- pnpm install --frozen-lockfile --prefer-offline --package-import-method=hardlink;;
+  cd "$dir" && "$here/$(basename "$0")" run --workers 1 install -- pnpm install --frozen-lockfile --prefer-offline --package-import-method=hardlink;;
 log) cat "$J/$2/log";;
 stop) d=$J/$2; [ -f "$d/rc" ] && exit 0; p=$(cat "$d/pid"); s=$(ps -o command= -p "$p"); case "$s" in *"$2"*) kill -TERM -- "-$p"
     # The runner gives the job 3 s to end; only then what left its group is ended.

@@ -14,7 +14,7 @@ trap leave EXIT
 pass=0 fail=0
 check() { if eval "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
 export HOME=$T/h XDG_RUNTIME_DIR=$T FJ_PROC=$T/proc FJ_QUEUE=$T/queue FJ_GATE_LOCK=$T/gate FJ_GATE_SHARDS=$T/shards GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-unset XDG_CACHE_HOME LANDER_CLONE FJ_MIN_DISK_MB
+unset XDG_CACHE_HOME LANDER_CLONE FJ_MIN_DISK_MB VITEST_MAX_WORKERS NOTRECODE_TYPECHECK_CHECKERS
 bin=$HOME/.nix-profile/bin
 mkdir -p "$bin" "$S" "$T/proc/self"; echo "MemAvailable: 9000000 kB" >"$T/proc/meminfo"
 printf '#!/bin/sh\necho head; echo "x x x $(cat "%s/free") x x"\n' "$T" >"$bin/df"
@@ -92,6 +92,68 @@ memory)
   check "it starts once there is room, in a group that ends as a whole and before the programs of the user" 'grep -q "done rc=0" "$T/out" && { [ $linux = 0 ] || { grep -q "OOMPolicy=kill" "$T/boxed" && [ "$(cat "$T/proc/self/oom_score_adj")" = 800 ]; }; }'
   id=$(fj run killed -- sh -c 'kill -KILL $$'); fj wait "$id" 20 >"$T/out"
   check "a killed job says that this was no error of its own" 'grep -q "done rc=137 .*memory was short" "$T/out"'
+  ;;
+workers)
+  room 20000; mkdir -p "$T/queue"
+  has() { for _ in $(seq 1 100); do [ -s "$1" ] && return; sleep 0.1; done; return 1; }
+  counted() { cat "$S/fj/$1/workers" 2>/dev/null; }
+  # It says what it was told, then goes on until its own file is there.
+  told() { local name=$1; shift; fj run "$@" "$name" -- sh -c "echo \"\${VITEST_MAX_WORKERS:-none}\" >$T/$name.told; until [ -e $T/$name.go ]; do sleep 0.1; done; : --maxWorkers=3"; }
+  ended() { touch "$T/$1.go"; fj wait "$2" 20 >/dev/null; }
+  place=$(. "$S/disk.sh"; full_place)
+  a=$(fj run says -- echo vitest --maxWorkers=1 --maxWorkers 2); b=$(fj run silent -- true); fj wait "$a" 20 >/dev/null; fj wait "$b" 20 >/dev/null
+  check "a job writes the workers its command names, and a full place when it names none" '[ "$(counted "$a")" = 2 ] && [ "$(counted "$b")" = "$place" ]'
+  a=$(told free); has "$T/free.told"; b=$(told set --workers 1); has "$T/set.told"
+  check "without a limit a command keeps its own number, and --workers is told to it" '[ "$(cat "$T/free.told")" = none ] && [ "$(counted "$b")" = 1 ] && [ "$(cat "$T/set.told")" = 1 ]'
+  ended free "$a"; ended set "$b"; fj run --workers 0 none -- true >/dev/null; rc=$?
+  check "--workers 0 is refused" '[ $rc = 2 ] && grep -q "from 1" "$T/err"'
+  # A run of the queue has one of two workers, so the job that asks for three gets the other, and the next one waits.
+  echo 'workers 2' >"$T/queue/host-limits"; mkdir -p "$T/queue/runs/r"; echo 1 >"$T/queue/runs/r/workers"; echo $$ >"$T/queue/runs/r/pid"; echo running >"$T/queue/runs/r/state"
+  a=$(told part); has "$T/part.told"
+  check "under a limit a job starts with what the queue's runs leave, and tells its command" '[ "$(counted "$a")" = 1 ] && [ "$(cat "$T/part.told")" = 1 ]'
+  check "a job does not keep the lock" 'flock -n "$T/queue/workers.lock" true'
+  b=$(told next); for _ in $(seq 1 100); do flock -n "$S/fj/turn" true || break; sleep 0.1; done; sleep 2
+  check "with nothing left the next job waits" '[ ! -e "$S/fj/$b/start" ] && [ "$(cat "$S/fj/$b/state")" = waiting ]'
+  ended part "$a"; has "$T/next.told"
+  check "it starts when a worker is free again" '[ "$(counted "$b")" = 1 ]'
+  ended next "$b"
+  # The queue holds the lock and starts a run before it lets go: the job counts again and finds the place taken.
+  echo 'workers 1' >"$T/queue/host-limits"; echo done >"$T/queue/runs/r/state"; exec 5>>"$T/queue/workers.lock"; flock 5
+  a=$(told late 5>&-); for _ in $(seq 1 100); do flock -n "$S/fj/turn" true || break; sleep 0.1; done; sleep 1
+  echo running >"$T/queue/runs/r/state"; exec 5>&-; sleep 2
+  check "a run that starts while the job waits for the lock keeps the place" '[ ! -e "$S/fj/$a/start" ]'
+  rm "$T/queue/host-limits"; has "$T/late.told"
+  check "without the limit it starts with all it asked for" '[ "$(counted "$a")" = 3 ]'
+  ended late "$a"
+  ;;
+keeps)
+  # Two runs of the queue have both workers. A job that has waited its time gets the first one that is free.
+  room 20000; Q=$T/queue; mkdir -p "$Q"; echo 'workers 2' >"$Q/host-limits"; export FJ_KEEP_AFTER=0
+  for r in r1 r2; do mkdir -p "$Q/runs/$r"; echo 1 >"$Q/runs/$r/workers"; echo $$ >"$Q/runs/$r/pid"; echo running >"$Q/runs/$r/state"; done
+  taken() { (. "$S/disk.sh"; taken_workers "$Q" "$S/fj"); }
+  marks() { ls "$Q/other-workers" 2>/dev/null | tr '\n' ' '; }
+  until_ok() { for _ in $(seq 1 100); do eval "$1" && return; sleep 0.1; done; return 1; }
+  a=$(FJ_KEEP_AFTER=600 fj run early -- true); sleep 2
+  check "a job that has not waited its time keeps nothing" '[ -z "$(marks)" ] && [ "$(taken)" = 2 ]'
+  fj stop "$a"; a=$(fj run waits -- sh -c "until [ -e $T/go ]; do sleep 0.1; done")
+  until_ok '[ -n "$(marks)" ]'; pid=$(cat "$S/fj/$a/pid")
+  check "one that has waited it counts one worker, under its own pid" '[ "$(marks)" = "$pid " ] && [ "$(cat "$Q/other-workers/$pid")" = 1 ] && [ "$(taken)" = 3 ]'
+  b=$(fj run --first second -- true); sleep 2
+  check "a second one does not count itself too" '[ "$(marks)" = "$pid " ]'
+  exec 5>>"$Q/workers.lock"; flock 5; echo done >"$Q/runs/r1/state"; n=$(taken); exec 5>&-
+  check "when a run ends the queue finds no free worker" '[ "$n" = 2 ]'
+  until_ok '[ -e "$S/fj/$a/start" ]'
+  check "the job starts with that one, and its mark is gone" '[ "$(cat "$S/fj/$a/workers")" = 1 ] && ! grep -qs . "$Q/other-workers/$pid"'
+  until_ok '[ -n "$(marks)" ]'
+  check "the next one that waits is counted then" '[ "$(marks)" = "$(cat "$S/fj/$b/pid") " ]'
+  fj stop "$b"
+  check "a job that is stopped while it waits leaves no mark" '[ -z "$(marks)" ]'
+  touch "$T/go"; fj wait "$a" 20 >/dev/null
+  # A gate holds the job back: the queue may use the worker meanwhile.
+  echo running >"$Q/runs/r1/state"; a=$(fj run gated -- true); until_ok '[ -n "$(marks)" ]'
+  mkdir -p "$T/gate"; echo $$ >"$T/gate/pid"; until_ok '[ -z "$(marks)" ]'
+  check "a job that a gate holds back keeps no worker" '[ -z "$(marks)" ]'
+  fj stop "$a"
   ;;
 outlives)
   # A process in a session of its own, as a typecheck has: the end of the job's process group does not reach it.

@@ -100,7 +100,7 @@ Two reads answer what an agent otherwise opens an ssh session for:
   starts more. Landing gates are not counted.
   A job of the job runner counts with the number in its folder's file `workers`, and anything else with a file in `other-workers`
   named by its pid; without a number it is a full place, the cores divided by three (two on a Mac). `taken_workers` in `disk.sh` counts
-  all of it, and whoever starts work holds `workers.lock` meanwhile. The job runner does not ask before it starts one yet.
+  all of it, and whoever starts work holds `workers.lock` meanwhile. A left-over system file of main-check counts as one worker there.
 - **A host that stops answering keeps what it was given**, because it may have started it. New runs leave it out. `run` asks it
   again every 5 s, and moves its part only when the host says that the part still waits. The same files sent again are not started
   elsewhere either, unless you say `--fresh`.
@@ -229,6 +229,9 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
   while the disk filled ends the same way.
 - **Beside a landing gate no job starts**, with two exceptions: one that waited while a gate ended, and on Linux one job, with at most
   3000 MB of memory, beside a gate in `gate.slice`. Jobs there have the idle CPU weight; beside a gate outside that slice they keep to 4 of 12 CPUs.
+- **A job counts in the host's `workers N`** with `fjbin run --workers N`, else with the largest `--maxWorkers` in its command, else as a full
+  place (4 on cachyos, 5 on m1). It starts with what is left, from one worker up, and waits while nothing is left; Vitest and the
+  typecheck are told the smaller number. After 5 minutes of waiting (`FJ_KEEP_AFTER`, in seconds) the next free worker is kept for it. Say `--workers 1` for a job that runs one process, or it takes the place of a whole test run.
 - **Under 3000 MB of free memory no job starts on Linux**, also between two gates (`free_memory_mb` in `disk.sh`, 4500 MB beside a gate).
   A shortage ends a job as a whole, before the desktop, the server or a gate. Its state then says that it was killed from outside. It
   is not repeated by itself, because a job is any command and may have changed something.

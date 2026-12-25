@@ -84,6 +84,8 @@ boot_file=${NOTRECODE_TEST_DETACHED_BOOT:-/proc/sys/kernel/random/boot_id}
 max_packs=${NOTRECODE_TEST_DETACHED_MAX_PACKS:-20}
 mkdir -p -- "$root/runs" "$root/lanes"
 runs=$root/runs
+# A job of the job runner may have told its own number (job-runner.sh), and Vitest takes that before the --maxWorkers of a run here.
+unset VITEST_MAX_WORKERS
 # The folder of the job runner (job-runner.sh): its jobs take workers of this host too.
 jobs=${NOTRECODE_TEST_DETACHED_JOBS:-$HOME/fleet/scratch/fj}
 # The client writes this file under its content hash, so two versions never replace each other while one runs.

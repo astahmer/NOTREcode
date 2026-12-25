@@ -112,10 +112,13 @@ ungate; echo hold >"$T/behave/slow"; rm -f "$T/held"
 go & run=$!
 until_file "$T/held"; HELD=$(cat "$T/held")
 (cd "$T/fleet" && PATH="$T/bin:$PATH" LANDQ_CONFIG="$T/landq.conf" bash "$MC" --deferred-system >"$T/out-second" 2>&1)
+others=$T/.cache/notrecode/test-remote/detached/other-workers
+check "a left-over run counts as one worker of its host while it runs" '[ "$(cat "$others/"* 2>/dev/null)" = 1 ]'
 check "a second start beside a live run leaves its turn to that one" 'grep -q "another run holds" "$T/out-second"'
 t0=$SECONDS; gate one; rm -f "$T/held"; echo green >"$T/behave/slow"; wait "$run"
 check "a gate that starts stops the running file within seconds, its children too" '[ $((SECONDS - t0)) -lt 25 ] && ! kill -0 "$HELD" 2>/dev/null'
 check "the rest then runs on the free lander, the interrupted file last" '[ "$(tr "\n" " " <"$T/runs")" = "one slow two other two slow " ] && [ ! -e "$D/$ONE" ]'
+check "and no longer once it has ended" '[ -d "$others" ] && [ -z "$(ls "$others")" ]'
 ungate
 
 # 3. Failures keep the list.
