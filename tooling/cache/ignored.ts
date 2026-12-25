@@ -3,7 +3,7 @@ import { FileStamp } from '@notrecode/host'
 import { untrackedIn } from './closure.ts'
 import type { Installed } from './installed.ts'
 import { digest, git, type Tree } from './inputs.ts'
-import type { Listing } from './listing.ts'
+import type { Depth, Listing } from './listing.ts'
 
 /**
  * The names left out where a test lists a folder ABOVE them that git tracks, at any depth, and nowhere else. A test that
@@ -87,6 +87,24 @@ export const ignoredFolders = (ignored: Ignored, folder: string) =>
     .filter(entry => entry.endsWith('/'))
     .map(entry => entry.slice(0, -1))
 
+/** What a listing of a tracked folder says of the ignored paths in it: a folder below it with a digest of the names it holds. */
+export const ignoredNames = Effect.fn('cache ignored names listed')(function* (input: {
+  readonly tree: Tree
+  readonly ignored: Ignored
+  readonly installed: Installed
+  readonly folder: string
+  readonly depth: Depth
+}) {
+  const untracked = untrackedIn(input.tree)
+  const prefix = prefixOf(input.folder)
+  const below = entriesBelow(input.ignored, input.folder)
+  if (input.depth === 'names') return below.map(entry => `${prefix}${entry.slice(prefix.length).split('/', 1).join('')}`).filter(name => untracked(name))
+
+  return yield* Effect.forEach(below, entry =>
+    entry.endsWith('/') ? Effect.map(input.installed({ path: entry.slice(0, -1), names: true }), state => `${entry} ${state}`) : Effect.succeed(entry),
+  )
+})
+
 /** A tracked listing with the ignored names in it. A folder that holds none keeps the digest every host computes. */
 export const withIgnored = (input: { readonly tree: Tree; readonly listing: Listing; readonly ignored: Ignored; readonly installed: Installed }): Listing => {
   const untracked = untrackedIn(input.tree)
@@ -95,14 +113,9 @@ export const withIgnored = (input: { readonly tree: Tree; readonly listing: List
     const tracked = yield* input.listing(folder, depth)
     // A folder git tracks nothing in is read whole from disk already.
     if (untracked(folder)) return tracked
-    const prefix = prefixOf(folder)
-    const below = entriesBelow(input.ignored, folder)
-    const names =
-      depth === 'below'
-        ? yield* Effect.forEach(below, entry =>
-            entry.endsWith('/') ? Effect.map(input.installed({ path: entry.slice(0, -1), names: true }), state => `${entry} ${state}`) : Effect.succeed(entry),
-          )
-        : below.map(entry => entry.slice(prefix.length).split('/', 1).join('')).filter(name => untracked(`${prefix}${name}`))
+    const found = yield* ignoredNames({ ...input, folder, depth })
+    // A listing by name alone holds the names as they stand in the folder.
+    const names = depth === 'below' ? found : found.map(name => name.slice(prefixOf(folder).length))
     if (names.length === 0) return tracked
 
     return yield* digest([tracked, ...new Set([...names].sort())])

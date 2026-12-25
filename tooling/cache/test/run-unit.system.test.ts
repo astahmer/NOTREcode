@@ -1081,6 +1081,64 @@ export default defineConfig({
     120_000,
   )
 
+  // A build beside the tests writes while they run, so this one needs the real clock too.
+  it.live(
+    'say which input changed while they ran',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const meet = yield* fs.makeTempDirectoryScoped()
+          const tests = {
+            // Only the second run finds the file that makes it wait for the build.
+            'waits.test.ts': `${imports}test('waits', async () => {
+  await run(Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    if (!(yield* fs.exists('${meet}/wait'))) return
+    yield* fs.writeFileString('${meet}/started', '')
+    while (!(yield* fs.exists('${meet}/built'))) yield* Effect.sleep(5)
+  }))
+})\n`,
+            'walks.test.ts': `${imports}test('walks', async () => { await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('apps', { recursive: true }))) })\n`,
+            'names.test.ts': `${imports}test('names', async () => { await list('docs') })\n`,
+            'reads.test.ts': `${imports}test('reads', async () => { await read('data/notes.txt') })\n`,
+          }
+          const repo = yield* fixture({
+            ...tests,
+            '.gitignore': 'node_modules\ndist\n*.made\n',
+            'apps/web/one.ts': 'one',
+            'docs/one.md': 'one',
+            'data/notes.txt': 'one',
+          })
+          yield* repo.write('apps/web/dist/chunk-one.js', 'one')
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual(first.notes, [])
+          // The edit makes each of them run again, now with an earlier pass whose inputs were looked at before the run.
+          for (const [file, text] of Object.entries(tests)) yield* repo.write(file, `${text}// again\n`)
+          yield* fs.writeFileString(path.join(meet, 'wait'), '')
+          yield* fs
+            .exists(path.join(meet, 'started'))
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('5 millis'), until: there => there }),
+              Effect.andThen(fs.rename(path.join(repo.root, 'apps/web/dist/chunk-one.js'), path.join(repo.root, 'apps/web/dist/chunk-two.js'))),
+              Effect.andThen(repo.write('docs/new.made', 'one')),
+              Effect.andThen(repo.write('data/notes.txt', 'two')),
+              Effect.andThen(fs.writeFileString(path.join(meet, 'built'), '')),
+              Effect.forkScoped,
+            )
+          const second = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([...second.failed], [])
+          assert.deepStrictEqual([...second.notes].sort(), [
+            'names.test.ts: an input changed while it ran (docs/new.made, in its listing of docs), not stored',
+            'reads.test.ts: an input changed while it ran (data/notes.txt), not stored',
+            'walks.test.ts: an input changed while it ran (apps/web/dist/, in its listing of apps), not stored',
+          ])
+        }),
+      ).pipe(Effect.provide(layer)),
+    120_000,
+  )
+
   it.effect(
     'from another pool than the project names are not kept: a test may pass in a process and fail in a thread',
     () =>

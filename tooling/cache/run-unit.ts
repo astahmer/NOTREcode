@@ -11,6 +11,7 @@ import { listedBy, type Listing, listingOf } from './listing.ts'
 import { ignoredFolders, ignoredIn, neverThere, withIgnored } from './ignored.ts'
 import { changedSince, installedIn, replacedSince } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
+import { movedInput } from './moved.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
 import { releasedIn } from './released.ts'
 import { harnessOnly, vitestEnv } from './tasks.ts'
@@ -219,7 +220,8 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
 
         return { tree, scopes, links, installed, ignored, manifests, tracked, listing: withIgnored({ tree, listing: tracked, ignored, installed }) }
       })
-      const { ignored, installed, links, listing, manifests, scopes, tracked, tree } = yield* look()
+      const before = yield* look()
+      const { ignored, installed, links, listing, manifests, scopes, tracked, tree } = before
       const { files, left } = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
       const looked = yield* Effect.forEach(
         files,
@@ -356,7 +358,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           installed: after.installed,
           manifests: after.manifests,
         })
-        if (key !== afterKey) return yield* refuse('an input changed while it ran')
+        if (key !== afterKey) return yield* refuse(`an input changed while it ran (${yield* movedInput({ file, closure, before, after })})`)
         const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed, manifests }
         if (verdict.state === 'failed') return yield* Passes.keep({ ...base, passed: false }).pipe(Effect.as(0))
         if (otherPool) return 0

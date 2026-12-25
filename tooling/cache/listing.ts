@@ -3,7 +3,7 @@ import type { Digest } from 'effect/crypto'
 import { digest, type Tree } from './inputs.ts'
 
 /** How much of a folder a test saw: the names in it, or every path below it. */
-type Depth = 'names' | 'below'
+export type Depth = 'names' | 'below'
 export type Listing = (folder: string, depth: Depth) => Effect.Effect<string, never, Digest.Digest>
 
 /**
