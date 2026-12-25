@@ -170,30 +170,6 @@ const settle = TestClock.adjust('1 millis').pipe(Effect.repeat({ times: 20 }))
 
 const race = (name: string, body: Effect.Effect<void, unknown, Scope.Scope>) => it.effect(name, () => body)
 
-/** What a browser tab keeps through a reload, for this process. */
-const tabStorage = Effect.acquireRelease(
-  Effect.sync(() => {
-    const items = new Map<string, string>()
-    const before = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
-    const storage = {
-      get length() {
-        return items.size
-      },
-      key: (at: number) => [...items.keys()][at] ?? null,
-      getItem: (key: string) => items.get(key) ?? null,
-      setItem: (key: string, value: string) => void items.set(key, value),
-      removeItem: (key: string) => void items.delete(key),
-    }
-    Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true, writable: true })
-    return { items, before }
-  }),
-  ({ before }) =>
-    Effect.sync(() => {
-      if (before === undefined) Reflect.deleteProperty(globalThis, 'sessionStorage')
-      else Object.defineProperty(globalThis, 'sessionStorage', before)
-    }),
-)
-
 describe('an annotation that is not saved yet', () => {
   race(
     'edited while it is being saved: the edit shows at once and reaches the server after the add',
@@ -436,22 +412,261 @@ describe('an annotation open in two tabs', () => {
   )
 })
 
-describe('a page reloaded', () => {
+/**
+ * A browser on one device: its tabs share `localStorage`, one channel and Node's real lock manager, and each has its own
+ * `sessionStorage`. On a plain http address (`secure: false`) it has no locks.
+ */
+const makeBrowser = Effect.fn(function* ({ secure }: { readonly secure: boolean }) {
+  const names = ['localStorage', 'sessionStorage', 'navigator', 'addEventListener', 'removeEventListener', 'BroadcastChannel'] as const
+  const before = names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  const real = globalThis.navigator.locks
+  /** The open tabs: a closed one hears nothing. */
+  const windows = new Set<EventTarget>()
+  const channels = new Map<EventTarget, EventTarget>()
+  const makeStorage = (written: (key: string, newValue: string | null) => void) => {
+    const items = new Map<string, string>()
+    return {
+      items,
+      get length() {
+        return items.size
+      },
+      key: (at: number) => [...items.keys()][at] ?? null,
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        items.set(key, value)
+        written(key, value)
+      },
+      removeItem: (key: string) => {
+        items.delete(key)
+        written(key, null)
+      },
+    }
+  }
+  // A page's own event does nothing in it, so every tab here may hear every write.
+  const device = makeStorage((key, newValue) => {
+    for (const window of windows) window.dispatchEvent(Object.assign(new Event('storage'), { key, newValue }))
+  })
+  const closers = new Set<() => void>()
+  const set = (name: (typeof names)[number], value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const close of closers) close()
+      for (const [name, descriptor] of before)
+        if (descriptor === undefined) Reflect.deleteProperty(globalThis, name)
+        else Object.defineProperty(globalThis, name, descriptor)
+    }),
+  )
+  /** Opens a page in a tab, on a thread: `session` is what the tab kept from the page it showed before. */
+  const open = (server: Server, threadId: string, session = makeStorage(() => undefined)) =>
+    Effect.gen(function* () {
+      const { promise: closed, resolve } = Promise.withResolvers<void>()
+      const window = new EventTarget()
+      const channel = Object.assign(new EventTarget(), {
+        postMessage: (data: { readonly page: string; readonly says: string }) => {
+          for (const [other, heard] of channels) if (other !== window) heard.dispatchEvent(new MessageEvent('message', { data }))
+        },
+      })
+      windows.add(window)
+      channels.set(window, channel)
+      let isClosed = false
+      const crash = () => {
+        isClosed = true
+        windows.delete(window)
+        channels.delete(window)
+        resolve()
+      }
+      const close = () => {
+        if (!isClosed) window.dispatchEvent(new Event('pagehide'))
+        crash()
+      }
+      closers.add(close)
+      const request = (name: string, options: LockOptions, granted: (lock: Lock | null) => Promise<void> | undefined) =>
+        real.request(name, options, lock => (isClosed ? undefined : Promise.race([granted(lock), closed])))
+      set('localStorage', device)
+      set('sessionStorage', session)
+      set('navigator', secure ? { locks: { request } } : {})
+      set('BroadcastChannel', function () {
+        return channel
+      })
+      set('addEventListener', window.addEventListener.bind(window))
+      set('removeEventListener', window.removeEventListener.bind(window))
+      const page = yield* openPage(server, threadId, new DraftAnnotations())
+
+      // The buttons' commands write to the page this process stands for; a tab here has its own drafts.
+      const own = (write: Effect.Effect<unknown, unknown>) => Effect.forkScoped(Effect.ignore(write), { startImmediately: true })
+      const edit = (key: string, comment: string) => own(LocalDrafts.edit(server.client, threadId, key, comment, page.drafts))
+      const remove = (key: string) => own(LocalDrafts.remove(server.client, threadId, key, page.drafts))
+
+      const retry = (key: string) => own(LocalDrafts.retry(server.client, key, page.drafts))
+
+      return {
+        add: page.add,
+        shows: page.shows,
+        everShown: page.everShown,
+        drafts: page.drafts,
+        edit,
+        remove,
+        retry,
+        /** The person closes or reloads the tab. */
+        close: Effect.sync(close),
+        /** The tab ends without a word. */
+        crash: Effect.sync(crash),
+        session,
+      }
+    })
+
+  return { open, kept: () => device.items.size }
+})
+
+/** Lets the lock manager answer, which it does outside the test's clock, then every fiber that can go on. */
+const locksSettle = Effect.andThen(
+  Effect.promise(() => new Promise<void>(done => setImmediate(done))),
+  settle,
+).pipe(Effect.repeat({ times: 5 }))
+/** Longer than a page being reloaded has to take its drafts back. */
+const tabGone = Effect.andThen(locksSettle, Effect.andThen(TestClock.adjust('3 seconds'), locksSettle))
+
+describe('a tab closed before its annotation was saved', () => {
+  race(
+    'leaves it to the next tab, which shows it with its last words, saves it once and keeps nothing after',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: true })
+      const lost = yield* makeServer
+      const tab = yield* browser.open(lost, 'closed')
+      yield* tab.add('closed', 'first')
+      yield* lost.next
+      yield* tab.edit('closed', 'second')
+      yield* tab.close
+      yield* locksSettle
+      const server = yield* makeServer
+      const next = yield* browser.open(server, 'closed')
+      yield* tabGone
+      yield* next.shows('second:saving')
+      const add = yield* server.next
+      assert.strictEqual(add.comment, 'second')
+      yield* add.pass
+      yield* next.shows('second:saved')
+      assert.deepStrictEqual(server.comments(), ['second'])
+      assert.strictEqual(browser.kept(), 0, 'what is kept goes once the server has it')
+    }),
+  )
+
+  race(
+    'finishes in a tab that was open all along on another thread, which sent nothing while the first one lived',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: true })
+      const server = yield* makeServer
+      const first = yield* browser.open(server, 'open-one')
+      const second = yield* browser.open(server, 'open-other')
+      yield* first.add('open-one', 'first')
+      yield* server.next
+      yield* tabGone
+      yield* tabGone
+      assert.lengthOf(server.calls, 1, 'an open tab leaves the drafts of another open one alone')
+      yield* first.close
+      yield* tabGone
+      assert.lengthOf(server.calls, 2)
+      yield* Effect.flatMap(server.next, add => add.pass)
+      yield* second.shows('first:saved')
+      assert.deepStrictEqual(server.comments(), ['first'])
+      yield* locksSettle
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+
+  race(
+    'is taken over by one of two open tabs, never by both, and by the other when that one closes too',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: true })
+      const server = yield* makeServer
+      const first = yield* browser.open(server, 'three')
+      const others = [yield* browser.open(server, 'three'), yield* browser.open(server, 'three')]
+      yield* first.add('three', 'first')
+      yield* server.next
+      yield* first.close
+      yield* tabGone
+      yield* tabGone
+      assert.lengthOf(server.calls, 2, 'one add from the closed tab, one from the tab that took over')
+      yield* server.next
+      const states = others.map(tab => tab.drafts.find('three')?.state)
+      assert.sameMembers(states, ['saving', undefined])
+      yield* others[states.indexOf('saving')]?.close ?? Effect.die('no tab took it over')
+      yield* tabGone
+      yield* tabGone
+      assert.lengthOf(server.calls, 3)
+      yield* Effect.flatMap(server.next, add => add.pass)
+      yield* locksSettle
+      assert.deepStrictEqual(server.comments(), ['first'])
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+
+  race(
+    'when it is only reloaded takes its own back, ahead of the other open tab',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: true })
+      const server = yield* makeServer
+      const tab = yield* browser.open(server, 'reloaded')
+      const other = yield* browser.open(server, 'reloaded')
+      yield* tab.add('reloaded', 'first')
+      yield* server.next
+      yield* locksSettle
+      yield* tab.close
+      yield* locksSettle
+      const again = yield* browser.open(server, 'reloaded', tab.session)
+      yield* locksSettle
+      yield* again.shows('first:saving')
+      yield* tabGone
+      yield* other.shows()
+      assert.lengthOf(server.calls, 2)
+      yield* Effect.flatMap(server.next, add => add.pass)
+      yield* locksSettle
+      yield* again.shows('first:saved')
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+
+  race(
+    'or its delete was: the next tab finishes the delete and never shows it',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: true })
+      const server = yield* makeServer
+      const tab = yield* browser.open(server, 'closed-delete')
+      yield* tab.add('closed-delete', 'first')
+      yield* Effect.flatMap(server.next, add => add.pass)
+      yield* tab.shows('first:saved')
+      yield* tab.remove('closed-delete')
+      yield* server.next
+      yield* tab.close
+      yield* locksSettle
+      const next = yield* browser.open(server, 'elsewhere')
+      yield* tabGone
+      yield* Effect.flatMap(server.next, remove => remove.pass)
+      yield* next.shows()
+      assert.deepStrictEqual(server.comments(), [])
+      yield* locksSettle
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+})
+
+describe.each([
+  { address: 'https', secure: true },
+  { address: 'plain http', secure: false },
+])('a page reloaded over $address', ({ secure }) => {
   race(
     'while an annotation is being saved shows it again with its last words, and saves it once',
     Effect.gen(function* () {
-      yield* tabStorage
+      const browser = yield* makeBrowser({ secure })
       const server = yield* makeServer
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const page = yield* openPage(server, 'reload', new DraftAnnotations())
-          yield* page.add('reload-saving', 'first')
-          yield* Effect.flatMap(server.next, add => add.loseAnswer)
-          yield* settle
-        }),
-      )
-      const page = yield* openPage(server, 'reload', new DraftAnnotations())
-      yield* page.shows('first:saved')
+      const page = yield* browser.open(server, 'reload')
+      yield* page.add('reload-saving', 'first')
+      yield* Effect.flatMap(server.next, add => add.loseAnswer)
+      yield* locksSettle
+      yield* page.close
+      const again = yield* browser.open(server, 'reload', page.session)
+      yield* locksSettle
+      yield* again.shows('first:saved')
       assert.deepStrictEqual(server.comments(), ['first'])
     }),
   )
@@ -459,47 +674,142 @@ describe('a page reloaded', () => {
   race(
     'before the server got the annotation saves it from the new page',
     Effect.gen(function* () {
-      yield* tabStorage
+      const browser = yield* makeBrowser({ secure })
       const lost = yield* makeServer
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const page = yield* openPage(lost, 'reload-lost', new DraftAnnotations())
-          yield* page.add('reload-lost', 'first')
-          yield* lost.next
-          yield* page.shows('first:saving')
-        }),
-      )
-      const server = yield* makeServer
-      const page = yield* openPage(server, 'reload-lost', new DraftAnnotations())
+      const page = yield* browser.open(lost, 'reload-lost')
+      yield* page.add('reload-lost', 'first')
+      yield* lost.next
       yield* page.shows('first:saving')
+      yield* page.close
+      const server = yield* makeServer
+      const again = yield* browser.open(server, 'reload-lost', page.session)
+      yield* locksSettle
+      yield* again.shows('first:saving')
       yield* Effect.flatMap(server.next, add => add.pass)
-      yield* page.shows('first:saved')
+      yield* again.shows('first:saved')
       assert.deepStrictEqual(server.comments(), ['first'])
+      assert.strictEqual(browser.kept(), 0)
     }),
   )
 
   race(
     'while an annotation is being deleted finishes the delete, and does not show it',
     Effect.gen(function* () {
-      yield* tabStorage
+      const browser = yield* makeBrowser({ secure })
       const server = yield* makeServer
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const page = yield* openPage(server, 'reload-delete', new DraftAnnotations())
-          yield* page.add('reload-delete', 'first')
-          yield* Effect.flatMap(server.next, add => add.pass)
-          yield* settle
-          yield* Effect.forkScoped(Effect.ignore(LocalDrafts.remove(server.client, 'reload-delete', 'alice:reload-delete', page.drafts)), {
-            startImmediately: true,
-          })
-          yield* server.next
-        }),
-      )
-      const page = yield* openPage(server, 'reload-delete', new DraftAnnotations())
-      yield* page.shows()
+      const page = yield* browser.open(server, 'reload-delete')
+      yield* page.add('reload-delete', 'first')
+      yield* Effect.flatMap(server.next, add => add.pass)
+      yield* locksSettle
+      yield* page.remove('reload-delete')
+      yield* server.next
+      yield* page.close
+      const again = yield* browser.open(server, 'reload-delete', page.session)
+      yield* locksSettle
       yield* Effect.flatMap(server.next, remove => remove.pass)
+      yield* again.shows()
       assert.deepStrictEqual(server.comments(), [])
-      assert.deepStrictEqual(page.everShown(), [])
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+})
+
+describe('a tab closed on a plain http address, before its annotation was saved', () => {
+  race(
+    'leaves it to the next tab as not saved, which sends it only after Retry',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: false })
+      const lost = yield* makeServer
+      const tab = yield* browser.open(lost, 'plain')
+      yield* tab.add('plain', 'first')
+      yield* lost.next
+      yield* tab.edit('plain', 'second')
+      yield* tab.crash
+      const server = yield* makeServer
+      const next = yield* browser.open(server, 'plain')
+      yield* tabGone
+      yield* next.shows('second:failed')
+      assert.lengthOf(server.calls, 0, 'nothing leaves without the person')
+      assert.strictEqual(browser.kept(), 1, 'closed again without a press, it is still there')
+      yield* next.retry('plain')
+      const add = yield* server.next
+      assert.strictEqual(add.comment, 'second')
+      yield* add.pass
+      yield* next.shows('second:saved')
+      assert.deepStrictEqual(server.comments(), ['second'])
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+
+  race(
+    'offers it in every open tab, and a Retry in one takes it from the others',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: false })
+      const server = yield* makeServer
+      const first = yield* browser.open(server, 'plain-three')
+      const second = yield* browser.open(server, 'plain-three')
+      const third = yield* browser.open(server, 'plain-three')
+      yield* first.add('plain-three', 'first')
+      yield* server.next
+      const late = yield* browser.open(server, 'plain-three')
+      yield* tabGone
+      yield* late.shows()
+      yield* first.close
+      yield* tabGone
+      for (const tab of [second, third, late]) yield* tab.shows('first:failed')
+      assert.lengthOf(server.calls, 1, 'nothing leaves without the person')
+      yield* second.retry('plain-three')
+      yield* second.shows('first:saving')
+      yield* third.shows()
+      yield* late.shows()
+      yield* Effect.flatMap(server.next, add => add.pass)
+      for (const tab of [second, third, late]) yield* tab.shows('first:saved')
+      assert.lengthOf(server.calls, 2)
+      assert.deepStrictEqual(server.comments(), ['first'])
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+
+  race(
+    'and pressed in two tabs at once is stored once',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: false })
+      const server = yield* makeServer
+      const first = yield* browser.open(server, 'plain-both')
+      const second = yield* browser.open(server, 'plain-both')
+      const third = yield* browser.open(server, 'plain-both')
+      yield* first.add('plain-both', 'first')
+      const lost = yield* server.next
+      yield* first.close
+      yield* tabGone
+      yield* Effect.all([second.retry('plain-both'), third.retry('plain-both')])
+      yield* settle
+      for (let sent = server.calls.length; sent > 1; sent--) yield* Effect.flatMap(server.next, add => add.pass)
+      // The closed tab's own request arrives last of all.
+      yield* lost.pass
+      for (const tab of [second, third]) yield* tab.shows('first:saved')
+      assert.deepStrictEqual(server.comments(), ['first'])
+      assert.strictEqual(browser.kept(), 0)
+    }),
+  )
+
+  race(
+    'with a delete on its way: the next tab finishes the delete and never shows it',
+    Effect.gen(function* () {
+      const browser = yield* makeBrowser({ secure: false })
+      const server = yield* makeServer
+      const tab = yield* browser.open(server, 'plain-delete')
+      yield* tab.add('plain-delete', 'first')
+      yield* server.next
+      yield* tab.remove('plain-delete')
+      yield* server.next
+      yield* tab.close
+      const next = yield* browser.open(server, 'plain-delete')
+      yield* tabGone
+      yield* Effect.flatMap(server.next, remove => remove.pass)
+      yield* next.shows()
+      assert.deepStrictEqual(next.everShown(), [])
+      assert.strictEqual(browser.kept(), 0)
     }),
   )
 })

@@ -4,7 +4,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { Cause, Deferred, Duration, Effect, Predicate, Schema, Stream } from 'effect'
 import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsUpdate, annotationsWatch } from '../contracts.ts'
 import { stepDraft } from './draft-machine.ts'
-import { KeptDrafts } from './kept-drafts.ts'
+import { type Heir, KeptDrafts } from './kept-drafts.ts'
 
 /**
  * A thread's drafts as its views draw them: what the server lists, plus what was written on this page and is not listed
@@ -136,14 +136,14 @@ interface PageWork {
   readonly sending: Map<string, Deferred.Deferred<void, unknown>>
   /** Each thread's drafts as the server listed them last. */
   readonly listed: Map<string, ReadonlyArray<Annotation>>
-  /** The threads whose unfinished drafts of an earlier page were taken up again. */
-  readonly resumed: Set<string>
+  /** Whether this page looks after the drafts that ended pages left. */
+  resuming: boolean
 }
 
 const works = new WeakMap<DraftAnnotations, PageWork>()
 
 const workOf = (drafts: DraftAnnotations): PageWork => {
-  const work = works.get(drafts) ?? { sending: new Map(), listed: new Map(), resumed: new Set() }
+  const work = works.get(drafts) ?? { sending: new Map(), listed: new Map(), resuming: false }
   works.set(drafts, work)
   return work
 }
@@ -245,22 +245,27 @@ const copyOf = (drafts: DraftAnnotations, threadId: string, id: string): LocalDr
   return drafts.find(id) ?? { ...copy, state: 'kept', error: '', listed: true, edited: false }
 }
 
-/** Takes up what an earlier page of this tab left unfinished on a thread, once. */
-const resume = (client: KernelClient['Service'], threadId: string, drafts: DraftAnnotations) =>
+/** Keeps this page's unfinished drafts on the device, and finishes the ones a reloaded or closed page left, on any thread. */
+const resume = (client: KernelClient['Service'], drafts: DraftAnnotations) =>
   Effect.suspend(() => {
-    const { resumed } = workOf(drafts)
-    const person = client.participant.id
-    drafts.recorder ??= KeptDrafts.record(person)
-    if (resumed.has(threadId)) return Effect.void
-    resumed.add(threadId)
-    return Effect.forEach(
-      KeptDrafts.read(person, threadId).filter(draft => drafts.find(draft.key) === undefined),
-      draft => {
+    const work = workOf(drafts)
+    if (work.resuming) return Effect.void
+    work.resuming = true
+    const kept = new KeptDrafts(client.participant.id)
+    drafts.recorder = kept.record
+    // Changed on this page too and not saved yet: this page's words are the ones being sent.
+    const unless = (draft: LocalDraft, then: Effect.Effect<void>) =>
+      Effect.suspend(() => (['saving', 'failed', 'removing', 'gone'].includes(drafts.find(draft.key)?.state ?? '') ? Effect.void : then))
+    const heir: Heir<never> = {
+      finish: draft => {
         const send = draft.state === 'removing' ? sendDelete(client, drafts, draft.key) : sendWords(client, drafts, draft.key)
-        return Effect.andThen(drafts.put(draft), Effect.forkDetach(Effect.ignore(send), { startImmediately: true }))
+        return unless(draft, Effect.andThen(drafts.put(draft), Effect.asVoid(Effect.forkDetach(Effect.ignore(send), { startImmediately: true }))))
       },
-      { discard: true },
-    )
+      offer: draft => unless(draft, drafts.put(draft)),
+      withdraw: draft => Effect.suspend(() => (drafts.find(draft.key) === draft ? drafts.forget(draft.key) : Effect.void)),
+    }
+    // The page's, not the view's: it goes on after the thread is left.
+    return Effect.forkDetach(kept.takeOver(heir), { startImmediately: true })
   })
 
 /** What the layer, the chip and the panel do with a thread's drafts. */
@@ -285,7 +290,7 @@ export class LocalDrafts {
         Stream.flatMap(Stream.fromIterable),
       )
       const page = drafts.changes.pipe(Stream.flatMap(state => Stream.fromIterable(draw(state))))
-      return Stream.unwrap(Effect.as(resume(client, threadId, drafts), Stream.merge(server, page)))
+      return Stream.unwrap(Effect.as(resume(client, drafts), Stream.merge(server, page)))
     })
 
   /** Keeps a new draft on the page and saves it. */

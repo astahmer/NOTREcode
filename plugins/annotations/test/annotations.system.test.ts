@@ -391,6 +391,112 @@ describe('web: annotations', () => {
     )
 
     it.effect(
+      'an annotation whose tab closed before the server had it is saved once by another tab, on a plain http address after Retry',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([turns[0], turns[0], turns[0]]), { artifacts })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
+            yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
+          const tabErrors: Array<string> = []
+          const kept = (page: Page) =>
+            Effect.promise(() => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('notrecode.annotation-draft:')).length))
+          const cases = [...viewports.map(viewport => ({ viewport, locks: false })), ...viewports.slice(0, 1).map(viewport => ({ viewport, locks: true }))]
+          for (const { viewport: size, locks } of cases) {
+            const viewport = pinViewport(size)
+            // Three tabs of one browser: a page `open` gives has a browser context of its own, which takes no second page.
+            const alone = yield* open(viewport)
+            const url = alone.url()
+            const context = yield* Effect.promise(async () => {
+              const shared = await alone
+                .context()
+                .browser()
+                ?.newContext({
+                  viewport: { width: viewport.width, height: viewport.height },
+                  reducedMotion: 'reduce',
+                  hasTouch: viewport.touch ?? false,
+                  isMobile: viewport.touch ?? false,
+                })
+              if (shared === undefined) throw new Error('the page has no browser to open tabs in')
+              await alone.close()
+              return shared
+            }).pipe(Effect.tap(shared => Effect.addFinalizer(() => Effect.promise(() => shared.close()))))
+            context.on('weberror', error => tabErrors.push(error.error().message))
+            // The test server is on localhost, which counts as secure: a plain http address differs by having no locks.
+            if (!locks)
+              yield* Effect.promise(() =>
+                context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined, configurable: true })),
+              )
+            const first = yield* Effect.promise(() => context.newPage())
+            const stuck: SlowServer = { slow: ['annotations.add'], held: [] }
+            yield* answerSlowly(first, stuck)
+            yield* Effect.promise(() => first.goto(url))
+            yield* seeVisible(first, '#message-draft', 30_000)
+            yield* fill(first, '#message-draft', `How does the retry work in three tabs (${viewport.name}, ${locks ? 'https' : 'http'})?`)
+            yield* press(first, '#message-draft', 'Enter')
+            yield* seeText(first, '#messages [data-turn="agent"][data-message-id]', 'then the job is marked failed')
+            yield* Effect.promise(() => first.locator('#thread-working').waitFor({ state: 'detached', timeout: 30_000 }))
+            yield* Effect.promise(() => first.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
+
+            // The two others share the browser's storage, and one count of what they send.
+            const others: SlowServer = { slow: ['annotations.add'], held: [] }
+            const openTab = Effect.gen(function* () {
+              const tab = yield* Effect.promise(() => context.newPage())
+              yield* answerSlowly(tab, others)
+              yield* Effect.promise(() => tab.goto(first.url()))
+              yield* Effect.promise(() => tab.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
+
+              return tab
+            })
+            const second = yield* openTab
+            const third = yield* openTab
+
+            yield* Effect.promise(() => first.bringToFront())
+            yield* selectPassage(first, viewport, passage)
+            yield* Effect.promise(() => first.locator('[data-annotations="annotate"]').click())
+            yield* fill(first, '[data-annotations="comment-field"]', 'Keep this one')
+            yield* press(first, '[data-annotations="comment-field"]', 'Enter')
+            yield* heldCalls(first, stuck, 1)
+            yield* seeText(first, '[data-annotations="open"]', '1 annotation saving')
+            assert.strictEqual(yield* kept(second), 1)
+            assert.lengthOf(others.held, 0, 'an open tab leaves it to the one that wrote it')
+
+            // The page ends as a closed tab's does; Playwright's own close skips `pagehide`.
+            yield* Effect.promise(() => first.goto('about:blank'))
+            yield* Effect.promise(() => first.close())
+            if (!locks) {
+              for (const tab of [third, second]) {
+                yield* Effect.promise(() => tab.bringToFront())
+                yield* seeText(tab, '[data-annotations="open"]', '1 annotation not saved')
+              }
+              assert.lengthOf(others.held, 0, 'nothing is sent before the press')
+              yield* Effect.promise(() => second.locator('[data-annotations="open"]').click())
+              yield* seeText(second, '[data-annotations="popover"] [role="alert"]', 'the tab it was written in closed first')
+              yield* paths.shoot(second, `annotations/14-closed-tab-${viewport.name}.png`)
+              yield* Effect.promise(() => second.locator('[data-annotations="popover"] [data-annotations="retry"]').click())
+              yield* Effect.promise(() => third.locator('[data-annotations="open"]').waitFor({ state: 'detached' }))
+            }
+            yield* Effect.promise(() => second.bringToFront())
+            const [taken] = yield* heldCalls(second, others, 1)
+            taken?.pass()
+            for (const tab of [second, third]) {
+              yield* Effect.promise(() => tab.bringToFront())
+              yield* Effect.promise(() =>
+                tab.waitForFunction(() => document.querySelector('[data-annotations="open"]')?.textContent?.trim() === '1 annotation'),
+              )
+            }
+            assert.lengthOf(others.held, 0, 'the other open tab sent nothing')
+            yield* Effect.promise(() => third.waitForFunction(() => !Object.keys(localStorage).some(key => key.startsWith('notrecode.annotation-draft:'))))
+            yield* Effect.promise(() => third.locator('[data-annotations="open"]').click())
+            yield* seeText(third, '[data-annotation-comment]', 'Keep this one')
+            yield* Effect.promise(() => context.close())
+          }
+          assert.deepStrictEqual([...pageErrors, ...tabErrors], [], 'no page error in any tab')
+        }).pipe(Effect.scoped),
+      // Justified: as above, one dev process, three tabs three times and three scripted turns.
+      240_000,
+    )
+
+    it.effect(
       'shows a 64px image preview with hover remove below the annotation chip',
       () =>
         Effect.gen(function* () {

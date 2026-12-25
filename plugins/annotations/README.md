@@ -43,9 +43,12 @@ did wins. A draft whose add was not answered yet is deleted by its `idempotencyK
 add that arrives after brings nothing back. A retry sends the first key again, so a save whose answer was lost is not made
 twice. A change to a draft that another tab deleted or sent says so once.
 
-What the server has not confirmed is also kept in the tab (`src/ui/kept-drafts.ts`, `sessionStorage`: a second tab must not
-send it too), and a reload takes it up again. It is lost only when the tab closes before the save, or when the browser's
-storage is full and the page reloads. A send takes the drafts out of the chip in the same step as the words and the
+What the server has not confirmed is also kept on the device (`src/ui/kept-drafts.ts`, `localStorage`), and a reload or the
+next open tab takes it up again. Each page holds a browser lock while it lives, and only the holder of a page's lock sends what
+that page wrote, so two tabs never both do. On a plain http address, which has no locks, a page cannot be sure that
+another one has ended: what a closed tab left shows in the others as not saved, and Retry in one of them saves it and takes it
+from the rest. A reload of the same tab, and a delete already pressed, still finish by themselves. It is lost only when the
+browser's storage is full. A send takes the drafts out of the chip in the same step as the words and the
 pictures, and a refused send puts all of them back.
 
 The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
