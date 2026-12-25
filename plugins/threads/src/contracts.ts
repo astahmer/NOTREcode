@@ -269,8 +269,7 @@ export const threadsCreate = defineOperation({
   id: 'threads.create',
   kind: 'mutation',
   exposure: ['default'],
-  description:
-    'Create a thread, recorded as created by the calling participant. Runs only when the user asked.',
+  description: 'Create a thread, recorded as created by the calling participant. Runs only when the user asked.',
   input: Schema.Struct({
     title: Title,
     /**
@@ -939,8 +938,7 @@ export const messagesList = defineOperation({
   id: 'messages.list',
   kind: 'query',
   exposure: ['default', 'guest'],
-  description:
-    'One page of a thread. `order: "desc"` (default "asc") reads newest first; `next` is the `cursor` of the following page, null on the last one.',
+  description: 'One page of a thread. `order: "desc"` (default "asc") reads newest first; `next` is the `cursor` of the following page, null on the last one.',
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),

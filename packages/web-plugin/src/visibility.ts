@@ -51,7 +51,9 @@ const whileVisible = <A, E, R>(source: Stream.Stream<A, E, R>): Stream.Stream<A,
   pageVisibility.pipe(Stream.switchMap(visible => (visible ? source : Stream.empty)))
 
 /** Done at once while the page is shown, else when the person is back. */
-const shown: Effect.Effect<void> = Effect.suspend(() => (pageVisible() ? Effect.void : pageVisibility.pipe(Stream.filter(Boolean), Stream.take(1), Stream.runDrain)))
+const shown: Effect.Effect<void> = Effect.suspend(() =>
+  pageVisible() ? Effect.void : pageVisibility.pipe(Stream.filter(Boolean), Stream.take(1), Stream.runDrain),
+)
 
 /**
  * `changes` for a reader nobody looks at while the page is hidden: they wait, and the newest one comes at once when the

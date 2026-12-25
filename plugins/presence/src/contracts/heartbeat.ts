@@ -213,8 +213,7 @@ export const presenceWatch = defineOperation({
     /** With `presenting: true`, ends anyone else's presentation on the thread (one presenter at a time, M12). */
     takeOver: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description:
-          'With `presenting: true`: take over from whoever presents on the thread. Only after the person confirmed it.',
+        description: 'With `presenting: true`: take over from whoever presents on the thread. Only after the person confirmed it.',
       }),
     ),
     /**

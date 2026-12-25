@@ -254,7 +254,7 @@ export const builtinContributors: Contributors = {
   "fs.grep": ["threads"],
   "fs.list": ["threads"],
   "fs.read": ["threads"],
-  "fs.readImage": ["threads"],
+  "fs.readImage": ["artifacts","threads"],
   "fs.readText": ["threads"],
   "fs.reveal": ["mcp","self-improve"],
   "fs.watch": ["threads"],
