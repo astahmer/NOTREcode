@@ -19,11 +19,10 @@ export const SqliteLogCopy = Schema.Literals(['server', 'thread']).annotate({
 export type SqliteLogCopy = typeof SqliteLogCopy.Type
 
 /** How many processes a server keeps for long reads: one, or none. */
-export const SqliteReaders = Schema.Literals([0, 1]).annotate({
+const SqliteReaders = Schema.Literals([0, 1]).annotate({
   description:
     '1 (default): long reads that allow it, such as the list of traces, run in a process of their own, so the server answers everyone else meanwhile. It starts with the first such read and ends after a minute without one. 0: they run on the server itself.',
 })
-export type SqliteReaders = typeof SqliteReaders.Type
 
 /** A remote libSQL database: `libsql://` (Turso), or the `https`/`wss` (`http`/`ws` for a local sqld) URL of a server. */
 const LibsqlUrl = Schema.String.check(

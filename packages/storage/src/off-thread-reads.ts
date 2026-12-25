@@ -10,7 +10,7 @@ export class OffThreadReadFailed extends Schema.TaggedError<OffThreadReadFailed>
 }) {}
 
 /** A parameter or a column that crosses to the reader unchanged. */
-export type PlainValue = string | number | null
+type PlainValue = string | number | null
 
 /** Runs one read on a connection of its own, off this thread. */
 export interface RowReader {
