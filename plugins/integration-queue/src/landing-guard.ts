@@ -35,7 +35,10 @@ const lastMatch = (text: string, pattern: RegExp) => {
 
 /** The shell guard's text rules, as functions of a ledger. */
 export class GuardRules {
-  /** `<gate>|<first red line>` without timings, cache keys, the other red steps or the branch; none without a gate. */
+  /**
+   * `<gate>|<first red line>` without timings, cache keys, the other red steps or the branch; none without a gate, and
+   * none for a failing test whose message the line does not carry (`said=`): its name alone does not show the same red.
+   */
   static fingerprint(row: string): Option.Option<string> {
     const detail = RowNotes.cut(row)
     const gate = lastMatch(detail, /gate=([a-z]*)/gu)
@@ -50,6 +53,8 @@ export class GuardRules {
       .replace(/ gate [0-9]+m[0-9]+s.*/u, '')
       .replace(/\s+$/u, '')
       .slice(0, 160)
+
+    if (/\.test\.[cm]?[jt]sx?\b/u.test(first) && (gate === 'tests' || gate === 'system') && !/ said=[0-9a-f]+/u.test(first)) return Option.none()
 
     return first === '' ? Option.none() : Option.some(`${gate}|${first}`)
   }

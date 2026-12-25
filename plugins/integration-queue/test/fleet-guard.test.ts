@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Array, Effect, FileSystem, Option, Path, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
+import { LanderRedLine } from '../src/lander-red-line.ts'
 import { GuardRules, makeLandingGuard } from '../src/landing-guard.ts'
 import { LedgerFormat, type LedgerRow, makeLandingLedger } from '../src/landing-ledger.ts'
 
@@ -76,6 +77,69 @@ describe('fleet guard', () => {
     assert.isTrue(Option.isNone(GuardRules.fingerprint('CONFLICTS apps/cli/src/commands/serve.ts')))
     assert.deepStrictEqual(GuardRules.fingerprint('X gate=lint first=e1 | also red fmt: x'), Option.some('lint|e1'))
   })
+
+  /** The kit test as vitest printed it for 3784 and 3801 (2026-12-25): one test, one shared file, each line's own component. */
+  const kitTest = 'plugins/ui-kit/test/coverage.test.ts > kit coverage > every shared component has a kit entry with at least one example'
+  const kitRefusal = (input: { readonly branch: string; readonly shown: string; readonly component: string; readonly host: string }) => {
+    const log = [
+      '⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯',
+      '',
+      ` FAIL   unit  ${kitTest}`,
+      `AssertionError: add a <component>.kit.ts entry covering each: expected [ ${input.shown} ] to deeply equal []`,
+      '',
+      '- Expected',
+      '+ Received',
+      '',
+      '- []',
+      '+ [',
+      `+   "${input.component}",`,
+      '+ ]',
+      '',
+      ` ❯ plugins/ui-kit/test/coverage.test.ts:225:14`,
+      ' Test Files  1 failed (1)',
+    ].join('\n')
+    const line = LanderRedLine.of({
+      gate: 'tests',
+      log,
+      rc: '1',
+      failing: [kitTest],
+      mainReds: [],
+      newIds: [kitTest],
+      flaky: [],
+      rerunWhere: input.host,
+      shadow: '',
+      m3: '',
+    })
+
+    return `NOT_PUSHED (full reds: landq.sh log 3784) agent-imp-${input.branch} gate=tests reds=tests first=${line}`.slice(0, 300)
+  }
+
+  it.effect('holds two lines red in one test only when the test said the same, never by its name alone', () =>
+    run(
+      Effect.gen(function* () {
+        const { ledger, files, guard, past, last } = yield* fixture
+        const list = kitRefusal({ branch: 'l-b', shown: 'Array(1)', component: '@effect/ui-kit#VirtualList', host: 'm1,cachyos' })
+        yield* past(1200, 2, 'l-b', 'running', 'batch of 1 on host-a (lane 1)')
+        yield* past(1100, 2, 'l-b', 'refused', list)
+        files.set('l-b', ['plugins/x/a.ts'])
+        files.set('l-c', ['apps/y/b.ts'])
+        files.set('l-d', ['apps/y/c.ts'])
+        yield* ledger.append(3, 'l-c', 'running', 'batch of 1 on host-a (lane 2)')
+        const own = kitRefusal({ branch: 'l-c', shown: 'Array(1)', component: '@notrecode/web-plugin/waiting-line', host: 'm1,cachyos' })
+        assert.isFalse(yield* guard.excuse(3, 'l-c', own, main1))
+        assert.strictEqual((yield* last(2)).state, 'refused')
+
+        const unsaid = list.replace(/ said=[0-9a-f]+/u, '')
+        assert.notStrictEqual(unsaid, list)
+        assert.isTrue(Option.isNone(GuardRules.fingerprint(unsaid)))
+
+        yield* ledger.append(4, 'l-d', 'running', 'batch of 1 on host-a (lane 1)')
+        const same = kitRefusal({ branch: 'l-d', shown: 'Array(1)', component: '@effect/ui-kit#VirtualList', host: 'm1,cachyos' })
+        assert.isTrue(yield* guard.excuse(4, 'l-d', same, main1))
+        assert.strictEqual((yield* last(2)).state, 'queued')
+      }),
+    ),
+  )
 
   it.effect('excuses a red line another branch hit in another batch, holds both until main moves, once per base, at most twice', () =>
     run(

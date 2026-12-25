@@ -65,6 +65,34 @@ const failureLines = (log: string) => {
 
 const failingIds = (log: string) => sortedUnique(failureLines(log).flatMap(failingId))
 
+/**
+ * What each failing test said: the lines under its FAIL line up to the stack, the diff included, because the first line
+ * can read `expected [ Array(1) ]` and leave the value to the diff. Tests that failed alike share one block, their FAIL
+ * lines above it. A test whose log holds no message is missing here.
+ */
+const failureTexts = (log: string): ReadonlyMap<string, string> => {
+  const texts = new Map<string, string>()
+  let ids: ReadonlyArray<string> = []
+  let block: Array<string> = []
+  const close = () => {
+    const text = block.join('\n').trim()
+    if (text !== '') for (const id of ids) if (!texts.has(id)) texts.set(id, text)
+    ids = []
+    block = []
+  }
+  for (const line of failureLines(log)) {
+    const named = failingId(line)
+    if (named.length > 0) {
+      if (block.some(text => text.trim() !== '')) close()
+      ids = [...ids, ...named]
+    } else if (/^ ❯ |^⎯/u.test(line)) close()
+    else if (ids.length > 0) block.push(line)
+  }
+  close()
+
+  return texts
+}
+
 /** A file's line in vitest's per-file report: its state symbol (`❯` a red suite, `×` a red task), project badge, path. */
 const fileLine = /^ (✓|❯|×|↓) +(?:\|?[a-z]+\|? +)?([^ ]+\.test\.[cm]?[jt]sx?)(?: |$)/u
 /** A suite or test under it, two spaces deeper per level: a suite ends in `(n)`, a test in its time. */
@@ -149,6 +177,7 @@ const cutSummary = (ids: ReadonlyArray<string>) =>
 
 export const LanderTestLog = {
   failingIds,
+  failureTexts,
   finishedRedIds,
   testTimes,
   fileTimes,

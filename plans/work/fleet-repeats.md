@@ -40,6 +40,7 @@ Left, largest first (ask k440whh8). A host is one of cachyos and m1.
 - [x] A refused landing line shows once in the Landing queue (ask k440whh8, asked by the orchestrator on 25 December): while its work is not on main it stands under "Stopped, not on main" with its failing check, Log, Requeue and Drop…, and not again under "Needs attention". "Drop…" is the one word for giving up work and always asks why; Discard is gone, and a waiting line's button is Stop ^f7qdr2pw
 - [ ] Once the open list is live: load the lines stopped since 23 December into it (`backfill.sh … write` beside the list) and note the drops made on purpose (ask k440whh8) ^f7bkf2wr
 - [ ] A second look for changes that were called ready and never queued: the handover mails to the lead since 23 December against main (ask k440whh8). First find, by title only: nine code commits of `l-1278-small1-ready` (24 December, never queued) are on no newer branch, among them `38837d2f0261` (a new workspace writes its files outside the repository lock); table D of the list. The handover mails are still to be read ^f7hnd8vr
+- [x] The guess `main red?` compares what a red test said, not only its name (ask k440whh8, asked by the landing lead on 25 December): 3784 and 3801 each had their own red in one shared test and were put back unchanged. The refusal carries `said=<hash>` of each new red and its message; a test without one is not excused. Replayed on the kept gate logs: those two differ, the shared reds of 21 and 24 December still match ^f7msgr8d
 
 ## Where the 505 hours go (f7qwt7hb)
 

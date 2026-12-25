@@ -121,7 +121,7 @@ describe('fleet verdicts', () => {
       Effect.gen(function* () {
         const { ledger, verdicts, events } = yield* fixture(false)
         const refused = (sha: string) =>
-          `agent-imp-l-c gate=tests reds=tests first=reds new=1; first new: a/b.test.ts > holds; ${longGate}`.concat(
+          `agent-imp-l-c gate=tests reds=tests first=reds new=1 said=0a1b2c3d; first new: a/b.test.ts > holds; ${longGate}`.concat(
             `; ${regate}; steps: oxlint) repro=${sha} pnpm install --frozen-lockfile && pnpm exec vitest run a/b.test.ts`,
           )
         const output = [
@@ -138,6 +138,7 @@ describe('fleet verdicts', () => {
         assert.isTrue(row.startsWith('refused NOT_PUSHED (full reds: landq.sh log 3) agent-imp-l-c gate=tests'))
         assert.isTrue(row.endsWith(`z…; ${regate}; repro=1111111 pnpm install --frozen-lockfile && pnpm exec vitest run a/b.test.ts`), row)
         const [, , stored] = yield* ledger.rows
+        assert.isTrue(Option.isSome(GuardRules.fingerprint(stored?.detail ?? '')))
         assert.deepStrictEqual(GuardRules.fingerprint(stored?.detail ?? ''), GuardRules.fingerprint(`NOT_PUSHED ${refused('2222222')}`))
       }),
     ),

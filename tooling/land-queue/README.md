@@ -876,7 +876,8 @@ The queue requeues the refusals a line did not cause (`plugins/integration-queue
 is requeued at most twice (`LANDQ_INFRA_RETRIES`), and that lander gets no batch until a forced probe passes. A static or
 test refusal whose first red line, timings and cache keys stripped, already refused another branch in another batch within
 two hours (`LANDQ_EXCUSE_TTL`) is held until main@origin moves, then gates again, and the first refusal of the pair is held
-with it. It is never excused when the line changes the file that red line names, or when its files cannot be read, and
+with it. For a test, the red line carries `said=<hash>` of each new red and its message, diff included: the same test with
+another message, or with none in the log, is that line's own red and is never excused. It is never excused when the line changes the file that red line names, or when its files cannot be read, and
 at most twice per entry (`LANDQ_EXCUSE_MAX`). A hold that outlives the TTL is refused with the red line. Every requeue
 carries `key=<branch>@<main sha>`, and one key never requeues an entry twice. Conflicts are never excused, and
 `LANDQ_GUARD=0` turns all of it off. `plugins/integration-queue/test/fleet-guard.test.ts` proves each guard.

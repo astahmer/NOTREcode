@@ -46,6 +46,22 @@ describe('LanderRedLine', () => {
     )
   })
 
+  it('carries what every new red said, times and stack left out, and nothing when a red left no message', () => {
+    const summary = (blocks: ReadonlyArray<string>) => `⎯⎯⎯ Failed Tests ${String(blocks.length)} ⎯⎯⎯\n\n${blocks.join('\n')}\n Test Files  1 failed (1)\n`
+    const red = (id: string, said: string, line: number) => ` FAIL  ${id}\n${said}\n ❯ ${id.split(' ')[0] ?? ''}:${String(line)}:3\n⎯⎯⎯⎯[1/2]⎯`
+    const said = (log: string, newIds: ReadonlyArray<string>) =>
+      / said=([0-9a-f]+); first new: a\.test\.ts > b;/u.exec(LanderRedLine.of({ ...empty, gate: 'tests', log, newIds, rerunWhere: 'm1' }))?.[1]
+    const a = 'a.test.ts > b'
+    const c = 'c.test.ts > d'
+    const first = said(summary([red(a, 'Error: took 3001 ms', 4), red(c, 'Error: no', 9)]), [a, c])
+    assert.isDefined(first)
+    assert.strictEqual(said(summary([red(a, 'Error: took 2998 ms', 7), red(c, 'Error: no', 9)]), [a, c]), first)
+    assert.notStrictEqual(said(summary([red(a, 'Error: took 3001 ms', 4), red(c, 'Error: yes', 9)]), [a, c]), first)
+    assert.isUndefined(said(summary([red(a, 'Error: took 3001 ms', 4)]), [a, c]))
+    // vitest prints one block under the names of all tests that failed alike.
+    assert.isDefined(said(summary([` FAIL  ${a}`, red(c, 'Error: no', 9)]), [a, c]))
+  })
+
   it('names another step by its first FAIL line, else its first error line, else its last line, colors stripped', () => {
     assert.strictEqual(LanderRedLine.of({ ...empty, gate: 'lint', log: 'oxlint: 0 errors\n\u001b[31m FAIL x\u001b[0m\nerror y\n' }), ' FAIL x')
     assert.strictEqual(

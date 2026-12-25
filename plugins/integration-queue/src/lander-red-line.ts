@@ -1,3 +1,5 @@
+import { ContentHash } from '@notrecode/kernel/hash'
+import { Flakes } from './flake-signature.ts'
 import { LanderTestLog } from './lander-test-log.ts'
 
 /**
@@ -58,6 +60,22 @@ const lintLine = (lines: ReadonlyArray<string>) => {
  */
 const typeError = (log: string) => /[^\s"]+\(\d+,\d+\): error TS\d+: .*/u.exec(log.replaceAll('\\n', '\n'))?.[0]
 
+/**
+ * ` said=<hash>` of every new red and its message, or nothing when one of them left none. The guard compares refusals by
+ * this line: two lines with their own red in one shared test were held as `main red?` by its name (2026-12-25, 3784 and
+ * 3801). It stands before the test's name, which can fill the rest of a ledger row.
+ */
+const saidOf = (input: { readonly log: string; readonly newIds: ReadonlyArray<string> }) => {
+  const texts = LanderTestLog.failureTexts(input.log)
+  const said = input.newIds.flatMap(id => {
+    const text = texts.get(id)
+
+    return text === undefined ? [] : [[id, ...text.split('\n').map(Flakes.normalizeMessage)].join('\n')]
+  })
+
+  return said.length < input.newIds.length ? '' : ` said=${ContentHash.short(said.toSorted().join('\n\n'))}`
+}
+
 const testLine = (input: {
   readonly gate: string
   readonly log: string
@@ -72,7 +90,7 @@ const testLine = (input: {
   const mainReds = new Set(input.mainReds)
   const counted =
     input.newIds.length > 0
-      ? `reds new=${input.newIds.length} already-red-on-main=${input.failing.filter(id => mainReds.has(id)).length} flaky=${input.flaky.length}; first new: ${(input.newIds[0] ?? '').slice(0, firstNewColumns)}; reran alone on ${input.rerunWhere}`
+      ? `reds new=${input.newIds.length} already-red-on-main=${input.failing.filter(id => mainReds.has(id)).length} flaky=${input.flaky.length}${saidOf(input)}; first new: ${(input.newIds[0] ?? '').slice(0, firstNewColumns)}; reran alone on ${input.rerunWhere}`
       : (LanderTestLog.failingIds(input.log)[0] ?? '').slice(0, lineColumns)
   const line = input.shadow === '' ? counted : `${counted}; flake-shadow ${input.shadow}`
 
