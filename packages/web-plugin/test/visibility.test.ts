@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, Ref, Stream } from 'effect'
+import { Effect, Fiber, Queue, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { PageVisibility } from '../src/visibility.ts'
 
@@ -40,6 +40,48 @@ describe('page visibility', () => {
           yield* flip('visible')
           yield* settled
           assert.deepStrictEqual([yield* Ref.get(opened), yield* Ref.get(open)], [2, 1], 'shown again, it follows once more')
+          yield* Fiber.interrupt(running)
+        }),
+        Effect.sync(() => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+        }),
+      )
+    }),
+  )
+
+  it.effect('PageVisibility.whenShown holds the changes of a hidden tab and gives the newest one, once, when it is back', () =>
+    Effect.gen(function* () {
+      let state: 'hidden' | 'visible' = 'visible'
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+      const flip = (next: 'hidden' | 'visible') =>
+        Effect.sync(() => {
+          state = next
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
+      yield* Effect.ensuring(
+        Effect.gen(function* () {
+          const changes = yield* Queue.unbounded<number>()
+          const got: Array<number> = []
+          const running = yield* Stream.fromQueue(changes).pipe(
+            PageVisibility.whenShown,
+            Stream.runForEach(change => Effect.sync(() => got.push(change))),
+            Effect.forkChild,
+          )
+          const change = (value: number) => Queue.offer(changes, value).pipe(Effect.andThen(settled))
+          yield* change(1)
+          assert.deepStrictEqual(got, [1], 'a shown tab gets a change at once')
+          yield* flip('hidden')
+          for (const value of [2, 3, 4]) yield* change(value)
+          assert.deepStrictEqual(got, [1], 'a hidden tab gets none')
+          yield* flip('visible')
+          yield* settled
+          assert.deepStrictEqual(got, [1, 4], 'back, it gets the newest one, without a wait')
+          yield* change(5)
+          assert.deepStrictEqual(got, [1, 4, 5])
+          yield* flip('hidden')
+          yield* flip('visible')
+          yield* settled
+          assert.deepStrictEqual(got, [1, 4, 5], 'nothing changed while it was hidden: nothing to do')
           yield* Fiber.interrupt(running)
         }),
         Effect.sync(() => {

@@ -2,11 +2,13 @@ import { Duration, Effect, Latch, Option, Ref, Schema, Stream } from 'effect'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { encodedOperation } from '@notrecode/transport/client'
 import { Connection, KernelClient } from './client.ts'
+import { PageVisibility } from './visibility.ts'
 
 /**
  * A declared query's answers as they change (`PanelKind.badge`, `StatusItem.query`): read once connected, then again on
  * every event of its `watch` subscription after that read answered (only those `watchOnly` names) and once the
- * connection is back after a drop, and nothing else: a watched query has no timer. Every query following one watch asks for
+ * connection is back after a drop, and nothing else: a watched query has no timer, and while the page is hidden those
+ * reads wait until it is shown. Every query following one watch asks for
  * it with the same input, so a page opens it once however many badges narrow it. A query that names no watch
  * is read again every 5 min while the page is visible, a safety net rather than a refresh: an idle page re-reading every
  * status item every 30 s was most of its WebSocket traffic, so a value that should move sooner declares its plugin's
@@ -58,9 +60,10 @@ export const queryAnswers = (query: {
           Stream.filter(event => concerns(only, event)),
           Stream.filterEffect(() => Ref.modify(mountRead, state => (state.answered ? [true, state] : [false, { answered: false, early: state.early + 1 }]))),
         )
-        // Settled together: a watch that sends its snapshot again on a reconnect costs one read, not two.
+        // Settled together: a watch that sends its snapshot again on a reconnect costs one read, not two. A hidden page
+        // reads nothing for them: one read when the person is back covers them all.
         const news = Stream.merge(events, Connection.returns(client)).pipe(
-          settled(settle),
+          settled({ ...settle, hold: PageVisibility.shown }),
           Stream.catch(() => Stream.unwrap(opened.open.pipe(Effect.as(poll)))),
           Stream.mapEffect(() => read),
         )
@@ -68,7 +71,7 @@ export const queryAnswers = (query: {
           Stream.concat(
             Stream.unwrap(
               Ref.modify(mountRead, state => [state.early > snapshots, { answered: true, early: state.early }]).pipe(
-                Effect.map(missed => (missed ? Stream.fromEffect(read) : Stream.empty)),
+                Effect.map(missed => (missed ? Stream.fromEffect(PageVisibility.shown.pipe(Effect.andThen(read))) : Stream.empty)),
               ),
             ),
           ),

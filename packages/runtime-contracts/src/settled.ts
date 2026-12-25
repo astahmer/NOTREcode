@@ -4,10 +4,11 @@ import { Clock, Duration, Effect, Option, Queue, Stream } from 'effect'
  * One signal per burst of changes: the latest one, once none came for `quiet`, and at the latest `atMost` after the
  * burst's first. `Stream.debounce` has no such limit: while twenty turns each change something every few milliseconds
  * it never emits. Changes that arrive while the reader is busy fold into its next signal. A stream that ends or fails
- * inside a burst emits that burst's signal first.
+ * inside a burst emits that burst's signal first. `hold` keeps a settled signal back until it is done (a hidden page
+ * until it is shown); what changed meanwhile folds into that one signal.
  */
 export const settled =
-  (wait: { readonly quiet: Duration.Input; readonly atMost: Duration.Input }) =>
+  (wait: { readonly quiet: Duration.Input; readonly atMost: Duration.Input; readonly hold?: Effect.Effect<void> }) =>
   <A, E, R>(changes: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
     Stream.unwrap(
       Effect.gen(function* () {
@@ -27,7 +28,11 @@ export const settled =
             latest = next.value
           }
 
-          return latest
+          if (wait.hold === undefined) return latest
+          yield* wait.hold
+          const newer = yield* Queue.clear(queue).pipe(Effect.catch(() => Effect.succeed<Array<A>>([])))
+
+          return newer.at(-1) ?? latest
         })
 
         return Stream.fromEffectRepeat(burst)

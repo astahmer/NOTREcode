@@ -50,6 +50,31 @@ const pageVisibility: Stream.Stream<boolean> = Stream.callback<boolean>(queue =>
 const whileVisible = <A, E, R>(source: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
   pageVisibility.pipe(Stream.switchMap(visible => (visible ? source : Stream.empty)))
 
+/** Done at once while the page is shown, else when the person is back. */
+const shown: Effect.Effect<void> = Effect.suspend(() => (pageVisible() ? Effect.void : pageVisibility.pipe(Stream.filter(Boolean), Stream.take(1), Stream.runDrain)))
+
+/**
+ * `changes` for a reader nobody looks at while the page is hidden: they wait, and the newest one comes at once when the
+ * person is back, however many there were. The source stays open, so no change is missed; only the reads it asks for
+ * wait. A source that ends or fails says so after the change it left.
+ */
+const whenShown = <A, E, R>(changes: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const queue = yield* Stream.toQueue(changes, { capacity: 1, strategy: 'sliding' })
+      const next = Effect.gen(function* () {
+        const first = yield* Queue.take(queue)
+        yield* shown
+        // The queue keeps its end or failure: the next take reports it.
+        const newer = yield* Queue.clear(queue).pipe(Effect.catch(() => Effect.succeed<Array<A>>([])))
+
+        return newer.at(-1) ?? first
+      })
+
+      return Stream.fromEffectRepeat(next)
+    }),
+  )
+
 const inputEvents = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const
 
 /** Each pointer, key or wheel input on this page. Nothing outside a browser. */
@@ -104,4 +129,6 @@ export class PageVisibility {
   static readonly tick = visibleTick
   static readonly activeTick = activeTick
   static readonly follow = whileVisible
+  static readonly shown = shown
+  static readonly whenShown = whenShown
 }
