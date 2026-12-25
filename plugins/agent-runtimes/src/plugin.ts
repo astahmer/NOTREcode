@@ -67,6 +67,7 @@ import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
 import { backgroundStepFailed } from './background-step-failed.ts'
 import { profileOf } from './profile-accounts.ts'
+import { threadRoute } from './thread-route.ts'
 import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
 import { UnreadNotice } from './unread-notice.ts'
 import { NothingUnread } from './nothing-unread.ts'
@@ -1233,21 +1234,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               if (range === null) return yield* new NothingToRun({ thread: thread.id, hint: nothingToRunHint })
               const after = range.after
               const through = range.through
-              // The thread's own `agent-loop.defaultModel` selects the model when the caller names none, read here at the
-              // turn's boundary: this turn runs what the thread asked for, not what the next one sets.
-              const selected = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: thread.id, schema: Schema.String, threadOnly: true })
-              const ambient = Option.getOrUndefined(selected)
-              // An ambient default from another provider is dropped here, not refused: a thread can hold `opencode-go/…`
-              // while this runtime runs its own model (a Claude login beside an opencode-go key), and the runtime's model
-              // is what an unasked turn runs. Only the thread's own namespace is kept — never dropped silently as if it
-              // were absent — and an explicit `agent.run { model }` is still refused by the turn when it is foreign.
-              const ambientModel = ambient === undefined || Option.isSome(cliModel(definition.id, ambient)) ? ambient : undefined
-              const storedRoute = Option.getOrUndefined(
-                yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: thread.id, schema: ThreadModelRoute, threadOnly: true }),
-              )
-              // The route the thread keeps binds this turn to its account only when a person picked it: with any other, the
-              // account chosen for the thread, a live prompt cache and the priorities decide. One this call names is exact.
-              const kept = storedRoute === undefined ? undefined : RoutePick.free(storedRoute)
+              const { ambientModel, storedRoute, kept } = yield* threadRoute({ threadId: thread.id, agent: definition.id })
+              // A route this call names is exact.
               const stated = input.route === undefined ? undefined : RoutePick.stated({ route: input.route, kept: storedRoute, person: yield* callerIsPerson })
               const route =
                 stated === undefined

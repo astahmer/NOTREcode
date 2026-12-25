@@ -72,6 +72,12 @@ describe('the retry plan', () => {
     const wait = ModelRetry.plan({ limited: limited('rate-limited', 42_000), attempt: 2, settings: modelRetryDefaults, retryNow, jitter: 0 })
     assert(wait._tag === 'Wait')
     assert.strictEqual(RunWaits.line({ reason: wait.reason, until: 42_000, now: 0 }), 'Rate limited · retrying in 42 s · attempt 2 of 8')
+    // From an hour on it names the time as well.
+    const until = 7 * 60 * 60 * 1000
+    assert.strictEqual(
+      RunWaits.line({ reason: { ...wait.reason, attempt: null }, until, now: 0 }),
+      `Rate limited · retrying in 7 h 00 min, at ${RunWaits.clock({ at: until, now: 0 })}`,
+    )
     // 2026-12-17: an opencode-go plan spent for days answered rate-limited with a 88 h retry-after; the run sat parked 3 h.
     const days = ModelRetry.plan({ limited: limited('rate-limited', 318_635_000), attempt: 1, settings: modelRetryDefaults, retryNow, jitter: 0 })
     assert(days._tag === 'Fail')

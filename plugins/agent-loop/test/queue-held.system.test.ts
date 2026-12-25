@@ -60,7 +60,7 @@ const waitingUntil = (at: number) =>
       event: null,
       reason: {
         label: 'Quota spent',
-        detail: 'Every account this turn could use is spent.',
+        detail: 'Every claude-code account this turn could use is spent.',
         hint: 'It runs on its own at that reset. To run it sooner, switch the account.',
         attempt: null,
         attempts: null,
@@ -70,6 +70,32 @@ const waitingUntil = (at: number) =>
   }).slice(1, -1)
 
 const failedTurn = /"state":"failed","reason":"(?:[^"\\]|\\.)*","pendingApproval":null(?:,"pendingWait":null)?/gu
+
+/** The height and width around a control's middle that answer a press: a button can be drawn smaller than a thumb needs. */
+const reachOf = (page: Page, selector: string, clickable: string) =>
+  Effect.promise(() =>
+    page.locator(selector).evaluate((node, owner) => {
+      const at = node.getBoundingClientRect()
+      const x = at.left + at.width / 2
+      const y = at.top + at.height / 2
+      const steps = Array.from({ length: 60 }, (_, step) => step - 30)
+      const answers = (left: number, top: number) => (document.elementFromPoint(left, top)?.closest(owner) ?? null) !== null
+
+      return { height: steps.filter(step => answers(x, y + step)).length, width: steps.filter(step => answers(x + step, y)).length }
+    }, clickable),
+  )
+
+/** Send now and the arrow beside it each answer a thumb: 44 px, one less for where a pixel falls. */
+const thumbReaches = (page: Page) =>
+  Effect.gen(function* () {
+    const send = yield* reachOf(page, '[data-queue-action="send-paused"]', '[data-queue-action="send-paused"]')
+    const arrow = yield* reachOf(page, '[data-part="queue-header"] [aria-hidden="true"]', '[data-part="queue-header"]')
+    yield* Effect.logInfo(`reach: Send now ${send.width} x ${send.height}, arrow ${arrow.width} x ${arrow.height}`)
+    assert.isAtLeast(send.height, 43, 'a thumb reaches Send now')
+    assert.isAtLeast(send.width, 43, 'a thumb reaches Send now across')
+    assert.isAtLeast(arrow.height, 43, 'a thumb reaches the arrow')
+    assert.isAtLeast(arrow.width, 43, 'a thumb reaches the arrow across')
+  })
 
 /** Hands the page a queue hold that ends at `refill.at` and the turn that waits for it, once that is set. */
 const nameRefill = (page: Page, refill: Refill) =>
@@ -84,11 +110,19 @@ const nameRefill = (page: Page, refill: Refill) =>
           ws.send(
             refill.at === null
               ? message
-              : String(message).replaceAll('"continuesAt":null', `"continuesAt":${refill.at}`).replaceAll(failedTurn, waitingUntil(refill.at)),
+              : String(message)
+                  .replaceAll('"continuesAt":null,"sendWaitsUntil":null', `"continuesAt":${refill.at},"sendWaitsUntil":${refill.at}`)
+                  .replaceAll(failedTurn, waitingUntil(refill.at)),
           ),
         )
       },
     ),
+  )
+
+/** Whether the queue's one-line reason loses words to its box. */
+const holdCut = (page: Page) =>
+  Effect.promise(() =>
+    page.locator('[data-part="queue-hold"]').evaluate(node => node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1),
   )
 
 describe('web: the queue says why it waits after a failed turn', () => {
@@ -124,8 +158,26 @@ describe('web: the queue says why it waits after a failed turn', () => {
             yield* seeVisible(page, '#run-failure', 30_000)
             yield* seeText(page, '#run-hint', 'Switch the account, or press Add fallback in the model picker')
             yield* openStatus(page, '', '[data-part="queue-header"]')
-            yield* seeText(page, '[data-part="queue-state"]', 'On hold')
-            yield* seeText(page, '[data-part="queue-hold"]', 'the turn failed: scripted quota is exhausted')
+            const line = page.locator('[data-part="queue-hold"]')
+            // On a phone the way out takes the place of the words beside it.
+            if (viewport.touch !== true) yield* seeText(page, '[data-part="queue-state"]', 'On hold')
+            yield* seeText(page, '[data-part="queue-hold"]', 'switch account')
+            // The words as drawn: the ones a phone leaves out stay in the page.
+            assert.strictEqual(
+              yield* Effect.promise(() => line.innerText()),
+              viewport.touch === true ? 'limit · switch account' : 'limit reached · switch account',
+            )
+            assert.isFalse(yield* holdCut(page), 'the whole line reads, on a phone too')
+            const lines = yield* Effect.promise(() =>
+              line.evaluate(node => {
+                const range = document.createRange()
+                range.selectNodeContents(node)
+
+                return new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size
+              }),
+            )
+            assert.strictEqual(lines, 1, 'the way out reads on one line')
+            yield* seeGone(page, '[data-part="queue-send-waits"]')
             yield* seeGone(page, '[data-queue-action="pause"]')
             const send = page.locator('[data-queue-action="send-paused"]')
             const box = yield* Effect.promise(() => send.boundingBox())
@@ -140,26 +192,14 @@ describe('web: the queue says why it waits after a failed turn', () => {
               }),
             )
             assert.isAtLeast(box.width - words, 16, 'the reason does not squeeze Send now')
-            if (viewport.touch === true) {
-              // The button is drawn lower than a thumb needs; what counts is the height that answers it.
-              const reach = yield* Effect.promise(() =>
-                send.evaluate(node => {
-                  const at = node.getBoundingClientRect()
-                  const x = at.left + at.width / 2
-                  const hits = Array.from({ length: 60 }, (_, step) => at.top + at.height / 2 - 30 + step).filter(y => {
-                    const hit = document.elementFromPoint(x, y)
-
-                    return hit !== null && node.contains(hit)
-                  })
-
-                  return hits.length
-                }),
-              )
-              assert.isAtLeast(reach, 43, 'a thumb reaches Send now')
-            }
+            if (viewport.touch === true) yield* thumbReaches(page)
             yield* paths.shoot(page, `queue-held/${viewport.name}-01-limit.png`)
             yield* Effect.promise(() => header.click())
-            yield* seeText(page, '[data-part="queue-paused"]', 'Queue paused after the turn failed: scripted quota is exhausted')
+            yield* seeText(
+              page,
+              '[data-part="queue-paused"]',
+              'The turn reached a limit, and nothing goes on by itself. Switch the account, or send to try again.',
+            )
             yield* paths.shoot(page, `queue-held/${viewport.name}-01-limit-open.png`)
             yield* Effect.promise(() => header.click())
             yield* seeGone(page, '[data-part="queue-paused"]')
@@ -172,11 +212,22 @@ describe('web: the queue says why it waits after a failed turn', () => {
             yield* seeGone(page, '#run-failure')
             yield* openStatus(page, '', '[data-part="queue-header"]')
             yield* seeText(page, '[data-part="queue-state"]', 'On hold')
-            yield* seeText(page, '[data-part="queue-hold"]', 'usage limit')
-            const cut = yield* Effect.promise(() =>
-              page.locator('[data-part="queue-hold"]').evaluate(node => node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1),
+            yield* seeText(page, '[data-part="queue-hold"]', viewport.touch === true ? 'until' : 'usage limit')
+            assert.isFalse(yield* holdCut(page), 'the time and the reason both read, on a phone too')
+            // No account has room before the refill: the row says that Send now waits as well, and until when.
+            yield* seeText(
+              page,
+              '[data-part="queue-send-waits"]',
+              `Send now also waits until ${tonight.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
             )
-            assert.isFalse(cut, 'the time and the reason both read, on a phone too')
+            const note = yield* Effect.promise(() => page.locator('[data-part="queue-send-waits"]').boundingBox())
+            assert.isNotNull(note, 'the note is on the row')
+            assert.isAtMost(note.height, 32, 'the note reads on one line')
+            if (viewport.touch === true) yield* thumbReaches(page)
+            // Nothing works while the limit refills: the countdown card holds the only Stop.
+            yield* seeGone(page, '[data-part="working-items"]')
+            const clock = tonight.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+            if (tonight.getTime() - WallClock.currentTimeMillis() >= 60 * 60 * 1000) yield* seeText(page, '#run-wait-line', clock)
             yield* paths.shoot(page, `queue-held/${viewport.name}-02-refill.png`)
 
             yield* Effect.promise(() => send.click())

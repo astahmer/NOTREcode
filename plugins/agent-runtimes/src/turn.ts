@@ -276,10 +276,10 @@ const switchRoute = (input: SpentTurn) => {
 }
 
 /** Which plans are spent, in one clause: the only account the turn may use, or every one it could. */
-const spentPlans = (input: SpentTurn, until = '') =>
+const spentPlans = (input: SpentTurn) =>
   input.only.length === 0
-    ? `every ${input.agent} account this turn could use is spent${until}`
-    : `the account${input.only.length === 1 ? '' : 's'} ${input.only.join(', ')} ${input.only.length === 1 ? 'is' : 'are'} spent${until}, and this turn may run only as ${input.only.join(' or ')} (its route, its agent or its caller names ${input.only.length === 1 ? 'it' : 'them'})`
+    ? `every ${input.agent} account this turn could use is spent`
+    : `the account${input.only.length === 1 ? '' : 's'} ${input.only.join(', ')} ${input.only.length === 1 ? 'is' : 'are'} spent, and this turn may run only as ${input.only.join(' or ')} (its route, its agent or its caller names ${input.only.length === 1 ? 'it' : 'them'})`
 
 /** The key of every wait on a spent plan's reset starts so: a retry replaces the turns that hold one. */
 export const quotaResetWait = 'quota-reset:'
@@ -291,7 +291,8 @@ const quotaWaitSpec = (input: SpentTurn & { readonly until: number }) => ({
   event: null,
   reason: {
     label: 'Quota spent',
-    detail: spentPlans(input, ` until ${new Date(input.until).toISOString()}`),
+    // The line above it names the time in the reader's own clock (`RunWaits.line`).
+    detail: `${capitalized(spentPlans(input))}.`,
     hint: `It runs on its own at that reset. To run it sooner, ${switchRoute(input)} That replaces this wait.`,
     attempt: null,
     attempts: null,

@@ -7,6 +7,7 @@ import {
   agentExternalAccountFailed,
   agentExternalPlanCheck,
   agentExternalRateLimits,
+  agentExternalRoom,
   agentExternalSessionCarry,
   type ExternalAccountLease,
   ExternalAccountUnavailable,
@@ -225,6 +226,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       agentExternalModels,
       agentExternalRateLimits,
       agentExternalPlanCheck,
+      agentExternalRoom,
       harnessVersionTargets,
       harnessVersions,
       harnessUpdatePlan,
@@ -800,6 +802,21 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           return yield* new ExternalAccountUnavailable(resets.length === 0 ? refused : { ...refused, resetAt: Math.min(...resets) })
         })
 
+      /**
+       * Until when a strict turn would wait, from the recorded readings alone: the lease's own verdict without its reads, its
+       * choice or its record. One account with room, or one whose reading proves nothing, and there is nothing to say.
+       */
+      const roomAt = (kind: CliKind, input: typeof agentExternalRoom.input.Type) =>
+        Effect.gen(function* () {
+          const required = input.requiredAccount === undefined ? undefined : yield* accountIdNow(input.requiredAccount)
+          const listed = yield* Effect.forEach(yield* strictHosts(kind), host => accounts.list({ kind, host }))
+          const now = yield* Clock.currentTimeMillis
+          const views = listed.flat().filter(view => required === undefined || view.account.id === required)
+          const verdict = strictQuota(views.map(view => ({ view, now, ...weighed, model: input.model })))
+
+          return { waitsUntil: verdict.eligible.length + verdict.unproven.length > 0 ? null : verdict.resetAt }
+        })
+
       /** `agent.external.account`: one named account, an agent's own set, or any usable account of the kind. */
       const leaseAccount = (agent: string, kind: CliKind, input: LeaseInput) =>
         Effect.gen(function* () {
@@ -1194,6 +1211,18 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                   }),
                   { stop: null, nextCheckMs: 60_000 },
                 ),
+              ),
+            ),
+        }),
+        contribute(agentExternalRoom).impl({
+          name: `room-${agent}`,
+          match: { keys: [agent] },
+          run: input =>
+            roomAt(kind, input).pipe(
+              Effect.catch(error =>
+                Effect.as(Effect.logWarning('could not read whether an account has room; nothing is claimed about it', { agent, error: error._tag }), {
+                  waitsUntil: null,
+                }),
               ),
             ),
         }),

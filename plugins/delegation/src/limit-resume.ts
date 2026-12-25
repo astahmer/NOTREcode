@@ -1,4 +1,5 @@
 import type { RunState } from '@notrecode/runs/contracts'
+import { RunReason } from '@notrecode/runs/run-control'
 import { oneLine } from './turn-children.ts'
 
 /**
@@ -40,18 +41,11 @@ export type LimitResume =
   | { readonly _tag: 'resume'; readonly resumeAt: number; readonly account: string | null }
   | { readonly _tag: 'skip'; readonly why: 'not-failed' | 'not-a-limit' | 'already-resumed' | 'account-disabled' }
 
-/**
- * The words a provider, a CLI or our own routing use for a plan or a rate limit. Deliberately not `limit` alone: a
- * context window ("model context limit 1048576 tokens exceeded") and a step that stalled are failures no wait fixes.
- */
-const limitWords =
-  /usage limit|rate[ _-]?limit|limit reached|hit your (?:[\w-]+ )?limit|spend limit|\bplan spent\b|\bis spent\b|quota|out of credits|insufficient_quota|\b429\b/iu
-
 /** What a settled turn stopped on, read from its summary alone. */
 export class SettledTurn {
   /** Whether it stopped on a limit: the one kind of failure a wait can fix. */
   static stoppedOnLimit(this: void, run: { readonly state: RunState; readonly reason: string | null }): boolean {
-    return run.state === 'failed' && run.reason !== null && limitWords.test(run.reason)
+    return run.state === 'failed' && run.reason !== null && RunReason.namesLimit(run.reason)
   }
 }
 
@@ -88,7 +82,7 @@ const statedReset = (input: { readonly reason: string; readonly failedAt: number
  */
 export const limitResumeOf = (question: LimitResumeQuestion): LimitResume => {
   if (question.state !== 'failed') return { _tag: 'skip', why: 'not-failed' }
-  if (question.reason === null || !limitWords.test(question.reason)) return { _tag: 'skip', why: 'not-a-limit' }
+  if (question.reason === null || !RunReason.namesLimit(question.reason)) return { _tag: 'skip', why: 'not-a-limit' }
   if (question.answeredRun !== null) return { _tag: 'skip', why: 'already-resumed' }
 
   const blamed = blamedAccount.exec(question.reason)?.[1] ?? null

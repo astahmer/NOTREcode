@@ -129,7 +129,7 @@
       "title": "Each CLI turn runs as the account it leased",
       "summary": "Before each CLI process the runtime asks which account and profile environment the turn runs as (agent.external.account); a quota or sign-in refusal before any output is reported with agent.external.accountFailed and retry: true moves the turn to the next account, in that account's own profile. The run list names the account the turn ran on. Rate-limit windows the CLI reports are recorded through agent.external.rateLimits, so routing knows the account is spent.",
       "surfaces": ["agent", "server"],
-      "operations": ["agent.external.account", "agent.external.accountFailed", "agent.external.rateLimits", "agent.external.planCheck"],
+      "operations": ["agent.external.account", "agent.external.accountFailed", "agent.external.rateLimits", "agent.external.planCheck", "agent.external.room"],
       "settings": ["ai-accounts.agents", "ai-accounts.remoteTurns"],
       "proof": [
         {

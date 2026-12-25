@@ -1,5 +1,6 @@
 import { agentInterrupt, agentRun, deliveryUncertain } from '@notrecode/agent-loop/contracts'
-import { agentTurnEnding, QueueFailure } from '@notrecode/agent-loop/queue'
+import { agentTurnEnding, agentTurnRoom, QueueFailure } from '@notrecode/agent-loop/queue'
+import { agentExternalRoom } from '@notrecode/agent-runtime-contracts/accounts'
 import { Host } from '@notrecode/host'
 import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -21,6 +22,9 @@ import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ClaudeSessions } from '../claude-session.ts'
 import { ExternalReceipt, intentStep, launchStep, warmStep } from '../external-receipt.ts'
 import { KeeperClient } from '../keeper/client.ts'
+import { ExternalThreadHistory } from '../history.ts'
+import { cliModel } from '../protocols.ts'
+import { threadRoute } from '../thread-route.ts'
 import { runErrorTags, runsFailure } from './run-common.ts'
 import type { ContributionDomain, RuntimeSources } from './sources.ts'
 
@@ -181,6 +185,29 @@ const workerOf = Effect.fnUntraced(function* (sources: RuntimeSources, runId: st
   return (yield* (yield* Host).isGroupAlive(kept.value.childPid)) ? ('running' as const) : ('gone' as const)
 })
 
+/**
+ * Until when a turn sent by hand now would wait: it runs on the model and the account the thread asks for at that moment,
+ * not on those of the turn that waits. Null while no account plugin answers for this agent.
+ */
+const roomFor = Effect.fnUntraced(function* (sources: RuntimeSources, threadId: string) {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation(agentExternalRoom.id)))) return { waitsUntil: null }
+  const agent = sources.definition.id
+  const { ambientModel, kept } = yield* threadRoute({ threadId, agent })
+  const asked = kept?.model ?? ambientModel
+  const requested = asked === undefined ? undefined : Option.getOrUndefined(cliModel(agent, asked))
+  const session =
+    requested === undefined && sources.definition.resume !== false ? yield* ExternalThreadHistory.latestSession({ threadId, read: [], agent }) : null
+  const account = kept?.account ?? null
+
+  return yield* kernel.invoke(agentExternalRoom, {
+    agent,
+    threadId,
+    model: requested ?? session?.model ?? sources.definition.model ?? null,
+    ...(account === null ? {} : { requiredAccount: account }),
+  })
+})
+
 /** The runs of this runtime, as the plugin that owns them sees them: retried, cancelled, recovered, interrupted. */
 const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | EachContribution> => [
   // The queue asks how a turn ended before it sends what waits behind it: this runtime knows its own CLIs.
@@ -205,6 +232,29 @@ const runsControl = (sources: RuntimeSources): ReadonlyArray<Contribution | Each
               : new QueueFailure({
                   message: `how turn ${input.runId} ended could not be read: ${error.message}`,
                   hint: `Read it with \`notre runs show ${input.runId}\`.`,
+                }),
+          ),
+        ),
+    }),
+  ),
+  // The queue asks whether Send now would wait for the same refill: the accounts of this runtime's CLI answer.
+  whenLoaded(
+    contribute(agentTurnRoom).around({
+      name: sources.definition.id,
+      band: 'policy',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          const detail = yield* (yield* Kernel).invoke(runsGet, { runId: input.runId })
+          const turn = detail.kind === sources.kind ? sources.decodeTurnInput(detail.input) : Option.none()
+
+          return Option.isNone(turn) ? yield* next(input) : yield* roomFor(sources, turn.value.threadId)
+        }).pipe(
+          Effect.mapError(error =>
+            error._tag === 'QueueFailure'
+              ? error
+              : new QueueFailure({
+                  message: `whether an account has room for a turn in place of ${input.runId} could not be read: ${error.message}`,
+                  hint: 'See what each account has left with `notre accounts list`.',
                 }),
           ),
         ),
