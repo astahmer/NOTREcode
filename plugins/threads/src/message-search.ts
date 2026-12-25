@@ -13,7 +13,7 @@ const around = { before: 120, after: 200 }
 const sentenceWords = 8
 
 /** What one search may read of a thread while its server has no index: newest messages first, a page at a time. */
-export const walkBounds = { page: 200, characters: 2_000_000, time: Duration.seconds(1) }
+const walkBounds = { page: 200, characters: 2_000_000, time: Duration.seconds(1) }
 
 const toolOutput = 'tool calls and their output'
 
