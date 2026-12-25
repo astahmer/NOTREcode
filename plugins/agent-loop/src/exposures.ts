@@ -219,6 +219,18 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'agent.turn.ending',
+    reason: 'seam: the message queue asks it after a failed turn; the runtime that carried the turn answers for it',
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'agent.turn.room',
+    reason: 'seam: the message queue asks it for a turn that waits; agent.queue.list carries the answer as hold.sendWaitsUntil',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'agent.run',
     reason: 'starts a model turn on pending messages: chat, -p, the REPL and the web composer call it after messages.send',
   },
