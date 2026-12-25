@@ -59,6 +59,14 @@ describe('Host', () => {
     }),
   )
 
+  it.effect('says that macOS does not count the reads of the disk', () =>
+    Effect.gen(function* () {
+      const use = yield* nodeHost.processUse
+      assert.isDefined(use)
+      assert.strictEqual(use?.diskReads === null, nodeHost.platform === 'darwin')
+    }),
+  )
+
   it.live('hears of a collection of memory while its scope is open', () =>
     Effect.gen(function* () {
       const heard = yield* Deferred.make<{ readonly startMs: number; readonly ms: number }>()

@@ -32,9 +32,9 @@ export interface ProcessUse {
   readonly waits: number
   /** Times the system took the processor from a thread of this process. */
   readonly takenOff: number
-  /** Reads that went to the disk. macOS leaves it at 0 for ordinary file reads. */
-  readonly diskReads: number
-  /** Memory pages that had to come from the disk. macOS leaves it at 0 for ordinary file reads. */
+  /** Reads that went to the disk. `null` where the system does not count them: macOS answers 0 whatever was read. */
+  readonly diskReads: number | null
+  /** Memory pages that had to come from the disk. An ordinary file read is not one. */
   readonly pageFaults: number
 }
 

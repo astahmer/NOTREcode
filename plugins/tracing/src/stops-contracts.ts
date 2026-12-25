@@ -29,9 +29,9 @@ export const StopUsed = Schema.Struct({
   waits: Count,
   /** Times the system took the processor away, all its threads together. */
   takenOff: Count,
-  /** Reads that went to the disk; macOS leaves it at 0. */
-  diskReads: Count,
-  /** Memory pages that came from the disk; macOS leaves it at 0 for ordinary file reads. */
+  /** Reads that went to the disk. `null` where the system does not count them, as on macOS; a Mac's older stops say 0. */
+  diskReads: Schema.NullOr(Count),
+  /** Memory pages that came from the disk. An ordinary file read is not one. */
   pageFaults: Count,
 })
 export type StopUse = typeof StopUsed.Type

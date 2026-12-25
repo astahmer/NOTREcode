@@ -17,7 +17,7 @@ export const useBetween = (before: ProcessUse, after: ProcessUse): StopUse => ({
   collectMs: 0,
   waits: after.waits - before.waits,
   takenOff: after.takenOff - before.takenOff,
-  diskReads: after.diskReads - before.diskReads,
+  diskReads: before.diskReads === null || after.diskReads === null ? null : after.diskReads - before.diskReads,
   pageFaults: after.pageFaults - before.pageFaults,
 })
 
@@ -26,14 +26,14 @@ export const collectedWithin = (collections: ReadonlyArray<Collection>, from: nu
   collections.reduce((sum, { startMs, ms }) => sum + Math.max(0, Math.min(to, startMs + ms) - Math.max(from, startMs)), 0)
 
 /**
- * Why a stop happened, from what was read around it. macOS counts no disk reads or page faults for an ordinary file read,
+ * Why a stop happened, from what was read around it. macOS counts no disk reads, and an ordinary file read is no page fault,
  * so waits stand for the disk there: 2,000 in a quarter of a second of reading, none in a sleep. They are the whole process's.
  */
 export const causeOf = ({ ms, used }: Pick<ServerStop, 'ms' | 'used'>): StopCause | null => {
   if (used === null) return null
   if (used.collectMs * 2 >= ms) return 'memory'
   if (used.cpuMs * 2 >= ms) return 'computing'
-  const signs = Math.max(used.waits, used.diskReads, used.pageFaults)
+  const signs = Math.max(used.waits, used.diskReads ?? 0, used.pageFaults)
 
   return signs * millisPerWait >= ms - used.cpuMs ? 'disk' : 'waiting'
 }

@@ -112,7 +112,7 @@ export const nodeHost: HostShape = {
         systemMs: thread.system / 1_000,
         waits: whole.voluntaryContextSwitches,
         takenOff: whole.involuntaryContextSwitches,
-        diskReads: whole.fsRead,
+        diskReads: host.platform === 'darwin' ? null : whole.fsRead,
         pageFaults: whole.majorPageFault,
       }
     } catch {

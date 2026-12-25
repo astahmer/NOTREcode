@@ -253,6 +253,23 @@ describe('server stops', () => {
     }).pipe(Effect.scoped, Effect.provide(services())),
   )
 
+  it.effect('keeps the disk reads unknown where the system does not count them', () =>
+    Effect.gen(function* () {
+      const host = yield* Host
+      let use: ProcessUse = { cpuMs: 0, systemMs: 0, waits: 0, takenOff: 0, diskReads: null, pageFaults: 0 }
+      const stops = yield* recorder().pipe(Effect.provideService(Host, { ...host, processUse: Effect.sync(() => use) }))
+      yield* stops.hold(900)
+      use = { ...use, waits: 1_300 }
+      yield* stops.look
+
+      const answer = yield* stops.read({})
+      assert.deepStrictEqual(
+        answer.stops.map(stop => ({ cause: stop.cause, diskReads: stop.used?.diskReads })),
+        [{ cause: 'disk', diskReads: null }],
+      )
+    }).pipe(Effect.scoped, Effect.provide(services())),
+  )
+
   it.effect('has no cause for a stop recorded before the process was read', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
@@ -272,6 +289,7 @@ describe('server stops', () => {
     ['computing', { ms: 500, cpuMs: 485, collectMs: 0, waits: 0, takenOff: 2_837, diskReads: 0 }],
     ['computing', { ms: 500, cpuMs: 461, collectMs: 1, waits: 8, takenOff: 112, diskReads: 0 }],
     ['disk', { ms: 249, cpuMs: 26, collectMs: 0, waits: 2_369, takenOff: 107, diskReads: 0 }],
+    ['disk', { ms: 249, cpuMs: 26, collectMs: 0, waits: 2_369, takenOff: 107, diskReads: null }],
     ['disk', { ms: 1_588, cpuMs: 33, collectMs: 0, waits: 649, takenOff: 12, diskReads: 5_024 }],
     ['memory', { ms: 555, cpuMs: 541, collectMs: 296, waits: 0, takenOff: 580, diskReads: 0 }],
     ['waiting', { ms: 505, cpuMs: 0, collectMs: 0, waits: 0, takenOff: 1, diskReads: 0 }],
