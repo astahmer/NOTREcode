@@ -97,7 +97,8 @@ const pictureRoom = { many: 'calc(100dvh - 168px)', one: 'calc(100dvh - 92px)' }
 const thumbBox = { width: '64px', height: '44px', borderRadius: 'sm', phone: { width: '48px', height: '36px' } } as const
 
 const styles = {
-  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop' }),
+  // Blurred as a phone's is, where the preset does it for every open popover: the caption and the strip lie on the page.
+  backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'backdrop', backdropFilter: 'blur(6px)', phone: { backdropFilter: 'none' } }),
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center' }),
   overStrip: css.class({ paddingTop: 2, gridTemplateRows: `minmax(0, 1fr) ${stripRoom}` }),
   popup: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, maxWidth: '92vw' }),
