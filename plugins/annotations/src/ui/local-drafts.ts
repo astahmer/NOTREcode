@@ -117,7 +117,7 @@ const served = (client: KernelClient['Service'], threadId: string, wait: Duratio
 const missing = (error: unknown) => Predicate.isTagged(error, 'AnnotationNotFound')
 
 /** The words written last had no annotation left to go to. */
-export class AnnotationGone extends Schema.TaggedError<AnnotationGone>()('AnnotationGone', {
+class AnnotationGone extends Schema.TaggedError<AnnotationGone>()('AnnotationGone', {
   message: Schema.String,
   hint: Schema.String,
 }) {}

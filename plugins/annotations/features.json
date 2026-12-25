@@ -159,7 +159,7 @@
         {
           "kind": "scene",
           "file": "plugins/annotations/test/ui.effect.test.ts",
-          "test": "a draft says one thing: saving, or not saved with why, Retry and Delete, or nothing once the server has it"
+          "test": "a draft says one thing: saving, or not saved with why and Retry, or nothing once the server has it; Edit and Delete always"
         },
         {
           "kind": "screenshot",

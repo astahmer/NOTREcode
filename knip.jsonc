@@ -170,6 +170,8 @@
       // The unit-speed boot and web-session configs are loaded by `--config`, and their default export is what vitest reads, not a module API.
       "ignore": ["bench/evals/hard-tasks/fixtures/**", "bench/unit-speed/boot/vitest.config.ts", "bench/web-session/vitest.config.ts"],
       "ignoreUnresolved": ["bench/schema-compilers/.generated/decoders.js"],
+      // bench/large-draft measures with the very copy of yjs the drafts plugin runs, so it imports that file by path.
+      "ignoreDependencies": ["yjs"],
     },
     "packages/*": {
       // `node <pkg>/bench/<name>.ts`: speed claims live in bench scripts (AGENTS.md "Performance").
