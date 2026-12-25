@@ -25,6 +25,7 @@ import {
   agentQueueSend,
   agentQueueTransfer,
   agentTurnEnding,
+  agentTurnRoom,
   type QueuedMessage,
   QueuedState,
   QueueFailure,
@@ -690,6 +691,12 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       ),
     )
 
+  /** Until when Send now would wait as well, as the runtime of the waiting turn knows it; one that cannot say claims nothing. */
+  const sendWaitsBehind = (runId: string) =>
+    Effect.gen(function* () {
+      return (yield* (yield* Kernel).invoke(agentTurnRoom, { runId })).waitsUntil
+    }).pipe(Effect.catchCause(cause => Effect.as(Effect.logDebug(`whether Send now waits behind ${runId} could not be read: ${Cause.pretty(cause)}`), null)))
+
   /** The failed turn, or the one waiting for a refill, the thread's messages are held behind; a paused queue, or one with nothing to send, has none. */
   const heldBehind = (threadId: string, waiting: boolean) =>
     waiting
@@ -701,9 +708,27 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
               onSome: failed =>
                 Effect.gen(function* () {
                   const refill = refillOf(failed)
-                  if (Option.isSome(refill)) return { runId: failed.runId, reason: 'the usage limit is reached', continuesAt: refill.value }
+                  if (Option.isSome(refill))
+                    return {
+                      runId: failed.runId,
+                      reason: 'the usage limit is reached',
+                      limit: true,
+                      continuesAt: refill.value,
+                      sendWaitsUntil: yield* sendWaitsBehind(failed.runId),
+                    }
                   const { cutOff } = yield* endingOf(failed)
-                  if (!cutOff) return { runId: failed.runId, reason: firstLine(failed.reason ?? 'no reason was recorded'), continuesAt: null }
+                  if (!cutOff) {
+                    const said = failed.reason ?? 'no reason was recorded'
+
+                    // The words of the failure alone: its hint may name a quota that did not end the turn.
+                    return {
+                      runId: failed.runId,
+                      reason: firstLine(said),
+                      limit: RunReason.namesLimit(RunReason.parse(said).detail),
+                      continuesAt: null,
+                      sendWaitsUntil: null,
+                    }
+                  }
                   const late = (yield* Clock.currentTimeMillis) >= failed.updatedAt + proofMillis
 
                   return {
@@ -711,7 +736,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
                     reason: late
                       ? 'it was cut off, and nothing proves that its old process stopped. Check the thread, then press Send now'
                       : 'it was cut off. The queue goes on by itself once its old process has stopped',
+                    limit: false,
                     continuesAt: null,
+                    sendWaitsUntil: null,
                   }
                 }),
             }),
@@ -1181,6 +1208,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             }
           }).pipe(Effect.mapError(failure('reading how the turn ended'))),
       }),
+      // The native loop has no accounts to weigh: it claims nothing.
+      contribute(agentTurnRoom).impl({ name: 'native', strength: 'default', run: () => Effect.succeed({ waitsUntil: null }) }),
       contribute(agentQueueList).impl({
         name: 'native',
         strength: 'default',

@@ -54,8 +54,18 @@ const parse = (reason: string): ParsedRunReason => {
   }
 }
 
-/** Writing a failed run's reason, and reading it back in parts. */
-export const RunReason = { format, parse }
+/**
+ * The words a provider, a CLI or our own routing use for a plan or a rate limit. Deliberately not `limit` alone: a
+ * context window ("model context limit 1048576 tokens exceeded") and a step that stalled are failures no wait fixes.
+ */
+const limitWords =
+  /usage limit|rate[ _-]?limit|limit reached|hit your (?:[\w-]+ )?limit|spend limit|\bplan spent\b|\bis spent\b|quota|out of credits|insufficient_quota|\b429\b/iu
+
+/** Whether a failure's words name a spent plan or a rate limit: another account, or time, gets past it. */
+const namesLimit = (text: string): boolean => limitWords.test(text)
+
+/** Writing a failed run's reason, reading it back in parts, and telling a limit from any other failure. */
+export const RunReason = { format, parse, namesLimit }
 
 /**
  * A run's failure reason, kept to one human line: `ModelError: <message>`, plus the error's hint (where to fix it) so
