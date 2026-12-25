@@ -123,7 +123,7 @@ describe('watchtower scan over git', () => {
         ])
         const failures = yield* missing.invoke(watchtowerScan, {})
         assert.match(failures.sources[0]?.warnings[0] ?? '', /git clone .* failed .*check the URL and network/)
-        assert.match(failures.sources[1]?.warnings[0] ?? '', /did not run; install .* or remove it from sources\[cli\]\.help/)
+        assert.match(failures.sources[1]?.warnings[0] ?? '', /gave no help text \(.*\); install .* or remove it from sources\[cli\]\.help/)
       }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
     // About twenty git processes; each takes 10–50 ms on a laptop, more on a loaded CI runner.
     20_000,

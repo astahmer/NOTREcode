@@ -1,6 +1,6 @@
-import { ToCompletion } from '@notrecode/kernel/command-to-completion'
-import { Duration, Effect, Option, type PlatformError, Schema, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { Effect, Option, Schema } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
 import type { Commit } from './contracts.ts'
 
 /** A command that could not run or exited non-zero. Scans turn it into a source warning; it never fails a scan. */
@@ -15,15 +15,8 @@ export class CommandFailed extends Schema.TaggedError<CommandFailed>()('CommandF
   ),
 }) {}
 
-/** `--help` pages and git logs are small; the cap keeps a misbehaving CLI from filling memory. */
+/** `--help` pages and git logs are small; past the cap an answer is refused, never read in part. */
 const maxOutputBytes = 512 * 1024
-
-const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
-  Stream.runFold(
-    stream,
-    () => ({ text: '', bytes: 0 }),
-    (state, chunk) => (state.bytes >= maxOutputBytes ? state : { text: state.text + new TextDecoder().decode(chunk), bytes: state.bytes + chunk.length }),
-  ).pipe(Effect.map(state => state.text))
 
 export interface CommandResult {
   readonly stdout: string
@@ -52,24 +45,16 @@ export const makeRunner = Effect.fn('runner make')(function* (options: {
   const env = { GIT_TERMINAL_PROMPT: '0', ...options.environment }
   const run = (command: string, args: ReadonlyArray<string>, cwd?: string): Effect.Effect<CommandResult, CommandFailed> => {
     const line = [command, ...args].join(' ')
-    const once = Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(ChildProcess.make(command, args, { cwd, env, extendEnv: true, stdin: 'ignore', forceKillAfter: '1 second' }))
-        const [exitCode, stdout, stderr] = yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
-
-        return { stdout, stderr, exitCode: Number(exitCode) }
-      }),
-    ).pipe(Effect.mapError(error => new CommandFailed({ command: line, exitCode: -1, message: error.message })))
-    const wait = Duration.millis(options.timeoutMs)
+    const failed = (message: string) => new CommandFailed({ command: line, exitCode: -1, message })
     const writes = command === 'git' && gitWrites.has(args[0] ?? '')
 
-    return (writes ? ToCompletion.within(once, wait) : Effect.timeoutOption(once, wait)).pipe(
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.fail(new CommandFailed({ command: line, exitCode: -1, message: `did not finish within ${options.timeoutMs} ms` })),
-          onSome: Effect.succeed,
-        }),
-      ),
+    return captureProcess({ command, args, cwd, env, timeout: options.timeoutMs, maxBytes: maxOutputBytes, writes }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.mapError(error => failed(error.message)),
+      Effect.flatMap(({ exitCode, stdout, stderr, timedOut }) => {
+        if (timedOut) return Effect.fail(failed(`did not finish within ${options.timeoutMs} ms`))
+        return exitCode === null ? Effect.fail(failed('was ended by a signal')) : Effect.succeed({ stdout, stderr, exitCode })
+      }),
     )
   }
   const text = (command: string, args: ReadonlyArray<string>, cwd?: string) =>

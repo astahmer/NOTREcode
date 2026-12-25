@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path, Stream } from 'effect'
+import { Effect, FileSystem, Option, Path, Result, Stream } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { Signal, Source } from './contracts.ts'
 import { Extractors } from './extract.ts'
@@ -197,11 +197,12 @@ export const readSource = (context: ReaderContext, source: Source, options: { re
         const line = `${help.command} ${args.join(' ')}`
         const result = yield* context.runner
           .run(help.command, args)
-          .pipe(Effect.option, Effect.withSpan('watchtower help read', { attributes: { command: help.command } }))
+          .pipe(Effect.result, Effect.withSpan('watchtower help read', { attributes: { command: help.command } }))
 
-        const output = Option.match(result, { onNone: () => '', onSome: value => `${value.stdout}\n${value.stderr}` })
+        const output = Result.match(result, { onFailure: () => '', onSuccess: value => `${value.stdout}\n${value.stderr}` })
         if (output.trim().length > 0) return Extractors.helpSignals({ text: output, location: line, cli: path.basename(help.command) })
-        warnings.push(`\`${line}\` did not run; install ${help.command} or remove it from sources[${source.id}].help`)
+        const reason = Result.isFailure(result) ? result.failure.message : 'it printed nothing'
+        warnings.push(`\`${line}\` gave no help text (${reason}); install ${help.command} or remove it from sources[${source.id}].help`)
         return []
       }),
     )
