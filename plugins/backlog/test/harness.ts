@@ -15,7 +15,7 @@ import type { IntegrationQueueOptions } from '../../integration-queue/src/contra
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { backlogGet, backlogWatch, type Item } from '../src/contracts.ts'
+import { backlogGet, backlogWatch, type Item, type ItemDetail } from '../src/contracts.ts'
 import { backlogPlugin, type BacklogPluginOptions } from '../src/plugin.ts'
 
 const NoConfig = Schema.Struct({})
@@ -105,20 +105,27 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
 export const as = (principal: Participant) => withInvocation({ participant: principal, scope: {}, correlationId: `test-${principal.id}` })
 
 /**
- * Resolves with the item once `ready(item)` holds. Race-free without polling: the watch says `Subscribed` before the
- * first read, so a change between the read and the subscription is still seen.
+ * Resolves with the item's detail once `ready(detail)` holds. Race-free without polling: the watch says `Subscribed`
+ * before the first read, so a change between the read and the subscription is still seen.
  */
-export const untilItem = (id: string, ready: (item: Item) => boolean) =>
+export const untilDetail = (id: string, ready: (detail: ItemDetail) => boolean) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     return yield* kernel.stream(backlogWatch, {}).pipe(
       Stream.filter(change => change._tag === 'Subscribed' || change.id === id),
-      Stream.mapEffect(() => Effect.map(kernel.invoke(backlogGet, { id }), detail => detail.item)),
+      Stream.mapEffect(() => kernel.invoke(backlogGet, { id })),
       Stream.filter(ready),
       Stream.runHead,
       Effect.flatMap(Effect.fromOption),
     )
   })
+
+/** Resolves with the item once `ready(item)` holds. */
+export const untilItem = (id: string, ready: (item: Item) => boolean) =>
+  Effect.map(
+    untilDetail(id, detail => ready(detail.item)),
+    detail => detail.item,
+  )
 
 /** Runs `jj` in a directory for test setup only (workspace has its own adapter). */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>

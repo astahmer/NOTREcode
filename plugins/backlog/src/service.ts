@@ -1213,6 +1213,10 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
   /** Items with an attempt in this thread; usually one. */
   const ofThread = (threadId: string) => Effect.map(store.byLink('thread', threadId), items => items.filter(item => hasLink(item, 'thread', threadId)))
 
+  /**
+   * Writes down what the thread has spent. A review moves its items first and writes this after: the usage report takes
+   * as long as it takes, and must not keep a finished item in doing. The change it publishes is how a page hears of it.
+   */
   const receipt = (item: Item, runId: string, threadId: string) =>
     Effect.gen(function* () {
       if (!(yield* operationLoaded(usageReport.id))) return
@@ -1230,7 +1234,12 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
         costMicros: group?.costMicros ?? 0,
         at,
       })
+      const latest = yield* load(item.id)
+      yield* PubSub.publish(changes, { _tag: 'Changed', id: latest.id, revision: latest.revision, removed: false })
     }).pipe(Effect.catchCause(cause => Effect.logWarning('backlog: the receipt was not recorded', { cause: String(cause) })))
+
+  const receipts = (items: ReadonlyArray<Item>, attempt: { readonly runId: string; readonly threadId: string }) =>
+    Effect.forEach(items, item => receipt(item, attempt.runId, attempt.threadId), { discard: true })
 
   const onReviewOpened = (input: { readonly threadId: string; readonly runId: string; readonly reviewId: string }) =>
     Effect.gen(function* () {
@@ -1238,34 +1247,32 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       yield* Effect.forEach(
         items,
         item =>
-          Effect.gen(function* () {
-            yield* receipt(item, input.runId, input.threadId)
-            yield* serialized(
-              Effect.gen(function* () {
-                const at = yield* Clock.currentTimeMillis
-                // The turn runs before `agent.run` answers `start`, so its review can open first: the run is linked here
-                // too, or the item would sit in review without the run the review holds.
-                const withRun = withLink(yield* load(item.id), { type: 'run', target: input.runId, relation: 'attempt', at })
-                const latest = withLink(withRun, { type: 'review', target: input.reviewId, relation: 'attempt', at })
-                // Dogfooding F21: a timer woke the thread of a done item and its review moved the item back to review.
-                // Finished work stays finished; a person reopens it, with the review linked for them to decide.
-                const category = board.categoryOf(latest.status)
-                if (category === 'done' || category === 'dropped')
-                  return yield* commit(latest, {
-                    actor: backlogService,
-                    kind: 'review',
-                    text: `opened ${input.reviewId} after the item was ${latest.status}; it stays ${latest.status} (reopen it with backlog.move to rework it)`,
-                  })
-                yield* record(item.id, { actor: backlogService, kind: 'review', text: `opened ${input.reviewId}` })
-                yield* move(latest, 'review', backlogService, `review ${input.reviewId} opened`, {
-                  attention: 'review',
-                  attentionNote: `review ${input.reviewId} waits for a decision`,
+          serialized(
+            Effect.gen(function* () {
+              const at = yield* Clock.currentTimeMillis
+              // The turn runs before `agent.run` answers `start`, so its review can open first: the run is linked here
+              // too, or the item would sit in review without the run the review holds.
+              const withRun = withLink(yield* load(item.id), { type: 'run', target: input.runId, relation: 'attempt', at })
+              const latest = withLink(withRun, { type: 'review', target: input.reviewId, relation: 'attempt', at })
+              // Dogfooding F21: a timer woke the thread of a done item and its review moved the item back to review.
+              // Finished work stays finished; a person reopens it, with the review linked for them to decide.
+              const category = board.categoryOf(latest.status)
+              if (category === 'done' || category === 'dropped')
+                return yield* commit(latest, {
+                  actor: backlogService,
+                  kind: 'review',
+                  text: `opened ${input.reviewId} after the item was ${latest.status}; it stays ${latest.status} (reopen it with backlog.move to rework it)`,
                 })
-              }),
-            )
-          }),
+              yield* record(item.id, { actor: backlogService, kind: 'review', text: `opened ${input.reviewId}` })
+              yield* move(latest, 'review', backlogService, `review ${input.reviewId} opened`, {
+                attention: 'review',
+                attentionNote: `review ${input.reviewId} waits for a decision`,
+              })
+            }),
+          ),
         { discard: true },
       )
+      yield* receipts(items, input)
     })
 
   /**
@@ -1286,31 +1293,29 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       yield* Effect.forEach(
         items,
         item =>
-          Effect.gen(function* () {
-            yield* receipt(item, input.runId, input.threadId)
-            yield* serialized(
-              Effect.gen(function* () {
-                const latest = yield* load(item.id)
-                // A question in an old thread: another attempt holds the item, and this run is not that attempt.
-                const attemptThread = latest.links.findLast(link => link.type === 'thread' && link.relation === 'attempt')
-                if (attemptThread?.target !== input.threadId) return
-                // Finished work stays finished, an open review waits for a person, and an open item nobody claimed (a
-                // rejected attempt, a person's move) is not this run's to reopen.
-                const category = board.categoryOf(latest.status)
-                if (category === 'review' || category === 'done' || category === 'dropped') return
-                if (category !== 'doing' && latest.claim === null) return
-                const at = yield* Clock.currentTimeMillis
-                const withRun = withLink(latest, { type: 'run', target: input.runId, relation: 'attempt', at })
-                yield* move(withRun, 'review', backlogService, `run ${input.runId} completed without a review gate`, {
-                  claim: null,
-                  attention: 'review',
-                  attentionNote: 'the run completed without a review; a person moves it to done or back to todo',
-                })
-              }),
-            )
-          }),
+          serialized(
+            Effect.gen(function* () {
+              const latest = yield* load(item.id)
+              // A question in an old thread: another attempt holds the item, and this run is not that attempt.
+              const attemptThread = latest.links.findLast(link => link.type === 'thread' && link.relation === 'attempt')
+              if (attemptThread?.target !== input.threadId) return
+              // Finished work stays finished, an open review waits for a person, and an open item nobody claimed (a
+              // rejected attempt, a person's move) is not this run's to reopen.
+              const category = board.categoryOf(latest.status)
+              if (category === 'review' || category === 'done' || category === 'dropped') return
+              if (category !== 'doing' && latest.claim === null) return
+              const at = yield* Clock.currentTimeMillis
+              const withRun = withLink(latest, { type: 'run', target: input.runId, relation: 'attempt', at })
+              yield* move(withRun, 'review', backlogService, `run ${input.runId} completed without a review gate`, {
+                claim: null,
+                attention: 'review',
+                attentionNote: 'the run completed without a review; a person moves it to done or back to todo',
+              })
+            }),
+          ),
         { discard: true },
       )
+      yield* receipts(items, input)
     })
 
   /**
@@ -1399,57 +1404,49 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       yield* Effect.forEach(
         items,
         item =>
-          Effect.gen(function* () {
-            yield* receipt(item, input.runId, input.threadId)
-            yield* serialized(
-              Effect.gen(function* () {
-                const latest = yield* load(item.id)
-                yield* record(item.id, {
-                  actor,
-                  kind: 'review',
-                  text: `${input.decision} ${input.reviewId}${input.note === null ? '' : `: ${input.note}`}`,
-                })
-                if (input.decision === 'accepted' && integrated)
-                  return yield* move(
-                    latest,
-                    'done',
-                    actor,
-                    `review ${input.reviewId} accepted by ${actor.id}${integration === null ? '' : ' and integrated'}`,
-                    {
-                      claim: null,
-                      attention: 'none',
-                      attentionNote: null,
-                    },
-                  )
-                if (input.decision === 'accepted') {
-                  const why =
-                    integration?.note ?? (integration !== null && integration.conflicts > 0 ? `${integration.conflicts} conflicts` : 'the base did not move')
-                  // A line still in the queue needs no fix: it is on its way, and the settle moves the item when it lands.
-                  const queued = landing !== null && inFlightLanding(landing.status)
-                  return yield* commit(
-                    {
-                      ...latest,
-                      attention: 'blocked',
-                      attentionNote: queued ? LandingWait.queued(landing.id) : LandingWait.notIntegrated(why, input.threadId, item.id),
-                    },
-                    { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
-                  )
-                }
-                if (input.decision === 'changes-requested')
-                  return yield* move(latest, 'doing', actor, `changes requested on ${input.reviewId}`, { attention: 'none', attentionNote: null })
-                return yield* move(latest, 'todo', actor, `review ${input.reviewId} rejected`, {
+          serialized(
+            Effect.gen(function* () {
+              const latest = yield* load(item.id)
+              yield* record(item.id, {
+                actor,
+                kind: 'review',
+                text: `${input.decision} ${input.reviewId}${input.note === null ? '' : `: ${input.note}`}`,
+              })
+              if (input.decision === 'accepted' && integrated)
+                return yield* move(latest, 'done', actor, `review ${input.reviewId} accepted by ${actor.id}${integration === null ? '' : ' and integrated'}`, {
                   claim: null,
-                  attention: 'blocked',
-                  attentionNote: `review rejected${input.note === null ? '' : `: ${input.note}`}`,
+                  attention: 'none',
+                  attentionNote: null,
                 })
-              }),
-            )
-          }),
+              if (input.decision === 'accepted') {
+                const why =
+                  integration?.note ?? (integration !== null && integration.conflicts > 0 ? `${integration.conflicts} conflicts` : 'the base did not move')
+                // A line still in the queue needs no fix: it is on its way, and the settle moves the item when it lands.
+                const queued = landing !== null && inFlightLanding(landing.status)
+                return yield* commit(
+                  {
+                    ...latest,
+                    attention: 'blocked',
+                    attentionNote: queued ? LandingWait.queued(landing.id) : LandingWait.notIntegrated(why, input.threadId, item.id),
+                  },
+                  { actor: backlogService, kind: 'attention', text: `review ${input.reviewId} accepted; waiting for integration` },
+                )
+              }
+              if (input.decision === 'changes-requested')
+                return yield* move(latest, 'doing', actor, `changes requested on ${input.reviewId}`, { attention: 'none', attentionNote: null })
+              return yield* move(latest, 'todo', actor, `review ${input.reviewId} rejected`, {
+                claim: null,
+                attention: 'blocked',
+                attentionNote: `review rejected${input.note === null ? '' : `: ${input.note}`}`,
+              })
+            }),
+          ),
         { discard: true },
       )
       // The note is only now what tells a settle its item is the one waiting: a queue that landed it in between left no
       // event of its own to hear, so read the line once here, outside the item's semaphore.
       if (waitingOnLanding) yield* settleLanding(input.threadId)
+      yield* receipts(items, input)
     })
 
   /** The observed decision, unless `backlog.move` accepted that review and settled it itself. */

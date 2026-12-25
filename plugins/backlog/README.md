@@ -88,7 +88,7 @@ todo ──backlog.start──▶ doing ──run stops──▶ review ──ac
    attempt, and the AGENTS.md its prompt reads, resolve inside that workspace (`workspace.root` per thread).
 2. The reviews plugin decides the gate through `reviews.mode` (a seam this plugin added: its default impl is the old
    rule chain). The backlog raises `off` to `reviewMode` (default `human`) for item attempt threads only.
-3. `reviews.open` → item to review, attention `review`, receipt recorded. `reviews.accept` → done, claim released;
+3. `reviews.open` → item to review, attention `review`; its receipt follows, so a slow usage report never holds the item. `reviews.accept` → done, claim released;
    with `doneWhen: integrated`, done only once the attempt workspace is on its base (the integration `reviews.accept`
    ran, else `workspaces.integrate` as the accepting person), otherwise the item stays in review, attention `blocked`,
    with the reason and what to run.

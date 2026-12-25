@@ -1,10 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
+import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import type { ScriptedStep } from '@notrecode/models'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { reviewsAccept, reviewsGet, reviewsList, reviewsReject } from '@notrecode/reviews/contracts'
 import { runsGet } from '@notrecode/runs'
 import { messagesList, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
@@ -26,7 +29,7 @@ import {
   backlogWatch,
 } from '../src/contracts.ts'
 import { ItemRefs } from '../src/refs.ts'
-import { as, assertOnMain, initRepo, mainDescription, scratch, session, untilItem, scriptedRoute } from './harness.ts'
+import { as, assertOnMain, initRepo, mainDescription, scratch, session, untilDetail, untilItem, scriptedRoute } from './harness.ts'
 
 const live = <A, E>(name: string, body: () => Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   it.live(name, () => Effect.scoped(Effect.provide(body(), NodeServices.layer)))
@@ -213,7 +216,7 @@ describe('lifecycle', () => {
           const done = yield* untilItem(item.id, each => each.status === 'done')
           assert.isNull(done.claim)
           assert.strictEqual(done.attention, 'none')
-          const detail = yield* kernel.invoke(backlogGet, { id: item.id })
+          const detail = yield* untilDetail(item.id, each => each.receipts.length > 0)
           assert.lengthOf(detail.receipts, 1, 'one receipt for the attempt')
           assert.strictEqual(detail.receipts[0]?.runId, started.runId)
           assert.includeMembers(
@@ -400,11 +403,38 @@ describe('lifecycle', () => {
           const item = yield* kernel.invoke(backlogCreate, { title: 'Ungated', status: 'todo' })
           const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
           assert.strictEqual((yield* kernel.invoke(runsGet, { runId: started.runId })).state, 'completed')
-          const after = (yield* kernel.invoke(backlogGet, { id: item.id })).item
+          const after = yield* untilItem(item.id, each => each.status !== 'doing')
           assert.strictEqual(after.status, 'review')
           assert.strictEqual(after.attention, 'review')
           assert.isNull(after.claim)
           assert.lengthOf((yield* kernel.invoke(backlogReconcile, {})).runs, 0, 'reconcile is idempotent')
+        }),
+      )
+    }),
+  )
+
+  // 2026-12-25: the receipt was written before the move, so an item stayed in doing for as long as the usage report took.
+  live('an item reaches review while its usage report is still being read, and its receipt follows', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const answered = yield* Deferred.make<void>()
+      const slowReport = definePlugin({
+        id: 'slow-usage-report',
+        version: '1.0.0',
+        setup: Effect.succeed([contribute(usageReport).around({ name: 'held', wrap: next => input => Effect.andThen(Deferred.await(answered), next(input)) })]),
+      })
+      yield* session(
+        { home: dirs.home, workspace: dirs.workspace, turns: [{ text: ['done'] }], backlog: { reviewMode: 'off' }, plugins: [slowReport] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const item = yield* kernel.invoke(backlogCreate, { title: 'Slow report', status: 'todo' })
+          const started = yield* kernel.invoke(backlogStart, { route: scriptedRoute, id: item.id, wait: true })
+          const moved = yield* untilDetail(item.id, each => each.item.status === 'review')
+          assert.lengthOf(moved.receipts, 0, 'the report has not answered yet')
+          yield* Deferred.succeed(answered, undefined)
+          const told = yield* untilDetail(item.id, each => each.receipts.length > 0)
+          assert.strictEqual(told.receipts[0]?.runId, started.runId)
+          assert.isAbove(told.spent.calls, 0)
         }),
       )
     }),
@@ -451,12 +481,12 @@ describe('lifecycle', () => {
           const [review] = yield* kernel.invoke(reviewsList, { threadId: started.threadId, status: 'pending' })
           if (review === undefined) return yield* Effect.die('no pending review')
           yield* kernel.invoke(reviewsAccept, { reviewId: review.id })
-          yield* untilItem(item.id, each => each.status === 'done')
+          const done = yield* untilItem(item.id, each => each.status === 'done')
+          // The accept's own receipt, before the second run adds to what the thread spent.
+          yield* untilDetail(item.id, each => each.receipts.some(receipt => receipt.at >= done.updatedAt))
           yield* kernel.invoke(messagesSend, { thread: started.threadId, parts: [{ _tag: 'Text', text: 'Once more.' }] })
           yield* kernel.invoke(agentRun, { threadId: started.threadId, wait: true })
-          yield* untilItem(item.id, each => each.links.filter(link => link.type === 'review').length === 2)
-
-          const { receipts, spent } = yield* kernel.invoke(backlogGet, { id: item.id })
+          const { receipts, spent } = yield* untilDetail(item.id, each => each.receipts.length === 2)
           const [first, second] = receipts
           if (first === undefined || second === undefined) return yield* Effect.die(`expected two receipts, found ${receipts.length}`)
           assert.strictEqual(first.threadId, second.threadId)
