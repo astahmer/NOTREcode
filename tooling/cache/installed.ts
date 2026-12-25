@@ -13,6 +13,21 @@ export type Installed = (input: { readonly path: string; readonly names: boolean
 
 export const isInstalledPath = (path: string) => /\/node_modules(?:\/|$)/u.test(path)
 
+/**
+ * The file of this checkout an installed path leads to through a workspace link, or nothing: an installed package, a file
+ * a tool made in `node_modules` and a link out of the checkout are none. Whether git tracks it is the caller's question.
+ */
+export const sourceBehind = Effect.fn('cache source behind')(function* (input: { readonly cwd: string; readonly path: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* Effect.option(fs.realPath(input.cwd))
+  const real = yield* Effect.option(fs.realPath(path.join(input.cwd, input.path)))
+  if (Option.isNone(root) || Option.isNone(real) || !real.value.startsWith(`${root.value}/`)) return undefined
+  const source = real.value.slice(root.value.length + 1)
+
+  return source.split('/').includes('node_modules') ? undefined : source
+})
+
 /** One reader per look at the checkout: it remembers its answers, so a run asks a fresh one afterwards. */
 export const installedIn = Effect.fn('cache installed reader')(function* (cwd: string) {
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | Digest.Digest>()
@@ -44,8 +59,10 @@ export const installedIn = Effect.fn('cache installed reader')(function* (cwd: s
     if (info.value.type === 'Directory') return input.names ? `folder ${yield* digest(yield* namesUnder(at))}` : 'folder'
     if (info.value.type !== 'File') return info.value.type
     const bytes = yield* Effect.option(fs.readFile(at))
+    if (Option.isNone(bytes)) return 'unreadable'
+    const source = yield* sourceBehind({ cwd, path: input.path })
 
-    return Option.isNone(bytes) ? 'unreadable' : `file ${yield* digest([Base64.encode(bytes.value)])}`
+    return `file ${yield* digest([Base64.encode(bytes.value)])}${source === undefined ? '' : ` at ${source}`}`
   })
   const seen = new Map<string, string>()
 

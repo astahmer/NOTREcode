@@ -921,7 +921,6 @@ export default defineConfig({
             'retried.test.ts',
             'skipped.test.ts',
             'workspace-folder.test.ts',
-            'workspace.test.ts',
           ]
           assert.deepStrictEqual(yield* missing(repo.context), unkept, first.notes.join(' | '))
 
@@ -945,6 +944,67 @@ export default defineConfig({
           assert.deepStrictEqual([...audit.failed], ['load.test.ts'])
           yield* fs.writeFileString(outside, '')
           assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'load.test.ts'].sort())
+        }),
+      ).pipe(Effect.provide(layer)),
+    120_000,
+  )
+
+  // The run compares its start with file times on disk, so this one needs the real clock.
+  it.live(
+    'are kept through a workspace link only for a tracked file of this checkout, by what that file holds',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const outside = yield* Effect.flatMap(fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-outside-' }), fs.realPath)
+          const reads = (name: string) =>
+            `${imports}test('reads ${name}', async () => expect((await read('pkg/node_modules/${name}')).length).toBeGreaterThan(0))\n`
+          const repo = yield* fixture({
+            'lib/package.json': '{"name":"lib"}\n',
+            'twin/package.json': '{"name":"lib"}\n',
+            'lib/moves.txt': 'one\n',
+            'source.test.ts': reads('lib/package.json'),
+            'outside.test.ts': reads('outside/package.json'),
+            'untracked.test.ts': reads('untracked/state.txt'),
+            'made.test.ts': reads('.vite/deps/_metadata.json'),
+            // It puts the old time back, so only the content says that the file changed.
+            'moves.test.ts': `${imports}test('edits the source', async () => {
+  await read('pkg/node_modules/lib/moves.txt')
+  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString('lib/moves.txt', 'two')))
+  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.utimes('lib/moves.txt', 1_700_000_000, 1_700_000_000)))
+})\n`,
+          })
+          yield* fs.writeFileString(path.join(outside, 'package.json'), '{}')
+          yield* repo.write('ignored/state.txt', 'x')
+          yield* repo.write('pkg/node_modules/.vite/deps/_metadata.json', '{}')
+          const link = (name: string, target: string) => fs.symlink(target, path.join(repo.root, 'pkg/node_modules', name))
+          yield* link('lib', '../../lib')
+          yield* link('outside', outside)
+          yield* link('untracked', '../../ignored')
+          const old = ['lib/package.json', 'twin/package.json', 'lib/moves.txt', 'ignored/state.txt', 'pkg/node_modules/.vite/deps/_metadata.json']
+          for (const file of [...old.map(name => path.join(repo.root, name)), path.join(outside, 'package.json')])
+            yield* fs.utimes(file, 1_700_000_000, 1_700_000_000)
+
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([...first.failed], [])
+          const unkept = ['made.test.ts', 'moves.test.ts', 'outside.test.ts', 'untracked.test.ts']
+          assert.deepStrictEqual(yield* missing(repo.context), unkept, first.notes.join(' | '))
+          const noted = (file: string) => first.notes.filter(note => note.startsWith(`${file}: `))
+          assert.deepStrictEqual(noted('outside.test.ts'), [
+            'outside.test.ts: it read pkg/node_modules/outside/package.json, which git does not track, not stored',
+          ])
+          assert.deepStrictEqual(noted('moves.test.ts'), [
+            'moves.test.ts: lib/moves.txt, behind pkg/node_modules/lib/moves.txt, changed while it ran, not stored',
+          ])
+
+          yield* repo.write('lib/package.json', '{"name":"lib","private":true}\n')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'source.test.ts'].sort(), 'the source changed, the link did not')
+          yield* repo.write('lib/package.json', '{"name":"lib"}\n')
+          assert.deepStrictEqual(yield* missing(repo.context), unkept, 'the source as it was')
+          yield* fs.remove(path.join(repo.root, 'pkg/node_modules/lib'))
+          yield* link('lib', '../../twin')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'source.test.ts'].sort(), 'the link leads to another file with the same text')
         }),
       ).pipe(Effect.provide(layer)),
     120_000,
