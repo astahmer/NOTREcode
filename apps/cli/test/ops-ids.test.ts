@@ -43,6 +43,7 @@ accounts.status
 accounts.update
 activity.list
 agent.children
+agent.cliFallback
 agent.context
 agent.context.inject
 agent.delegate
