@@ -349,6 +349,11 @@ stale; a lockfile change. Each must turn red or force a run.
 - [ ] Bring the fleet workers on cachyos, then m1, to main, so commands use the kept folder there; waits for the official Node 24.22.3 (fnm) on cachyos, then a new window from the landing lead ^h7wnd2nm
   - Tried on cachyos 2026-12-25 03:19: the worker could not join, twice, and went back to 3433e87e at 03:21. Without fnm's Node the launcher takes the Nix build of 24.22.3, which does not resolve the short name `m4-work` there (`ENOTFOUND` after 3.6 s; 24.11.1 takes 6 ms). The address and the full tailnet name both resolve.
   - The same Nix build resolves the name on m1, so only cachyos needs the Node first.
+  - The official Node 24.22.3 is on cachyos since 2026-12-25 03:23 and resolves the name (23 ms, _measured_ once); left: the window.
+- [ ] A fleet worker must not lose its place because the Mac's short name does not resolve: use the full tailnet name, and check the name before the old worker is given up; starts after both workers are on main ^h7nmr4sv
+  - Asked by the orchestrator on 2026-12-25 after the failed update on cachyos.
+  - The address is `notreFleetWorker.coordinator` in the owner's nixfiles (`hosts/cachyos`, `hosts/macbook`). A kept join credential is refused for any other address (`plugins/fleet/src/worker-join-credential.ts`), so the new name needs a new enrolment on each host in the same step.
+  - The check runs with the Node the new version will use. When the name does not resolve, the old worker stays and the message names the step that repairs it, such as `fnm install <version>`.
 - [ ] Once typechecks are counted apart on emi, compare the p90 wait of a few real hours there with the replay (340 s before, 119 to 153 s expected) and write it in the table ^t4pk7wrd
 - [ ] A run whose host got another worker name since it was sent (`cachyos` and `cachyos-x8664-alex` are both in use) is never moved and says nothing: find the host by its address, or say so (`settle`, `detached-main.ts`) ^k8nm3hst
 - [x] A shard marker whose pid was reused by another process of the same user reads as a running gate and holds jobs back: compare the start time as well (`host.sh`, `job-runner.sh`) ^h7mrk5pd
