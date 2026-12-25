@@ -670,6 +670,12 @@ describe('web: annotations', () => {
             yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
             yield* seeText(page, '[data-annotations="popover"]', 'Split this into two plans')
             yield* seeText(page, '[data-annotations="popover"]', 'then same for these')
+            const cut = yield* Effect.promise(() =>
+              page
+                .locator('[data-annotation-quote] > span')
+                .evaluateAll(spans => spans.map(span => ({ ellipsis: getComputedStyle(span).webkitLineClamp, cut: span.scrollHeight > span.clientHeight }))),
+            )
+            assert.deepStrictEqual(cut, Array(2).fill({ ellipsis: '4', cut: true }), 'a passage shown in part ends in …')
             yield* shoot('12-long-list')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* fill(page, '#message-draft', 'See my notes')

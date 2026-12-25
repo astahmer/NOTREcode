@@ -298,11 +298,8 @@ const styles = {
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
   label: css.class({ margin: 0, fontSize: 'xs', color: 'fg-subtle' }),
   // The passage is a link back into the thread: underlined in the accent, as its mark is.
-  // A long one shows its first lines: the link scrolls to the whole of it.
   quote: css.class({
     display: 'block',
-    maxHeight: '6em',
-    overflow: 'hidden',
     padding: 0,
     border: 0,
     backgroundColor: 'transparent',
@@ -319,12 +316,15 @@ const styles = {
     cursor: 'pointer',
     _hover: { textDecorationThickness: '2px' },
   }),
+  // A long one shows its first lines and an ellipsis: the link scrolls to the whole of it.
+  firstLines: css.class({ display: '-webkit-box', overflow: 'hidden', $raw: { WebkitLineClamp: '4', WebkitBoxOrient: 'vertical' } }),
   comment: css.class({ margin: 0, fontSize: 'sm', color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   // Its mark in the thread, grey and dashed as there.
   quoteSaving: css.class({
     margin: 0,
-    maxHeight: '6em',
+    display: '-webkit-box',
     overflow: 'hidden',
+    $raw: { WebkitLineClamp: '4', WebkitBoxOrient: 'vertical' },
     fontSize: 'sm',
     lineHeight: 'tight',
     color: 'fg-muted',
@@ -397,7 +397,7 @@ const listView = (h: Html.H<DraftsMessage>, model: DraftsModel, annotations: Rea
                       .attr('data-annotation-quote', String(annotation.index))
                       .attr('aria-label', `Show annotation ${String(annotation.index)} in the thread: ${annotation.text}`)
                       .on('click', DraftsMessage.Revealed({ id: annotation.id }))
-                      .children(annotation.text)
+                      .children(h.span.class(styles.firstLines).children(annotation.text))
                   : h.p
                       .class(annotation.state === 'saving' ? styles.quoteSaving : styles.comment)
                       .attr('data-annotation-quote', String(annotation.index))

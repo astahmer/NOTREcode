@@ -259,8 +259,9 @@ const styles = {
   number: css.class({ fontSize: 'xs', color: 'fg-subtle' }),
   quote: css.class({
     margin: 0,
-    maxHeight: '4.5em',
+    display: '-webkit-box',
     overflow: 'hidden',
+    $raw: { WebkitLineClamp: '3', WebkitBoxOrient: 'vertical' },
     color: 'fg-muted',
     overflowWrap: 'anywhere',
     '&::before': { content: '"“"' },
