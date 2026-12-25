@@ -6,8 +6,11 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
-import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
-import { workstreamAsksDecide, workstreamAsksList, workstreamLink } from '../src/contracts.ts'
+import { Effect, Exit, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { TestClock } from 'effect/testing'
+import { StageAdvice } from '../src/stage-advice.ts'
+import { workstreamBoardChanges, workstreamAsksDecide, workstreamAsksList, workstreamLink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -50,12 +53,43 @@ const ids = (rows: ReadonlyArray<{ readonly id: string }>) => rows.map(row => ro
 const asAgent = (thread: string): Invocation => ({ participant: { id: 'agent:coder', kind: 'agent' }, scope: { thread }, correlationId: thread })
 
 describe('workstream.asks.list', () => {
+  it.effect('a link signals a fresh read even with no other streams installed', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([workstreamPlugin()])
+        const signal = yield* Effect.forkChild(kernel.stream(workstreamBoardChanges, {}).pipe(Stream.runHead))
+        yield* TestClock.adjust(0)
+        yield* kernel.invoke(workstreamLink, { root: scratch.root, threadId: 't1', nodes: ['aaaa0001'] })
+        yield* TestClock.adjust('20 seconds')
+        assert.isTrue(Option.isSome(yield* Fiber.join(signal)))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('reserves one slot per case and caps all panels together per UTC day', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        yield* makeKernel([workstreamPlugin()])
+        const sql = yield* SqlClient.SqlClient
+        assert.isTrue(yield* StageAdvice.claim(sql, 'a', 1, 1))
+        assert.isFalse(yield* StageAdvice.claim(sql, 'a', 1, 1))
+        assert.isFalse(yield* StageAdvice.claim(sql, 'b', 1, 1))
+        assert.isTrue(yield* StageAdvice.claim(sql, 'b', 1, 2))
+        assert.isTrue(Option.isSome(StageAdvice.parse('{"stage":"queued","reason":"No build evidence"}')))
+        for (const stage of ['landed', 'closed', 'in-progress']) assert.isTrue(Option.isNone(StageAdvice.parse(JSON.stringify({ stage, reason: 'guess' }))))
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('lists asks only, narrowed by the same filters the board takes', () =>
     Effect.gen(function* () {
       const scratch = yield* scratchRepository
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([workstreamPlugin()])
         const all = yield* kernel.invoke(workstreamAsksList, { root: scratch.root })
+        assert.isNumber(all.checkedAt)
         assert.deepStrictEqual(ids(all.rows), ['aaaa0001', 'bbbb0002', 'cccc0003', 'dddd0004'], 'the plain item is not an ask')
         assert.deepStrictEqual([...ids(all.groups.flatMap(group => group.rows))].sort(), [...ids(all.rows)].sort(), 'every ask is in one group')
 
@@ -212,5 +246,122 @@ describe('workstream.asks.decide', () => {
         assert.match(JSON.stringify(refused), /only the person decides/u)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+const placementFacts = defineOperation({
+  id: 'threads.placementFacts',
+  kind: 'query',
+  description: 'What each thread does now.',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  output: Schema.Struct({
+    facts: Schema.Array(
+      Schema.Struct({
+        thread: Schema.String,
+        state: Schema.String,
+        backgroundJobs: Schema.Int,
+        wake: Schema.NullOr(Schema.Struct({ on: Schema.String })),
+      }),
+    ),
+  }),
+})
+const childCounts = defineOperation({
+  id: 'delegation.childCounts',
+  kind: 'query',
+  description: 'How many threads each thread delegated to.',
+  input: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+  output: Schema.Struct({ counts: Schema.Array(Schema.Struct({ thread: Schema.String, count: Schema.Int })) }),
+})
+const childThreads = defineOperation({
+  id: 'delegation.childThreads',
+  kind: 'query',
+  description: 'The threads one thread delegated to.',
+  input: Schema.Struct({ threadId: Schema.String, limit: Schema.Int }),
+  output: Schema.Struct({ threads: Schema.Array(Schema.String) }),
+})
+const integrationQueue = defineOperation({
+  id: 'integrations.list',
+  kind: 'query',
+  description: 'The changes that wait to land.',
+  input: Schema.Struct({ status: Schema.Array(Schema.String), limit: Schema.Int }),
+  output: Schema.Array(Schema.Struct({ thread: Schema.String, target: Schema.String, status: Schema.String })),
+})
+
+const childrenOf = (parents: Readonly<Record<string, string>>, parent: string) => Object.keys(parents).filter(child => parents[child] === parent)
+
+/** Every thread `parents` names works for the thread it gives; the ones in `working` run a turn, the ones in `armed` hold a wake. */
+const threadsStandIn = (input: {
+  readonly parents: Readonly<Record<string, string>>
+  readonly working?: ReadonlyArray<string>
+  readonly armed?: ReadonlyArray<string>
+  readonly landing?: ReadonlyArray<string>
+}) =>
+  definePlugin({
+    id: 'threads-stand-in',
+    version: '1.0.0',
+    operations: [placementFacts, childCounts, childThreads, integrationQueue],
+    setup: Effect.succeed([
+      contribute(placementFacts).impl({
+        name: 'base',
+        strength: 'default',
+        run: asked =>
+          Effect.succeed({
+            facts: asked.threads.map(thread => ({
+              thread,
+              state: input.working?.includes(thread) === true ? 'working' : 'idle',
+              backgroundJobs: 0,
+              wake: input.armed?.includes(thread) === true ? { on: 'the review' } : null,
+            })),
+          }),
+      }),
+      contribute(childCounts).impl({
+        name: 'base',
+        strength: 'default',
+        run: asked => Effect.succeed({ counts: asked.threads.map(thread => ({ thread, count: childrenOf(input.parents, thread).length })) }),
+      }),
+      contribute(childThreads).impl({
+        name: 'base',
+        strength: 'default',
+        run: asked => Effect.succeed({ threads: childrenOf(input.parents, asked.threadId) }),
+      }),
+      contribute(integrationQueue).impl({
+        name: 'base',
+        strength: 'default',
+        run: () => Effect.succeed((input.landing ?? []).map(thread => ({ thread, target: 'main', status: 'queued' }))),
+      }),
+    ]),
+  })
+
+describe('a request in progress has somebody working on it', () => {
+  type Links = Readonly<Record<string, readonly [string, ...string[]]>>
+
+  /** Which asks read as in progress with these links and threads. */
+  const inProgress = (links: Links, threads: Parameters<typeof threadsStandIn>[0]) =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      return yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([threadsStandIn(threads), workstreamPlugin()])
+        yield* Effect.forEach(Object.entries(links), ([threadId, nodes]) => kernel.invoke(workstreamLink, { root: scratch.root, threadId, nodes }))
+        const list = yield* kernel.invoke(workstreamAsksList, { root: scratch.root, stage: ['in-progress'] })
+
+        return ids(list.rows)
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+  const handedOut: Links = { lead: ['aaaa0001', 'bbbb0002', 'cccc0003'], one: ['aaaa0001'], two: ['bbbb0002'] }
+  const parents = { one: 'lead', two: 'lead' }
+
+  it.effect('a thread that hands requests to others never counts, whether it runs, holds a wake or lands something', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* inProgress(handedOut, { parents, working: ['lead'], armed: ['lead'], landing: ['lead'] }), [])
+      assert.deepStrictEqual(yield* inProgress(handedOut, { parents, working: ['lead', 'one'], armed: ['two'] }), ['aaaa0001', 'bbbb0002'])
+    }),
+  )
+
+  it.effect('a thread that splits its own request among helpers still works on it', () =>
+    Effect.gen(function* () {
+      const links: Links = { worker: ['aaaa0001'], one: ['aaaa0001'], two: ['aaaa0001'] }
+      assert.deepStrictEqual(yield* inProgress(links, { parents: { one: 'worker', two: 'worker' }, working: ['worker'] }), ['aaaa0001'])
+    }),
   )
 })

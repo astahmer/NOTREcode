@@ -14,6 +14,12 @@ export const ThreadWorkPlacement = Schema.Literals(['none', 'banner', 'card', 'b
 export type ThreadWorkPlacement = typeof ThreadWorkPlacement.Type
 
 export const WorkstreamOptions = Schema.Struct({
+  stageAdvice: Schema.optionalKey(
+    Schema.Struct({ model: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*\/.+$/u)), dailyLimit: Schema.Int.check(Schema.isGreaterThan(0)) }),
+  ).annotate({
+    description:
+      'Off unless configured. Ask this model about stalled requests without commit evidence, at most dailyLimit times per UTC day. Sends a short title and state. Suggestions never change counts.',
+  }),
   roots: Schema.optionalKey(Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(20))).annotate({
     description: 'Folders, relative to the repository root, whose markdown files may be work files. Default ["plans"].',
   }),
@@ -641,7 +647,9 @@ const NodeRef = Schema.Struct({ id: WorkId, title: Schema.String, short: Schema.
 export const WaitingQuestion = Schema.Struct({ id: Schema.String, question: Schema.String })
 export type WaitingQuestion = typeof WaitingQuestion.Type
 
+export const StageSuggestion = Schema.Struct({ stage: Schema.Literals(['queued', 'built']), reason: Schema.NonEmptyString.check(Schema.isMaxLength(320)) })
 export const BoardRow = Schema.Struct({
+  suggestion: Schema.optionalKey(StageSuggestion),
   /** `<project>:<id>`: unique across projects, what a link or a selection names. */
   key: Schema.String,
   /** The repository the work file is in: its absolute root. */
@@ -730,7 +738,16 @@ export const BoardGroup = Schema.Struct({
 })
 export type BoardGroup = typeof BoardGroup.Type
 
+export const workstreamBoardChanges = defineOperation({
+  id: 'workstream.boardChanges',
+  kind: 'subscription',
+  exposure: ['ui'],
+  description: 'A signal to recheck work counts after a thread, landing, installation or request changes.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+})
 export const BoardView = Schema.Struct({
+  checkedAt: Schema.optionalKey(Schema.Int),
   projects: Schema.Array(
     Schema.Struct({
       root: Schema.String,
@@ -1039,6 +1056,7 @@ export const workstreamIntake = defineOperation({
 })
 
 export const operations = [
+  workstreamBoardChanges,
   workstreamBoard,
   workstreamBackends,
   workstreamSync,

@@ -37,6 +37,12 @@ export const migrations: ReadonlyArray<Migration> = [
   WorkstreamHistory.migration,
   WorkstreamHistory.cacheMigration,
   boardCacheMigration,
+  {
+    id: '006-workstream-advice',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(sql`CREATE TABLE workstream_advice (fingerprint TEXT PRIMARY KEY, day INTEGER NOT NULL)`),
+    ),
+  },
 ]
 
 const Row = Schema.Struct({ id: Schema.String, kind: Schema.String, title: Schema.String, path: Schema.String, linkedAt: Schema.Number })

@@ -67,12 +67,13 @@ describe('the board and the asks listing draw a grouped screen, not their JSON',
         assert.strictEqual(lines[0], 'Needs you · 2', 'the group a person acts on comes first')
         assert.match(got.stdout, /\n {2}aaaa0001 {2}Fold the diff into the review pane\s+decide$/mu, 'a short id, a clean title and the next action')
         assert.match(got.stdout, /notre workstream asks decide aaaa0001 --words/u, 'the command that decides it')
-        assert.match(got.stdout, /^In progress · 2$/mu, 'then the stages that hold work: an `**IN FLIGHT**` item has started')
-        assert.match(got.stdout, /^Queued · 1$/mu)
+        assert.match(got.stdout, /^In progress · 1$/mu, 'then the stages that hold work: an `**IN FLIGHT**` item has started')
+        assert.match(got.stdout, /^Queued · 2$/mu)
         assert.match(got.stdout, /Aa minimap beside the scrollbar|A minimap beside the scrollbar/u, 'the roadmap mark is gone from the title')
         assert.notInclude(got.stdout, '**NOT STARTED**', 'no raw markdown reaches the screen')
         assert.match(got.stdout, /\d+ needs you · \d+ queued/u, 'the stage counts stay readable without every group')
         assert.match(got.stdout, /narrow: --stage/u, 'the empty line names the flags that narrow it')
+        assert.match(got.stdout, /^Checked .+/mu)
         assertFits(got.stdout)
       }),
     60_000,

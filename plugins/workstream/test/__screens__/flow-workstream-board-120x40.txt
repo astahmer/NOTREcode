@@ -12,8 +12,8 @@
 │              │ / filter                                                                               │              │
 │              │ › Fold the diff into the review pane Queued · needs your decision · aaaa0001           │              │
 │              │   Sort the palette by recency        Queued · needs your decision · cccc0003           │              │
+│              │   Compare two themes side by side    Queued · bbbb0002                                 │              │
 │              │   A minimap beside the scrollbar     Queued · eeee0005                                 │              │
-│              │   Compare two themes side by side    In progress · bbbb0002                            │              │
 │              │   Sticky scroll headers              In progress · ffff0006                            │              │
 │              │ [⏎] Show  [x] Decline  [d] Decide  [/] filter  [esc] close                             │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

@@ -9,7 +9,7 @@ import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { Link } from '@notrecode/web-plugin/link'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { classes, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
@@ -25,7 +25,7 @@ import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Schedule, Schema, Stream } from 'effect'
 import {
   type BoardRow,
   BoardStage,
@@ -33,6 +33,7 @@ import {
   HistoryEntry,
   workstreamAsksClose,
   workstreamBoard,
+  workstreamBoardChanges,
   workstreamHistory,
   workstreamItemsMove,
 } from '../contracts.ts'
@@ -107,6 +108,7 @@ export const WorkMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   ReadUrl: { values: WorkUrlValues },
   Picked: { patch: Schema.Record(Schema.String, Schema.String) },
+  BoardChanged: {},
   ClickedRefresh: {},
   Selected: { key: Schema.String },
   /** A row took the focus (Tab or a click): j/k go on from it. */
@@ -321,6 +323,7 @@ const WorkModel = Schema.Struct({
   board: Schema.NullOr(BoardView),
   now: Schema.Int,
   loaded: Schema.Boolean,
+  dirty: Schema.Boolean,
   busy: Schema.Boolean,
   error: Schema.String,
   notice: Schema.String,
@@ -1935,7 +1938,11 @@ const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
   const owner = ownerOf(row)
   const file = `${row.path.split('/').at(-1) ?? row.path}:${String(row.line)}`
   return [
-    { key: 'stage', label: 'Stage', value: `${row.stageText}${row.stalled === null ? '' : ` · ${stalledWords[row.stalled.kind]}`}` },
+    {
+      key: 'stage',
+      label: 'Stage',
+      value: `${row.stageText}${row.suggestion ? ' · Suggested ' + stageWords[row.suggestion.stage] + ' · ' + row.suggestion.reason : ''}${row.stalled === null ? '' : ` · ${stalledWords[row.stalled.kind]}`}`,
+    },
     ...(owner === null ? [] : [{ key: 'owner' as const, label: 'Owner', value: owner.name, tip: owner.name }]),
     { key: 'source', label: 'Source', value: sourceTitle(row) },
     { key: 'file', label: 'File', value: file, copy: `${row.path}:${String(row.line)}` },
@@ -3977,6 +3984,7 @@ export const WorkNoDeps = WorkDef.make({
       board: null,
       now: 0,
       loaded: false,
+      dirty: false,
       busy: true,
       error: '',
       notice: '',
@@ -4032,9 +4040,14 @@ export const WorkNoDeps = WorkDef.make({
       const item = byId === undefined ? $.model.item : keyOf(byId)
       // A fresh board (a refresh, another window, a close) reads the open item's history again.
       const follow = followHistory({ ...$.model, item, board, historyKey: '' })
-      return $.evolve({ board, now, item, loaded: true, busy: false, error: '', cards: [], ...follow.fields })
+      return $.evolve({ board, now, item, loaded: true, dirty: false, busy: $.model.dirty, error: '', cards: [], ...follow.fields })
         .evolve(byId === undefined ? {} : { caret: item })
-        .run(...laneMeasures({ ...$.model, board }), ...follow.commands, ...(byId === undefined ? [] : [workUrl.save({ ...workUrlValues($.model), item })]))
+        .run(
+          ...($.model.dirty ? [LoadBoard.make({ window: $.model.window })] : []),
+          ...laneMeasures({ ...$.model, board }),
+          ...follow.commands,
+          ...(byId === undefined ? [] : [workUrl.save({ ...workUrlValues($.model), item })]),
+        )
     },
     Failed: ($, { message }) => $.evolve({ busy: false, loaded: true, error: message }),
     Picked: ($, { patch }) => {
@@ -4054,6 +4067,8 @@ export const WorkNoDeps = WorkDef.make({
         .run(workUrl.save(values), ...laneMeasures({ ...$.model, ...values }), ...follow.commands)
       return values.window === $.model.window ? next : next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window }))
     },
+    BoardChanged: $ =>
+      $.model.busy || $.model.unmoved !== null ? $.evolve({ dirty: true }) : $.evolve({ busy: true }).run(LoadBoard.make({ window: $.model.window })),
     ClickedRefresh: $ => $.evolve({ busy: true, error: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window })),
     ToggledHeaderMenu: $ => $.evolve({ headerMenu: !$.model.headerMenu }),
     ClosedMenus: $ => $.evolve({ laneMenu: '', rowMenu: '', headerMenu: false }),
@@ -4234,7 +4249,10 @@ export const WorkNoDeps = WorkDef.make({
             title: 'Workstreams',
             count: model.board === null || model.view === 'changelog' ? undefined : shown.length,
             // The plan most rows share is named here once, instead of on every row (council round 6).
-            subtitle: shared === null ? undefined : shared,
+            subtitle:
+              [shared, model.board?.checkedAt === undefined ? undefined : 'Checked ' + new Date(model.board.checkedAt).toLocaleTimeString()]
+                .filter(Boolean)
+                .join(' · ') || undefined,
             actions: [
               ...(model.view === 'changelog' && (model.board?.changelog.length ?? 0) > 0
                 ? [
@@ -4275,7 +4293,20 @@ export const WorkNoDeps = WorkDef.make({
         bodyView(h, model),
       )
   },
-  subscriptions: () => [Subscription.make('workUrl', workUrl.changes.pipe(Stream.map(values => WorkMessage.ReadUrl({ values }))))],
+  subscriptions: () => [
+    Subscription.make(
+      'boardChanges',
+      Stream.unwrap(
+        KernelClient.use(client =>
+          Effect.succeed(Stream.merge(client.stream(workstreamBoardChanges, {}).pipe(Stream.retry(Schedule.spaced('30 seconds'))), Connection.returns(client))),
+        ),
+      ).pipe(
+        Stream.map(() => WorkMessage.BoardChanged()),
+        Stream.catch(() => Stream.empty),
+      ),
+    ),
+    Subscription.make('workUrl', workUrl.changes.pipe(Stream.map(values => WorkMessage.ReadUrl({ values })))),
+  ],
 })
 
 const workUrlValues = (model: WorkModel): WorkUrl => ({

@@ -126,6 +126,8 @@ const compute = (input: {
   readonly revisions: ReadonlyArray<BoardRevision>
   readonly threads: ReadonlyMap<string, ReadonlyArray<ThreadRef>>
   readonly active?: ReadonlySet<string>
+  /** Threads that hand requests to others: a link to one proves neither work, nor a landing, nor a place in the queue. */
+  readonly orchestrators?: ReadonlySet<string>
   readonly landed?: ReadonlyMap<string, string>
   readonly queue: ReadonlyMap<string, QueuePlace>
   readonly now: number
@@ -232,13 +234,14 @@ const compute = (input: {
         .map(each => ({ id: each.commit, onTrunk: onTrunk.get(each.commit)?.onTrunk === true, at: onTrunk.get(each.commit)?.at ?? null }))
       const commits = [...written, ...done]
       const threads = threadsOf(ask.id)
+      const workers = threads.filter(thread => input.orchestrators?.has(thread.id) !== true)
       if (ask.state === 'built' && commits.length === 0) {
         const advanced = links.get(ask.id)?.advanced ?? []
         for (const each of advanced) {
           const revision = onTrunk.get(each.commit)
           if (revision?.onTrunk) commits.push({ id: revision.commit, onTrunk: true, at: revision.at })
         }
-        for (const thread of threads) {
+        for (const thread of workers) {
           const id = input.landed?.get(thread.id)
           const revision = id === undefined ? undefined : revisionOf(id)
           if (revision?.onTrunk && thread.at !== undefined && revision.at >= thread.at && !commits.some(commit => commit.id === revision.commit))
@@ -248,12 +251,12 @@ const compute = (input: {
       const stage = askStage(
         ask,
         commits,
-        threads.some(thread => input.active?.has(thread.id) || input.queue.has(thread.id)),
+        workers.some(thread => input.active?.has(thread.id) || input.queue.has(thread.id)),
       )
       // A landed ask is done for the person (owner, 2026-12-18): only an open decision of theirs needs them.
       const attention =
         stage !== 'landed' && ask.owner === 'person' && (ask.state === 'open' || ask.state === 'answered') ? { action: 'decide' as const } : null
-      const queue = stage === 'built' || stage === 'in-progress' ? queueOf(threads) : null
+      const queue = stage === 'built' || stage === 'in-progress' ? queueOf(workers) : null
       rows.push({
         key: `${input.project}:${ask.id}`,
         project: input.project,

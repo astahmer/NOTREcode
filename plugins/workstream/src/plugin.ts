@@ -15,12 +15,15 @@ import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Array, Clock, Deferred, Effect, FileSystem, Option, Path, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
+import { Array, Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
+import { StageAdvice } from './stage-advice.ts'
 import { WorkstreamCheck } from './check.ts'
 import {
   operations,
+  type BoardRow,
+  workstreamBoardChanges,
   workstreamAsksBuilt,
   workstreamAsksCapture,
   workstreamAsksExport,
@@ -97,6 +100,7 @@ const boardLines = [
         each: 'rows',
         lines: [
           '  {id}  {title|brief:56|pad:58}[[  {next}]]',
+          { when: '{suggestion.reason}', lines: ['    Suggested {suggestion.stage} · {suggestion.reason|brief:46}'] },
           { when: '{command}', lines: ['              {command}'] },
           { each: 'questions', lines: ['              {question}'] },
           { each: 'questions', lines: [{ each: 'options', lines: ['                {label}: {text|brief:44}'] }] },
@@ -108,6 +112,7 @@ const boardLines = [
   },
   '',
   '{counts.needsYou} needs you · {counts.queued} queued · {counts.inProgress} in progress · {counts.built} built · {counts.landed} landed · {counts.closed} closed',
+  'Checked {checkedAt|time}',
   'narrow: --stage <stage> --needs-you --kind ask|item --query <text> --limit N',
 ]
 
@@ -334,6 +339,11 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Internal',
+      operation: workstreamBoardChanges.id,
+      reason: 'subscription: open work panels refresh the board on changes',
+    },
+    {
+      _tag: 'Internal',
       operation: 'workstream.asks.watch',
       reason: 'subscription: a page follows which ids are asks; workstream.asks.list is the exposed read',
     },
@@ -399,6 +409,8 @@ const decodeFacts = Schema.decodeUnknownOption(
     ),
   }),
 )
+const decodeChildCounts = Schema.decodeUnknownOption(Schema.Struct({ counts: Schema.Array(Schema.Struct({ thread: Schema.String, count: Schema.Int })) }))
+const decodeChildThreads = Schema.decodeUnknownOption(Schema.Struct({ threads: Schema.Array(Schema.String) }))
 const decodeLandings = Schema.decodeUnknownOption(
   Schema.Struct({
     rows: Schema.Array(
@@ -557,6 +569,11 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const roots = settings.roots ?? ['plans']
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'workstream', migrations: migrationsWithSyncState(migrations) })
+      const changes = yield* PubSub.sliding<void>(1)
+      const changed = PubSub.publish(changes, undefined)
+      const suggestions = new Map<string, BoardRow['suggestion']>()
+      let adviceDay = -1
+      const reviewing = yield* Semaphore.make(1)
       const store = makeLinkStore(sql)
       const history = WorkstreamHistory.makeStore(sql)
       const boardCache = makeBoardCacheStore(sql)
@@ -729,6 +746,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const next = `${target}.${globalThis.crypto.randomUUID()}.tmp`
           yield* fs.writeFileString(next, text)
           yield* fs.rename(next, target)
+          yield* changed
         }).pipe(Effect.mapError(error => (error instanceof WorkstreamFailure ? error : asksFileFailure(error))))
 
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
@@ -1250,6 +1268,34 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               { concurrency: 4 },
             )
 
+      /**
+       * The linked threads that hand requests to others: the threads they delegated to hold two or more different requests.
+       * Such a thread is always busy, so its state says nothing about one request (orchestrator, 2026-12-25). A thread that
+       * splits its own request among helpers is no orchestrator. One read per hundred threads counts their children, and
+       * only a thread with two or more has them listed, archived ones too.
+       */
+      const orchestratorsOf = (links: ReadonlyArray<{ readonly threadId: string; readonly nodeId: string }>) =>
+        Effect.gen(function* () {
+          const requests = new Map<string, Set<string>>()
+          for (const link of links) requests.set(link.threadId, (requests.get(link.threadId) ?? new Set()).add(link.nodeId))
+          if (requests.size === 0) return new Set<string>()
+          const counted = yield* Effect.forEach(Array.chunksOf([...requests.keys()], 100), threads =>
+            Effect.map(readOptional('delegation.childCounts', { threads }), result => Option.flatMap(result, decodeChildCounts)),
+          )
+          const several = counted.flatMap(page => (Option.isNone(page) ? [] : page.value.counts.filter(each => each.count > 1).map(each => each.thread)))
+          const found = yield* Effect.forEach(
+            several,
+            threadId =>
+              Effect.map(readOptional('delegation.childThreads', { threadId, limit: 1000 }), result => {
+                const children = Option.match(Option.flatMap(result, decodeChildThreads), { onNone: () => [], onSome: value => value.threads })
+                return new Set(children.flatMap(child => [...(requests.get(child) ?? [])])).size > 1 ? [threadId] : []
+              }),
+            { concurrency: 4 },
+          )
+
+          return new Set(found.flat())
+        })
+
       /** The board's one read: every project's rows, narrowed by the input's filters, plus the groups and counts a channel prints. */
       const readBoard = (input: BoardInput) =>
         Effect.gen(function* () {
@@ -1261,7 +1307,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const links = yield* store.all()
           // A thread that works on nothing reads no repository: its card stays away for free.
           if (input.threadId !== undefined && !links.some(link => link.threadId === input.threadId))
-            return { projects: [], threads: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since }
+            return { checkedAt: now, projects: [], threads: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since }
           const named = yield* Effect.gen(function* () {
             if (input.threadId !== undefined) {
               const linkedIn = [...new Set(links.filter(link => link.threadId === input.threadId && link.root !== '').map(link => link.root))]
@@ -1329,6 +1375,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             for (const fact of page.value.facts)
               if (fact.state === 'working' || fact.backgroundJobs > 0 || (fact.wake !== null && fact.wake.dead === undefined)) active.add(fact.thread)
           }
+          const orchestrators = yield* orchestratorsOf(links)
           // The ledger is newest first. A shared thread's push alone cannot say which request it finished.
           const shared = new Set<string>()
           const owner = new Map<string, string>()
@@ -1365,6 +1412,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 revisions: source.revisions,
                 threads: threadsIn(source.root),
                 active,
+                orchestrators,
                 landed,
                 queue,
                 now,
@@ -1433,15 +1481,41 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             (): ReadonlyArray<Question> => [],
           )
 
-          const waiting = filtered.map(row =>
-            row.kind === 'item' ? { ...row, waitingQuestions: waitingQuestionsOf({ id: row.id, questions: openQuestions }) } : row,
-          )
+          const advice = input.now === undefined ? settings.stageAdvice : undefined
+          if (advice && adviceDay !== Math.floor(now / day)) {
+            adviceDay = Math.floor(now / day)
+            for (const [key, value] of suggestions) if (!value) suggestions.delete(key)
+          }
+          const candidate =
+            advice && input.threadId === undefined
+              ? filtered.find(row => StageAdvice.unclear(row) && !suggestions.has(StageAdvice.fingerprint(row)))
+              : undefined
+          if (advice && candidate) {
+            const key = StageAdvice.fingerprint(candidate)
+            suggestions.set(key, undefined)
+            yield* StageAdvice.suggest(sql, advice, candidate).pipe(
+              Effect.flatMap(result => {
+                if (!result) return Effect.void
+                suggestions.set(result.key, result.suggestion)
+                return changed
+              }),
+              reviewing.withPermits(1),
+              Effect.forkIn(pluginScope),
+            )
+          }
+          const waiting = filtered.map(entry => {
+            const suggestion = advice && StageAdvice.unclear(entry) ? suggestions.get(StageAdvice.fingerprint(entry)) : undefined
+            if (suggestion) return { ...entry, suggestion }
+            return entry.kind === 'item' ? { ...entry, waitingQuestions: waitingQuestionsOf({ id: entry.id, questions: openQuestions }) } : entry
+          })
+
           return {
             projects: names.map((each, index) => ({ ...each, error: boards[index]?.error ?? null })),
             threads: [...linkedThreads].map(([id, nodes]) => ({ id, title: titleOf(id), nodes: [...nodes] })),
             rows: waiting,
             groups: WorkstreamBoard.groups(waiting),
             changelog: !changelog ? [] : boards.flatMap(board => board.changelog).toSorted((left, right) => right.at - left.at),
+            checkedAt: yield* Clock.currentTimeMillis,
             counts: WorkstreamBoard.counts(waiting),
             since,
           }
@@ -1532,8 +1606,30 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         }).pipe(Effect.withSpan('workstream sync after landing'))
 
       return [
+        contribute(workstreamBoardChanges).impl({
+          name: 'events',
+          strength: 'default',
+          run: () =>
+            Stream.unwrap(
+              Kernel.use(kernel => {
+                const signals = ['threads.countsChanges', 'installation.watch', 'integrations.watch'].map(id =>
+                  kernel.streamEncoded(id, {}).pipe(
+                    Stream.map(() => undefined),
+                    Stream.catch(() => Stream.empty),
+                  ),
+                )
+                return Effect.succeed(
+                  Stream.mergeAll([Stream.fromPubSub(changes), ...signals], { concurrency: 'unbounded' }).pipe(
+                    // Threads of a busy server change all the time, and one read of the board takes 0.7 s (median of 200, 2026-12-25).
+                    Stream.groupedWithin(Number.MAX_SAFE_INTEGER, '15 seconds'),
+                    Stream.map(() => ({})),
+                  ),
+                )
+              }),
+            ),
+        }),
         contribute(workstreamBoard).impl({ name: 'jj', strength: 'default', run: readBoard }),
-        contribute(workstreamSyncAfterLanding).impl({ name: 'jj', strength: 'default', run: afterLanding }),
+        contribute(workstreamSyncAfterLanding).impl({ name: 'jj', strength: 'default', run: input => afterLanding(input).pipe(Effect.tap(() => changed)) }),
         contribute(workstreamProposals).impl({ name: 'jj', strength: 'default', run: proposals }),
         contribute(workstreamIntake).impl({ name: 'jj', strength: 'default', run: intake }),
         contribute(workstreamAsksList).impl({
@@ -1624,6 +1720,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const root = yield* rootOf(input.root)
               const nodes = yield* resolve(root, [...new Set(input.nodes)], yield* Clock.currentTimeMillis)
               yield* store.link(threadId, root, nodes)
+              yield* changed
               return yield* view(threadId)
             }).pipe(Effect.withSpan('workstream link', { attributes: { nodes: input.nodes.length } })),
         }),
@@ -1634,6 +1731,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Effect.gen(function* () {
               const threadId = yield* threadOf(input)
               yield* store.unlink(threadId, input.nodes)
+              yield* changed
               return yield* view(threadId)
             }),
         }),

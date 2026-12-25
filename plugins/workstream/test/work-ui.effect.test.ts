@@ -202,6 +202,17 @@ const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessag
   })
 
 describe('Workstreams panel', () => {
+  it.effect('coalesces changes during a read and shows when the latest count was checked', () =>
+    Effect.gen(function* () {
+      const scene = yield* opened()
+      scene.subscription('boardChanges', WorkMessage.BoardChanged())
+      scene.subscription('boardChanges', WorkMessage.BoardChanged())
+      scene.resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
+      scene.resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, checkedAt: now }, now }))
+      scene.expect(Locator.attr('data-panel-header')).toHaveText(/Checked /u)
+    }),
+  )
+
   it.effect('is a panel kind any number of times, drawn by its own island, opened by the thread card on a thread and a row', () =>
     Effect.sync(() => {
       assert.deepStrictEqual(workPanel.source, { _tag: 'Island', module: '@notrecode/workstream/ui/work' })

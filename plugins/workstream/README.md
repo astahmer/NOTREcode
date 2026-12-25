@@ -86,24 +86,24 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 
 ## Operations
 
-| Operation                 | Kind         | What                                                                                                                                                                                       |
-| ------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `workstream.recap`        | query        | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions                                                                                            |
-| `workstream.changelog`    | query        | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing`                                                                            |
-| `workstream.check`        | query        | the `plans:check` rules over the working copy and `trunk()..@`                                                                                                                             |
-| `workstream.link`         | mutation     | a thread works on these workstreams, phases, plans or items (several at once)                                                                                                              |
-| `workstream.unlink`       | mutation     | removes links                                                                                                                                                                              |
-| `workstream.thread`       | query        | a thread's links; the context column's **Work** card reads it                                                                                                                              |
-| `workstream.asks.capture` | mutation     | proposes asks from what a person wrote: the newest message of the calling thread, or every one after `cursor`, with whether each was answered; `apply: true` appends them to the asks file |
-| `workstream.asks.export`  | mutation     | moves captured asks from the data directory into `plans/work/asks.md` (or `path`); `apply: true` writes                                                                                    |
-| `workstream.asks.stale`   | query        | answered, built and landed asks going stale, the agent's 5 lines, the person's 3 nudges, `medianCloseMs`                                                                                   |
-| `workstream.asks.get`     | query        | one ask with its answer message, commits and threads; an id that is no ask fails with `reason: 'no-ask'`, which a page keeps for ten minutes or until the ask is saved                     |
-| `workstream.asks.watch`   | subscription | every ask's id, then again each time an ask is added or removed, whoever wrote the file; for pages only                                                                                    |
-| `workstream.asks.close`   | mutation     | the person's close or decline, with their words; `by: owner` required                                                                                                                      |
-| `workstream.asks.built`   | mutation     | the agent's word that an ask's work is finished and waits to land: `Built`, never counted as landed                                                                                        |
-| `workstream.asks.merge`   | mutation     | writes `dupe:` and moves evidence onto the canonical ask                                                                                                                                   |
-| `workstream.backends`     | query        | the tracker backends plugins registered, and the work nodes a sync projects onto them                                                                                                      |
-| `workstream.sync`         | mutation     | projects the work nodes `from..to` changed onto those backends; previews unless `dryRun: false`                                                                                            |
+| Operation                 | Kind         | What                                                                                                                                                                                                                                                     |
+| ------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workstream.recap`        | query        | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions                                                                                                                                                          |
+| `workstream.changelog`    | query        | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing`                                                                                                                                          |
+| `workstream.check`        | query        | the `plans:check` rules over the working copy and `trunk()..@`                                                                                                                                                                                           |
+| `workstream.link`         | mutation     | a thread works on these workstreams, phases, plans or items (several at once)                                                                                                                                                                            |
+| `workstream.unlink`       | mutation     | removes links                                                                                                                                                                                                                                            |
+| `workstream.thread`       | query        | a thread's links; the context column's **Work** card reads it                                                                                                                                                                                            |
+| `workstream.asks.capture` | mutation     | proposes asks from what a person wrote: the newest message of the calling thread, or every one after `cursor`, with whether each was answered; of answers to question cards only the words the person added; `apply: true` appends them to the asks file |
+| `workstream.asks.export`  | mutation     | moves captured asks from the data directory into `plans/work/asks.md` (or `path`); `apply: true` writes                                                                                                                                                  |
+| `workstream.asks.stale`   | query        | answered, built and landed asks going stale, the agent's 5 lines, the person's 3 nudges, `medianCloseMs`                                                                                                                                                 |
+| `workstream.asks.get`     | query        | one ask with its answer message, commits and threads; an id that is no ask fails with `reason: 'no-ask'`, which a page keeps for ten minutes or until the ask is saved                                                                                   |
+| `workstream.asks.watch`   | subscription | every ask's id, then again each time an ask is added or removed, whoever wrote the file; for pages only                                                                                                                                                  |
+| `workstream.asks.close`   | mutation     | the person's close or decline, with their words; `by: owner` required                                                                                                                                                                                    |
+| `workstream.asks.built`   | mutation     | the agent's word that an ask's work is finished and waits to land: `Built`, never counted as landed                                                                                                                                                      |
+| `workstream.asks.merge`   | mutation     | writes `dupe:` and moves evidence onto the canonical ask                                                                                                                                                                                                 |
+| `workstream.backends`     | query        | the tracker backends plugins registered, and the work nodes a sync projects onto them                                                                                                                                                                    |
+| `workstream.sync`         | mutation     | projects the work nodes `from..to` changed onto those backends; previews unless `dryRun: false`                                                                                                                                                          |
 
 Each is an agent tool, an MCP tool, a `notre workstream …` command and a palette row. The recap reads jj directly
 (`src/repo.ts`, read-only): `vcs.log` and `vcs.show` give first lines and changed paths, not whole descriptions of many
@@ -118,6 +118,21 @@ in it is a name and never an operator.
 `workstream.board` answers every project in one call (one `jj log` per repository) with each row's stage, attention,
 stalled handoff and landing-queue place computed server-side (one more `jj log` names the bookmark under every workspace
 while the landing queue holds a line, however many threads are built); the panel and the thread's Workstream card both read it.
+
+The count shows when its read finished. An open panel follows `workstream.boardChanges` for thread and wake changes,
+integration and checkout updates, links and work file writes. Changes during a read trigger one more read after it finishes.
+Reconnecting after a server restart also refreshes the panel. Every read derives the stages again without editing the ledger.
+
+An ask needs a working thread, an armed wake, a background wait or a pending landing for In progress. A decision or an old
+thread link alone leaves it Queued. A thread that hands requests to others never counts: when the threads it delegated to
+hold two or more different requests, only those threads' work, wakes and landings say what goes on. A built ask without a revision can use a pushed revision of a thread linked only to that
+ask when the revision follows the link and the repository confirms it on trunk. A shared thread alone proves no landing.
+
+Optional `stageAdvice` is off by default. To enable it in the Workstreams plugin settings, choose a low-cost
+`model` (provider/model) and a positive `dailyLimit`. A board read can then send up to 320 characters of a stalled
+request title, its state and stall type to that model. Only requests without commits, a queue place or a pending human
+decision qualify. SQLite reserves each case once across restarts and counts failed calls toward the UTC day's budget.
+Suggestions show a reason in the open request and stay in memory until restart. They never change the request or the counts.
 
 1. **Delivery and attention are two axes.** The stage is derived, never typed: Queued → In progress → Built → Landed →
    Closed, the same for items and asks. "Needs you" is a separate badge and preset for the one action due, a decision
