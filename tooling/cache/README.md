@@ -39,7 +39,7 @@ ended and its passes are stored.
 ## Keys
 
 1. The tree is read once from git: `ls-files -s` blob ids, plus `git hash-object` for what `status` reports dirty or
-   untracked. Ignored files never count.
+   untracked. Ignored files never count in a task key.
 2. A task key hashes the task, its argv, the Node version, the platform, the installed dependency tree
    (`node_modules/.pnpm/lock.yaml`), its environment allowlist and every file under its roots plus every top-level file.
 3. A unit test file is keyed by what its own passing run loaded and read (`run-unit.ts`, `passes.ts`), never by the tree:
@@ -73,9 +73,14 @@ ended and its passes are stored.
    (an early refusal, a budget, a stop) stores neither: every stop signals the process that stores before the tests' own
    processes, and a run Vitest did not finish by itself is dropped whole. What a test names that git does not track
    (a generated folder, a workspace package's `node_modules`) is keyed as it is on disk (`installed.ts`): another content
-   or another name in a listed folder is another key. The pass is refused when such a path changed after Vitest started,
-   by write time or change time, or is a link that leaves the checkout. A package a test only imports, and everything
-   under the root `node_modules`, is keyed by the installed lockfile alone: an edited or half-installed one is not seen.
+   or another name in a listed folder is another key. So are the names git ignores in a tracked folder a test listed
+   (`ignored.ts`), without the scratch folders below it (`node_modules`, `.runtime`, `.tmp`, `.tmp-land-merge`); a test
+   that lists a scratch folder itself has its names in the key. The pass is refused when such a path changed after
+   Vitest started, by write time or change time, when another untracked folder or link was put on the way to it since
+   then, or when it is a link that leaves the checkout. Where nothing is, the names git ignored before the run say whether something went, not the time of a tracked
+   folder, which other tests write into. Known limit: an ignored file another process makes and removes again within one
+   run, in a tracked or a scratch folder, is not seen. A package a test only imports, and everything under the root
+   `node_modules`, is keyed by the installed lockfile alone: an edited or half-installed one is not seen.
    The tests run in a child process whose environment carries no `NOTRECODE_CACHE_*` setting. A machine that cannot sign
    keeps the typecheck's own gate cache and stores no typecheck pass.
 7. Because of that limit, a unit pass serves another checkout or host only from a run that installed `node_modules` from

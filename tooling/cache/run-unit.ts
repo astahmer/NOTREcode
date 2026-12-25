@@ -8,7 +8,8 @@ import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
 import { linksOf, manifestsIn, resolutionParts, untrackedIn } from './closure.ts'
 import { listedBy, type Listing, listingOf } from './listing.ts'
-import { changedSince, installedIn } from './installed.ts'
+import { ignoredFolders, ignoredIn, neverThere, withIgnored } from './ignored.ts'
+import { changedSince, installedIn, replacedSince } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
 import { releasedIn } from './released.ts'
@@ -206,15 +207,19 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         })
       })
       /** The checkout as every key sees it, read once before the run and once after it. A tree that did not move keeps its listings. */
-      const look = Effect.fn('cache unit look')(function* (earlier?: { readonly tree: Tree; readonly listing: Listing }) {
-        const [tree, releases, installed] = yield* Effect.all([readTree(cwd), releasedIn(cwd), installedIn(cwd)], { concurrency: 'unbounded' })
+      const look = Effect.fn('cache unit look')(function* (earlier?: { readonly tree: Tree; readonly tracked: Listing }) {
+        const [tree, releases, installed, ignored] = yield* Effect.all([readTree(cwd), releasedIn(cwd), installedIn(cwd), ignoredIn(cwd)], {
+          concurrency: 'unbounded',
+        })
         const [scopes, links, manifests] = yield* Effect.all([scopesOf(tree, releases), linksOf({ cwd, tree }), manifestsIn({ cwd, tree })], {
           concurrency: 'unbounded',
         })
 
-        return { tree, scopes, links, installed, manifests, listing: earlier !== undefined && sameTree(earlier.tree, tree) ? earlier.listing : listingOf(tree) }
+        const tracked = earlier !== undefined && sameTree(earlier.tree, tree) ? earlier.tracked : listingOf(tree)
+
+        return { tree, scopes, links, installed, ignored, manifests, tracked, listing: withIgnored({ tree, listing: tracked, ignored, installed }) }
       })
-      const { installed, links, listing, manifests, scopes, tree } = yield* look()
+      const { ignored, installed, links, listing, manifests, scopes, tracked, tree } = yield* look()
       const { files, left } = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
       const looked = yield* Effect.forEach(
         files,
@@ -282,7 +287,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         ),
       )
       // Main's full trace, where a gate brought it: it only ever adds inputs to what this run saw.
-      const [after, recorded, own, traced] = yield* Effect.all([look({ tree, listing }), recordOf(cwd, new Set(missFiles)), ownTraces(cwd), traceOf(cwd)], {
+      const [after, recorded, own, traced] = yield* Effect.all([look({ tree, tracked }), recordOf(cwd, new Set(missFiles)), ownTraces(cwd), traceOf(cwd)], {
         concurrency: 'unbounded',
       })
       const [record, merged] = [Option.getOrUndefined(recorded), Option.getOrUndefined(traced)]
@@ -361,7 +366,8 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         if (verdict.passed !== verdict.tests) return yield* refuse(`only ${verdict.passed} of its ${verdict.tests} tests ran and passed`)
         const opened = TrackedLinks.behind(links, [...closure.read, ...closure.probed])
         const folders = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
-        if (opened === undefined || folders === undefined) return yield* refuse('it followed a link out of the checkout')
+        const walked = TrackedLinks.behind(links, closure.walked)
+        if (opened === undefined || folders === undefined || walked === undefined) return yield* refuse('it followed a link out of the checkout')
         // Vitest asks every test file whether it has a snapshot file, and reads the one it finds: asked for, not read and not there now, it never was.
         const snapshot = path.join(path.dirname(file), '__snapshots__', `${path.basename(file)}.snap`)
         const ownSnapshot = closure.read.includes(snapshot) || (yield* fs.exists(path.join(cwd, snapshot))) ? undefined : snapshot
@@ -371,11 +377,15 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           [folders.paths, true],
         ] as const)
           for (const seen of new Set(paths.filter(input => untracked(input) && input !== ownSnapshot))) {
+            if (yield* neverThere({ cwd, named: seen, before: ignored, untracked })) continue
             // A folder only asked for says that it is there; `node_modules`, a scope or `.bin` says its names. Both are in the key.
             const says = names ? holdsPackages.test(seen) : yield* isFolder(path.join(cwd, seen))
             if (!says && (yield* leaves(seen))) return yield* refuse(`${seen} leads out of the checkout`)
             if (yield* changedSince({ at: path.join(cwd, seen), names, since: spawned })) return yield* refuse(`${seen} changed while it ran`)
+            if (yield* replacedSince({ root, named: seen, untracked, since: spawned })) return yield* refuse(`the way to ${seen} changed while it ran`)
           }
+        for (const folder of new Set(walked.paths.flatMap(at => ignoredFolders(ignored, at))))
+          if (yield* changedSince({ at: path.join(cwd, folder), names: true, since: spawned })) return yield* refuse(`${folder} changed while it ran`)
         yield* Passes.keep({ ...base, passed: true })
 
         return 1
