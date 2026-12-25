@@ -12,7 +12,7 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /**
  * One named caller of an operation: the participant (`automation:delegation-stalled`, `agent:claude-code`, `local` for
- * the process itself) and the work it called from, `null` when nothing traced made the call.
+ * the process itself) and the work it called from (`from web` for a call that arrived there), `null` when nothing is known.
  */
 const OperationCaller = Schema.Struct({
   caller: Schema.String,

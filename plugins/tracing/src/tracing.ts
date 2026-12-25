@@ -13,6 +13,8 @@ type OperationSpanAttributes = {
   'participant.id': string
   'participant.kind': string
   'correlation.id': string
+  /** The surface the call arrived on (`web`, `cli`, `tui`); absent for work the server does on its own. */
+  channel?: string
   /** The person at the root of the chain a delegated participant acts for; absent when it acts for nobody. */
   'principal.id'?: string
   'scope.thread'?: string
@@ -48,6 +50,7 @@ const attributesOf = (operation: { readonly id: string; readonly kind: string },
     'participant.kind': invocation.participant.kind,
     'correlation.id': invocation.correlationId,
   }
+  if (invocation.channel !== undefined) attributes.channel = invocation.channel
   if (invocation.scope.thread) attributes['scope.thread'] = invocation.scope.thread
   if (invocation.scope.project) attributes['scope.project'] = invocation.scope.project
   if (invocation.participant.onBehalfOf !== undefined) attributes['principal.id'] = principalOf(invocation.participant).id

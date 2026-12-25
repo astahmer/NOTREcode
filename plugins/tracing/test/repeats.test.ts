@@ -1,6 +1,7 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -84,6 +85,17 @@ describe('repeat counter', () => {
       assert.deepInclude(row, { operationId: 'note.read', caller: 'agent:builder', calls: 5 })
       assert.deepStrictEqual([row?.within1s.calls, row?.within10s.calls, row?.within60s.calls], [1, 2, 3])
       assert.strictEqual(row?.within60s.bytes, 3 * '"hello"'.length)
+    }),
+  )
+
+  it.effect('names the surface a repeated read arrived on when no traced work made it', () =>
+    Effect.gen(function* () {
+      const { kernel, report } = yield* setup()
+      const call = kernel
+        .invoke(read, { id: 'a' })
+        .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'c', channel: 'web' }))
+      yield* Effect.andThen(call, call)
+      assert.deepInclude(report({}).repeats[0], { caller: 'local', via: 'from web' })
     }),
   )
 

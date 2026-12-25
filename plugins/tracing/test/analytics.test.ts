@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
+import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { OffThreadReadFailed, OffThreadReads } from '@notrecode/storage/off-thread-reads'
 import { Clock, Context, Effect, FileSystem, Layer } from 'effect'
@@ -12,7 +13,8 @@ import { usagePlugin } from '@notrecode/usage'
 import { exportingTracer, type FinishedSpan } from '../src/tracer-exporter.ts'
 import { makeTraceStore } from '../src/trace-store.ts'
 import { makeTracingPlugin } from '../src/tracing-plugin.ts'
-import { asBuilder, chatInvoke, chatPlugin } from './fixtures.ts'
+import { tracingPlugin } from '../src/tracing.ts'
+import { asBuilder, chatInvoke, chatPlugin, recordingTracer } from './fixtures.ts'
 
 /**
  * `analytics.operations` reads the stored traces, so the proof is the numbers it reads back: ten calls of one operation
@@ -444,6 +446,39 @@ describe('analytics.operations', () => {
         one.operations.map(row => row.operationId),
         ['chat.invoke'],
       )
+    }).pipe(Effect.provide(services())),
+  )
+
+  // 2026-12-25, 10:00 to 11:00 on the live server: 1,676 `messages.list` calls and 131 s had no caller name, the largest group.
+  it.effect('a call no traced work made names the surface it arrived on, else the work around it', () =>
+    Effect.gen(function* () {
+      const now = 1_766_000_000_000
+      yield* TestClock.setTime(now)
+      const { spans, tracer } = recordingTracer()
+      const traced = yield* makeKernel([tracingPlugin, usagePlugin, chatPlugin])
+      const call = (channel?: 'web' | 'cli') =>
+        traced
+          .invoke(chatInvoke, { prompt: 'hi', costMicros: 0 })
+          .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'c', ...(channel === undefined ? {} : { channel }) }))
+      const calls = Effect.all([call('web'), call('web'), call('web'), call('web'), call('cli'), call('cli'), call('cli')], { discard: true })
+      yield* calls.pipe(Effect.withTracer(tracer))
+      // A server's own span, of another tracer, is around the call: it is no part of the trace, but its name is known.
+      yield* Effect.all([call(), call()], { discard: true }).pipe(Effect.withTracer(tracer), Effect.withSpan('threads start pass'))
+      yield* call().pipe(Effect.withTracer(tracer))
+
+      yield* seeded(spans)
+      const kernel = yield* reader()
+      const { operations } = yield* kernel.invoke(analyticsOperations, { operation: 'chat.invoke' })
+      assert.deepStrictEqual(
+        operations[0]?.topCallers.map(row => [row.caller, row.via, row.calls]),
+        [
+          ['local', 'from web', 4],
+          ['local', 'from cli', 3],
+          ['local', 'threads start pass', 2],
+          ['local', null, 1],
+        ],
+      )
+      assert.isTrue(spans.filter(span => span.name === 'op chat.invoke').every(span => span.parentSpanId === undefined))
     }).pipe(Effect.provide(services())),
   )
 

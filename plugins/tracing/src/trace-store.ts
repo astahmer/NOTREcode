@@ -343,9 +343,18 @@ const idInName = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{12,}|\d{5
 /** A caller's name with the ids in it replaced, so the rows per caller stay few. */
 export const callerName = (text: string) => text.replace(idInName, '*').slice(0, maxCallerName)
 
+/** What stands for the work that made a call when none was traced: the surface the call arrived on. */
+export const surfaceName = (channel: string) => `from ${channel}`
+
+/** The work a call was made from: the traced work, else the surface it arrived on, else the untraced work around it. */
+const viaOfSpan = (span: FinishedSpan) => {
+  const channel = attributeOf(span.attributes, 'channel')
+  return callerName(span.parentName ?? (channel === null ? (span.outerName ?? '') : surfaceName(channel)))
+}
+
 /**
  * Each operation's calls of a batch per named caller: the participant, and the work the call was made from (`via`, `''`
- * when nothing traced made it). A call cut short is counted but adds no time, as in the duration summaries.
+ * when nothing is known of it). A call cut short is counted but adds no time, as in the duration summaries.
  */
 const hourlyCallers = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<HourlyCaller> => {
   const callers = new Map<string, HourlyCaller>()
@@ -355,7 +364,7 @@ const hourlyCallers = (spans: ReadonlyArray<FinishedSpan>): ReadonlyArray<Hourly
     const startUs = Number(span.startTimeNanos / 1_000n)
     const hour = Math.floor(startUs / 1_000 / hourMillis)
     const participant = callerName(attributeOf(span.attributes, 'participant.id') ?? 'unknown')
-    const via = callerName(span.parentName ?? '')
+    const via = viaOfSpan(span)
     const tookUs = span.attributes.has('exit.interrupted') ? 0 : Math.max(0, Number((span.endTimeNanos - span.startTimeNanos) / 1_000n))
     const key = JSON.stringify([hour, operationId, participant, via])
     const before = callers.get(key)

@@ -4,7 +4,7 @@ import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Cause, Clock, Effect, Exit, Option, Schema } from 'effect'
 import { jsonByteSize } from './json-size.ts'
-import { callerName } from './trace-store.ts'
+import { callerName, surfaceName } from './trace-store.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -189,7 +189,8 @@ export const makeRepeatCounter = Effect.fn('repeats make')(function* (options: R
           // Inside the call's own span, whose parent is the work that made the call.
           const span = yield* Effect.option(Effect.currentSpan)
           const parent = Option.flatMap(span, own => own.parent)
-          const via = Option.isSome(parent) && parent.value._tag === 'Span' ? callerName(parent.value.name) : null
+          const surface = invocation.channel === undefined ? null : callerName(surfaceName(invocation.channel))
+          const via = Option.isSome(parent) && parent.value._tag === 'Span' ? callerName(parent.value.name) : surface
           const startedAt = yield* Clock.currentTimeMillis
           const exit = yield* Effect.exit(run)
           const endedAt = yield* Clock.currentTimeMillis
