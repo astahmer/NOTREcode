@@ -105,14 +105,17 @@ export class ImageHandles {
  */
 const addresses = new Map<string, string>()
 
-/** The browser fetches a picture the reader is likely to look at next, behind everything the page draws now; ends once it has. */
-export const fetchAhead = (src: string) =>
+/**
+ * The browser fetches a picture the reader is likely to look at next; ends once it has. `low` goes behind everything the
+ * page draws now, `high` (the ones beside the open picture) before the previews of the gallery's strip.
+ */
+export const fetchAhead = (src: string, priority: 'high' | 'low') =>
   Effect.callback<void>(resume => {
     const image = new Image()
     const settled = () => resume(Effect.void)
     image.addEventListener('load', settled, { once: true })
     image.addEventListener('error', settled, { once: true })
-    image.fetchPriority = 'low'
+    image.fetchPriority = priority
     image.src = src
   })
 

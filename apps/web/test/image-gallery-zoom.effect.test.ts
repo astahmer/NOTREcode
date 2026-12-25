@@ -24,8 +24,8 @@ const openViewer = () => {
 }
 
 const images = [
-  { uri: 'artifact:a', name: 'a.png', src: 'data:image/png;base64,AAAA', thumb: 'data:image/png;base64,AAAA', place: { number: 1, of: 2 } },
-  { uri: 'artifact:b', name: 'b.png', src: 'data:image/png;base64,BBBB', thumb: 'data:image/png;base64,BBBB', place: { number: 2, of: 2 } },
+  { uri: 'artifact:a', name: 'a.png', src: 'data:image/png;base64,AAAA', thumb: 'data:image/png;base64,AAAA', number: 1 },
+  { uri: 'artifact:b', name: 'b.png', src: 'data:image/png;base64,BBBB', thumb: 'data:image/png;base64,BBBB', number: 2 },
 ]
 
 const stage = Locator.attr('data-part', 'gallery-stage')
@@ -37,7 +37,7 @@ describe('the image gallery’s zoom', () => {
       const s = yield* HtmlScene.make(ImageGallery, { images, index: 0, menu: null })
       s.expectMount(GalleryKeys({}))
       s.expectMount(ZoomImage({ uri: 'artifact:a' }))
-      s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 1 of 2 · a.png')
+      s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('1 of 2 · a.png')
       s.expect(stage).toHaveAttribute('data-gallery-zoom', '100')
       s.expect(shown).toHaveAttribute('style', false)
       // ⌘/Ctrl + wheel, or a trackpad's pinch: the multiplier, and the point it turns around, in the box's px.

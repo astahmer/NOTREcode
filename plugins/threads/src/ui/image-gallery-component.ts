@@ -21,12 +21,6 @@ import { GalleryKeys, ImageZoom, PannedFields, ToggledFields, Zoom, ZoomedFields
  * step to another image starts fitted again.
  */
 
-/**
- * An image's number among the images of its message or of the draft, as a message's "Image 2" names it (owner round
- * 33); `null` for an image a message only names.
- */
-const Place = Schema.Struct({ number: Schema.Number, of: Schema.Number })
-
 const Image = Schema.Struct({
   uri: Schema.String,
   name: Schema.String,
@@ -34,10 +28,14 @@ const Image = Schema.Struct({
   src: Schema.String,
   /** What the strip draws: the preview, never the whole picture. */
   thumb: Schema.String,
-  place: Schema.NullOr(Place),
+  /**
+   * Its number among the images of its message or of the draft, as a message's "Image 2" names it (owner round 33):
+   * the strip says it. `null` for an image a message only names.
+   */
+  number: Schema.NullOr(Schema.Number),
 })
 
-const numbered = (image: typeof Image.Type) => (image.place === null ? image.name : `Image ${image.place.number}, ${image.name}`)
+const numbered = (image: typeof Image.Type) => (image.number === null ? image.name : `Image ${image.number}, ${image.name}`)
 
 /** An image's right-click menu while the gallery is open: drawn inside the dialog, which sits in the page's top layer. */
 const OpenMenu = Schema.Struct({ uri: Schema.String, x: Schema.Number, y: Schema.Number, revealable: Schema.Boolean })
@@ -292,6 +290,7 @@ export const ImageGallery = GalleryDef.make({
                           .children(
                             h.img
                               .class(classes(styles.image, many ? styles.overStripHeight : styles.alone, zoom.scale > 1 && styles.zoomed))
+                              .attr('fetchpriority', 'high')
                               .attr('src', current.src)
                               .on('error', GalleryMessage.BrokeImage({ uri: current.uri, src: current.src }))
                               .attr('alt', current.name)
@@ -332,13 +331,8 @@ export const ImageGallery = GalleryDef.make({
                         .attr('data-tip', current?.name)
                         .attr('data-part', 'gallery-count')
                         .children(
-                          current === undefined
-                            ? ''
-                            : current.place === null
-                              ? many
-                                ? `${h.props.index + 1} of ${images.length} · ${current.name}`
-                                : current.name
-                              : `Image ${current.place.number} of ${current.place.of} · ${current.name}`,
+                          // The place among everything the arrows walk, whichever message holds it.
+                          current === undefined ? '' : many ? `${h.props.index + 1} of ${images.length} · ${current.name}` : current.name,
                         ),
                       // How far in the picture is, in the reader's words, the moment it is not fitted: the one number a
                       // zoom needs to say.
@@ -372,7 +366,7 @@ export const ImageGallery = GalleryDef.make({
                                 .attr('data-gallery-thumb', image.uri)
                                 .attr('aria-label', numbered(image))
                                 .attr('aria-current', index === h.props.index ? 'true' : undefined)
-                                .attr('data-run-start', image.place?.number === 1 ? '' : undefined)
+                                .attr('data-run-start', image.number === 1 ? '' : undefined)
                                 .on('click', GalleryMessage.Stepped({ delta: index - h.props.index }))
                                 .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: image.uri, x, y }), { preventDefault: true })
                                 .children(
@@ -381,16 +375,18 @@ export const ImageGallery = GalleryDef.make({
                                       ? h.span.class(styles.thumbEmpty)
                                       : h.img
                                           .class(styles.thumbImage)
+                                          // Behind the open picture: a browser fetches six at a time from one server.
+                                          .attr('fetchpriority', 'low')
                                           .attr('src', image.thumb)
                                           .attr('alt', '')
                                           .attr('aria-hidden', 'true')
                                           .on('error', GalleryMessage.BrokeImage({ uri: image.uri, src: image.thumb })),
-                                    image.place !== null &&
+                                    image.number !== null &&
                                       h.span
                                         .class(styles.thumbNumber)
                                         .attr('data-part', 'thumb-number')
                                         .attr('aria-hidden', 'true')
-                                        .children(String(image.place.number)),
+                                        .children(String(image.number)),
                                   ),
                                 ),
                             ),

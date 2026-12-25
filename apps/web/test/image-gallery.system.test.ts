@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { loadSharp } from '@notrecode/artifacts/image'
 import { composerValue, DevSession, fill, platform, press, seeAttached, seeText, SessionLayer, type Viewport } from '@notrecode/web-testing'
 import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Digest } from 'effect/crypto'
 
 /**
  * DSH's image gallery: a sent image's thumbnail opens it at full size; → and ← walk every image the thread holds, in the
@@ -24,6 +25,8 @@ const shots = colours.map((_, at) => `shots/s${at + 1}.png`)
 const mine = colours.map((_, at) => `mine/m${at + 1}.png`)
 /** Pictures a long answer names, with more than a screen of words between one and the next. */
 const many = Array.from({ length: 12 }, (_, at) => `many/p${at + 1}.png`)
+/** The digest each written picture is stored under, by its name: the address the page asks for carries it. */
+const digests = new Map<string, string>()
 const linked = (names: ReadonlyArray<string>) => names.map(name => `\`${name}\``).join(', ')
 
 const pictures = Effect.gen(function* () {
@@ -31,6 +34,7 @@ const pictures = Effect.gen(function* () {
   const path = yield* Path.Path
   const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-image-links-' })
   const sharp = yield* loadSharp
+  const digest = yield* Digest.Digest
   for (const names of [shots, mine, many])
     for (const [at, name] of names.entries()) {
       const png = yield* Effect.promise(() =>
@@ -38,6 +42,7 @@ const pictures = Effect.gen(function* () {
           .png()
           .toBuffer(),
       )
+      digests.set(name, yield* digest.digestHex(Digest.sha256, new Uint8Array(png)))
       yield* fs.makeDirectory(path.dirname(path.join(project, name)), { recursive: true })
       yield* fs.writeFile(path.join(project, name), new Uint8Array(png))
     }
@@ -67,8 +72,8 @@ const named = { match: 'Look at', text: [`Pictures: ${linked(shots)}.`] }
 const words = Array.from({ length: 40 }, (_, line) => `Line ${line + 1} of the step.`).join('\n\n')
 const long = { match: 'A long report', text: [many.map(name => `Step \`${name}\``).join(`\n\n${words}\n\n`)] }
 const session = Layer.unwrap(
-  Effect.map(pictures, project => SessionLayer({ script: JSON.stringify([charts, charts, named, named, long]), devArgs: ['--project', project] })),
-).pipe(Layer.provideMerge(platform))
+  Effect.map(pictures, project => SessionLayer({ script: JSON.stringify([charts, charts, named, named, named, long]), devArgs: ['--project', project] })),
+).pipe(Layer.provideMerge(Layer.merge(platform, Digest.layerWebCrypto)))
 
 /** Pastes two generated PNGs in one clipboard event, so their order is the order they are sent in. */
 const pasteImages = (page: Page) =>
@@ -193,27 +198,27 @@ describe('web: the image gallery', () => {
             // Opened with the message field focused, as a reader who was typing does.
             yield* Effect.promise(() => page.locator('#message-draft').click())
             yield* Effect.promise(() => inline.first().click())
-            yield* seeText(page, '[data-part="gallery-count"]', 'Image 1 of 2 · first.png')
+            yield* seeText(page, '[data-part="gallery-count"]', '1 of 2 · first.png')
             yield* seeText(page, '[data-gallery-thumb] [data-part="thumb-number"] >> nth=1', '2')
             assert.strictEqual(yield* shown(page), 'first.png')
             yield* paths.shoot(page, `web-thread-ux/gallery-${viewport.name}.png`)
             yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
-            yield* seeText(page, '[data-part="gallery-count"]', 'Image 2 of 2 · second.png')
+            yield* seeText(page, '[data-part="gallery-count"]', '2 of 2 · second.png')
             yield* Effect.promise(() => page.locator('[aria-label="Previous image"]').click())
-            yield* seeText(page, '[data-part="gallery-count"]', 'Image 1 of 2 · first.png')
+            yield* seeText(page, '[data-part="gallery-count"]', '1 of 2 · first.png')
             // The last picture turns the pressed Next button off, and the focus falls to the page: the keys still answer.
             yield* Effect.promise(() => page.locator('[aria-label="Next image"]').click())
-            yield* seeText(page, '[data-part="gallery-count"]', 'Image 2 of 2 · second.png')
+            yield* seeText(page, '[data-part="gallery-count"]', '2 of 2 · second.png')
             yield* Effect.promise(() => page.keyboard.press('ArrowLeft'))
-            yield* seeText(page, '[data-part="gallery-count"]', 'Image 1 of 2 · first.png')
+            yield* seeText(page, '[data-part="gallery-count"]', '1 of 2 · first.png')
             // The message field takes the focus back while the viewer is open: every key is still the viewer's.
             const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
             yield* Effect.promise(() => page.locator('#message-draft').evaluate(node => (node instanceof HTMLElement ? node.focus() : undefined)))
             for (const [key, name] of [
-              ['End', 'Image 2 of 2 · second.png'],
-              ['Home', 'Image 1 of 2 · first.png'],
-              ['ArrowRight', 'Image 2 of 2 · second.png'],
-              ['ArrowLeft', 'Image 1 of 2 · first.png'],
+              ['End', '2 of 2 · second.png'],
+              ['Home', '1 of 2 · first.png'],
+              ['ArrowRight', '2 of 2 · second.png'],
+              ['ArrowLeft', '1 of 2 · first.png'],
             ] as const) {
               yield* Effect.promise(() => page.keyboard.press(key))
               yield* seeText(page, '[data-part="gallery-count"]', name)
@@ -286,6 +291,8 @@ describe('web: the image gallery', () => {
               yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
               yield* drawn(page, `img[data-gallery-image][alt="${name(2)}"]`)
               if (names === shots) {
+                // The strip holds the pictures of both messages, and the count says what the arrows walk.
+                yield* seeText(page, '[data-part="gallery-count"]', `3 of ${shots.length + mine.length} · s3.png`)
                 yield* paths.shoot(page, `web-thread-ux/image-link-viewer-${viewport.name}.png`)
                 for (const size of windows[viewport.name === 'phone' ? 'phone' : 'desktop']) {
                   yield* Effect.promise(() => page.setViewportSize(size))
@@ -316,6 +323,52 @@ describe('web: the image gallery', () => {
         }),
       // A page per viewport: a turn, a reload and two viewers each.
       90_000,
+    )
+
+    it.effect(
+      'opened while two others load ahead, are asked for at once',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* DevSession
+          const page = yield* open({ name: 'desktop', width: 1280, height: 800 })
+          yield* fill(page, '#message-draft', 'Look at these')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Pictures:')
+
+          // The first two previews asked for stay unanswered.
+          const held: Array<string> = []
+          const both = Promise.withResolvers<void>()
+          const release = Promise.withResolvers<void>()
+          const stored = (url: URL) => url.pathname.includes('/artifacts/')
+          yield* Effect.promise(() =>
+            page.route(stored, async route => {
+              const url = route.request().url()
+              if (held.length < 2 && url.includes('size=preview')) {
+                held.push(url)
+                if (held.length === 2) both.resolve()
+                await release.promise
+              }
+              await route.continue()
+            }),
+          )
+          yield* Effect.promise(() => page.reload())
+          yield* Effect.promise(() => both.promise)
+          const third = shots.find(name => !held.some(url => url.includes(digests.get(name) ?? name))) ?? ''
+          const others = shots.filter(name => name !== third)
+          assert.strictEqual(others.length, 2, 'the two held ones are two of the answer’s pictures')
+          const asksFor = (name: string) =>
+            page.waitForRequest(request => request.url().includes(digests.get(name) ?? name) && !request.url().includes('size=preview'), { timeout: 10_000 })
+          const beside = others.find(name => Math.abs(shots.indexOf(name) - shots.indexOf(third)) === 1) ?? ''
+          const asked = [asksFor(third), asksFor(beside)]
+          yield* Effect.promise(() => page.locator(`[data-image-ref="${third}"]`).last().click())
+          yield* Effect.promise(() => Promise.all(asked))
+          yield* drawn(page, `img[data-gallery-image][alt="${third.split('/').at(-1) ?? ''}"]`)
+          release.resolve()
+          yield* Effect.promise(() => page.close())
+          assert.deepStrictEqual(pageErrors, [])
+        }),
+      // One page: a turn and a reload.
+      60_000,
     )
 
     it.effect(
