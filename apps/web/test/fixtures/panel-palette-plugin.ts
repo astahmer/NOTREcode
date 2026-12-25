@@ -13,6 +13,8 @@ const entries: ReadonlyArray<UiDeclaration> = [
       slot,
       id: `palette-proof.${rank}`,
       rank: rank - 10,
+      // A header item goes to the thread's ⋯ unless it asks for the bar; the test counts what the bar's budget keeps.
+      ...(slot === 'thread.header.actions' ? { placement: 'bar' as const } : {}),
       source: { _tag: 'Module', path: 'ui/status.js' },
     })),
   ),

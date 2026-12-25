@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expect, type Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { fill, openSession, openThreads, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
+import { fill, openMenu, openSession, platform, press, seeAttached, seeText, type Viewport, waitStep } from '@notrecode/web-testing'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -99,30 +99,31 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
             yield* fill(page, '#message-draft', `Hello (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Done.')
+            // A wide page lists its open panels as tabs; a phone draws one panel and lists the open ones on its More sheet.
+            const openPanels = (title: RegExp) =>
+              viewport.width < 768
+                ? page.locator('[data-wb-phone-more-sheet] [data-wb-tab-list-item]', { hasText: title })
+                : page.getByRole('tab', { name: title })
+            /** Goes to the first open panel of that title, once `count` of them are listed. */
+            const goTo = (title: RegExp, count: number) =>
+              Effect.gen(function* () {
+                yield* openMenu(page, viewport)
+                yield* Effect.promise(() => expect(openPanels(title)).toHaveCount(count))
+                yield* Effect.promise(() => openPanels(title).first().press('Enter'))
+              })
             yield* openScratchpad('01-discovery')
-            const notes = () => page.getByRole('tab', { name: /Scratchpad/u })
-            yield* Effect.promise(() => expect(notes()).toHaveCount(1))
             yield* seeAttached(page, note)
             yield* fill(page, note, 'First scratchpad')
             yield* openScratchpad()
-            yield* Effect.promise(() => expect(notes()).toHaveCount(2))
-            yield* Effect.promise(() => expect(page.locator(note)).toHaveCount(1))
-            yield* fill(page, note, 'Second scratchpad')
-            yield* Effect.promise(() =>
-              page
-                .getByRole('tab', { name: /Scratchpad/ })
-                .first()
-                .press('Enter'),
-            )
-            // Back on the first pad: its own body is drawn again, and the second pad did not retarget it (two tabs, two
-            // instances). The text does not come back, because a group draws its shown panel's body only
-            // (`keyedBody(panel)` in plugins/docklayout, one per group) and the pad's model lives in the page
-            // (docs/guide/hello-panel/ui/note.js): it goes with the body it belonged to.
-            yield* Effect.promise(() => expect(notes()).toHaveCount(2))
+            // The second pad is a new instance, drawn alone and empty.
             yield* Effect.promise(() => expect(page.locator(note)).toHaveValue(''))
-
-            const thread = page.getByRole('tab', { name: `Hello (${viewport.name})`, exact: false })
-            yield* Effect.promise(() => thread.press('Enter'))
+            yield* fill(page, note, 'Second scratchpad')
+            // Back on the first pad: its own body is shown again with its text, and the second pad did not retarget it (two
+            // panels, two instances). A hidden panel's body stays alive (`keptBodies` in plugins/docklayout), with the model
+            // the pad keeps in the page (docs/guide/hello-panel/ui/note.js).
+            yield* goTo(/Scratchpad/u, 2)
+            yield* Effect.promise(() => expect(page.locator(note)).toHaveValue('First scratchpad'))
+            yield* goTo(new RegExp(`Hello \\(${viewport.name}\\)`, 'u'), 1)
             // A wide header keeps five items inline (DSH's bar, owner round 8); a phone's folds them all into its ⋯.
             if (viewport.width > 390) {
               // The items' code loads as the bar first draws them: wait on the fifth, naming where the page stood if not.
@@ -139,7 +140,8 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* Effect.promise(() => expect(header.toggle).toHaveAttribute('aria-expanded', 'false'))
             }
-            yield* openThreads(page, viewport)
+            // A wide page keeps its status items in the footer, a phone on its More sheet.
+            yield* openMenu(page, viewport)
             // The status row draws every item and wraps: a `⋯` there folded chips that draw nothing at rest (owner round 9).
             const status = page.locator('[data-wb-slot="statusbar.items"]')
             yield* Effect.promise(() => expect(status.locator('[data-wb-slot-item^="palette-proof."] button:visible')).toHaveCount(5))
