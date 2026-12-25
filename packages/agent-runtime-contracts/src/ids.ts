@@ -40,7 +40,7 @@ export type ExternalProtocolId = typeof ExternalProtocolId.Type
 /** The `Extension` part kind that keeps a CLI session's running spend, so a turn resuming it records only its own. */
 export const sessionSpentKind = 'agent.external.spent'
 
-/** Marks the message that says why a thread's input waits: a notice of the runtime, neither an answer nor new input. */
+/** Marks a notice of the runtime (why a thread's input waits, a session that cannot be saved): neither an answer nor new input. */
 export const unreadNoticeKind = 'agent.external.unread-notice'
 
 /** The thread message part a CLI subagent's activity is posted as: `{ parent, activity }`, `parent` the starting call's id. */

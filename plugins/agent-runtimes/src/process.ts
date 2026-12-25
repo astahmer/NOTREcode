@@ -39,6 +39,7 @@ import {
 import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import type { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
+import { LogNotice } from './keeper/log-notice.ts'
 import { LeftoverWork } from './leftover-work.ts'
 import { type SessionLine, SessionLines } from './session-lines.ts'
 import { type SessionReading, SessionReadings } from './session-reading.ts'
@@ -574,6 +575,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   /** Events of lines an earlier server already handled (a re-attached keeper): rebuild the turn's state, repeat no effect. */
   readonly onReplayed?: ((events: ReadonlyArray<ExternalEvent>) => Effect.Effect<void, E>) | undefined
   readonly keeper?: KeeperOptions | undefined
+  /** What the keeper says about its own log, in words for the person: named by the line it stands on, as `onEvents`. */
+  readonly onKeeperNotice?: ((text: string, key?: string, position?: string) => Effect.Effect<void, E>) | undefined
   /** Terminal notification escapes (OSC 9/99/777) the CLI printed; they are removed from the lines it parses. */
   readonly onNotifications?: (found: ReadonlyArray<TerminalNotification>) => Effect.Effect<void>
 }
@@ -824,6 +827,11 @@ export const runExternalProcess = <E>(
        */
       const handleLine = (line: string, replay = false, key?: string, backfill = false, position?: string, finished = false) =>
         Effect.gen(function* () {
+          const notice = LogNotice.read(line)
+          if (Option.isSome(notice)) {
+            if (!replay && request.onKeeperNotice !== undefined) yield* request.onKeeperNotice(notice.value, key, position)
+            return
+          }
           if (backfill) {
             const said = Option.match(request.protocol.parseLine(line), {
               onNone: () => [],

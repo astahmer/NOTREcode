@@ -65,6 +65,7 @@ import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { CompactWindowTrials } from './compact-window-trial.ts'
 import { KeeperClient } from './keeper/client.ts'
+import { LogNotice } from './keeper/log-notice.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { continuedElsewhere } from '@notrecode/runs/continued-elsewhere'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
@@ -596,7 +597,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   control: false,
                   watch: quiet ? 'quiet' : 'working',
                   onAttached: () => Effect.void,
-                  onLine: () => Effect.void,
+                  // The thread hears it from its next turn, which starts at the mark; whoever runs the server hears it now.
+                  onLine: line =>
+                    Option.match(LogNotice.read(line.text), {
+                      onNone: () => Effect.void,
+                      onSome: text => (line.replay ? Effect.void : Effect.logWarning(text, { threadId: wake.turn.threadId, keeperId: wake.keeperId })),
+                    }),
                   // The answer to a message ends the watch only while its turn runs here: that turn arms a watch of its own
                   // for the work still running. Answered by another server's turn, or by one that was cut, it changes nothing.
                   until: text =>

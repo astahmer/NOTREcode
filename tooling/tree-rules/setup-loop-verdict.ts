@@ -9,6 +9,7 @@ import type { TreeVerdict } from './verdict.ts'
 const stayingLoops: ReadonlyMap<string, readonly [count: number, reason: string]> = new Map([
   ['plugins/agent-loop/src/queue.ts', [1, 'renews the claim of one send, and ends with that send']],
   ['plugins/agent-runtimes/src/cli-ledger.ts', [1, 'writes what this generation queued: its running turns still record their processes']],
+  ['plugins/agent-runtimes/src/keeper/line-log.ts', [1, 'runs in the keeper, another process with no plugin generations']],
   ['plugins/agent-runtimes/src/keeper/opencode-bridge.ts', [1, 'hears the events of one running CLI, and ends with it']],
   ['plugins/agent-runtimes/src/keeper/tool-groups.ts', [1, 'runs in the keeper, another process with no plugin generations']],
   ['plugins/agent-runtimes/src/plugin.ts', [1, 'follows up the turns this generation still runs, which end after the swap']],

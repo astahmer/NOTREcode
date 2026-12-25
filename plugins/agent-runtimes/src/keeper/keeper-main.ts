@@ -31,18 +31,18 @@ import { ChildProcessSpawner } from 'effect/process'
 import type { Socket } from 'effect/socket'
 import {
   decodeClientFrame,
+  decodeKeeperRecord,
   encodeKeeperEnd,
   encodeKeeperFrame,
   encodeKeeperRecord,
-  encodeSpoolEntry,
   type KeeperEnd,
   type KeeperFrame,
   KeeperSpec,
   keeperStartExits,
-  type SpoolEntry,
   socketLines,
 } from './wire.ts'
 import { makeBackgroundTasks, pinnedByPollsOnly } from './background-tasks.ts'
+import { makeLineLog } from './line-log.ts'
 import { makeOpenAsks } from './open-asks.ts'
 import { serveSessions } from './sessions.ts'
 import { makeToolGroups } from './tool-groups.ts'
@@ -65,7 +65,8 @@ import type * as OpenCodeBridges from './opencode-bridge.ts'
  * Golden rule 13: it is titled `notre keeper <run> for <home>`, and it exits when its CLI ended and the attached server
  * said it is done, once a server's `Kill` stopped the CLI, or when no server attached for `attachTimeoutMs` (it then stops
  * the CLI first). Stopping is the CLI's whole process group: SIGTERM, then SIGKILL after a grace. It removes its record
- * and the directories the turn handed it on the way out.
+ * and the directories the turn handed it on the way out. Lines the disk refused keep it alive until they are written or a
+ * server has them (`line-log.ts`).
  */
 
 /** The keeper could not start serving: the turn's server reads why from its exit code and runs nothing. */
@@ -159,8 +160,6 @@ const program = Effect.gen(function* () {
   titleProcess(`notre keeper ${spec.runId} for ${spec.owner.home}`)
 
   const token = globalThis.crypto.randomUUID()
-  const lines: Array<string> = []
-  const printed = yield* SubscriptionRef.make(0)
   const stderr: Array<string> = []
   const ended = yield* Deferred.make<Ended>()
   /** Fulfilled by the first `Launch` an attached server sends; the CLI starts then. */
@@ -175,39 +174,24 @@ const program = Effect.gen(function* () {
   /** The CLI once it started, or null when it could not (`ended` then says why). */
   const spawned = yield* Deferred.make<Cli | null>()
   /**
-   * The spool: every entry is appended before any server can see it, so whatever a server applied is on disk, and a turn
-   * whose server and keeper both died still finds its lines and its end. One writer at a time keeps the order.
+   * Every line is in the spool before any server can see it, so whatever a server applied is on disk, and a turn whose
+   * server and keeper both died still finds its lines and its end.
    */
-  const spoolLock = yield* Semaphore.make(1)
-  const appendSpool = (...entries: ReadonlyArray<SpoolEntry>) =>
-    spoolLock
-      .withPermits(1)(fs.writeFileString(spec.spool, entries.map(entry => `${encodeSpoolEntry(entry)}\n`).join(''), { flag: 'a', mode: 0o600 }))
-      .pipe(
-        // A spool that cannot be written loses the crash recovery, not the turn: the live connection still carries every line.
-        Effect.catch(error => Effect.logWarning('the keeper could not write its spool', { error: error.message })),
-      )
-
-  /** One printer at a time: a line is numbered, kept and shown in that order, whoever prints it. */
-  const printLock = yield* Semaphore.make(1)
-  // One append for all the lines that arrived together: one each took milliseconds on a loaded host, and a CLI that
-  // printed a lot just before it exited lost its last lines to the drain below.
+  const log = yield* makeLineLog({
+    file: spec.spool,
+    token,
+    // Another keeper that takes this name removes the record first, then the spool.
+    named: fs.readFileString(spec.record).pipe(
+      Effect.map(text => Option.exists(decodeKeeperRecord(text), record => record.token === token)),
+      Effect.orElseSucceed(() => false),
+    ),
+  })
   const print = (arrived: ReadonlyArray<string>) =>
-    printLock.withPermits(1)(
-      Effect.flatMap(Clock.currentTimeMillis, now => {
-        const before = lines.length
-        for (const line of arrived) lines.push(line)
-        return (spec.session === null ? Effect.void : Effect.forEach(arrived, (line, i) => countTurn(line, before + i + 1, now), { discard: true })).pipe(
-          Effect.andThen(
-            appendSpool(
-              ...(before === 0 ? [{ _tag: 'Opened' as const, token }] : []),
-              ...arrived.map((text, i): SpoolEntry => ({ _tag: 'Line', seq: before + i + 1, text })),
-            ),
-          ),
-          Effect.andThen(SubscriptionRef.set(printed, lines.length)),
-          Effect.andThen(Effect.flatMap(Clock.currentTimeMillis, at => Ref.set(lastSeen, at))),
-        )
-      }),
-    )
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      yield* log.print(arrived, (line, seq) => (spec.session === null ? Effect.void : countTurn(line, seq, now)))
+      yield* Ref.set(lastSeen, yield* Clock.currentTimeMillis)
+    })
   /** What the servers wrote to a turn with a `steerServer`, whose CLI took its one prompt and reads no more. */
   const steers = yield* Queue.unbounded<string>()
   /** Nobody wants the turn any more: its CLI is not followed by another. */
@@ -330,9 +314,9 @@ const program = Effect.gen(function* () {
       // Every line the CLI printed is kept before its end is announced, but a process it left behind can hold its output
       // open for hours: the end waits only a short drain for it.
       const silent = Effect.suspend(() => {
-        const before = lines.length
+        const before = log.count()
         return Effect.as(Effect.sleep(outputDrain), before)
-      }).pipe(Effect.repeat({ until: before => before === lines.length }))
+      }).pipe(Effect.repeat({ until: before => before === log.count() }))
       yield* Effect.forEach(
         pumps,
         fiber => Effect.raceFirst(Fiber.await(fiber), silent).pipe(Effect.timeoutOption(outputDrainLimit), Effect.andThen(Fiber.interrupt(fiber))),
@@ -389,7 +373,7 @@ const program = Effect.gen(function* () {
           if (abandons || (yield* Deferred.isDone(killed))) yield* stopCli(current.child)
           exit = yield* endOf(current)
         }
-        yield* appendSpool({ _tag: 'Exit', exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
+        yield* log.ended({ exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr] })
         yield* Deferred.succeed(ended, exit)
       }),
     )
@@ -483,6 +467,11 @@ const program = Effect.gen(function* () {
    */
   let leaving = false
   /**
+   * The CLI ended and this process still has lines that are nowhere else (`holdUnwritten`): it takes turns again, so one
+   * can read them.
+   */
+  let holding = false
+  /**
    * Closes the session for a server making room, or says what still uses it: a turn attached (`others`, the asker not
    * counted) or unanswered, a request the CLI waits on (closing would refuse it for the person), or a working background
    * task. A CLI whose stdin closed under a working task runs on and reads nothing
@@ -543,9 +532,11 @@ const program = Effect.gen(function* () {
           controllers.push(me)
           driving.set(me, caller)
         }
-        const late = yield* Effect.sync(() => {
+        // `afterEnd`: a turn's message never reached this CLI, whoever stopped that, so the turn goes on in the session like
+        // after a dead keeper. A reader has no message there: it hears who stopped the CLI, and resumes nothing a person stopped.
+        const { late, afterEnd } = yield* Effect.sync(() => {
           if (!reaps) attached += 1
-          return leaving
+          return { late: leaving, afterEnd: holding && controls }
         })
         if (controls) yield* Ref.update(controlling, count => count + 1)
         yield* Effect.addFinalizer(() =>
@@ -566,7 +557,7 @@ const program = Effect.gen(function* () {
           _tag: 'Welcome',
           acked: yield* Ref.get(acked),
           childPid: Option.isSome(before) ? ((yield* before.value)?.pid ?? null) : null,
-          printed: lines.length,
+          printed: log.count(),
           ...(late ? { leaving: true } : {}),
           asks: asks.list(),
         })
@@ -577,7 +568,7 @@ const program = Effect.gen(function* () {
             const frame = decoded.value
             if (frame._tag === 'Ack' && frame.seq > (yield* Ref.get(acked))) {
               yield* Ref.set(acked, frame.seq)
-              yield* appendSpool({ _tag: 'Ack', seq: frame.seq })
+              yield* log.acknowledge(frame.seq)
             }
             const newest = controls && controllers.at(-1) === me
             if (frame._tag === 'Launch' && newest && !(yield* Deferred.isDone(launch))) {
@@ -633,27 +624,27 @@ const program = Effect.gen(function* () {
           }
           // The server closed the connection: the session ends, so the keeper counts it gone.
         }).pipe(Effect.catchCause(() => Effect.void))
-        let sent = helloFrame.after ?? lines.length
+        let sent = helloFrame.after ?? log.count()
         const sendUpTo = (count: number) =>
-          Effect.gen(function* () {
-            while (sent < count) {
-              sent += 1
-              yield* send({ _tag: 'Line', seq: sent, text: lines[sent - 1] ?? '' })
-            }
-          })
+          log.read(sent, count, line =>
+            Effect.suspend(() => {
+              sent = line.seq
+              return send({ _tag: 'Line', ...line })
+            }),
+          )
         const stream = Effect.gen(function* () {
           const child = yield* Deferred.await(spawned)
           if (Option.isNone(before)) yield* send({ _tag: 'Launched', childPid: child?.pid ?? null })
-          yield* SubscriptionRef.changes(printed).pipe(
+          yield* SubscriptionRef.changes(log.printed).pipe(
             Stream.map(count => Option.some(count)),
             Stream.merge(Stream.fromEffect(Effect.as(Deferred.await(ended), Option.none<number>()))),
             Stream.takeUntil(Option.isNone),
             Stream.runForEach(Option.match({ onNone: () => Effect.void, onSome: sendUpTo })),
           )
           const exit = yield* Deferred.await(ended)
-          yield* sendUpTo(lines.length)
-          const asked = yield* wasAsked
-          yield* send({ _tag: 'Exit', lines: lines.length, exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr], asked })
+          yield* sendUpTo(log.count())
+          const asked = !afterEnd && (yield* wasAsked)
+          yield* send({ _tag: 'Exit', lines: log.count(), exitCode: exit.exitCode, signal: exit.signal, stderr: [...stderr], asked })
           return yield* Effect.never
         })
         yield* Effect.raceAll([stream, listen])
@@ -747,6 +738,29 @@ const program = Effect.gen(function* () {
   }
 
   /**
+   * Waits, once the CLI ended, while lines are neither on disk nor with a server: only this process has them, also when
+   * the CLI was stopped or the session killed. It ends when the disk took them, a server read them or says Done, or the
+   * installation's folder is gone, where nobody finds this keeper again.
+   */
+  const holdUnwritten = Effect.gen(function* () {
+    yield* Deferred.await(ended)
+    if (!log.unsafe(yield* Ref.get(acked))) return
+    const over = Effect.gen(function* () {
+      const reachable = yield* fs.exists(path.dirname(spec.record)).pipe(Effect.orElseSucceed(() => true))
+      const read = yield* Ref.get(acked)
+
+      return yield* Effect.sync(() => {
+        holding = reachable && (attached > 0 || log.unsafe(read))
+        // A Kill or a server making room set it: a turn told so would wait for this keeper to go instead of reading.
+        leaving = !holding
+        return leaving
+      })
+    }).pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: left => left }))
+    yield* Effect.raceFirst(Deferred.await(finished), over)
+    leaving = true
+  })
+
+  /**
    * A warm session outlives its turns: it stops once nobody attached and its CLI printed nothing for `idleMs`, with no
    * turn left unanswered and no background task running (or past `backgroundPinMs` either way), by closing its CLI's
    * stdin as an idle CLI expects, or when its CLI ended with nobody attached. A CLI that ended with lines no server
@@ -803,12 +817,13 @@ const program = Effect.gen(function* () {
         yield* stopUnlessEnded(() => true)
       }
     }
+    yield* holdUnwritten
     if (how === 'killed') yield* logEnd({ cause: 'kill' })
     else if (idleCause !== undefined) yield* logEnd({ cause: idleCause })
     else yield* logEnd({ cause: endInputBy === undefined ? 'cli-exit' : 'end-input' })
     // Also after a kill: what no server stored is only here.
-    const settled = idleCause !== 'unanswered' && (yield* Ref.get(acked)) >= lines.length
-    if (settled) yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
+    const settled = idleCause !== 'unanswered' && (yield* Ref.get(acked)) >= log.count()
+    if (settled) yield* log.remove
     return yield* leave
   }
 
@@ -826,11 +841,12 @@ const program = Effect.gen(function* () {
   ])
   if (outcome === 'abandoned') abandons = true
   if (outcome === 'abandoned' && child !== null && !(yield* Deferred.isDone(ended))) yield* stopCli(child)
+  if (outcome !== 'done') yield* holdUnwritten
   if (outcome === 'killed') yield* logEnd({ cause: 'kill' })
   else if (outcome === 'abandoned') yield* logEnd({ cause: 'abandoned' })
   else yield* logEnd({ cause: endInputBy !== undefined ? 'end-input' : doneBy !== undefined ? 'done' : 'cli-exit' })
   // Only a server that stored the turn's receipt says Done: until then the spool is the turn's evidence.
-  if (outcome === 'done') yield* spoolLock.withPermits(1)(fs.remove(spec.spool)).pipe(Effect.ignore)
+  if (outcome === 'done') yield* log.remove
   yield* leave
 })
 

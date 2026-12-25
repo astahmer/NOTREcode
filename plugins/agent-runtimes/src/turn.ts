@@ -46,6 +46,7 @@ import {
   subagentPartKind,
   subagentThreadPartKind,
   vibeProtocolId,
+  unreadNoticeKind,
 } from '@notrecode/agent-runtime-contracts/ids'
 import type { ExternalImage, ExternalProtocol, ExternalProtocolReport, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { ExternalAgentFailure, ExternalProcessResult, type ExternalSpent, type ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
@@ -1552,6 +1553,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       })
     const onEvents = (events: ReadonlyArray<ExternalEvent>, key?: string, position?: string) => applyEvents(events, true, key, position)
     const onReplayed = (events: ReadonlyArray<ExternalEvent>) => applyEvents(events, false)
+    /** Also in the server's own output: a disk too full for the keeper's log may refuse the thread's message as well. */
+    const onKeeperNotice = Effect.fnUntraced(function* (text: string, key?: string, position?: string) {
+      yield* Effect.logWarning(text, { threadId: input.threadId, runId })
+      const parts: ReadonlyArray<MessagePart> = [
+        { _tag: 'Text', text },
+        { _tag: 'Extension', kind: unreadNoticeKind, data: { reason: 'keeper-log' } },
+      ]
+      yield* post(parts, key && `${key}/keeper-log`, position && `${position}/keeper-log`).pipe(
+        Effect.catchCause(cause => Effect.logWarning('the notice about the keeper log was not posted', { cause: Cause.pretty(cause) })),
+      )
+    })
 
     /**
      * Which escape of this turn the next terminal notification is: one key per escape, not per turn. The counter spans
@@ -2055,6 +2067,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           onEvents,
           onReplayed,
           onNotifications,
+          onKeeperNotice,
           keeper: {
             home,
             runId,
@@ -2170,6 +2183,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             onEvents,
             onReplayed,
             onNotifications,
+            onKeeperNotice,
             keeper: {
               home,
               runId,
@@ -2445,6 +2459,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               unregister: () => deps.unregister(runId),
               onEvents,
               onNotifications,
+              onKeeperNotice,
               keeper: keeperFor({
                 local,
                 account: leased.account,

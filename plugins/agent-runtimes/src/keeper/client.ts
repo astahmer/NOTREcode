@@ -3,6 +3,7 @@ import { Host, OwnEntry } from '@notrecode/host'
 import { processState } from '@notrecode/kernel/process-state'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, type Scope, Semaphore, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
+import { LogNotice } from './log-notice.ts'
 import type { OpenAsk } from './open-asks.ts'
 import {
   decodeKeeperFrame,
@@ -401,7 +402,7 @@ const attach = Effect.fn('keeper attach')(function* <E, F>(options: {
                 Effect.forkScoped,
               )
               const reader = options.control === false && options.answersOwed?.() !== true
-              yield* killing.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: 0, control: false, pid: process.pid }))
+              yield* killing.write(encodeClientFrame({ _tag: 'Hello', token: options.record.token, after: null, control: false, pid: process.pid }))
               yield* killing.write(encodeClientFrame({ _tag: 'Kill', ...(reader ? { reader } : {}) }))
               yield* Fiber.join(ended)
             }),
@@ -509,7 +510,7 @@ const stop = Effect.fn('keeper stop')(function* (record: KeeperRecord) {
         ),
         Effect.forkScoped,
       )
-      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: 0, control: false, pid: process.pid }))
+      yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: record.token, after: null, control: false, pid: process.pid }))
       yield* conn.write(encodeClientFrame({ _tag: 'Kill' }))
       yield* Fiber.join(ended)
     }),
@@ -562,8 +563,11 @@ const scanSpoolFile = Effect.fn('keeper spool file read')(function* (file: strin
   const take = (raw: string) => {
     // A torn last line (the keeper died mid-write) is not an entry: what precedes it still is.
     const entry = Option.getOrUndefined(decodeSpoolEntry(raw))
-    if (entry?._tag === 'Line' && entry.seq === count + 1) {
-      count += 1
+    if (entry?._tag === 'Line' && entry.seq > count) {
+      // Somebody cut the file and the keeper went on from what it still had: said as the keeper itself says it.
+      const gap = { _tag: 'Lost' as const, from: count + 1, to: entry.seq - 1 }
+      for (let seq = gap.from; seq <= gap.to; seq += 1) onLine({ seq, text: seq === gap.from ? LogNotice.line(gap) : '' })
+      count = entry.seq
       onLine({ seq: entry.seq, text: entry.text })
     }
     if (entry?._tag === 'Opened') token = entry.token
@@ -625,7 +629,7 @@ const finish = Effect.fn('keeper finish')(function* (options: { readonly home: s
         const conn = yield* socketLines(socket)
         // Reading opens the connection; it ends when the keeper, done, closes it.
         const closed = yield* Effect.forkScoped(Stream.runDrain(conn.lines))
-        yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: live.value.token, after: 0, pid: process.pid }))
+        yield* conn.write(encodeClientFrame({ _tag: 'Hello', token: live.value.token, after: null, pid: process.pid }))
         yield* conn.write(encodeClientFrame({ _tag: 'Done' }))
         yield* Fiber.join(closed)
       }),

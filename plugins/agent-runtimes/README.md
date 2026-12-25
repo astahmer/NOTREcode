@@ -211,6 +211,15 @@ A local CLI turn on an installation with a home (the built-in entry gives it one
    `keeperLostMs` (default 5 s), also while it waits on a person, stops what is left of the CLI and withdraws the ask.
    A spool without the CLI's end settles the turn as "delivery uncertain". After `runs.recover`, a boot sweep removes
    the spools of runs that already settled.
+   The keeper holds only the newest lines in memory (5,000, or 8 MB); a server further behind gets the older ones from
+   the spool, a piece at a time. A line leaves memory only once it is written: while the disk refuses (full, or the
+   folder is gone), lines stay in memory without a limit and still reach the server, writing is tried again every 5
+   seconds, and the thread says so at the first refusal, each time the amount doubled (from 32 MB on) and once all is
+   written. A keeper whose unwritten lines no server has stops its CLI at its usual limits, or when the session is killed,
+   but stays itself: a turn that attaches reads the lines and goes on in the session with a new CLI. It leaves once they
+   are written or read, or once the installation's folder is gone. A spool somebody removed is put back from the open
+   file, never over another file of that name; one somebody cut is continued with what memory still holds, and the
+   lines that are gone are said in their place. A read that fails is tried again and never counts as a lost line.
 4. A server that hands its port over calls `agent.external.handover`: its keeper turns detach instead of stopping their
    CLI, and the drain stops waiting for them, so the old server exits at once. The successor's `runs.recover` drives
    the run again; the turn finds the keeper's record and re-attaches instead of starting a CLI. It replays the lines
