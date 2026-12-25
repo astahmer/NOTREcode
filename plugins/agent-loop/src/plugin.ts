@@ -12,6 +12,7 @@ import { AgentEvent, contextCompact, operations } from './contracts.ts'
 import { followInterrupts } from './interrupt-notice.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'
 import { makePreExpiryCompactor } from './pre-expiry-compaction.ts'
+import { agentPrompt } from './prompt-contracts.ts'
 import { PromptPrefix } from './prompt-prefix.ts'
 import { questionOperations } from './question-contracts.ts'
 import { queueOperations } from './queue-contracts.ts'
@@ -98,6 +99,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       agentContext,
       agentMode,
       agentPlanApprove,
+      agentPrompt,
       agentStopCheck,
       ...turnOperations,
       ...(options.questions?.enabled === false ? [] : questionOperations),

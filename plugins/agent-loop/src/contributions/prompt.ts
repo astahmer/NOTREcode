@@ -2,8 +2,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
-import { agentPrompt, agentRun, TurnNotStarted } from '../contracts.ts'
+import { agentRun } from '../contracts.ts'
 import { LastTurn } from '../last-turn.ts'
+import { agentPrompt, TurnNotStarted } from '../prompt-contracts.ts'
 import type { ContributionDomain } from './sources.ts'
 
 const refusalOf = Schema.decodeUnknownOption(TurnNotStarted.fields.cause)

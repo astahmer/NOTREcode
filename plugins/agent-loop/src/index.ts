@@ -7,7 +7,6 @@ export {
   agentInterrupt,
   AgentLoopFailure,
   AgentNotFound,
-  agentPrompt,
   agentRun,
   agentsGet,
   agentSteer,
@@ -23,6 +22,7 @@ export { AgentLoopSettings } from './settings-contracts.ts'
 export { agentContext } from './context-contracts.ts'
 export { agentContextInject, ContextInjection } from './context-injection-contracts.ts'
 export { agentMode, agentPlanApprove } from './mode-contracts.ts'
+export { agentPrompt } from './prompt-contracts.ts'
 export { agentLoopPlugin, publishAgentEvent } from './plugin.ts'
 export { ThreadSettings } from './thread-settings.ts'
 export { postOnce } from './engine.ts'
