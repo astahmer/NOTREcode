@@ -21,6 +21,12 @@ const key = 'web.setupOpens'
 const SettingRead = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
 /**
+ * The checklist as a starting page reads it: the first-visit check and the first-run card mount one after the other, so
+ * the second takes the first's answer. A write in between drops it, as for every read the client keeps.
+ */
+const report = (client: Kernel) => client.invoke(onboardingStatus, {}, { maxAge: 5_000 })
+
+/**
  * Whether this page speaks for the installation's owner: an invitation's guest (`guest:<invite>:<n>`) never does, and a
  * page whose participant is not known yet is not assumed to.
  */
@@ -51,7 +57,7 @@ const check = Effect.fn('setup first visit check')(
     const read = yield* Effect.all(
       {
         setting: client.invokeById('config.get', { key }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SettingRead))),
-        status: client.invoke(onboardingStatus, {}),
+        status: report(client),
       },
       { concurrency: 'unbounded' },
     )
@@ -82,6 +88,7 @@ const settle = (client: Kernel) => client.invokeById('config.set', { key, value:
 export class SetupFirstVisit {
   static readonly owner = owner
   static readonly opens = opens
+  static readonly report = report
   static readonly check = check
   static readonly handOver = handOver
   static readonly settle = settle
