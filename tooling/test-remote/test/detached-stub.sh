@@ -899,27 +899,33 @@ check "and so does an earlier one when the newest is gone from the host" 'asks "
 touch "$T/go"; remote wait "$held" 20 >/dev/null; unset NOTRECODE_TEST_DETACHED_LANES
 fi
 
-if want workers; then
-# The host's own CPU stays out of these: the queue under test takes no reading of its own while they run.
-hosts a=a; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; mkdir -p "$T/a/d"
+# The host's own CPU stays out of the next two parts: the queue under test takes no reading of its own while they run.
 # Nor its CPU count: this test itself may run beside a landing gate, on four CPUs, and `nproc` counts only those.
+own_readings() {
+hosts a=a; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600; mkdir -p "$T/a/d"
 fake_command "$T/a/.nix-profile/bin" nproc <<<'echo 12'
+}
 long_files() { printf 't/one.test.ts\t20000\nt/two.test.ts\t20000\n' >>"$T/a/d/durations.tsv"; }
-long_files; printf '100\n100\n100\n100\n0\n' >"$T/a/d/idle"
+if want workers; then
+own_readings; long_files; printf '100\n100\n100\n100\n0\n' >"$T/a/d/idle"
 id=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
 check "one busy second among idle ones does not leave a run with one worker" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
 check "and the run keeps what was measured when it started" 'grep -q "^idle 100 100 100 100 0 free-mb [0-9]* no-gate$" "$T/a/d/runs/$id/measured"'
-drained a; long_files; echo 0 >"$T/a/d/idle"; touch -t 202001010000 "$T/a/d/idle"; echo '// old reading' >t/one.test.ts
-id=$(NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600 remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
-check "a reading from the queue's last time awake decides nothing" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
-drained a; long_files; echo 0 >"$T/a/d/idle"; echo '// one reading' >t/one.test.ts
-id=$(NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600 remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
-check "the first second after the queue woke does not decide alone" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
 unset NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS; drained a
 echo '// HOLD killed' >t/hold.test.ts; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
 end_queue -9
 check "a killed queue leaves nothing that measures on" '[ -n "$queue" ] && ! serving'
-touch "$T/go"; until_file "$T/a/d/runs/$id/rc"; rm "$T/go" "$T/a/.nix-profile/bin/nproc"
+touch "$T/go"; until_file "$T/a/d/runs/$id/rc"; rm "$T/go"
+fi
+
+if want readings; then
+own_readings; export NOTRECODE_TEST_DETACHED_STARVE_SECONDS=600
+long_files; echo 0 >"$T/a/d/idle"; touch -t 202001010000 "$T/a/d/idle"
+id=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
+check "a reading from the queue's last time awake decides nothing" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
+drained a; long_files; echo 0 >"$T/a/d/idle"; echo '// one reading' >t/one.test.ts
+id=$(remote submit unit t/one.test.ts t/two.test.ts); remote wait "$id" 20 >/dev/null; rc=$?
+check "the first second after the queue woke does not decide alone" '[ $rc = 0 ] && [ "$(cat "$T/a/d/runs/$id/workers")" = 2 ]'
 fi
 
 if want takeover; then
