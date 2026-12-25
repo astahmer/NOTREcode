@@ -44,6 +44,7 @@ accounts.update
 activity.list
 agent.backgroundCommands
 agent.children
+agent.cliFallback
 agent.context
 agent.context.inject
 agent.delegate
