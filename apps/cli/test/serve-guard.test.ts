@@ -138,6 +138,9 @@ const scratch = Effect.gen(function* () {
     node,
     root,
     home,
+    last,
+    standIn,
+    fake,
     project,
     mode,
     starts,
@@ -321,6 +324,21 @@ describe('after a crash', () => {
   )
 })
 
+describe('after the program that served last was cleaned away', () => {
+  live('the installed build is started in its place, and says so', () =>
+    Effect.gen(function* () {
+      const { home, last, standIn, node, provide, serving, starts, output } = yield* scratch
+      yield* lastServe.write(home, { ...last, program: "'/gone/node' '/gone/notre.mjs'" })
+      const installed: HostShape = { ...node, platform: 'darwin', script: standIn }
+      assert.strictEqual(yield* provide(serveGuard.check({ home, timing: atOnce, fallback: true }).pipe(Effect.provideService(Host, installed))), 'Start')
+      yield* serving
+      const [started] = yield* starts
+      assert.strictEqual(started?.profile, 'mine', 'as the last one ran')
+      assert.include(yield* output.stdout, 'the program that served last is gone, so the build installed now is started')
+    }),
+  )
+})
+
 describe('after a stop', () => {
   live('2: `serve stop` holds until somebody starts a server, and a shutdown of the Mac is no stop', () =>
     Effect.gen(function* () {
@@ -434,13 +452,14 @@ describe('notre serve install on a Mac', () => {
 })
 
 describe.skipIf(globalThis.process.platform !== 'darwin')('what launchd runs', () => {
+  /** One run of the script with nothing in its PATH but macOS's own programs and the stand-ins: never the real `osascript` or `notre`. */
   const look = (home: string) =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const path = yield* Path.Path
+      const env = { NOTRECODE_HOME: home, PATH: `${path.join(home, '..', 'bin')}:/usr/bin:/bin` }
 
-      return Number(
-        yield* spawner.exitCode(ChildProcess.make('/bin/sh', ['-c', serveGuard.script], { env: { NOTRECODE_HOME: home }, extendEnv: true, stdin: 'ignore' })),
-      )
+      return yield* spawner.string(ChildProcess.make('/bin/sh', ['-c', serveGuard.script], { env, extendEnv: true, stdin: 'ignore' }))
     })
 
   live('asks the program that served last, and only when no server answers and none was stopped', () =>
@@ -461,6 +480,33 @@ describe.skipIf(globalThis.process.platform !== 'darwin')('what launchd runs', (
       yield* fs.remove(path.join(home, 'servers', 'last-serve.json'))
       yield* look(home)
       assert.strictEqual(yield* asked, 1, 'nothing says how to start one')
+    }),
+  )
+
+  live('asks the installed `notre` when the program that served last was cleaned away, and says once when there is none', () =>
+    Effect.gen(function* () {
+      const { fs, path, root, home, last, fake, argsOf, linesOf, install, provide, output } = yield* scratch
+      yield* install()
+      const gone = '/gone/old build/notre.mjs'
+      yield* lastServe.write(home, { ...last, program: `${last.program.split(' ')[0] ?? ''} --max-semi-space-size=2 '${gone}'` })
+      yield* fake('notre', `[ "$NOTRECODE_SERVE_GUARD_FALLBACK" = 1 ]`)
+      yield* look(home)
+      assert.strictEqual(yield* argsOf('notre'), 'serve\nguard\n')
+      assert.strictEqual(yield* argsOf('osascript'), '')
+
+      yield* fs.remove(path.join(root, 'bin', 'notre'))
+      assert.include(yield* look(home), gone, 'the log names what is gone')
+      // Five minutes later: the script looks again, and has said it already.
+      yield* fs.remove(path.join(home, 'servers', 'guard-quiet'))
+      yield* look(home)
+      assert.strictEqual((yield* argsOf('osascript')).split('the guard cannot start one').length, 2, 'one notice')
+      assert.lengthOf(yield* linesOf('starts'), 0, 'no start was tried, so none counts as failed')
+      // The stand-in takes any text; Apple's compiler does not. It compiles and shows nothing.
+      const [, sentence = ''] = (yield* argsOf('osascript')).split('\n')
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      assert.strictEqual(Number(yield* spawner.exitCode(ChildProcess.make('/usr/bin/osacompile', ['-o', path.join(root, 'said.scpt'), '-e', sentence]))), 0)
+      yield* provide(serveControl.status())
+      assert.include(yield* output.stdout, 'guard: its own check fails')
     }),
   )
 

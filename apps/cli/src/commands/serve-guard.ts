@@ -159,7 +159,7 @@ const install = Effect.fn('serve guard install')(function* (options: GuardInstal
 /** `notre serve guard`, which only the job runs. */
 const run = Effect.gen(function* () {
   yield* serveGuard
-    .check({ home: yield* served.home })
+    .check({ home: yield* served.home, fallback: (yield* (yield* Host).env)[serveGuard.fallbackVariable] === '1' })
     .pipe(
       Effect.catchTag('PlatformError', error =>
         Effect.fail(failure(`the guard could not check the server: ${error.message}`, 'Check that the installation home can be written and has free space.')),

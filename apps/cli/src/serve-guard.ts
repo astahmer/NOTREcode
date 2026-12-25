@@ -7,7 +7,7 @@ import { checkoutCommit } from './checkout-commit.ts'
 import { lastServe } from './last-serve.ts'
 import { Output } from './output.ts'
 import { served } from './served.ts'
-import { spawnServe } from './serve-successor.ts'
+import { serveProgram, spawnServe } from './serve-successor.ts'
 import { buildKey } from './shared-server/build-id.ts'
 
 /**
@@ -37,6 +37,8 @@ export interface GuardTiming {
   readonly answerWithin: number
 }
 const timing: GuardTiming = { silentFor: 60_000, checks: 3, tries: 3, settledAfter: 600_000, bootWithin: 600_000, answerWithin: 5000 }
+/** Set by `script` when it had to ask the installed `notre`. */
+const fallbackVariable = 'NOTRECODE_SERVE_GUARD_FALLBACK'
 /** How often launchd runs `script`, in seconds. */
 const interval = 30
 
@@ -135,12 +137,15 @@ const filesOf = Effect.fn('serve guard files')(function* (home: string) {
     quiet: file('guard-quiet'),
     /** Left while `notre serve guard` itself does not run. */
     failed: file('guard-failed'),
+    /** Left once a notification said that no server runs and the check cannot start one. */
+    told: file('guard-told'),
   }
 })
 
 /**
  * What launchd runs. The common case, a server that answers, costs one request and starts no Node. Only named fields are
- * read: the address record holds a password. Everything that needs a decision goes to the program that served last.
+ * read: the address record holds a password. Everything that needs a decision goes to the program that served last, or to
+ * the installed `notre` once that program's files were cleaned away.
  */
 const script = `cd "$NOTRECODE_HOME/servers" || exit 0
 touch guard-checked
@@ -162,11 +167,29 @@ if [ guard-quiet -nt guard-answered ] && [ "$(cat guard-quiet)" = "$pid" ] && [ 
 fi
 program=$(field program last-serve.json)
 [ -n "$program" ] || exit 0
-if eval "$program serve guard"; then
-  rm -f guard-failed
+there() {
+  eval "set -- $1"
+  for word; do
+    case $word in /*) [ -e "$word" ] || return 1 ;; esac
+  done
+}
+if there "$program"; then
+  eval "$program serve guard"
+elif command -v notre >/dev/null; then
+  NOTRECODE_SERVE_GUARD_FALLBACK=1 notre serve guard
 else
-  printf %s "$pid" > guard-quiet
-  touch guard-failed
+  echo "guard: the program that served last is gone, and there is no notre in the PATH the guard was installed with: $program"
+  false
+fi
+if [ $? -eq 0 ]; then
+  rm -f guard-failed guard-told
+  exit 0
+fi
+printf %s "$pid" > guard-quiet
+touch guard-failed
+if [ -z "$alive" ] && [ ! -e guard-told ]; then
+  touch guard-told
+  osascript -e 'display notification "No server runs, and the guard cannot start one. Run notre serve in Terminal, then notre serve install." with title "NOTREcode"'
 fi
 `
 
@@ -233,7 +256,13 @@ const codeNow = Effect.gen(function* () {
 const when = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 /** One check, as `script` asks for it. What it does it says in one line, which launchd appends to `serve.log`. */
-const check = Effect.fn('serve guard check')(function* (options: { readonly home: string; readonly timing?: GuardTiming; readonly osascript?: string }) {
+const check = Effect.fn('serve guard check')(function* (options: {
+  readonly home: string
+  /** The program that served last is gone, and this is the installed one. */
+  readonly fallback?: boolean
+  readonly timing?: GuardTiming
+  readonly osascript?: string
+}) {
   const { home } = options
   const waits = options.timing ?? timing
   const fs = yield* FileSystem.FileSystem
@@ -293,9 +322,11 @@ const check = Effect.fn('serve guard check')(function* (options: { readonly home
     const why = holder === undefined ? 'no server ran, and nobody had stopped it' : `the server (pid ${String(holder)}) ended without being stopped`
     const logOffset = yield* RestartFailures.logSize(log)
     const env = Record.filter(yield* host.env, (value): value is string => value !== undefined)
+    delete env[fallbackVariable]
     const started = yield* spawnServe({
       home,
-      program: last.program,
+      // This check then runs on the installed build (`script`), which is the one to start.
+      program: options.fallback === true ? yield* serveProgram(home) : last.program,
       args: ['serve', '--port', String(last.port), ...(last.host === undefined ? [] : ['--host', last.host]), '--no-hot', ...(last.pinned ? ['--pinned'] : [])],
       cwd: last.project,
       env: {
@@ -312,6 +343,7 @@ const check = Effect.fn('serve guard check')(function* (options: { readonly home
     )
     const start = { at: now, why, logOffset, ...started }
     yield* writeState(home, { ...decision.state, starts: [...decision.state.starts, start], lastStart: start })
+    if (options.fallback === true) yield* say('the program that served last is gone, so the build installed now is started')
     yield* say('error' in started ? `${why}; a new one could not be started: ${started.error}` : `${why}; started a new one (pid ${String(started.pid)})`)
     return decision._tag
   }
@@ -385,7 +417,9 @@ const lines = (guard: GuardStatus & { readonly stale: boolean }): ReadonlyArray<
     `guard: installed, ${checked}${guard.stale ? '. It should check every 30 seconds: run `notre serve install` again' : ''}`,
     ...(guard.lastStart === null ? [] : [`guard: last start ${when(guard.lastStart.at)}, because ${guard.lastStart.why}`]),
     ...(guard.unknown ? ['guard: cannot start a server yet; it learns how from the next one that starts (`notre serve --restart`)'] : []),
-    ...(guard.broken ? ['guard: its own check fails, so it starts nothing; read why in logs/serve.log, then run `notre serve --restart`'] : []),
+    ...(guard.broken
+      ? ['guard: its own check fails, so it starts nothing; read why in logs/serve.log, then run `notre serve --restart` and `notre serve install`']
+      : []),
     ...(guard.unanswered === null
       ? []
       : [
@@ -403,4 +437,20 @@ const forget = Effect.fn('serve guard forget')(function* (home: string) {
   yield* Effect.forEach(Object.values(yield* filesOf(home)), file => fs.remove(file, { force: true }), { discard: true })
 })
 
-export const serveGuard = { label, plistName, interval, timing, script, decide, check, inspect, lines, when, forget, jobFile, guards, xmlEscape } as const
+export const serveGuard = {
+  label,
+  fallbackVariable,
+  plistName,
+  interval,
+  timing,
+  script,
+  decide,
+  check,
+  inspect,
+  lines,
+  when,
+  forget,
+  jobFile,
+  guards,
+  xmlEscape,
+} as const
