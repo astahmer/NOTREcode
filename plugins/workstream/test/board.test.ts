@@ -167,6 +167,40 @@ describe('WorkstreamBoard', () => {
     assert.deepStrictEqual(item?.commits, [{ id: 'aaaaaaaa1111', onTrunk: true, at: now - 30 * hour }])
   })
 
+  it('names the threads a row was written in, with the message, and takes no stage, owner or queue place from them', () => {
+    const board = WorkstreamBoard.compute({
+      project,
+      files: [workstream, plan, asks],
+      revisions,
+      threads: new Map([['ak000003', [{ id: 't-2', title: 'Finder' }]]]),
+      writtenIn: new Map([
+        ['ak000001', [{ id: 't-7', title: 'Requests' }]],
+        // Its duplicate has no row: its source shows on the ask it repeats, with its own message.
+        [
+          'ak000006',
+          [
+            { id: 't-7', title: 'Requests' },
+            { id: 't-8', title: 'Again' },
+          ],
+        ],
+        ['ak000003', [{ id: 't-2', title: 'Finder' }]],
+        ['tm000004', [{ id: 't-7', title: 'Requests' }]],
+      ]),
+      queue: new Map([['t-7', { position: 1, status: 'queued' }]]),
+      now,
+      since: now - 7 * 24 * hour,
+    })
+    const of = (id: string) => board.rows.find(row => row.id === id)
+    assert.deepStrictEqual(of('ak000001')?.writtenIn, [
+      { id: 't-7', title: 'Requests', seq: 1 },
+      { id: 't-8', title: 'Again', seq: 7 },
+    ])
+    assert.deepStrictEqual([of('ak000001')?.stage, of('ak000001')?.threads, of('ak000001')?.queue], ['queued', [], null])
+    assert.deepStrictEqual(of('tm000004')?.writtenIn, [{ id: 't-7', title: 'Requests' }], 'an item records no message')
+    assert.strictEqual(of('tm000004')?.stage, 'queued')
+    assert.isUndefined(of('ak000003')?.writtenIn, 'a thread that works on the row is not named a second time')
+  })
+
   it('gives a row its title, the author status it stages by, and the line as the sheet note', () => {
     const row = compute().rows.find(each => each.id === 'tm000004')
     assert.deepStrictEqual([row?.title, row?.label], ['Untouched line', 'Not started'])

@@ -110,12 +110,21 @@ const CheckIssue = Schema.Struct({
 
 const CheckView = Schema.Struct({ files: Schema.Int, revisions: Schema.Int, issues: Schema.Array(CheckIssue) })
 
+/**
+ * What a link between a thread and a work node says (WH42). Only `worked-on` counts as work: it moves the stage, stamps
+ * `Work-Item:` on the thread's commits and shows above its composer. `written-in` is the source, the thread the ask's
+ * message is in, and does nothing else. A thread holds one link per node, so `written-in` turns into `worked-on`.
+ */
+export const LinkRelation = Schema.Literals(['worked-on', 'written-in'])
+export type LinkRelation = typeof LinkRelation.Type
+
 export const ThreadNode = Schema.Struct({
   id: WorkId,
   kind: Schema.Literals([...WorkKind.literals, 'item', 'ask']),
   title: Schema.String,
   path: Schema.String,
   linkedAt: Schema.Int,
+  relation: LinkRelation,
 })
 
 export const ThreadWork = Schema.Struct({ threadId: Schema.String, nodes: Schema.Array(ThreadNode) })
@@ -180,8 +189,17 @@ export const workstreamLink = defineOperation({
   id: 'workstream.link',
   kind: 'mutation',
   description:
-    'Record that a thread works on these workstreams, phases, plans or items (a thread may work on several at once). Each id must be held by a work file of the repository; an id already linked keeps its first time. It changes nothing but these links. Runs only when the user asked, or when the agent starts work it was given on these nodes.',
-  input: Schema.Struct({ threadId: ThreadId, nodes: Nodes, root: Root }),
+    'Record that a thread works on these workstreams, phases, plans, items or asks (a thread may work on several at once). When you take up an ask that was only written in this thread, call this with its id: the one link the thread has turns from "written in this thread" into "worked on here", and no second link appears beside it. Only "worked on here" (the default) moves the work to In progress, names it on the thread\'s commits (`Work-Item:`) and shows it above the thread\'s composer; `relation: "written-in"` records only the thread the words come from, and never turns "worked on here" back. Each id must be held by a work file of the repository; an id already linked keeps its first time. It changes nothing but these links. Runs only when the user asked, or when the agent starts work it was given on these nodes.',
+  input: Schema.Struct({
+    threadId: ThreadId,
+    nodes: Nodes,
+    root: Root,
+    relation: Schema.optionalKey(
+      LinkRelation.annotate({
+        description: '`worked-on` (default): the thread works on them. `written-in`: the ask was written in this thread, nothing more.',
+      }),
+    ),
+  }),
   output: ThreadWork,
   error: WorkstreamFailure,
 })
@@ -198,7 +216,8 @@ export const workstreamUnlink = defineOperation({
 export const workstreamThread = defineOperation({
   id: 'workstream.thread',
   kind: 'query',
-  description: 'The workstreams, phases, plans and items a thread works on, in the order they were linked. Read-only.',
+  description:
+    'The workstreams, phases, plans, items and asks a thread is linked to, in the order they were linked; `relation` says whether the thread works on it (`worked-on`) or it was only written there (`written-in`). Read-only.',
   input: Schema.Struct({ threadId: ThreadId }),
   output: ThreadWork,
   error: WorkstreamFailure,
@@ -380,7 +399,10 @@ const AskView = Schema.Struct({
   /** The `answer:` message, resolved from the `messages` input; null when the caller passed none or it does not match. */
   answerMessage: Schema.NullOr(Schema.Struct({ seq: Schema.Int, text: Schema.String })),
   commits: Schema.Array(Schema.Struct({ id: Schema.String, onTrunk: Schema.Boolean })),
+  /** The threads that work on it. */
   threads: Schema.Array(Schema.String),
+  /** The threads it was written in and that do not work on it. */
+  writtenIn: Schema.Array(Schema.String),
 })
 
 const AskMessages = Schema.Array(Schema.Struct({ seq: Schema.Int, text: Schema.String })).check(Schema.isMaxLength(10_000))
@@ -477,7 +499,7 @@ const CaptureView = Schema.Struct({
       more: Schema.Int.annotate({ description: 'Later messages of the person left unread: call again with `cursor` set to the last `seq` listed.' }),
     }).annotate({ description: 'The messages of a person read from the thread; absent when the call carried `messages`.' }),
   ),
-  /** The asks this call linked to the thread the messages came from. */
+  /** The asks this call linked, as written in it, to the thread the messages came from. */
   linked: Schema.Array(WorkId),
 })
 
@@ -543,7 +565,7 @@ export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
   description:
-    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line; it also links every one of these asks, new or already held, to the thread the messages are from, so that thread's work shows them. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
+    "Propose asks from what a person wrote: with no `messages` it reads the thread itself (`thread`, default the calling one), only the messages a person sent, never an agent's mail, and `read` says which ones and whether each was answered; so `apply: true` alone records the newest one in one call. One ask per bullet or sentence, state open, `seen:` set, annotations first, and a proposal that paraphrases a live ask keeping that ask's id in `dupe:` so it is not counted twice. A preview writes nothing; with `apply: true` it appends the new lines to the captured asks file in the installation's data directory (outside the checkout, so an installed checkout stays clean for `installation.update`), or to `path` when given, skipping an ask the work files already hold, and reports each written line; it also records on every one of these asks, new or already held, the thread it was written in, which says nothing about work: when this thread takes one up, call `workstream.link` with its id. `workstream.asks.export` copies captured asks into the repository's plans. The agent reply names the ids and the person's annotation on it is the confirmation. Runs only when the user asked, or when a turn read new owner messages.",
   input: Schema.Struct({
     root: Root,
     messages: Schema.optionalKey(
@@ -667,7 +689,10 @@ export const BoardRow = Schema.Struct({
   state: Schema.Literals([...AskState.literals, 'partial', 'claimed', 'done']),
   workstream: Schema.NullOr(NodeRef),
   plan: Schema.NullOr(NodeRef),
+  /** The threads that work on it. */
   threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, at: Schema.optionalKey(Schema.Int) })),
+  /** The threads it was written in and that do not work on it, each with its message's place there (`seq`) when the ask records one; absent when none. */
+  writtenIn: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, seq: Schema.optionalKey(Schema.Int) }))),
   /** The commits that name it: `at` is the commit's committer time in ms, null when this read did not see the commit. */
   commits: Schema.Array(Schema.Struct({ id: Schema.String, onTrunk: Schema.Boolean, at: Schema.NullOr(Schema.Int) })),
   /** When its line was last written, in ms: the trunk commit that last changed it, else the captured file's write time; null when unknown. */

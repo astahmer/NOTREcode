@@ -124,7 +124,10 @@ const compute = (input: {
   readonly project: string
   readonly files: ReadonlyArray<WorkFile>
   readonly revisions: ReadonlyArray<BoardRevision>
+  /** The threads that work on each node. */
   readonly threads: ReadonlyMap<string, ReadonlyArray<ThreadRef>>
+  /** The threads each node was written in: shown as its source, never read for its stage, owner or queue place. */
+  readonly writtenIn?: ReadonlyMap<string, ReadonlyArray<ThreadRef>> | undefined
   readonly queue: ReadonlyMap<string, QueuePlace>
   readonly now: number
   readonly since: number
@@ -147,10 +150,26 @@ const compute = (input: {
   const writtenAt = (path: string, line: number) => input.written?.get(path)?.get(line) ?? null
   const asks = input.files.flatMap(file => file.asks)
   const duplicates = new Map(asks.flatMap(ask => (ask.dupe === null ? [] : [[ask.id, ask.dupe] as const])))
-  /** The threads linked to a row, the ones that captured a duplicate of it too, each once. */
+  const seenAt = new Map(asks.flatMap(ask => (/^#\d+$/u.test(ask.seen ?? '') ? [[ask.id, Number(ask.seen?.slice(1))] as const] : [])))
+  /** A row's own id and the ids of its duplicates, which have no row. */
+  const sameAs = (id: WorkId) => [id, ...[...duplicates].filter(([, canonical]) => canonical === id).map(([duplicate]) => duplicate)]
+  /** The threads that work on a row, or on a duplicate of it, each once. */
   const threadsOf = (id: WorkId) => {
-    const same = [id, ...[...duplicates].filter(([, canonical]) => canonical === id).map(([duplicate]) => duplicate)]
+    const same = sameAs(id)
     return [...new Map(same.flatMap(each => input.threads.get(each) ?? []).map(thread => [thread.id, thread])).values()]
+  }
+  /** The threads a row or its duplicates were written in, each once and with its own message; one that works on the row is not repeated. */
+  const writtenInOf = (id: WorkId, working: ReadonlyArray<ThreadRef>) => {
+    const listed = new Set(working.map(thread => thread.id))
+    const sources: Array<{ id: string; title: string; seq?: number }> = []
+    for (const each of sameAs(id))
+      for (const thread of input.writtenIn?.get(each) ?? []) {
+        if (listed.has(thread.id)) continue
+        listed.add(thread.id)
+        const seq = seenAt.get(each)
+        sources.push({ id: thread.id, title: thread.title, ...(seq === undefined ? {} : { seq }) })
+      }
+    return sources.length === 0 ? {} : { writtenIn: sources }
   }
   const stale = WorkstreamStale.compute({
     asks,
@@ -207,6 +226,7 @@ const compute = (input: {
         state,
         ...crumb,
         threads: [...threads],
+        ...writtenInOf(item.id, threads),
         commits,
         writtenAt: writtenAt(file.path, item.line),
         attention: null,
@@ -248,6 +268,7 @@ const compute = (input: {
         state: ask.state,
         ...crumb,
         threads: [...threads],
+        ...writtenInOf(ask.id, threads),
         commits,
         writtenAt: writtenAt(file.path, ask.line),
         attention,

@@ -18,10 +18,20 @@ const named = /^Work-(?:Item|Done):[ \t]*\S+[ \t]*$/mu
 
 const envName = 'LAND_WORK_ITEMS'
 
-/** What `workstream.thread` answers, enough of it to name the ids: the queue needs no workstream plugin. */
-const ThreadLinks = Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String })) })
+/**
+ * What `workstream.thread` answers, enough of it to name the ids the thread works on: the queue needs no workstream plugin.
+ * An ask only written in the thread (`written-in`) is no work of its commits.
+ */
+const ThreadLinks = Schema.Struct({ nodes: Schema.Array(Schema.Struct({ id: Schema.String, relation: Schema.String })) })
 const idsOf = (links: Option.Option<typeof ThreadLinks.Type>): ReadonlyArray<string> =>
-  Option.match(links, { onNone: () => [], onSome: found => found.nodes.map(node => node.id).filter(isWorkId) })
+  Option.match(links, {
+    onNone: () => [],
+    onSome: found =>
+      found.nodes
+        .filter(node => node.relation === 'worked-on')
+        .map(node => node.id)
+        .filter(isWorkId),
+  })
 
 /** A bookmark as one file name and one shell word: `/`, quotes and every other unsafe character escaped. */
 const fileName = (branch: string) => encodeURIComponent(branch).replace(/[!'()*]/gu, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
@@ -73,7 +83,7 @@ export const WorkStamp = {
   /** The sidecar file of one branch, under the queue's state directory. */
   file: sidecarOf,
   ThreadLinks,
-  /** The work ids a decoded `workstream.thread` answer links; none when the answer did not decode. */
+  /** The work ids a decoded `workstream.thread` answer says the thread works on; none when the answer did not decode. */
   linkedIds: idsOf,
   intake,
   /** True when the description already names an item it advances or finishes. */

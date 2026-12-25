@@ -1652,6 +1652,36 @@ describe('Workstreams panel', () => {
     }),
   )
 
+  it.effect('scene: an ask names the thread it was written in under Details, and pressing it shows the message', () =>
+    Effect.gen(function* () {
+      const written = [
+        { id: 't-7', title: 'Requests', seq: 41 },
+        { id: 't-8', title: 'Older requests' },
+      ]
+      const source = (id: string) => Locator.attr('data-work-written-in', id)
+      const s = yield* workScene()
+      s.resolve(workUrl.reading, workUrl.defaults)
+        .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', project: '', instance: '' }))
+        .resolve(
+          LoadBoard,
+          WorkMessage.Loaded({ board: { ...board, rows: rows.map(each => (each.id === 'tm000003' ? { ...each, writtenIn: written } : each)) }, now }),
+        )
+        .click(Locator.attr('data-work-row', 'tm000003'))
+        .resolve(workUrl.writing, undefined)
+        .expect(Locator.attr('data-work-fact', 'owner'))
+        .toBeAbsent()
+        .click(Locator.attr('data-work-section-toggle', 'details'))
+        .expect(source('t-7'))
+        .toHaveText('Requests')
+        .click(source('t-7'))
+        .emitted(
+          IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 't-7' } }),
+          IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { seq: 41 } }),
+        )
+      s.click(source('t-8')).emitted(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 't-8', newTab: true } }))
+    }),
+  )
+
   it.effect('scene: opened from a thread card, the panel shows that thread and the pressed row', () =>
     Effect.gen(function* () {
       const s = yield* opened({}, WorkMessage.Opened({ thread: 't-2', item: '/dev/other:ak000002', project: '', instance: '' }))

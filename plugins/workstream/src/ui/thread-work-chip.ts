@@ -11,7 +11,7 @@ import { workstreamThread } from '../contracts.ts'
 /**
  * What the thread works on, in its header (owner 2026-12-12, beside the breadcrumb): the first item, plan or workstream
  * `workstream.link` recorded, by id, as Linear's and GitHub's headers show `ENG-42` and `#412`; the others behind `+N`.
- * A press opens the Work panel on that node. A thread linked to nothing draws nothing.
+ * A press opens the Work panel on that node. A thread that works on nothing draws nothing, whatever was written in it.
  */
 
 const Linked = Schema.Struct({ id: Schema.String, title: Schema.String, kind: Schema.String })
@@ -34,7 +34,10 @@ export class Load extends Command.Service<Load>()('workstream-thread-chip/Load',
           ? Effect.succeed(Message.Failed())
           : client.invoke(workstreamThread, { threadId }).pipe(
               Effect.match({
-                onSuccess: work => Message.Loaded({ nodes: work.nodes.map(node => ({ id: node.id, title: node.title, kind: node.kind })) }),
+                onSuccess: work =>
+                  Message.Loaded({
+                    nodes: work.nodes.filter(node => node.relation === 'worked-on').map(node => ({ id: node.id, title: node.title, kind: node.kind })),
+                  }),
                 onFailure: () => Message.Failed(),
               }),
             )

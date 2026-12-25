@@ -49,6 +49,7 @@ describe('workstream.asks.get', () => {
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel([exposureBase, workstreamPlugin()])
         yield* kernel.invoke(workstreamLink, { threadId: 't1', root: scratch.root, nodes: ['k7f2m9qa'] })
+        yield* kernel.invoke(workstreamLink, { threadId: 't2', root: scratch.root, nodes: ['k7f2m9qa'], relation: 'written-in' })
         const ask = yield* kernel.invoke(workstreamAsksGet, {
           id: 'k7f2m9qa',
           root: scratch.root,
@@ -58,7 +59,7 @@ describe('workstream.asks.get', () => {
         assert.strictEqual(ask.state, 'answered')
         assert.strictEqual(ask.answer, '#42067')
         assert.deepStrictEqual(ask.answerMessage, { seq: 42067, text: 'yes, compact it' })
-        assert.deepStrictEqual(ask.threads, ['t1'])
+        assert.deepStrictEqual([ask.threads, ask.writtenIn], [['t1'], ['t2']], 'who works on it, apart from where it was written')
         assert.strictEqual(ask.canonical, null)
         assert.strictEqual(ask.claimed, false)
 

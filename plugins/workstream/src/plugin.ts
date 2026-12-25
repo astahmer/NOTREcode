@@ -32,6 +32,7 @@ import {
   workstreamAsksMerge,
   workstreamAsksStale,
   workstreamAsksWatch,
+  type LinkRelation,
   type ThreadWork,
   type WorkBackend,
   workstreamBackendPull,
@@ -158,7 +159,9 @@ const exposures = exposeTools({
           {
             each: 'entries',
             group: '{at|day}',
-            lines: ['{at|ago|pad:9}{field|map:text=reworded,created=added,removed=dropped,status=state|pad:10}{title|brief:58|pad:60}{actor.name|brief:24}'],
+            lines: [
+              '{at|ago|pad:9}{field|map:text=reworded,created=added,removed=dropped,status=state,written-in=source|pad:10}{title|brief:58|pad:60}{actor.name|brief:24}',
+            ],
             empty: 'no change in this window: --all reads the whole week, --since <ms> widens the time, or drop --item / --actor.',
           },
           { status: '[[{more|unless:0} more in the newest {commits} trunk commits — --all (7 days · up to 200) · --since <ms> · --json keeps every field]]' },
@@ -231,7 +234,7 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: workstreamLink.id,
       cli: { flags: { threadId: 'thread' } },
-      render: { _tag: 'Text', lines: [{ each: 'nodes', lines: ['{kind} {title}'] }] },
+      render: { _tag: 'Text', lines: [{ each: 'nodes', lines: ['{kind} {title}[[ · {relation|map:written-in=only written here,worked-on=}]]'] }] },
     },
     {
       _tag: 'Tool',
@@ -243,7 +246,16 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: workstreamThread.id,
       cli: { flags: { threadId: 'thread' } },
-      render: { _tag: 'Text', lines: [{ each: 'nodes', lines: ['{kind} {title} ({path})'], empty: 'this thread works on no workstream node.' }] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: 'nodes',
+            lines: ['{kind} {title} ({path})[[ · {relation|map:written-in=only written here,worked-on=}]]'],
+            empty: 'this thread is linked to no work.',
+          },
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -871,15 +883,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return { from: window.from, to: window.to, dryRun, backends: selected, projections, skipped: changed.length - projections.length, passes }
         }).pipe(Effect.provideContext(services), Effect.mapError(failureOf), Effect.withSpan('workstream sync'))
 
-      const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>
+      const resolve = (root: string, ids: ReadonlyArray<string>, link: Pick<ThreadWork['nodes'][number], 'linkedAt' | 'relation'>) =>
         Effect.gen(function* () {
           const files = workFiles(yield* askSources(root))
           const nodes = new Map<string, ThreadWork['nodes'][number]>()
           for (const file of files) {
-            nodes.set(file.id, { id: file.id, kind: file.kind, title: file.title, path: file.path, linkedAt: now })
-            for (const item of file.items)
-              if (item.id !== null) nodes.set(item.id, { id: item.id, kind: 'item', title: item.text, path: file.path, linkedAt: now })
-            for (const ask of file.asks) nodes.set(ask.id, { id: ask.id, kind: 'ask', title: ask.text, path: file.path, linkedAt: now })
+            nodes.set(file.id, { id: file.id, kind: file.kind, title: file.title, path: file.path, ...link })
+            for (const item of file.items) if (item.id !== null) nodes.set(item.id, { id: item.id, kind: 'item', title: item.text, path: file.path, ...link })
+            for (const ask of file.asks) nodes.set(ask.id, { id: ask.id, kind: 'ask', title: ask.text, path: file.path, ...link })
           }
           const missing = ids.filter(id => !nodes.has(id))
           if (missing.length > 0)
@@ -997,7 +1008,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           if (recorded !== null) {
             const found = yield* history.entry({ root: input.root, seq: Number(recorded[1]) })
             if (found === undefined) return yield* missing
-            if (found.field === 'thread')
+            if (found.field === 'thread' || found.field === 'written-in')
               return yield* new WorkstreamFailure({
                 message: `${input.id} links a thread: a link is not restored, it is removed`,
                 hint: `Run \`notre workstream unlink --thread ${found.after ?? found.before ?? '<thread>'} --nodes ${found.item}\`.`,
@@ -1022,14 +1033,17 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         return next === undefined ? undefined : WorkstreamMarkdown.renderAsk(next)
       }
 
-      /** A thread's links before a call changes them, node id → the repository it was linked in. */
+      /** The history field of a link: `thread` when the thread works on the node, `written-in` when it is only its source. */
+      const linkField = (relation: LinkRelation) => (relation === 'worked-on' ? 'thread' : 'written-in')
+
+      /** A thread's links before a call changes them, by node id: the repository each was linked in, and its relation. */
       const linksBefore = (input: { readonly threadId?: string | undefined }) =>
         Effect.option(
           Effect.gen(function* () {
             const threadId = yield* threadOf(input)
             const links = yield* store.all()
 
-            return { threadId, roots: new Map(links.filter(link => link.threadId === threadId).map(link => [link.nodeId, link.root] as const)) }
+            return { threadId, links: new Map(links.filter(link => link.threadId === threadId).map(link => [link.nodeId, link] as const)) }
           }),
         )
 
@@ -1159,7 +1173,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             canonical: input.ask.dupe !== null && input.files.some(file => file.asks.some(ask => ask.id === input.ask.dupe)) ? input.ask.dupe : null,
             answerMessage,
             commits: input.ask.revs.map(id => ({ id, onTrunk: proven.has(id) })),
-            threads,
+            threads: threads.filter(thread => thread.relation === 'worked-on').map(thread => thread.threadId),
+            writtenIn: threads.filter(thread => thread.relation === 'written-in').map(thread => thread.threadId),
           }
         })
 
@@ -1224,12 +1239,14 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           const page = Option.flatMap(yield* readOptional('threads.list', { includeArchived: true, limit: 200 }), decodeThreadPage)
           const known = new Map(Option.match(page, { onNone: () => [], onSome: value => value.threads.map(thread => [thread.id, thread] as const) }))
           const links = yield* store.all()
-          // A thread that works on nothing reads no repository: its card stays away for free.
-          if (input.threadId !== undefined && !links.some(link => link.threadId === input.threadId))
+          // A thread that works on nothing reads no repository, whatever was written in it: its card stays away for free.
+          if (input.threadId !== undefined && !links.some(link => link.threadId === input.threadId && link.relation === 'worked-on'))
             return { projects: [], threads: [], rows: [], groups: [], changelog: [], counts: WorkstreamBoard.counts([]), since }
           const named = yield* Effect.gen(function* () {
             if (input.threadId !== undefined) {
-              const linkedIn = [...new Set(links.filter(link => link.threadId === input.threadId && link.root !== '').map(link => link.root))]
+              const linkedIn = [
+                ...new Set(links.filter(link => link.threadId === input.threadId && link.relation === 'worked-on' && link.root !== '').map(link => link.root)),
+              ]
               if (linkedIn.length > 0) return linkedIn
               const project = known.get(input.threadId)?.project ?? null
               return project === null ? [yield* rootOf(undefined)] : [project]
@@ -1263,9 +1280,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           ])
           const titleOf = (id: string) => titles.get(id) ?? 'Untitled thread'
           /** A project's thread links: the ones resolved in it, and older ones that name no repository. */
-          const threadsIn = (project: string) => {
+          const threadsIn = (project: string, relation: LinkRelation) => {
             const threads = new Map<string, Array<{ id: string; title: string; at?: number }>>()
             for (const link of links) {
+              if (link.relation !== relation) continue
               if (link.root !== '' && canonicalLinkRoots.get(link.root) !== project) continue
               const list = threads.get(link.nodeId) ?? []
               list.push({ id: link.threadId, title: titleOf(link.threadId), at: link.linkedAt })
@@ -1290,7 +1308,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 project: source.root,
                 files: source.files,
                 revisions: source.revisions,
-                threads: threadsIn(source.root),
+                threads: threadsIn(source.root, 'worked-on'),
+                writtenIn: threadsIn(source.root, 'written-in'),
                 queue,
                 now,
                 since,
@@ -1329,7 +1348,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           )
           const linkedThreads = new Map<string, Set<string>>()
           for (const [index, each] of unique.entries())
-            for (const [node, threads] of threadsIn(each.root))
+            for (const [node, threads] of threadsIn(each.root, 'worked-on'))
               for (const thread of threads) {
                 if (input.threadId !== undefined && thread.id !== input.threadId) continue
                 const nodes = linkedThreads.get(thread.id) ?? new Set<string>()
@@ -1539,7 +1558,10 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             Effect.gen(function* () {
               const threadId = yield* threadOf(input)
               const root = yield* rootOf(input.root)
-              const nodes = yield* resolve(root, [...new Set(input.nodes)], yield* Clock.currentTimeMillis)
+              const nodes = yield* resolve(root, [...new Set(input.nodes)], {
+                linkedAt: yield* Clock.currentTimeMillis,
+                relation: input.relation ?? 'worked-on',
+              })
               yield* store.link(threadId, root, nodes)
               return yield* view(threadId)
             }).pipe(Effect.withSpan('workstream link', { attributes: { nodes: input.nodes.length } })),
@@ -1590,7 +1612,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 const result = proposeCaptures({ messages, annotations, existing, cursor: input.cursor })
                 if (input.apply !== true) return { applied: false, proposed: [...result.proposed], written: [], skipped: result.skipped, linked: [], ...read }
                 const thread = input.thread ?? (yield* CurrentInvocation).scope.thread
-                /** The thread these messages came from works on their asks, the new ones and the ones a file already held. */
+                /** These asks, new or already held by a file, were written in this thread; working on them is `workstream.link`'s to say. */
                 const linkAsks = (written: ReadonlyArray<{ readonly id: string; readonly title: string; readonly path: string }>) =>
                   Effect.gen(function* () {
                     if (thread === undefined) return []
@@ -1599,7 +1621,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     const held = files.flatMap(each =>
                       each.asks.filter(ask => result.held.includes(ask.id)).map(ask => ({ id: ask.id, title: ask.text, path: each.path })),
                     )
-                    const nodes = [...held, ...written].filter(node => !before.has(node.id)).map(node => ({ ...node, kind: 'ask' as const, linkedAt }))
+                    const nodes = [...held, ...written]
+                      .filter(node => !before.has(node.id))
+                      .map(node => ({ ...node, kind: 'ask' as const, linkedAt, relation: 'written-in' as const }))
                     yield* store.link(thread, root, nodes)
 
                     return nodes.map(node => node.id)
@@ -2148,7 +2172,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 operation: workstreamAsksCapture.id,
                 changes: [
                   ...output.written.map(written => ({ item: written.id, field: 'created', before: null, after: texts.get(written.id) ?? null })),
-                  ...output.linked.map(id => ({ item: id, field: 'thread', before: null, after: thread })),
+                  ...output.linked.map(id => ({ item: id, field: linkField('written-in'), before: null, after: thread })),
                 ],
               })
 
@@ -2167,8 +2191,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 root: (yield* projectOf(input.root)).root,
                 operation: workstreamLink.id,
                 changes: output.nodes
-                  .filter(node => !before.value.roots.has(node.id))
-                  .map(node => ({ item: node.id, field: 'thread', before: null, after: threadId })),
+                  .filter(node => before.value.links.get(node.id)?.relation !== node.relation)
+                  .map(node => ({ item: node.id, field: linkField(node.relation), before: null, after: threadId })),
               })
 
               return output
@@ -2183,8 +2207,8 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (Option.isNone(before)) return output
               const threadId = before.value.threadId
               const kept = new Set(output.nodes.map(node => node.id))
-              const removed = [...before.value.roots].filter(([node]) => input.nodes.includes(node) && !kept.has(node))
-              const byRoot = Map.groupBy(removed, ([, root]) => root)
+              const removed = [...before.value.links.values()].filter(link => input.nodes.includes(link.nodeId) && !kept.has(link.nodeId))
+              const byRoot = Map.groupBy(removed, link => link.root)
               for (const [root, nodes] of byRoot)
                 yield* history.record({
                   root:
@@ -2195,7 +2219,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                           Effect.orElseSucceed(() => root),
                         ),
                   operation: workstreamUnlink.id,
-                  changes: nodes.map(([node]): FieldChange => ({ item: node, field: 'thread', before: threadId, after: null })),
+                  changes: nodes.map((link): FieldChange => ({ item: link.nodeId, field: linkField(link.relation), before: threadId, after: null })),
                 })
 
               return output

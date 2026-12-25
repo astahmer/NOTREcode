@@ -91,9 +91,9 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.recap`        | query        | `{ from, to?, root? }`: every changed item with its state and revisions, unattributed revisions                                                                                            |
 | `workstream.changelog`    | query        | the window's `Changelog:` sentences by area, subjects of `feat`/`fix`/`perf` revisions with none, and `missing`                                                                            |
 | `workstream.check`        | query        | the `plans:check` rules over the working copy and `trunk()..@`                                                                                                                             |
-| `workstream.link`         | mutation     | a thread works on these workstreams, phases, plans or items (several at once)                                                                                                              |
+| `workstream.link`         | mutation     | a thread works on these nodes (several at once); `relation: "written-in"` records only where an ask was written                                                                            |
 | `workstream.unlink`       | mutation     | removes links                                                                                                                                                                              |
-| `workstream.thread`       | query        | a thread's links; the context column's **Work** card reads it                                                                                                                              |
+| `workstream.thread`       | query        | a thread's links, each with its `relation`                                                                                                                                                 |
 | `workstream.asks.capture` | mutation     | proposes asks from what a person wrote: the newest message of the calling thread, or every one after `cursor`, with whether each was answered; `apply: true` appends them to the asks file |
 | `workstream.asks.export`  | mutation     | moves captured asks from the data directory into `plans/work/asks.md` (or `path`); `apply: true` writes                                                                                    |
 | `workstream.asks.stale`   | query        | answered, built and landed asks going stale, the agent's 5 lines, the person's 3 nudges, `medianCloseMs`                                                                                   |
@@ -142,6 +142,12 @@ workstreams it is linked to, the same rows its card lists. A project is called b
 
 `workstream.asks.capture` with `apply: true` links the asks to the thread their messages are from, the asks a file already
 held included, so running it again in a thread links what an earlier capture did not.
+
+A link is one of two kinds. **Written in this thread** (`relation: "written-in"`, what capture records) is the source: the
+panel names the thread under Details, and pressing it shows the message. **Worked on here** (`worked-on`, what
+`workstream.link` records by default) is work: it moves the row to In progress, names it on the thread's commits
+(`Work-Item:`) and shows it in the thread's header, card and composer. An agent that takes up an ask written in its thread
+calls `workstream.link` with its id: the one link turns into work, no second one appears, and it never turns back.
 
 ## History and restore
 

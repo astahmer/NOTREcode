@@ -756,7 +756,16 @@ describe('landing writes', () => {
         yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })
         yield* fs.writeFileString(
           path.join(root, 'plans', 'work', 'asks.md'),
-          ['---', 'work: workstream', 'id: ws102030', '---', '# Asks', '', '- [ ] Diffs: flat or folder tree ^bbbb0002 state:open owner:person'].join('\n'),
+          [
+            '---',
+            'work: workstream',
+            'id: ws102030',
+            '---',
+            '# Asks',
+            '',
+            '- [ ] Diffs: flat or folder tree ^bbbb0002 state:open owner:person',
+            '- [ ] Files: reveal in Finder ^cccc0003 state:open',
+          ].join('\n'),
         )
         const scratch = yield* scratchJjRepo
         const fleet = yield* copyFixtures
@@ -770,6 +779,10 @@ describe('landing writes', () => {
           ])
           const asThread = withInvocation({ ...alice, scope: { thread: '6d23c4e1-aaaa-bbbb-cccc-000000000002' } })
           yield* kernel.invoke(workstreamLink, { threadId: '6d23c4e1-aaaa-bbbb-cccc-000000000002', root, nodes: ['bbbb0002'] }).pipe(asThread)
+          // Only written in this thread: its commits do not advance it.
+          yield* kernel
+            .invoke(workstreamLink, { threadId: '6d23c4e1-aaaa-bbbb-cccc-000000000002', root, nodes: ['cccc0003'], relation: 'written-in' })
+            .pipe(asThread)
           const linked = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r123-linked' }).pipe(asThread)
           assert.deepStrictEqual(linked.workItems, ['bbbb0002'])
           assert.isNull(linked.warning)

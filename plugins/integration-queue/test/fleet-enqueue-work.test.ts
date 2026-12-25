@@ -35,7 +35,10 @@ const queueLine = Effect.gen(function* () {
     Effect.sync(() => {
       asked.push(args.slice(1).join(' '))
 
-      return { stdout: '{"threadId":"t","nodes":[{"id":"aaaa0001"},{"id":"ws-not-an-id"}]}\n' }
+      return {
+        stdout:
+          '{"threadId":"t","nodes":[{"id":"aaaa0001","relation":"worked-on"},{"id":"bbbb0002","relation":"written-in"},{"id":"ws-not-an-id","relation":"worked-on"}]}\n',
+      }
     })
   // `LANDQ_NO_START=1`: a consumer started here would write its log and state into this test's temp root.
   const enqueue = (input: { readonly by: string; readonly sh: Answering }) =>
@@ -60,7 +63,7 @@ describe('landq.sh enqueue stamps the queuing thread’s work', () => {
       assert.match(ran.stdout, /^QUEUED \d+ l-line$/mu)
       assert.deepStrictEqual(t.asked, ['links "$1" sh 0b952ad3'], 'the thread named by --by')
       const items = WorkStamp.read(yield* fs.readFileString(t.sidecar))
-      assert.deepStrictEqual(items, ['aaaa0001'])
+      assert.deepStrictEqual(items, ['aaaa0001'], 'not the ask that was only written in the thread')
       // What the lander writes while it replays the line (carry-change-ids): the commit now names its work.
       assert.match(WorkStamp.stamp(message, items), /^Changelog: none\nWork-Item: aaaa0001$/mu)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

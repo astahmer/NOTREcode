@@ -143,7 +143,12 @@ export const WorkMessage = UiSchema.TaggedEnum({
   ClickedCopyLink: {},
   Focused: {},
   ClosedDetail: {},
-  OpenedThread: { threadId: Schema.String, intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])) },
+  /** `seq`: also show that message, the one the ask was written in; only a thread opened here can (a background tab has no focus). */
+  OpenedThread: {
+    threadId: Schema.String,
+    intent: Schema.optionalKey(Schema.Literals(['current', 'newTab', 'split'])),
+    seq: Schema.optionalKey(Schema.Int),
+  },
   ClickedCopy: { text: Schema.String, what: Schema.String },
   Copied: { what: Schema.String, ok: Schema.Boolean },
   /** The person starts closing or declining the selected ask: a field for their words opens. */
@@ -1917,12 +1922,14 @@ const itemDrag = 'application/x-notrecode-work-item'
 
 /** One property of the sheet's strip, drawn only when it has a value (council rounds 6 and 16). */
 interface SheetFact {
-  readonly key: 'stage' | 'owner' | 'source' | 'file' | 'id' | 'ledger'
+  readonly key: 'stage' | 'owner' | 'source' | 'written-in' | 'file' | 'id' | 'ledger'
   readonly label: string
   readonly value: string
   readonly tip?: string | undefined
   /** The text Copy puts on the clipboard, when the value is a copyable location. */
   readonly copy?: string | undefined
+  /** The thread the ask was written in, when the value opens it, at its message when the ask records one. */
+  readonly thread?: { readonly id: string; readonly seq?: number } | undefined
 }
 
 /**
@@ -1938,6 +1945,12 @@ const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
     { key: 'stage', label: 'Stage', value: `${row.stageText}${row.stalled === null ? '' : ` · ${stalledWords[row.stalled.kind]}`}` },
     ...(owner === null ? [] : [{ key: 'owner' as const, label: 'Owner', value: owner.name, tip: owner.name }]),
     { key: 'source', label: 'Source', value: sourceTitle(row) },
+    ...(row.writtenIn ?? []).map(({ id, title, seq }) => ({
+      key: 'written-in' as const,
+      label: 'Written in',
+      value: title,
+      thread: seq === undefined ? { id } : { id, seq },
+    })),
     { key: 'file', label: 'File', value: file, copy: `${row.path}:${String(row.line)}` },
     { key: 'id', label: 'Id', value: row.id, copy: row.id },
     ...(note !== '' && ledgerNote(note) ? [{ key: 'ledger' as const, label: 'Note', value: note }] : []),
@@ -1948,7 +1961,7 @@ const sheetFacts = (row: BoardRow): ReadonlyArray<SheetFact> => {
 const factIcon = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, fact: SheetFact) => {
   if (fact.key === 'stage') return h.span.attr('aria-hidden', 'true').class(stageGlyphs[row.stage])
   if (fact.key === 'owner') return avatarOf(h, fact.value)
-  const icon = { source: iconMasks.plan, file: iconMasks.file, id: iconMasks.pin, ledger: iconMasks.queue }[fact.key]
+  const icon = { source: iconMasks.plan, 'written-in': iconMasks.chat, file: iconMasks.file, id: iconMasks.pin, ledger: iconMasks.queue }[fact.key]
   return h.span.attr('aria-hidden', 'true').class(`${icon} ${styles.factGlyph}`)
 }
 
@@ -1956,23 +1969,38 @@ const factIcon = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, fact: Sheet
 const stripKeys: ReadonlySet<SheetFact['key']> = new Set(['stage', 'owner'])
 
 /** One property's value: its icon, then its words, or a copy button when the value is a location. */
-const factValue = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, fact: SheetFact) =>
-  h.dd
+const factValue = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow, fact: SheetFact) => {
+  const thread = fact.thread
+  return h.dd
     .attr('data-work-fact', fact.key)
     .attr('data-tip', fact.tip === undefined ? fact.label : `${fact.label}: ${fact.tip}`)
     .class(fact.key === 'ledger' || fact.key === 'id' ? `${styles.propValue} ${styles.propMono}` : styles.propValue)
     .children(
       factIcon(h, row, fact),
-      fact.copy === undefined
-        ? h.span.attr('data-work-fact-text', '').class(styles.propText).children(fact.value)
-        : h.button
-            .attr('type', 'button')
-            .attr('data-work-fact-text', '')
-            .attr('data-tip', `Copy ${fact.copy}`)
-            .class(`${styles.linkButton} ${styles.propText} ${styles.propLink}`)
-            .on('click', WorkMessage.ClickedCopy({ text: fact.copy, what: 'location' }))
-            .children(fact.value),
+      thread !== undefined
+        ? Link.on(
+            h.button
+              .attr('type', 'button')
+              .attr('data-work-fact-text', '')
+              .attr('data-work-written-in', thread.id)
+              .attr('data-tip', thread.seq === undefined ? 'Open the thread it was written in' : 'Show the message it was written in')
+              .class(`${styles.linkButton} ${styles.propText} ${styles.propLink}`),
+            {
+              as: 'button',
+              activate: intent => WorkMessage.OpenedThread({ threadId: thread.id, intent, ...(thread.seq === undefined ? {} : { seq: thread.seq }) }),
+            },
+          ).children(fact.value)
+        : fact.copy === undefined
+          ? h.span.attr('data-work-fact-text', '').class(styles.propText).children(fact.value)
+          : h.button
+              .attr('type', 'button')
+              .attr('data-work-fact-text', '')
+              .attr('data-tip', `Copy ${fact.copy}`)
+              .class(`${styles.linkButton} ${styles.propText} ${styles.propLink}`)
+              .on('click', WorkMessage.ClickedCopy({ text: fact.copy, what: 'location' }))
+              .children(fact.value),
     )
+}
 
 /** A built row's place in its thread's landing queue. */
 const queueOf = (h: Html.H<typeof WorkMessage.Type>, row: BoardRow) =>
@@ -3033,6 +3061,10 @@ const changeWords = (entry: HistoryEntry, threadTitle: (id: string) => string): 
     return entry.after === null
       ? { verb: 'unlinked', before: null, after: threadTitle(entry.before ?? ''), mask: iconMasks.chat, long: false }
       : { verb: 'linked', before: null, after: threadTitle(entry.after), mask: iconMasks.chat, long: false }
+  if (field === 'written-in')
+    return entry.after === null
+      ? { verb: 'removed its source', before: null, after: threadTitle(entry.before ?? ''), mask: iconMasks.chat, long: false }
+      : { verb: 'noted it was written in', before: null, after: threadTitle(entry.after), mask: iconMasks.chat, long: false }
   if (field === 'text') return { verb: 'reworded it', before: entry.before, after: entry.after, mask: iconMasks.pencil, long: true }
   const fieldMask = field === 'status' || field === 'state' ? iconMasks.activity : iconMasks.pencil
   if (entry.before === null) return { verb: `set ${field}`, before: null, after: entry.after, mask: fieldMask, long: (entry.after?.length ?? 0) > 48 }
@@ -3049,7 +3081,7 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
   const changes = model.historyKey === keyOf(row) ? model.history : []
   const changeCommits = new Set(changes.flatMap(entry => (entry.commit === null ? [] : [entry.commit.id])))
   const linkedThreads = new Set(changes.flatMap(entry => (entry.field === 'thread' && entry.after !== null ? [entry.after] : [])))
-  const threadTitle = (id: string) => row.threads.find(thread => thread.id === id)?.title ?? id
+  const threadTitle = (id: string) => [...row.threads, ...(row.writtenIn ?? [])].find(thread => thread.id === id)?.title ?? id
   const timeline = [
     ...changes.map(entry => ({ _tag: 'change' as const, at: entry.at, key: `change-${entry.id}`, entry })),
     ...row.threads
@@ -3073,6 +3105,8 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
     readonly threadId: string
     readonly words: ReadonlyArray<UiView.Children<typeof WorkMessage.Type>[number]>
     readonly at: number | null
+    /** The message to show there, for the thread the ask was written in. */
+    readonly seq?: number | undefined
   }) =>
     h.li
       .key(input.key)
@@ -3080,7 +3114,7 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
       .children(
         Link.on(h.button.attr('type', 'button').attr('data-work-thread', input.threadId).class(`${styles.eventRow} ${styles.eventButton}`), {
           as: 'button',
-          activate: intent => WorkMessage.OpenedThread({ threadId: input.threadId, intent }),
+          activate: intent => WorkMessage.OpenedThread({ threadId: input.threadId, intent, ...(input.seq === undefined ? {} : { seq: input.seq }) }),
         }).children(glyphOf(iconMasks.chat), h.span.class(styles.eventText).children(...input.words), ageView(input.at)),
       )
   return h.section
@@ -3146,7 +3180,14 @@ const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                         ),
                     ]),
               ]
-              if (entry.field === 'thread' && entry.after !== null) return threadRow({ key: event.key, threadId: entry.after, words: said, at: entry.at })
+              if ((entry.field === 'thread' || entry.field === 'written-in') && entry.after !== null)
+                return threadRow({
+                  key: event.key,
+                  threadId: entry.after,
+                  words: said,
+                  at: entry.at,
+                  seq: entry.field === 'written-in' ? row.writtenIn?.find(thread => thread.id === entry.after)?.seq : undefined,
+                })
               const line = [
                 glyphOf(words.mask),
                 h.span.class(styles.eventText).children(...said),
@@ -3493,7 +3534,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
         // what changed on it (Linear's activity rows, GitHub's event glyphs) and the commits that name it, each with its
         // age; an item with none of these ends at Related (council round 12).
         activityView(h, model, row),
-        // The plumbing last, folded (council round 19): Source, File, Id and Note under Details.
+        // The plumbing last, folded (council round 19): Source, Written in, File, Id and Note under Details.
         h.section
           .key('details')
           .attr('data-work-section', 'details')
@@ -3508,7 +3549,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                   .children(
                     ...details.map(fact =>
                       h.div
-                        .key(fact.key)
+                        .key(fact.thread === undefined ? fact.key : `${fact.key}-${fact.thread.id}`)
                         .attr('data-work-prop', fact.key)
                         .class(styles.prop)
                         .children(h.dt.class(styles.propLabel).children(fact.label), factValue(h, row, fact)),
@@ -4143,7 +4184,13 @@ export const WorkNoDeps = WorkDef.make({
     ToggledLine: ($, { key }) => $.evolve({ openLine: $.model.openLine === key ? '' : key }),
     OpenedItem: ($, { key }) =>
       $.evolve({ view: 'list', item: key, caret: key, openLine: '' }).run(workUrl.save({ ...workUrlValues($.model), view: 'list', item: key })),
-    OpenedThread: ($, { threadId, intent }) => {
+    OpenedThread: ($, { threadId, intent, seq }) => {
+      // In the focused thread tab, as the Media viewer's Jump to message: the reveal names the focused thread's message.
+      if (seq !== undefined && (intent === undefined || intent === 'current'))
+        return $.evolve({ rowMenu: '' }).emit(
+          IslandEvents.RunCommand({ command: 'thread.open', input: { threadId } }),
+          IslandEvents.RunCommand({ command: 'timeline.message.reveal', input: { seq } }),
+        )
       const base = { threadId, newTab: true }
       return $.evolve({ rowMenu: '' }).emit(
         intent === 'newTab'

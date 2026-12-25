@@ -9,7 +9,7 @@ import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/thread
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { workstreamAsksCapture, workstreamThread } from '../src/contracts.ts'
+import { workstreamAsksCapture, workstreamBoard, workstreamThread } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -81,7 +81,7 @@ describe('workstream.asks.capture from a thread', () => {
       assert.strictEqual(view.written.length, 2)
       const fs = yield* FileSystem.FileSystem
       assert.include(yield* fs.readFileString(file), 'Show the landing queue in the sidebar')
-      assert.deepStrictEqual([...view.linked].sort(), view.written.map(entry => entry.id).sort(), 'the calling thread works on them')
+      assert.deepStrictEqual([...view.linked].sort(), view.written.map(entry => entry.id).sort(), 'both are linked to the calling thread')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.provide(database)),
   )
 
@@ -113,7 +113,7 @@ describe('workstream.asks.capture from a thread', () => {
   it.effect('links the asks to the thread it read, not to the thread that called', () =>
     Effect.gen(function* () {
       const { kernel, root, thread, post } = yield* setup
-      yield* post([said('Add a filter for archived threads')], alice)
+      const asked = yield* post([said('Add a filter for archived threads')], alice)
       const caller = yield* kernel.invoke(threadsCreate, { title: 'Triage' }).pipe(withInvocation(alice))
       const capture = kernel.invoke(workstreamAsksCapture, { root, thread, apply: true }).pipe(withInvocation({ ...agent, scope: { thread: caller.id } }))
       const nodesOf = (threadId: string) => Effect.map(kernel.invoke(workstreamThread, { threadId }), view => view.nodes.map(node => node.id))
@@ -125,6 +125,15 @@ describe('workstream.asks.capture from a thread', () => {
       assert.strictEqual(first.read?.thread, thread)
       assert.deepStrictEqual(yield* nodesOf(thread), ids)
       assert.deepStrictEqual(yield* nodesOf(caller.id), [])
+      // Writing an ask down is not working on it (WH42): the thread is its source, with the message, and the stage waits.
+      const { nodes } = yield* kernel.invoke(workstreamThread, { threadId: thread })
+      assert.deepStrictEqual(
+        nodes.map(node => node.relation),
+        ['written-in'],
+      )
+      const captured = (yield* kernel.invoke(workstreamBoard, { roots: [root] })).rows.find(row => row.id === ids[0])
+      assert.deepStrictEqual([captured?.stage, captured?.threads], ['queued', []])
+      assert.deepStrictEqual(captured?.writtenIn, [{ id: thread, title: 'Asks', seq: asked.seq }])
 
       const again = yield* capture
       assert.deepStrictEqual([again.written, again.linked, again.read?.thread], [[], [], thread], 'a second read adds nothing and still says what it read')

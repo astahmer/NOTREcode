@@ -9,10 +9,12 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { uiContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, Exit, FileSystem, Path } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { workstreamBoard, workstreamLink, workstreamThread, workstreamUnlink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 import { WorkstreamRepo } from '../src/repo.ts'
+import { makeLinkStore, migrations } from '../src/store.ts'
 
 /**
  * A thread works on several workstreams, phases, plans and items at once (owner follow-up 2026-12-07): the links are
@@ -95,6 +97,59 @@ describe('workstream thread links', () => {
         assert.deepStrictEqual((yield* kernel.invoke(workstreamThread, { threadId: 't2' })).nodes, [], 'threads keep their own links')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('an ask written in a thread is not its work until the thread links it again, which turns the one link and adds none', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), workstreamPlugin()])
+        const link = (relation?: 'worked-on' | 'written-in') =>
+          kernel.invoke(workstreamLink, { threadId: 't1', root: scratch.root, nodes: ['aaaa0001'], ...(relation === undefined ? {} : { relation }) })
+        const rowOf = Effect.map(kernel.invoke(workstreamBoard, { roots: [scratch.root] }), board => {
+          const row = board.rows.find(each => each.id === 'aaaa0001')
+          return [row?.stage, row?.threads.map(thread => thread.id), row?.writtenIn?.map(thread => thread.id), board.threads.map(thread => thread.id)]
+        })
+        const relations = Effect.map(kernel.invoke(workstreamThread, { threadId: 't1' }), work =>
+          work.nodes.map(node => [node.id, node.relation, node.linkedAt]),
+        )
+        yield* TestClock.setTime(1_000)
+        yield* link('written-in')
+        assert.deepStrictEqual(yield* relations, [['aaaa0001', 'written-in', 1_000]])
+        assert.deepStrictEqual(yield* rowOf, ['queued', [], ['t1'], []], 'its source, and nothing else')
+        assert.deepStrictEqual((yield* kernel.invoke(workstreamBoard, { threadId: 't1' })).rows, [], 'nothing above its composer')
+        assert.deepStrictEqual(yield* kernel.invoke(uiContextCards, { threadId: 't1' }), [], 'no card beside it')
+
+        yield* TestClock.setTime(2_000)
+        yield* link()
+        assert.deepStrictEqual(yield* relations, [['aaaa0001', 'worked-on', 1_000]], 'one link, turned, with its first time')
+        assert.deepStrictEqual(yield* rowOf, ['in-progress', ['t1'], undefined, ['t1']])
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(workstreamBoard, { threadId: 't1' })).rows.map(row => row.id),
+          ['aaaa0001'],
+        )
+        assert.strictEqual((yield* kernel.invoke(uiContextCards, { threadId: 't1' })).length, 1)
+
+        yield* link('written-in')
+        assert.deepStrictEqual(yield* relations, [['aaaa0001', 'worked-on', 1_000]], 'work is never turned back into a source')
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a link made before links had two kinds stays work', () =>
+    Effect.gen(function* () {
+      const last = migrations.at(-1)
+      assert.strictEqual(last?.id, '006-workstream-thread-link-relation')
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(migrations.slice(0, -1), migration => migration.run)
+      yield* sql`INSERT INTO workstream_thread_links (thread_id, node_id, kind, title, path, linked_at, root, seq)
+        VALUES ('t1', 'aaaa0001', 'item', 'Highlight', 'plans/work/files.md', 1000, '/repo', 1)`
+      yield* last?.run ?? Effect.void
+      assert.deepStrictEqual(
+        (yield* makeLinkStore(sql).list('t1')).map(node => [node.id, node.relation]),
+        [['aaaa0001', 'worked-on']],
+      )
+    }).pipe(Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
   )
 
   it.effect('refuses an id no work file holds, and a call with no thread, naming the next step', () =>

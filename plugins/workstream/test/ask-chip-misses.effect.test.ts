@@ -141,6 +141,7 @@ const ask: AskView = {
   answerMessage: null,
   commits: [],
   threads: [],
+  writtenIn: [],
 }
 
 describe('an id no ask answers, drawn again on one page', () => {

@@ -179,6 +179,37 @@ describe('workstream history', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('keeps the source of an ask apart from the work on it, and records taking it up once', () =>
+    Effect.gen(function* () {
+      const scratch = yield* scratchRepository
+      yield* Effect.gen(function* () {
+        const kernel = yield* makeKernel([workstreamPlugin()])
+        const link = (relation?: 'written-in') =>
+          kernel
+            .invoke(workstreamLink, { threadId: 't1', root: scratch.root, nodes: ['bbbb0002'], ...(relation === undefined ? {} : { relation }) })
+            .pipe(withInvocation(asAgent('t1')))
+        yield* link('written-in')
+        yield* link('written-in')
+        const [source] = (yield* kernel.invoke(workstreamHistory, { root: scratch.root })).entries
+        const refused = yield* Effect.exit(kernel.invoke(workstreamRestore, { root: scratch.root, change: source?.id ?? '' }))
+        assert.match(JSON.stringify(refused), /workstream unlink/u, 'a source is undone by unlinking, as a link is')
+        yield* link()
+        yield* link()
+        yield* link('written-in')
+        yield* kernel.invoke(workstreamUnlink, { threadId: 't1', nodes: ['bbbb0002'] })
+        yield* link('written-in')
+        yield* kernel.invoke(workstreamUnlink, { threadId: 't1', nodes: ['bbbb0002'] })
+        assert.deepStrictEqual(yield* stored, [
+          'agent:agent:coder workstream.link bbbb0002.written-in null → t1',
+          'agent:agent:coder workstream.link bbbb0002.thread null → t1',
+          'human:local workstream.unlink bbbb0002.thread t1 → null',
+          'agent:agent:coder workstream.link bbbb0002.written-in null → t1',
+          'human:local workstream.unlink bbbb0002.written-in t1 → null',
+        ])
+      }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it('writes an item line back to its old status or box, keeping its words and marks', () => {
     const line = '- [x] **LANDED** Highlight `lines` ^aaaa0001 #user'
     assert.strictEqual(WorkstreamHistory.itemLineWith({ line, field: 'status', value: 'In flight' }), '- [x] **IN FLIGHT** Highlight `lines` ^aaaa0001 #user')

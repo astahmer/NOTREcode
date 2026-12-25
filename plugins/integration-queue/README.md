@@ -182,7 +182,7 @@ under Recent, and `Requeue` queues the line again with an attempt of its own.
 
 A landed revision that names no `Work-Item` or `Work-Done` would reach `workstream.recap` as unattributed. When
 `landing.enqueue` sees such revisions (`origin/main..<id>`), it reads the queuing thread's links through
-`workstream.thread` and writes their ids to `work-items/<bookmark>` beside the ledger. The lane passes them to the gate as
+`workstream.thread` and writes the ids it works on (never an ask only written there) to `work-items/<bookmark>` beside the ledger. The lane passes them to the gate as
 `LAND_WORK_ITEMS`, and the lander's `carry-change-ids` appends `Work-Item: <id>` to each replayed commit that names none.
 A revision that names its own work keeps it. With no thread or no link, the line still queues and the answer carries a
 `warning` naming `workstream.link`. Without the workstream plugin, nothing is stamped.
