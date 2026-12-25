@@ -8,10 +8,12 @@ const deadPid = 2_147_483_646
 // Long before any build that could still run.
 const longAgo = new Date('2026-01-01T00:00:00Z')
 
-// A checkout whose UI build only writes one page, so the lock is all the test exercises.
+// A checkout whose UI build only writes one page, where `--out-dir` says like the real one.
 const stubBuild = `const fs = process.getBuiltinModule('fs')
-fs.mkdirSync('apps/web/dist', { recursive: true })
-fs.writeFileSync('apps/web/dist/index.html', '<!doctype html>')
+const at = process.argv.indexOf('--out-dir')
+const out = at === -1 ? 'apps/web/dist' : process.argv[at + 1]
+fs.mkdirSync(out, { recursive: true })
+fs.writeFileSync(out + '/index.html', '<!doctype html>')
 `
 
 const checkoutWithLock = (options: { readonly owner?: string; readonly plantedAt?: Date }) =>
@@ -63,6 +65,21 @@ describe('the apps/web/dist build lock', () => {
         const checkout = yield* checkoutWithLock({ owner: String(globalThis.process.pid), plantedAt: longAgo })
         const built = yield* build(checkout.root)
         assert.isTrue(Option.isNone(built), 'a live owner keeps the lock')
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('a UI build in a folder of its own', () => {
+  it.live('is read from there and leaves apps/web/dist alone', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root } = yield* checkoutWithLock({ plantedAt: longAgo })
+        const built = yield* prepareWebAssets({ root, directory: path.join(root, 'apps/web/.runtime/dist') })
+        assert.deepStrictEqual(Object.keys(built.assets), ['/index.html'])
+        assert.isFalse(yield* fs.exists(path.join(root, 'apps/web/dist')), 'a test that lists the checkout sees no new build')
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
   )

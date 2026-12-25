@@ -4,6 +4,7 @@
 // `--targets <a,b>` builds the GitHub Release set instead: `dist/notre-<os>-<arch>` per target plus `dist/SHA256SUMS`.
 // `--no-web` skips the UI: the bundle then serves `apps/web/dist` from disk, or answers 503 when a checkout has none. It
 // embeds no plugin's `ui/` folder either, so a page served that way shows no plugin view: build with the UI to use one.
+// `--web-dir <dir>` builds that UI there instead of into `apps/web/dist`, for a build beside something that reads the checkout.
 // `--profile <surface>` ships only that surface's plugin packages (`packages/runtime/profiles/<surface>.json`); every other
 // plugin package stays external, so the bundle reports it as not installed when a command reaches it.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
@@ -69,6 +70,8 @@ const buildCli = Effect.fn('cli build')(function* () {
   const binaries = !argv.includes('--no-binaries')
   const plainBinary = argv.includes('--plain-binary')
   const web = !argv.includes('--no-web')
+  const webDirFlag = argv.indexOf('--web-dir')
+  const webDirectory = webDirFlag === -1 ? undefined : path.resolve(argv[webDirFlag + 1] ?? 'web')
   const targetsFlag = argv.indexOf('--targets')
   const targets = yield* parseTargets(targetsFlag === -1 ? undefined : argv[targetsFlag + 1])
   if (targets !== undefined && !binaries)
@@ -105,7 +108,9 @@ const buildCli = Effect.fn('cli build')(function* () {
   // The UI ships inside every artifact, so a binary answers `GET /` with no checkout beside it. Building it here, not in a
   // CI step, keeps `node apps/cli/build.ts` the one command that produces an installable `notre`.
   const webAssets = web
-    ? yield* prepareWebAssets({ root: repo }).pipe(Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })))
+    ? yield* prepareWebAssets({ root: repo, directory: webDirectory }).pipe(
+        Effect.mapError(error => new BuildFailed({ message: error.message, hint: error.hint })),
+      )
     : undefined
   if (webAssets !== undefined) yield* Console.log(`web assets\t${webAssets.files} files\t${(webAssets.gzipBytes / 1024).toFixed(0)} KiB gz`)
 

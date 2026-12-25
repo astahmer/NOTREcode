@@ -62,6 +62,8 @@ const readWebAssets = (options: { readonly directory: string }): Effect.Effect<W
 /** Build the UI with its own script, then read it: one lock covers the build and the files it leaves behind. */
 export const prepareWebAssets = (options: {
   readonly root: string
+  /** Where the UI is built instead of `apps/web/dist`: an absolute path, kept between builds so an unchanged one is not built again. */
+  readonly directory?: string | undefined
 }): Effect.Effect<WebAssets, WebAssetsFailure | WebBuildLockFailure, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
   withWebBuildLock({
     root: options.root,
@@ -69,9 +71,10 @@ export const prepareWebAssets = (options: {
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const script = path.join(options.root, 'apps', 'web', 'src', 'build.ts')
+      const directory = options.directory ?? path.join(options.root, 'apps', 'web', 'dist')
       yield* spawner
         .exitCode(
-          ChildProcess.make(globalThis.process.execPath, [script, '--if-changed'], {
+          ChildProcess.make(globalThis.process.execPath, [script, '--if-changed', ...(options.directory === undefined ? [] : ['--out-dir', directory])], {
             cwd: options.root,
             stdout: 'inherit',
             stderr: 'inherit',
@@ -95,7 +98,7 @@ export const prepareWebAssets = (options: {
               }),
           ),
         )
-      return yield* readWebAssets({ directory: path.join(options.root, 'apps', 'web', 'dist') })
+      return yield* readWebAssets({ directory })
     }),
   })
 
