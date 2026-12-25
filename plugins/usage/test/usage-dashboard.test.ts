@@ -257,9 +257,9 @@ describe('usage.dashboard on the sql store', () => {
       for (let index = 0; index < 40; index++) yield* recordAt(kernel, from + index * 10_000, { thread: index % 2 === 0 ? 't1' : 't2' })
       const usage = yield* UsageStore
       const rows = yield* usage.dashboard(UsageDashboards.plan({ from, to: from + day }))
-      assert.deepStrictEqual(rows.slots.map(slot => [slot.thread, slot.requests, slot.slot]).toSorted(), [
-        ['t1', 20, from],
-        ['t2', 20, from],
+      assert.deepStrictEqual(rows.threads.map(row => [row.thread, row.requests]).toSorted(), [
+        ['t1', 20],
+        ['t2', 20],
       ])
     }).pipe(Effect.provide(sqlUsageStore.pipe(Layer.provide(SqliteClient.layer({ filename: ':memory:' }))))),
   )

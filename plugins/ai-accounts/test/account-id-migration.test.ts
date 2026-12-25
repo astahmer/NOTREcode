@@ -35,6 +35,8 @@ const INSERT_ACCOUNTS = `INSERT INTO ai_accounts (id, kind, display_name, host, 
 const OTHER_TABLES = [
   `CREATE TABLE usage_entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT)`,
   `INSERT INTO usage_entries (account) VALUES ('claude_work_${hexV}'), ('personal')`,
+  `CREATE TABLE usage_hours (at INTEGER, account TEXT)`,
+  `INSERT INTO usage_hours (at, account) VALUES (0, 'claude_work_${hexV}'), (1, 'personal')`,
   `CREATE TABLE ai_provision_receipts (id TEXT PRIMARY KEY, account TEXT)`,
   `INSERT INTO ai_provision_receipts (id, account) VALUES ('r1', 'claude_work_${hexR}')`,
   `CREATE TABLE messages (thread_id TEXT, seq INTEGER, parts TEXT)`,
@@ -116,6 +118,10 @@ describe('the account id migration', () => {
             assert.strictEqual(swept.files, 4, 'the home config, two profiles and the keeper record; the project config too')
             const pending = yield* sql`SELECT old_id FROM ai_account_ids`
             assert.deepStrictEqual(pending, [], 'the mapping is consumed')
+
+            // The sums of the usage plugin follow its calls, or the calls stored next would count under a second name.
+            assert.strictEqual(yield* column(sql, 'usage_hours', 'account', 'at = 0'), 'claude-v')
+            assert.strictEqual(yield* column(sql, 'usage_hours', 'account', 'at = 1'), 'personal')
 
             const messages = yield* column(sql, 'messages', 'parts', '1 = 1')
             assert.notInclude(messages, 'claude_work_', 'the thread marker names the new id')

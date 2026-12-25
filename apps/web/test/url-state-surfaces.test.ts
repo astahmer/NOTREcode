@@ -54,6 +54,7 @@ interface Surface {
 
 /** The address bar's search, as `PageUrl` reads it. */
 const search = () => globalThis.location.search
+const emptyDay = UsageDashboards.plan({ from: 0, to: 86_400_000 })
 
 /** The value the address bar carries for one parameter: `''` when it names none, which is the default. */
 const parameter = (name: string) => new URLSearchParams(search()).get(name) ?? ''
@@ -148,7 +149,7 @@ const usage = (): Surface => {
   const loaded = (key: string) =>
     UsageMessage.LoadedDashboard({
       key,
-      dashboard: UsageDashboards.fold(UsageDashboards.plan({ from: 0, to: 86_400_000 }), { slots: [], latencies: [] }),
+      dashboard: UsageDashboards.fold(emptyDay, UsageDashboards.rowsOf(emptyDay, [])),
       titles: {},
       now: 0,
     })

@@ -166,6 +166,8 @@ describe('usage entries imported from DSH before prompts counted their cache', (
                      ('vibe-cli', 'vibe-cli/deepseek-v4-1-flash-1017', 'agent:dsh', 10, 5, 8, 0, 0, 1, 2, 'dsh', 'req-2'),
                      ('claude-code', 'claude-opus-5-5', 'agent:main', 150, 20, 40, 10, 0, 1, 3, NULL, NULL)`
             yield* sql`DELETE FROM _migrations WHERE plugin = 'observability' AND id = '012_usage_dsh_prompt_tokens'`
+            // A home that has this step ahead has no hourly sums yet, nor their guard on the calls.
+            yield* sql`DROP TRIGGER usage_hours_sealed`
           }),
         )
         const rows = yield* withStore(

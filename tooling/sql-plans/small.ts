@@ -115,6 +115,7 @@ export const smallTables: ReadonlyArray<{ readonly why: string; readonly tables:
   },
   { why: 'Only the steps that declared how to undo themselves: nearly no run has one.', tables: ['run_undo_steps'] },
   { why: 'One row per day of usage kept outside the database.', tables: ['usage_archive_segments'] },
+  { why: 'The hours of stored calls still to add up after one start, then empty for good.', tables: ['usage_hours_fill'] },
   { why: 'Closed: usage of days archived before their sums kept the thread. Nothing is added to it any more.', tables: ['usage_hourly'] },
   { why: "The database's own notes: one row per migration or per numbered table.", tables: ['_migrations', 'sqlite_sequence'] },
   { why: 'Only the shared storage tests make it.', tables: ['conformance_items', 'conformance_migrations'] },

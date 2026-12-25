@@ -17,9 +17,11 @@ const ofKind = (filter: string, perThread = false) =>
 // The list without a filter is not among them: it walks the index of the newest and stops at its limit (newest-plan.test.ts).
 const lists = 'The filters come from the caller of runs.list or from recovery. These are the ones callers send; a new one gets its text here.'
 const askedTitle = "(CASE WHEN notice_kind = 'questions.asked' THEN title END)"
-/** The archived hours of the days whose calls are gone, as every usage read takes them. */
-const archivedUsage =
-  "SELECT at, model, thread, account, purpose, outcome, timed_calls, ttft_calls FROM usage_archived_hours WHERE at - at % 86400000 IN (SELECT CAST(strftime('%s', day) AS INTEGER) * 1000 FROM (SELECT day FROM usage_archive_segments GROUP BY day HAVING COUNT(pruned_at) = COUNT(*) AND COUNT(restored_at) = 0))"
+/** Every usage read goes a step at a time through one of these, by its period and at most its thread. */
+const usageSteps = ['usage_entries', 'usage_hours'].flatMap(table =>
+  ['at >= ? AND at < ?', 'thread = ? AND at >= ? AND at < ?'].map(where => ({ table, where })),
+)
+const usageStep = 'It reads a step of the calls or of their kept hours, and the summed columns come from a list.'
 const sharing = 'It counts the tables that hold other people, when somebody asks whether the server can go back to one user.'
 
 export const unread: ReadonlyArray<Unread> = [
@@ -42,20 +44,7 @@ export const unread: ReadonlyArray<Unread> = [
   { file: 'plugins/members/src/requests.ts', begins: 'DELETE FROM team_requests', why: moved },
   { file: 'plugins/tracing/src/trace-store.ts', begins: 'INSERT INTO trace_hourly_', why: moved },
   { file: 'plugins/tracing/src/trace-store.ts', begins: 'INSERT INTO trace_spans_appended', why: moved },
-  {
-    file: 'plugins/usage/src/usage-store-sql.ts',
-    begins: 'SELECT "key", ? FROM ( SELECT thread AS "key"',
-    why: 'The table of totals is made from a list of sums. Its search is by its key, that of the archived hours by their index on thread.',
-  },
   { file: 'plugins/usage/src/usage-archive.ts', begins: 'INSERT INTO usage_hourly SELECT', why: moved },
-  {
-    file: 'plugins/usage/src/usage-archive.ts',
-    begins: 'INSERT INTO usage_archived_hours',
-    why: 'The summed columns come from a list.',
-    sent: [
-      'INSERT INTO usage_archived_hours (at, thread, calls) SELECT at - at % 3600000, thread, COUNT(*) FROM usage_entries WHERE at >= ? AND at < ? AND id > ? AND id <= ? GROUP BY at - at % 3600000, thread',
-    ],
-  },
   {
     file: 'plugins/artifacts/src/catalog.ts',
     begins: 'SELECT id, media_type, size',
@@ -153,25 +142,40 @@ export const unread: ReadonlyArray<Unread> = [
     sent: ["SELECT id FROM space_pages WHERE (LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(text_cache) LIKE ? ESCAPE '\\') ORDER BY updated_at DESC LIMIT 20"],
   },
   {
-    file: 'plugins/usage/src/usage-store-sql.ts',
-    begins: 'SELECT MAX(at) AS "at" FROM (SELECT at, provider',
-    why: 'Each caller hands over its filter. Without one it stops at the newest archived hour.',
-    sent: ['1 = 1', 'at >= ? AND at < ?', 'thread = ?', 'account = ?', "at >= ? AND at < ? AND outcome = 'succeeded' AND timed_calls + ttft_calls > 0"].map(
-      filter => `SELECT MAX(at) AS "at" FROM (${archivedUsage}) WHERE (${filter})`,
+    file: 'plugins/usage/src/usage-hours.ts',
+    begins: 'INSERT INTO usage_hours (at',
+    why: 'The summed columns come from a list. It counts one restored day.',
+    sent: ['INSERT INTO usage_hours (at, thread, calls) SELECT at - at % 3600000, thread, SUM(1) FROM usage_entries WHERE at >= 1 AND at < 2 GROUP BY 1, 2'],
+  },
+  {
+    file: 'plugins/usage/src/usage-hours.ts',
+    begins: 'SELECT at FROM ? WHERE',
+    why: 'Where the next step starts, in the calls or in their kept hours.',
+    sent: usageSteps.map(({ table, where }) => `SELECT at FROM ${table} WHERE (${where}) ORDER BY at LIMIT 1 OFFSET 4000`),
+  },
+  {
+    file: 'plugins/usage/src/usage-dashboard-sql.ts',
+    why: usageStep,
+    sent: usageSteps.map(
+      ({ table, where }) => `SELECT thread, project, MAX(at) FROM ${table} WHERE (${where} AND COALESCE(purpose, 'other') = ? AND +account = ?) GROUP BY 1, 2`,
     ),
   },
   {
     file: 'plugins/usage/src/usage-store-sql.ts',
-    begins: 'SELECT at FROM (SELECT hour, CAST(',
-    why: 'Each caller hands over its filter. The table is closed and small (small.ts).',
+    begins: 'SELECT ? AS "key", ? FROM ? WHERE',
+    why: usageStep,
+    sent: usageSteps.map(
+      ({ table, where }) =>
+        `SELECT model AS "key", SUM(input_tokens) FROM ${table} WHERE (${where} AND participant = ? AND model = ? AND +provider = ? AND +account = ? AND +project = ?) GROUP BY 1`,
+    ),
   },
   {
     file: 'plugins/usage/src/usage-store-sql.ts',
-    begins: 'SELECT (at + ?) - (((at + ?) % ?) + ?) % ? - ? AS "slot"',
-    why: 'The summed columns come from a list. The Overview always names its period.',
-    sent: ['usage_entries', `(${archivedUsage}) AS archived`].map(
-      calls =>
-        `SELECT model, thread, MAX(at) FROM ${calls} WHERE at >= ? AND at < ? AND (? IS NULL OR COALESCE(purpose, 'other') = ?) AND (? IS NULL OR account = ?) GROUP BY model, thread`,
+    begins: 'SELECT at - at % ? AS "hour", outcome',
+    why: usageStep,
+    sent: usageSteps.map(
+      ({ table, where }) =>
+        `SELECT at - at % 3600000 AS "hour", outcome, SUM(1) FROM ${table} WHERE (${where} AND COALESCE(purpose, 'other') = ? AND +account = ? AND LOWER(model) LIKE ?) GROUP BY 1, 2`,
     ),
   },
 ]

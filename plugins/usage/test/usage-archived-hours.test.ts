@@ -73,8 +73,8 @@ const asBefore = Effect.gen(function* () {
   yield* sql`INSERT INTO usage_hourly SELECT strftime('%Y-%m-%dT%H:00', at / 1000, 'unixepoch'), provider, model, COALESCE(account, ''), COALESCE(project, ''),
       COALESCE(purpose, 'other'), outcome, COALESCE(source, ''), SUM(calls), SUM(model_calls), SUM(input_tokens), SUM(output_tokens), SUM(cached_tokens),
       SUM(cache_write_tokens), SUM(reasoning_tokens), SUM(cost_micros), SUM(estimated_calls), SUM(timed_calls), SUM(duration_ms), 0, SUM(ttft_calls), SUM(ttft_ms), 0
-    FROM usage_archived_hours GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`
-  yield* sql`DELETE FROM usage_archived_hours`
+    FROM usage_hours WHERE at < ${cutoff} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`
+  yield* sql`DELETE FROM usage_hours WHERE at < ${cutoff}`
 })
 
 const queries: ReadonlyArray<UsageQuery> = [
@@ -173,16 +173,16 @@ describe('calls older than the archive window', () => {
     }).pipe(Effect.provide([database, NodeServices.layer])),
   )
 
-  it.effect('are found by their thread or their hour, never by reading every archived hour', () =>
+  it.effect('are found by their thread or their hour, never by reading every kept hour', () =>
     Effect.gen(function* () {
       yield* UsageStore
       const sql = yield* SqlClient.SqlClient
       const plan = (where: string) =>
-        Effect.map(sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN SELECT SUM(calls) FROM usage_archived_hours WHERE ${where}`), steps =>
+        Effect.map(sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN SELECT SUM(calls) FROM usage_hours WHERE ${where}`), steps =>
           steps.map(step => step.detail).join('\n'),
         )
-      assert.include(yield* plan(`thread = 'th-1'`), 'USING INDEX usage_archived_hours_thread')
-      assert.include(yield* plan('at >= 1 AND at < 2'), 'USING INDEX usage_archived_hours_at')
+      assert.include(yield* plan(`thread = 'th-1' AND at >= 1 AND at < 2`), 'USING INDEX usage_hours_thread_at (thread=? AND at>? AND at<?)')
+      assert.include(yield* plan('at >= 1 AND at < 2'), 'USING INDEX usage_hours_at')
     }).pipe(Effect.provide(database)),
   )
 })

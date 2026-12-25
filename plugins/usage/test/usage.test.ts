@@ -322,6 +322,8 @@ describe('Claude Code turns filed under the alias they were started with', () =>
       yield* sql`INSERT INTO usage_entries (provider, model, participant, input_tokens, output_tokens, cached_tokens, cost_micros, measured, at)
         VALUES ('claude-code', 'opus', 'agent:a', 10, 1, 0, 0, 1, 1), ('scripted', 'opus', 'agent:a', 10, 1, 0, 0, 1, 2)`
       yield* sql`DELETE FROM _migrations WHERE plugin = 'observability' AND id = '013_usage_claude_code_opus_alias'`
+      // A home that has this step ahead has no hourly sums yet, nor their guard on the calls.
+      yield* sql`DROP TRIGGER usage_hours_sealed`
       yield* openStore
       const rows = yield* sql<{ readonly model: string }>`SELECT model FROM usage_entries ORDER BY at`
       assert.deepStrictEqual(

@@ -142,12 +142,22 @@ const compareText = (left: string, right: string) => {
   return left.length === right.length ? 0 : left.length < right.length ? -1 : 1
 }
 
-const compareKeys = (left: string | null, right: string | null) => {
-  if (left === right) return 0
-  if (left === null) return -1
-  if (right === null) return 1
-  return compareText(left, right)
+const compareKeys = (compare: typeof compareText) => (left: { readonly key: string | null }, right: { readonly key: string | null }) => {
+  if (left.key === right.key) return 0
+  if (left.key === null) return -1
+  if (right.key === null) return 1
+  return compare(left.key, right.key)
 }
+
+/** A report's groups in that order. Only a non-BMP character, or half of one, sorts apart from it: other keys compare natively. */
+export const inKeyOrder = (groups: ReadonlyArray<UsageGroup>) =>
+  groups.toSorted(
+    compareKeys(
+      groups.some(group => group.key !== null && /[\ud800-\udfff\u{10000}-\u{10ffff}]/u.test(group.key))
+        ? compareText
+        : (left, right) => (left < right ? -1 : 1),
+    ),
+  )
 
 const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageReport => {
   const groups = new Map<string | null, UsageGroup>()
@@ -179,7 +189,7 @@ const aggregate = (entries: Iterable<UsageEntry>, query: UsageQuery): UsageRepor
       estimatedCalls: group.estimatedCalls + (entry.measured ? 0 : 1),
     })
   }
-  return { groups: [...groups.values()].toSorted((left, right) => compareKeys(left.key, right.key)) }
+  return { groups: inKeyOrder([...groups.values()]) }
 }
 
 const timingOf = (entries: ReadonlyArray<UsageEntry>): UsageTimingSums => {

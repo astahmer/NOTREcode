@@ -111,6 +111,31 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/usage/test/usage-hours.test.ts",
+          "test": "equal the stored calls as they are recorded, and a call written twice counts once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-hours.test.ts",
+          "test": "are made after the start, and every answer is the same before, halfway and after"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-hours.test.ts",
+          "test": "count each call once when calls are stored while the hours are being made"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-hours.test.ts",
+          "test": "count each call once when the server is killed inside a long hour and starts again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-hours.test.ts",
+          "test": "keep the hours of a day whose calls are gone, and count an archived day that still has them all once"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/usage/test/ui-usage.effect.test.ts",
           "test": "names what caused the cache misses, largest first, against the previous period"
         },

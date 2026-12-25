@@ -38,33 +38,40 @@ const plansOf = (read: (store: UsageStoreShape) => Effect.Effect<unknown, UsageS
       return Effect.map(sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`, parameters), plan => plan.map(step => step.detail))
     })
   }).pipe(Effect.provide(Layer.provideMerge(sqlUsageStore, sqlite)))
-const planOf = (groupBy: 'thread' | 'run') =>
-  Effect.map(
-    plansOf(store => store.report({ groupBy, thread: 'th-1' })),
-    plans => plans[0] ?? [],
-  )
+/** The steps that read calls or their kept sums; the list of hours still to add up is empty but for a while after one start. */
+const readsOf = (read: (store: UsageStoreShape) => Effect.Effect<unknown, UsageStoreError>) =>
+  Effect.map(plansOf(read), plans => [...new Set(plans.flat().filter(step => /(?:SEARCH|SCAN) usage_(?:entries|hours) /u.test(step)))])
 
 describe('a usage report filtered by one thread', () => {
   // What a plan's meter asks: the tokens of each run of the plan's thread.
   it.effect('grouped by run, finds its calls by the thread, not in the whole table', () =>
     Effect.gen(function* () {
-      const plan = yield* planOf('run')
+      const reads = yield* readsOf(store => store.report({ groupBy: 'run', thread: 'th-1' }))
       assert.isTrue(
-        plan.some(step => step.startsWith('SEARCH usage_entries USING') && step.includes('(thread=?')),
-        plan.join('\n'),
+        reads.some(step => step.startsWith('SEARCH usage_entries USING')),
+        reads.join('\n'),
       )
+      for (const step of reads) assert.match(step, /^SEARCH usage_(?:entries|hours) USING (?:COVERING )?INDEX \w+_thread_at \(thread=\?/u)
     }),
   )
 
   // 2026-12-24, live: summing a thread's calls took up to 1.1 s of the server's one thread. The context meter of an opening
   // thread and the thread's usage both ask for it.
-  it.effect('for the whole thread, reads the one row of its kept sums and its archived hours, and none of its calls', () =>
+  it.effect('for the whole thread, reads the kept hours of that thread, and none of its calls', () =>
     Effect.gen(function* () {
-      const plan = yield* planOf('thread')
-      assert.deepStrictEqual(
-        plan.filter(step => /(?:SEARCH|SCAN) usage_/u.test(step) && !step.includes('usage_archive_segments')),
-        ['SEARCH usage_thread_totals USING PRIMARY KEY (thread=?)', 'SEARCH usage_archived_hours USING INDEX usage_archived_hours_thread (thread=?)'],
-      )
+      const reads = yield* Effect.all([
+        readsOf(store => store.report({ groupBy: 'thread', thread: 'th-1' })),
+        readsOf(store => store.timing({ thread: 'th-1' })),
+      ])
+      // The meter asks both in one statement: its calls only within the hours still listed, none on a home that is done.
+      for (const step of reads.flat())
+        assert.match(
+          step,
+          /^SEARCH (?:usage_hours USING (?:COVERING )?INDEX usage_hours_thread_at \(thread=\?|usage_entries USING INDEX usage_entries_thread_at \(thread=\? AND at>\? AND at<\?\))/u,
+        )
+      assert.isFalse((reads[0] ?? []).some(step => step.includes('usage_entries')))
+      assert.isNotEmpty(reads[0])
+      assert.isNotEmpty(reads[1])
     }),
   )
 
@@ -104,20 +111,29 @@ const usageCall = (over: Partial<UsageEntry>): UsageEntry => ({
   ...over,
 })
 
+describe('a report over any period', () => {
+  // 2026-12-25, live: a report over every account held the server's one thread for 2.9 s, reading each stored call.
+  it.effect('reads the kept sums of whole hours, and calls only of the hours the period cuts', () =>
+    Effect.gen(function* () {
+      const groupings = ['participant', 'thread', 'model', 'provider', 'account', 'project', 'hour'] as const
+      const whole = yield* Effect.forEach(groupings, groupBy => readsOf(store => store.report({ groupBy, account: 'work' })))
+      for (const step of whole.flat()) assert.match(step, /^SEARCH usage_hours USING (?:COVERING )?INDEX usage_hours_at \(at>\? AND at<\?\)/u)
+      const cut = yield* readsOf(store => store.report({ groupBy: 'model', from: 1, to: 90 * 60_000 }))
+      for (const step of cut) assert.match(step, /INDEX usage_(?:hours|entries)_at \(at>\? AND at<\?\)/u)
+      assert.isTrue(cut.some(step => step.includes('usage_entries')))
+    }),
+  )
+})
+
 describe('a page of the request log', () => {
   // 2026-12-25, live: the counts per outcome of one account read every stored call, 1.6 s of the server's one thread.
-  it.effect('counts by the index of the filter it was given, and never sorts its rows', () =>
+  it.effect('counts by the kept sums, and reads the calls of the hours it shows', () =>
     Effect.gen(function* () {
-      const plans = yield* Effect.forEach([{ account: 'work' }, { thread: 'th-1' }, { from: 1 }], filter => plansOf(store => store.requests(filter)))
-      assert.deepStrictEqual(
-        plans.map(([, counts]) => counts?.[0]),
-        [
-          'SEARCH usage_entries USING INDEX usage_entries_account (account=?)',
-          'SEARCH usage_entries USING INDEX usage_entries_thread_at (thread=?)',
-          'SEARCH usage_entries USING INDEX usage_entries_at (at>?)',
-        ],
-      )
-      assert.notInclude(plans.map(([rows]) => rows?.join('\n')).join('\n'), 'TEMP B-TREE')
+      const listed = (filter: UsageRequestsQuery) => readsOf(store => Effect.andThen(store.append(usageCall({ at: 1 })), store.requests(filter)))
+      const [byAccount = [], byThread = []] = yield* Effect.forEach([{ account: 'work' }, { thread: 'th-1' }], listed)
+      for (const step of byAccount) assert.match(step, /^SEARCH usage_(?:hours|entries) USING (?:COVERING )?INDEX usage_\w+_at \(at>\? AND at<\?\)/u)
+      for (const step of byThread) assert.match(step, /INDEX usage_\w+_thread_at \(thread=\? AND at>\? AND at<\?\)/u)
+      for (const reads of [byAccount, byThread]) assert.isTrue(reads.some(step => step.includes('usage_entries')))
     }),
   )
 

@@ -23,6 +23,7 @@ import { LoadTeam, PickTeam, TeamMessage, TeamNoDeps, teamUrl } from '@notrecode
 
 /** The page's search, as the address bar holds it after the view answered. */
 const search = () => globalThis.location.search
+const emptyDay = UsageDashboards.plan({ from: 0, to: 86_400_000 })
 
 /** Runs the Commands a shell part returned, as the root does: the URL writes are theirs. */
 const ran = <M, Step extends { readonly commands: ReadonlyArray<Command.Command<M | Component.Noop>> }>(step: Step): Step => {
@@ -74,7 +75,7 @@ describe('a view writes the choice it owns to the URL', () => {
       const loaded = (key: string) =>
         UsageMessage.LoadedDashboard({
           key,
-          dashboard: UsageDashboards.fold(UsageDashboards.plan({ from: 0, to: 86_400_000 }), { slots: [], latencies: [] }),
+          dashboard: UsageDashboards.fold(emptyDay, UsageDashboards.rowsOf(emptyDay, [])),
           titles: {},
           now: 0,
         })

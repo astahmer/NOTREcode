@@ -21,7 +21,7 @@ const lockedStore = Layer.succeed(UsageStore, {
   calls: () => Effect.succeed([]),
   timing: () => Effect.succeed({ timedCalls: 0, durationMs: 0, ttftCalls: 0, ttftMs: 0, decodeMs: 0, decodeTokens: 0 }),
   requests: () => Effect.succeed({ requests: [], total: 0, outcomes: { succeeded: 0, failed: 0, aborted: 0 } }),
-  dashboard: () => Effect.succeed({ slots: [], latencies: [] }),
+  dashboard: () => Effect.fail(new UsageStoreError({ reason: 'database is locked' })),
   importEntries: () => Effect.succeed({ imported: 0, skipped: 0 }),
 })
 

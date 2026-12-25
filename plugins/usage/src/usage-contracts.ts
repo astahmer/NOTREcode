@@ -348,18 +348,18 @@ export class UsageArchiveFailure extends Schema.TaggedError<UsageArchiveFailure>
 
 const ArchiveWindow = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))
 
-/** `usage.archive`: old calls summed per hour into `usage_archived_hours` and copied to verified zstd segments; a dry run unless `apply`. */
+/** `usage.archive`: old calls copied to verified zstd segments and deleted, their sums per hour kept; a dry run unless `apply`. */
 export const usageArchive = defineOperation({
   id: 'usage.archive',
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): sums them per hour into the usage rollup and copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the rollup, by thread and participant too, while the request log, latency percentiles and reports by run cover only the calls still stored. `usage.restore` puts an archived month back. Runs only when the user asked.',
+    'Archive model calls older than `olderThanDays` (whole UTC days; default `plugins.builtin.usage.config.archive.olderThanDays`, else 30): copies them to verified zstd segments in archive/usage/<month>/ beside the database. A dry run unless `apply` is true, which then deletes the archived calls once their segment verifies; reports keep their totals from the sums of each hour, by thread and participant too, while the request log, latency percentiles and reports by run cover only the calls still stored. `usage.restore` puts an archived month back. Runs only when the user asked.',
   input: Schema.Struct({
     olderThanDays: Schema.optionalKey(ArchiveWindow.annotate({ description: 'Calls from UTC days older than this many days are archived.' })),
     apply: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description: 'Write the rollup and segments, then delete the archived calls; without it, only report what would be archived.',
+        description: 'Write the segments, then delete the archived calls; without it, only report what would be archived.',
       }),
     ),
   }),
@@ -368,9 +368,8 @@ export const usageArchive = defineOperation({
     olderThanDays: Count,
     /** Calls before this instant (epoch milliseconds, a UTC midnight) are old. */
     cutoff: Count,
-    days: Schema.Array(Schema.Struct({ day: Schema.String, rows: Count, rollupRows: Count })),
+    days: Schema.Array(Schema.Struct({ day: Schema.String, rows: Count })),
     rows: Count,
-    rollupRows: Count,
     /** Archived calls deleted from the usage table: 0 on a dry run. */
     deleted: Count,
     directory: Schema.String,

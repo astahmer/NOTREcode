@@ -19,25 +19,34 @@ import { backupPlugin } from '@notrecode/backup'
 const now = Date.UTC(2026, 11, 20, 12)
 const window = { olderThanDays: 30, now }
 
-const insert = (call: { readonly at: number; readonly model: string; readonly cost: number; readonly durationMs?: number; readonly account?: string }) =>
+const insert = (call: {
+  readonly at: number
+  readonly model: string
+  readonly cost: number
+  readonly durationMs?: number
+  readonly account?: string
+  readonly misses?: string
+}) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     sql => sql`INSERT INTO usage_entries (provider, model, participant, thread, input_tokens, output_tokens, cached_tokens, cost_micros, measured, at, account,
-      outcome, duration_ms) VALUES ('anthropic', ${call.model}, 'agent:a', 'th-1', 10, 5, 2, ${call.cost}, 1, ${call.at}, ${call.account ?? null}, 'succeeded',
-      ${call.durationMs ?? null})`,
+      outcome, duration_ms, cache_misses) VALUES ('anthropic', ${call.model}, 'agent:a', 'th-1', 10, 5, 2, ${call.cost}, 1, ${call.at}, ${call.account ?? null}, 'succeeded',
+      ${call.durationMs ?? null}, ${call.misses ?? null})`,
   )
 
 const rows = Effect.flatMap(SqlClient.SqlClient, sql => sql`SELECT id, model, at, cost_micros, duration_ms, account FROM usage_entries ORDER BY id`)
+/** The kept sums of the days this window archives. */
 const daily = Effect.flatMap(
   SqlClient.SqlClient,
   sql => sql`SELECT strftime('%Y-%m-%dT%H:00', at / 1000, 'unixepoch') AS hour, model, participant, thread, account, calls, cost_micros, input_tokens, timed_calls,
-      duration_ms FROM usage_archived_hours ORDER BY at, model, rowid`,
+      duration_ms FROM usage_hours WHERE at < ${Date.UTC(2026, 10, 20)} ORDER BY at, model, rowid`,
 )
 
+const causes = '{"newText":3,"compaction":5,"expired":0,"rewritten":0,"firstCall":0,"switched":0,"unclassified":0}'
 const seeded = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  yield* insert({ at: Date.UTC(2026, 9, 5, 8), model: 'opus', cost: 100, durationMs: 400 })
+  yield* insert({ at: Date.UTC(2026, 9, 5, 8), model: 'opus', cost: 100, durationMs: 400, misses: causes })
   yield* insert({ at: Date.UTC(2026, 9, 5, 9), model: 'opus', cost: 50, durationMs: 900 })
   yield* insert({ at: Date.UTC(2026, 9, 5, 10), model: 'haiku', cost: 3, account: 'claude-work' })
   yield* insert({ at: Date.UTC(2026, 10, 19, 23), model: 'opus', cost: 7 })
@@ -50,7 +59,7 @@ const seeded = Effect.gen(function* () {
 const database = Layer.provideMerge(sqlUsageStore, SqliteClient.layer({ filename: ':memory:' }))
 
 describe('usage archive', () => {
-  it.effect('a dry run lists the old days and writes nothing; the archive rolls them up and keeps every call', () =>
+  it.effect('a dry run lists the old days and writes nothing; the archive keeps every call, and the sums of its hours', () =>
     Effect.gen(function* () {
       const { fs, directory } = yield* seeded
       const before = yield* rows
@@ -58,13 +67,12 @@ describe('usage archive', () => {
       assert.deepStrictEqual(plan, {
         cutoff: Date.UTC(2026, 10, 20),
         days: [
-          { day: '2026-10-05', rows: 3, rollupRows: 3 },
-          { day: '2026-11-19', rows: 1, rollupRows: 1 },
+          { day: '2026-10-05', rows: 3 },
+          { day: '2026-11-19', rows: 1 },
         ],
         rows: 4,
-        rollupRows: 4,
       })
-      assert.deepStrictEqual(yield* daily, [])
+      const sums = yield* daily
       assert.isFalse(yield* fs.exists(directory))
 
       const archived = yield* archiveUsage({ ...window, directory })
@@ -77,7 +85,8 @@ describe('usage archive', () => {
       )
       const named = { participant: 'agent:a', thread: 'th-1' }
       const calm = { ...named, timed_calls: 0, duration_ms: 0 }
-      assert.deepStrictEqual(yield* daily, [
+      assert.deepStrictEqual(yield* daily, sums)
+      assert.deepStrictEqual(sums, [
         {
           hour: '2026-10-05T08:00',
           model: 'opus',
@@ -108,17 +117,14 @@ describe('usage archive', () => {
       assert.deepStrictEqual((yield* planUsageArchive(window)).days, [])
 
       yield* insert({ at: Date.UTC(2026, 9, 5, 9, 30), model: 'opus', cost: 1, durationMs: 1000 })
-      assert.deepStrictEqual((yield* planUsageArchive(window)).days, [{ day: '2026-10-05', rows: 1, rollupRows: 1 }])
+      assert.deepStrictEqual((yield* planUsageArchive(window)).days, [{ day: '2026-10-05', rows: 1 }])
       assert.deepStrictEqual(
         (yield* archiveUsage({ ...window, directory })).map(day => [day.day, day.rows]),
         [['2026-10-05', 1]],
       )
       assert.deepStrictEqual(
-        (yield* daily).slice(1, 3).map(row => [row.hour, row.calls, row.cost_micros, row.duration_ms]),
-        [
-          ['2026-10-05T09:00', 1, 50, 900],
-          ['2026-10-05T09:00', 1, 1, 1000],
-        ],
+        (yield* daily).slice(1, 2).map(row => [row.hour, row.calls, row.cost_micros, row.duration_ms]),
+        [['2026-10-05T09:00', 2, 51, 1900]],
       )
     }).pipe(Effect.provide([database, NodeServices.layer])),
   )
@@ -165,10 +171,8 @@ describe('usage archive', () => {
       const { directory } = yield* seeded
       const path = yield* Path.Path
       const sql = yield* SqlClient.SqlClient
-      const causes = '{"newText":3,"compaction":5,"expired":0,"rewritten":0,"firstCall":0,"switched":0,"unclassified":0}'
       const october = Date.UTC(2026, 10, 1)
       const stored = sql`SELECT id, cache_misses FROM usage_entries WHERE at < ${october} ORDER BY id`
-      yield* sql`UPDATE usage_entries SET cache_misses = ${causes} WHERE id = 1`
       yield* archiveUsage({ ...window, directory })
       yield* sql`DELETE FROM usage_entries WHERE at < ${october}`
       yield* restoreUsage({ month: '2026-10', directory })
@@ -295,9 +299,8 @@ describe('usage.archive', () => {
         assert.deepInclude(yield* configured.invoke(usageArchive, {}).pipe(withInvocation(human('local'))), { olderThanDays: 3650, rows: 0 })
         const defaults = yield* makeKernel([usagePlugin])
         const dry = yield* defaults.invoke(usageArchive, {}).pipe(withInvocation(human('local')))
-        assert.deepInclude(dry, { dryRun: true, olderThanDays: 30, rows: 4, rollupRows: 4, deleted: 0, directory })
+        assert.deepInclude(dry, { dryRun: true, olderThanDays: 30, rows: 4, deleted: 0, directory })
         assert.isFalse(yield* fs.exists(directory))
-        assert.deepStrictEqual(yield* daily, [])
 
         const applied = yield* defaults.invoke(usageArchive, { apply: true }).pipe(withInvocation(human('local')))
         assert.deepInclude(applied, { dryRun: false, olderThanDays: 30, rows: 4, deleted: 4 })

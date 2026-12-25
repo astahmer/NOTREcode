@@ -2,12 +2,12 @@ import { Clock, Effect, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Migration, transaction } from '@notrecode/storage'
 import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
-import type { CacheMisses } from '@notrecode/runtime-contracts/usage'
+import { UsageHours } from './usage-hours.ts'
 
 /**
- * Growth control for `usage_entries`: old calls are summed per hour into `usage_archived_hours`, written to verified zstd
- * segments under the archive directory, and recorded in `usage_archive_segments`, so `restoreUsage` can put any month back.
- * `pruneArchivedUsage` then deletes the calls a verified segment holds; reports read a pruned day from its hours.
+ * Growth control for `usage_entries`: old calls are written to verified zstd segments under the archive directory and
+ * recorded in `usage_archive_segments`, so `restoreUsage` can put any month back. `pruneArchivedUsage` then deletes the
+ * calls a verified segment holds; every report still counts them, from the sums `usage_hours` keeps of each hour.
  * `usage_hourly` holds the hours archived before the sums kept thread and participant; nothing is added to it any more.
  */
 export const usageArchiveMigrations: ReadonlyArray<Migration> = [
@@ -139,43 +139,8 @@ export const usageArchiveMigrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE INDEX usage_archived_hours_thread ON usage_archived_hours (thread)`
     }),
   },
+  ...UsageHours.migrations,
 ]
-
-/** One cause summed over stored calls; a call whose recorder named no cause counts its misses as unclassified. */
-const missedSum = (cause: Exclude<keyof CacheMisses, 'unclassified'>) => `COALESCE(SUM(json_extract(cache_misses, '$.${cause}')), 0)`
-
-/** What a set of stored calls adds up to, column by column as `usage_archived_hours` keeps it. */
-export const usageSums = {
-  calls: 'COUNT(*)',
-  model_calls: 'SUM(model_calls)',
-  input_tokens: 'SUM(input_tokens)',
-  output_tokens: 'SUM(output_tokens)',
-  cached_tokens: 'SUM(cached_tokens)',
-  cache_write_tokens: 'SUM(cache_write_tokens)',
-  reasoning_tokens: 'SUM(reasoning_tokens)',
-  cost_micros: 'SUM(cost_micros)',
-  estimated_calls: 'SUM(1 - measured)',
-  timed_calls: 'COUNT(duration_ms)',
-  duration_ms: 'COALESCE(SUM(duration_ms), 0)',
-  ttft_calls: 'COUNT(ttft_ms)',
-  ttft_ms: 'COALESCE(SUM(ttft_ms), 0)',
-  // Portable aggregates (no `MAX(a, b)`, which Postgres spells `GREATEST`): the same sums the memory store folds.
-  decode_ms: `COALESCE(SUM(CASE WHEN duration_ms IS NULL OR output_tokens = 0 THEN 0
-    WHEN duration_ms > COALESCE(ttft_ms, 0) THEN duration_ms - COALESCE(ttft_ms, 0) ELSE 0 END), 0)`,
-  decode_tokens: 'COALESCE(SUM(CASE WHEN duration_ms IS NULL THEN 0 ELSE output_tokens END), 0)',
-  missed_new_text: missedSum('newText'),
-  missed_compaction: missedSum('compaction'),
-  missed_expired: missedSum('expired'),
-  missed_rewritten: missedSum('rewritten'),
-  missed_first_call: missedSum('firstCall'),
-  missed_switched: missedSum('switched'),
-  missed_unclassified: `SUM(CASE WHEN cache_misses IS NOT NULL THEN json_extract(cache_misses, '$.unclassified')
-    WHEN input_tokens > cached_tokens THEN input_tokens - cached_tokens ELSE 0 END)`,
-} as const
-
-/** The hour a call belongs to, as its first millisecond, and what else tells two archived rows apart. */
-const hourOf = 'at - at % 3600000'
-const hourKeys = 'provider, model, participant, thread, account, project, purpose, outcome, source'
 
 /** One `usage_entries` row exactly as stored, column names included, so a restore writes back what was archived. */
 const ArchivedEntry = Schema.Struct({
@@ -212,14 +177,15 @@ const ArchivedLine = Schema.fromJsonString(ArchivedEntry)
 const encodeLine = Schema.encodeEffect(ArchivedLine)
 const decodeLine = Schema.decodeUnknownEffect(ArchivedLine)
 
-const DayRow = Schema.Struct({ day: Schema.String, rows: Schema.Number, rollupRows: Schema.Number, after: Schema.Number })
+const DayRow = Schema.Struct({ day: Schema.String, rows: Schema.Number, after: Schema.Number })
 const decodeDays = Schema.decodeUnknownEffect(Schema.Array(DayRow))
 const SegmentRow = Schema.Struct({ file: Schema.String, rows: Schema.Number, sha256: Schema.String })
 const decodeSegments = Schema.decodeUnknownEffect(Schema.Array(SegmentRow))
+const decodeDaySegments = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ ...SegmentRow.fields, day: Schema.String })))
 const CountRow = Schema.Struct({ count: Schema.Number })
 const decodeCount = Schema.decodeUnknownEffect(Schema.Array(CountRow))
 
-/** A day's calls changed between the segment and its rollup: nothing of that day was recorded, the next pass retries it. */
+/** A day's calls changed between the segment and its ledger row: nothing of that day was recorded, the next pass retries it. */
 // audit-justified error-hint: control flow inside one archive pass; the transaction rolls back and the next pass retries the day
 class UsageArchiveMoved extends Schema.TaggedError<UsageArchiveMoved>()('UsageArchiveMoved', { day: Schema.String }) {}
 
@@ -237,22 +203,19 @@ const cutoffOf = (options: { readonly olderThanDays: number; readonly now: numbe
 /** A UTC `YYYY-MM-DD`'s first millisecond. */
 const dayStartOf = (day: string) => Date.parse(`${day}T00:00:00.000Z`)
 
-/** What an archive pass would take: each old day with calls not archived yet, how many, and the rollup rows they make. */
+/** What an archive pass would take: each old day with calls not archived yet, and how many. */
 interface UsageArchivePlan {
   readonly cutoff: number
-  readonly days: ReadonlyArray<{ readonly day: string; readonly rows: number; readonly rollupRows: number }>
+  readonly days: ReadonlyArray<{ readonly day: string; readonly rows: number }>
   readonly rows: number
-  readonly rollupRows: number
 }
 
 const pendingDays = Effect.fn('usage archive pending days')(function* (cutoff: number) {
   const sql = yield* SqlClient.SqlClient
   const day = sql.literal(`strftime('%Y-%m-%d', at / 1000, 'unixepoch')`)
   // `after` is the last id an earlier pass archived for the day: an import can add calls to a day already archived.
-  const rows = yield* sql`SELECT day, COUNT(*) AS "rows", after,
-      COUNT(DISTINCT json_array(hour, ${sql.literal(hourKeys)})) AS "rollupRows"
-    FROM (SELECT ${day} AS day, ${sql.literal(hourOf)} AS hour, id, ${sql.literal(hourKeys)},
-        COALESCE((SELECT MAX(last_id) FROM usage_archive_segments s WHERE s.day = ${day}), 0) AS after
+  const rows = yield* sql`SELECT day, COUNT(*) AS "rows", after
+    FROM (SELECT ${day} AS day, id, COALESCE((SELECT MAX(last_id) FROM usage_archive_segments s WHERE s.day = ${day}), 0) AS after
       FROM usage_entries WHERE at < ${cutoff})
     WHERE id > after
     GROUP BY day ORDER BY day`
@@ -260,23 +223,22 @@ const pendingDays = Effect.fn('usage archive pending days')(function* (cutoff: n
   return yield* decodeDays(rows)
 })
 
-/** The dry run: what `archiveUsage` would roll up and archive with this window, writing nothing. */
+/** The dry run: what `archiveUsage` would archive with this window, writing nothing. */
 export const planUsageArchive = Effect.fn('usage archive plan')(function* (options: { readonly olderThanDays: number; readonly now: number }) {
   const cutoff = cutoffOf(options)
   const days = yield* pendingDays(cutoff)
 
   return {
     cutoff,
-    days: days.map(day => ({ day: day.day, rows: day.rows, rollupRows: day.rollupRows })),
+    days: days.map(day => ({ day: day.day, rows: day.rows })),
     rows: days.reduce((sum, day) => sum + day.rows, 0),
-    rollupRows: days.reduce((sum, day) => sum + day.rollupRows, 0),
   } satisfies UsageArchivePlan
 })
 
 /**
- * Archives every old day's calls not archived yet, one day at a time: the segment is written and verified first, then the
- * day's rollup and its ledger row commit together, after checking the day still holds exactly the archived calls.
- * The calls stay in `usage_entries`.
+ * Archives every old day's calls not archived yet, one day at a time: the segment is written and verified first, then its
+ * ledger row is recorded, after checking the day still holds exactly the archived calls. The calls stay in
+ * `usage_entries`, and their sums have been in `usage_hours` since each was stored.
  */
 export const archiveUsage = Effect.fn('usage archive')(function* (options: {
   readonly olderThanDays: number
@@ -305,15 +267,11 @@ export const archiveUsage = Effect.fn('usage archive')(function* (options: {
     const recorded = yield* transaction(
       Effect.gen(function* () {
         const [taken] = yield* decodeCount(yield* sql`SELECT COALESCE(MAX(last_id), 0) AS "count" FROM usage_archive_segments WHERE day = ${day.day}`)
-        // Another pass archived this day since it was listed: its rollup already counts these calls.
+        // Another pass archived this day since it was listed: its segment already holds these calls.
         if ((taken?.count ?? 0) !== day.after) return false
         const held = sql`at >= ${start} AND at < ${start + dayMs} AND id > ${day.after} AND id <= ${last.id}`
         const [count] = yield* decodeCount(yield* sql`SELECT COUNT(*) AS "count" FROM usage_entries WHERE ${held}`)
         if (count?.count !== entries.length) return yield* new UsageArchiveMoved({ day: day.day })
-        yield* sql`INSERT INTO usage_archived_hours (at, ${sql.literal(hourKeys)}, ${sql.literal(Object.keys(usageSums).join(', '))})
-          SELECT ${sql.literal(hourOf)}, ${sql.literal(hourKeys)}, ${sql.literal(Object.values(usageSums).join(', '))}
-          FROM usage_entries WHERE ${held}
-          GROUP BY ${sql.literal(hourOf)}, ${sql.literal(hourKeys)}`
         yield* sql`INSERT INTO usage_archive_segments (file, day, first_id, last_id, rows, sha256, bytes, archived_at)
           VALUES (${file}, ${day.day}, ${first.id}, ${last.id}, ${segment.rows}, ${segment.sha256}, ${segment.bytes}, ${archivedAt})`
 
@@ -328,13 +286,14 @@ export const archiveUsage = Effect.fn('usage archive')(function* (options: {
 
 /**
  * Puts a month's archived calls back into `usage_entries` under their own ids, in short transactions; a call still there
- * is left as is. The rollup keeps them counted, and a later pass does not archive them again.
+ * is left as is. Their hours keep them counted, and a later pass does not archive them again. A day archived before the hours
+ * kept its threads is counted again from its calls.
  */
 export const restoreUsage = Effect.fn('usage restore')(function* (options: { readonly month: string; readonly directory: string }) {
   const sql = yield* SqlClient.SqlClient
   const path = yield* Path.Path
-  const segments = yield* decodeSegments(
-    yield* sql`SELECT file, rows, sha256 FROM usage_archive_segments WHERE day >= ${`${options.month}-01`} AND day <= ${`${options.month}-31`} ORDER BY day, first_id`,
+  const segments = yield* decodeDaySegments(
+    yield* sql`SELECT file, day, rows, sha256 FROM usage_archive_segments WHERE day >= ${`${options.month}-01`} AND day <= ${`${options.month}-31`} ORDER BY day, first_id`,
   )
   const restoredAt = yield* Clock.currentTimeMillis
   let rows = 0
@@ -357,21 +316,36 @@ export const restoreUsage = Effect.fn('usage restore')(function* (options: { rea
     yield* sql`UPDATE usage_archive_segments SET restored_at = ${restoredAt} WHERE file = ${segment.file}`
   }
 
+  const unnamed = yield* sql<{ readonly day: string }>`SELECT DISTINCT substr(hour, 1, 10) AS "day" FROM usage_hourly
+    WHERE hour >= ${`${options.month}-01`} AND hour < ${`${options.month}-32`}`
+  const days = new Set(segments.map(segment => segment.day))
+  yield* Effect.forEach(
+    unnamed.filter(({ day }) => days.has(day)),
+    ({ day }) => UsageHours.recountDay(day),
+    { discard: true },
+  )
+
   return { segments: segments.length, rows, restored }
 })
 
-/** The archived, not yet pruned, not restored segments: what the next prune deletes the calls of. */
+/**
+ * The archived, not yet pruned, not restored segments: what the next prune deletes the calls of. A day with an hour whose
+ * sums are not made yet keeps its calls until a later pass: they are all that counts it.
+ */
 export const prunableUsageSegments = Effect.fn('usage prunable segments')(function* () {
   const sql = yield* SqlClient.SqlClient
   return yield* decodeSegments(
-    yield* sql`SELECT file, rows, sha256 FROM usage_archive_segments WHERE pruned_at IS NULL AND restored_at IS NULL ORDER BY day, first_id`,
+    yield* sql`SELECT file, rows, sha256 FROM usage_archive_segments WHERE pruned_at IS NULL AND restored_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM usage_hours_fill
+        WHERE hour >= CAST(strftime('%s', day) AS INTEGER) / 3600 AND hour < CAST(strftime('%s', day) AS INTEGER) / 3600 + 24)
+      ORDER BY day, first_id`,
   )
 })
 
 /**
  * Deletes the calls each archived, not yet pruned, not restored segment holds, after reading the segment back and
  * verifying it: in transactions of {@link pruneBatch} ids, so a prune never holds the write lock long. Then the ledger
- * marks the segment pruned, and reports read its day from `usage_archived_hours`.
+ * marks the segment pruned, and reports read its day from `usage_hours`.
  */
 export const pruneArchivedUsage = Effect.fn('usage prune')(function* (options: { readonly directory: string }) {
   const sql = yield* SqlClient.SqlClient

@@ -161,13 +161,6 @@ const byRow = {
       'SELECT DISTINCT operation_id',
       'SELECT subject AS skill,',
     ],
-    'plugins/usage/src/usage-store-sql.ts': [
-      'SELECT CAST((at / 3600000) * 3600000 AS TEXT) AS "key", ? FROM usage_entries WHERE (at >= ? AND at < ? AND participant = ? AND thread = ? AND (model = ? OR ? = ?) AND provider = ? AND account = ? AND project = ?) GROUP BY CAST((at / 3600000) * 3600000 AS TEXT)',
-      'SELECT CAST((at / 3600000) * 3600000 AS TEXT) AS "key", ? FROM usage_entries WHERE (at >= ? AND at < ? AND participant = ? AND thread = ? AND (model = ? OR ? = ?) AND provider = ? AND account = ? AND project = ?) GROUP BY CAST((at / 3600000) * 3600000 AS TEXT) UNION ALL',
-      'SELECT "key", ? FROM (SELECT',
-      'SELECT provider, model, participant,',
-      'SELECT outcome, COUNT(*)',
-    ],
   },
   dbfts8k2: {
     'plugins/memory/src/store.ts': ['DELETE FROM memory_notes_fts WHERE note_id ='],

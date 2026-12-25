@@ -29,6 +29,7 @@ import { defaultDshUsagePath, readDshUsage } from './usage-import-dsh.ts'
 import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsage, restoreUsage } from './usage-archive.ts'
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
+import { UsageHours } from './usage-hours.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'
 
@@ -241,12 +242,16 @@ const archiver = { id: 'usage:archive', kind: 'service' } as const
 /** How old the backup an applying pass relies on may be. */
 const backupMaxAgeHours = 24
 
-/** The owner's window (2026-12-20): calls stay row-level for 30 days, then live on as daily rollups and cold segments. */
+/** The owner's window (2026-12-20): calls stay row-level for 30 days, then live on as hourly sums and cold segments. */
 const defaultArchiveOlderThanDays = 30
 
 /** The daily pass waits this long after boot, so a one-shot CLI command never pays for it. */
 const archiveStartAfter = '1 minute'
 const archiveEvery = '1 day'
+
+/** The hours stored before the sums existed are added up later still, past everything a start does, with a pause after each small step. */
+const buildStartAfter = '5 minutes'
+const buildPause = '25 millis'
 
 const decodeDatabaseFiles = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ file: Schema.String })))
 
@@ -328,10 +333,19 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
             const deleted = prunable.length === 0 ? 0 : (yield* pruneArchivedUsage({ directory })).deleted
             yield* Effect.annotateCurrentSpan({ 'usage.archive.rows': plan.rows, 'usage.archive.deleted': deleted, 'usage.archive.dryRun': dryRun })
 
-            return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, rollupRows: plan.rollupRows, deleted, directory }
+            return { dryRun, olderThanDays, cutoff: plan.cutoff, days: plan.days, rows: plan.rows, deleted, directory }
           }).pipe(Effect.mapError(failed('the usage archive stopped'))),
         )
       })
+      // Reports read those hours call by call until then. A new generation of this plugin goes on where this one stops.
+      if (Option.isSome(archiveContext)) {
+        const handle = yield* KernelHandle
+        const build = Effect.andThen(Effect.sleep(buildStartAfter), UsageHours.build({ pause: buildPause })).pipe(
+          Effect.catchCause(cause => Effect.logWarning('usage: adding up the hours of stored calls failed; the next start goes on', cause)),
+          Effect.provideService(SqlClient.SqlClient, archiveContext.value.sql),
+        )
+        yield* Effect.forkScoped(Effect.andThen(handle.ready, Effect.raceFirst(handle.retired, build)))
+      }
       // A store with no database file has nothing to archive: only a SQLite home runs the daily pass.
       if (options.archiveDaily !== false && Option.isSome(archiveContext)) {
         const handle = yield* KernelHandle
@@ -390,7 +404,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
             // The window and the one before it, in one read: the deltas compare against the previous window of the same length.
             const plan = UsageDashboards.plan(query)
             const rows = yield* store.dashboard(plan)
-            yield* Effect.annotateCurrentSpan({ 'usage.slots': rows.slots.length })
+            yield* Effect.annotateCurrentSpan({ 'usage.threads': rows.threads.length })
 
             return UsageDashboards.fold(plan, rows)
           }),

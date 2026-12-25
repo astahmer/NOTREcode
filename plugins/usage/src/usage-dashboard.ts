@@ -3,8 +3,8 @@ import { modelKeyOf } from './usage-model-key.ts'
 import type { UsageBucket, UsageDashboard, UsageDashboardQuery, UsageDimension, UsageGrain, UsageShare, UsageTotals } from './usage-contracts.ts'
 
 /**
- * `usage.dashboard`'s fold over the window and the one before it, added up per 15-minute slot: the SQL store sums the
- * slots and picks the latencies itself, the memory store answers one slot per call, and both go through this one fold.
+ * `usage.dashboard`'s fold over the window and the one before it. The SQL store answers its calls added up three ways (over
+ * time, by what they share, by thread), the memory store answers them one by one, and both go through this one fold.
  */
 
 /** The most bars one chart draws: a year of days. A finer grain over a longer window is drawn one grain coarser. */
@@ -63,43 +63,18 @@ const grainFor = (asked: UsageGrain, from: number, to: number, offset: number): 
   return fits || next === undefined ? asked : grainFor(next, from, to, offset)
 }
 
-const slotMs = 15 * 60_000
-
 const causes = ['newText', 'compaction', 'expired', 'rewritten', 'firstCall', 'switched', 'unclassified'] as const satisfies ReadonlyArray<keyof CacheMisses>
 
 const noMisses: CacheMisses = { newText: 0, compaction: 0, expired: 0, rewritten: 0, firstCall: 0, switched: 0, unclassified: 0 }
 
-const missesOf = (from: CacheMisses): CacheMisses => ({
-  newText: from.newText,
-  compaction: from.compaction,
-  expired: from.expired,
-  rewritten: from.rewritten,
-  firstCall: from.firstCall,
-  switched: from.switched,
-  unclassified: from.unclassified,
-})
-
-const sumMisses = (slots: ReadonlyArray<UsageSlot>): CacheMisses => {
+const sumMisses = (sums: ReadonlyArray<{ readonly misses: CacheMisses }>): CacheMisses => {
   const sum = { ...noMisses }
-  for (const slot of slots) for (const cause of causes) sum[cause] += slot.misses[cause]
+  for (const { misses } of sums) for (const cause of causes) sum[cause] += misses[cause]
   return sum
 }
 
-/** The 15-minute slot that holds `at` on the reader's clock: every bar starts on one, so a slot never straddles two. */
-const slotOf = (at: number, offset: number) => Math.floor((at + offset) / slotMs) * slotMs - offset
-
-/** The calls of one slot of one window that share every key the dashboard splits or counts by, added up. */
-export interface UsageSlot {
-  readonly slot: number
-  /** In `[from, to)`; otherwise in the window before it. */
-  readonly current: boolean
-  readonly model: string
-  readonly provider: string
-  readonly account: string | null
-  readonly project: string | null
-  readonly purpose: UsagePurpose | null
-  readonly thread: string | null
-  readonly lastAt: number
+/** What a set of calls adds up to. */
+export interface UsageAmounts {
   readonly requests: number
   readonly failures: number
   readonly estimatedCalls: number
@@ -108,8 +83,32 @@ export interface UsageSlot {
   readonly cacheWriteTokens: number
   readonly outputTokens: number
   readonly costMicros: number
+}
+
+/** The window's calls of one stretch of time that share the key the chart splits by. */
+interface UsageTime extends UsageAmounts {
+  /** Where the stretch starts: an hour, or a day of the reader's. */
+  readonly start: number
+  readonly key: string | null
+}
+
+/** The window's calls that share every key the shares split by, each named as it is shown. */
+interface UsageMix extends UsageAmounts {
+  readonly keys: Readonly<Record<UsageDimension, string | null>>
   /** The prompt tokens the cache did not serve, by cause; a call whose recorder named none is unclassified. */
   readonly misses: CacheMisses
+}
+
+/** The window's calls of one thread in one project that share the key the chart splits by. */
+interface UsageOfThread {
+  readonly thread: string
+  readonly project: string | null
+  readonly key: string | null
+  /** The newest of them, to the hour. */
+  readonly lastAt: number
+  readonly requests: number
+  readonly tokens: number
+  readonly costMicros: number
 }
 
 /** The nearest-rank p50 and p90 of one bar's answered calls, for one measure; a bar with none measured has no row. */
@@ -120,7 +119,7 @@ interface UsageLatency {
   readonly p90: number
 }
 
-/** What the store reads for one dashboard: both windows' slots, and each bar's latency over `[from, to)` of it. */
+/** What the store reads for one dashboard: both windows' calls, and each bar's latency over `[from, to)` of it. */
 export interface UsageDashboardRead {
   readonly from: number
   readonly previousFrom: number
@@ -128,11 +127,19 @@ export interface UsageDashboardRead {
   readonly offset: number
   readonly purpose: UsagePurpose | undefined
   readonly account: string | undefined
+  readonly group: UsageDimension
+  /** How finely the times are told apart: the bars' hours, or days, which every other bar is made of. */
+  readonly times: 'hour' | 'day'
+  /** Where a day starts on the reader's clock, inside the window. */
+  readonly dayStarts: ReadonlyArray<number>
   readonly bars: ReadonlyArray<{ readonly start: number; readonly from: number; readonly to: number }>
 }
 
 export interface UsageDashboardRows {
-  readonly slots: ReadonlyArray<UsageSlot>
+  readonly times: ReadonlyArray<UsageTime>
+  readonly mixes: ReadonlyArray<UsageMix>
+  readonly threads: ReadonlyArray<UsageOfThread>
+  readonly previous: UsageAmounts & { readonly threads: number; readonly misses: CacheMisses }
   readonly latencies: ReadonlyArray<UsageLatency>
   /** The window's calls before this instant kept no thread, or no time of their own, when the store archived some that way. */
   readonly threadsUncountedBefore?: number | undefined
@@ -141,7 +148,6 @@ export interface UsageDashboardRows {
 
 interface DashboardPlan extends UsageDashboardRead {
   readonly grain: UsageGrain
-  readonly group: UsageDimension
   readonly starts: ReadonlyArray<number>
 }
 
@@ -162,17 +168,71 @@ const planDashboard = (query: UsageDashboardQuery): DashboardPlan => {
     grain,
     group: query.group ?? 'model',
     starts,
+    times: grain === 'hour' ? 'hour' : 'day',
+    dayStarts: startsOf({ grain: 'day', from, to, offset, limit: Number.POSITIVE_INFINITY }),
     bars: starts.map(start => ({ start, from: Math.max(start, from), to: Math.min(nextOf(grain, start, offset), to) })),
   }
 }
 
-/** Nearest rank, in integers so SQL picks the same one: the p90 of ten values is the ninth. */
+/** Nearest rank: the p90 of ten values is the ninth. */
 const rankOf = (count: number, percent: 50 | 90) => Math.floor((count * percent + 99) / 100)
 
-/**
- * The rows a store that holds its calls in memory answers: one slot per call, and the latencies picked the way the SQL
- * store's window functions pick them.
- */
+const measures = ['ttft', 'duration'] as const
+
+/** One bar's percentiles for one measure, from the times of its answered calls. */
+const latencyOf = (start: number, metric: UsageLatency['metric'], times: ReadonlyArray<number>): ReadonlyArray<UsageLatency> => {
+  const sorted = Float64Array.from(times).sort()
+  const p50 = sorted[rankOf(sorted.length, 50) - 1]
+  const p90 = sorted[rankOf(sorted.length, 90) - 1]
+  return p50 === undefined || p90 === undefined ? [] : [{ start, metric, p50, p90 }]
+}
+
+const noAmounts: UsageAmounts = {
+  requests: 0,
+  failures: 0,
+  estimatedCalls: 0,
+  inputTokens: 0,
+  cachedTokens: 0,
+  cacheWriteTokens: 0,
+  outputTokens: 0,
+  costMicros: 0,
+}
+
+const amountsOf = (entry: UsageEntry): UsageAmounts => ({
+  requests: 1,
+  failures: entry.outcome === 'failed' ? 1 : 0,
+  estimatedCalls: entry.measured ? 0 : 1,
+  inputTokens: entry.inputTokens,
+  cachedTokens: entry.cachedTokens,
+  cacheWriteTokens: entry.cacheWriteTokens,
+  outputTokens: entry.outputTokens,
+  costMicros: entry.costMicros,
+})
+
+const addAmounts = (left: UsageAmounts, right: UsageAmounts): UsageAmounts => ({
+  requests: left.requests + right.requests,
+  failures: left.failures + right.failures,
+  estimatedCalls: left.estimatedCalls + right.estimatedCalls,
+  inputTokens: left.inputTokens + right.inputTokens,
+  cachedTokens: left.cachedTokens + right.cachedTokens,
+  cacheWriteTokens: left.cacheWriteTokens + right.cacheWriteTokens,
+  outputTokens: left.outputTokens + right.outputTokens,
+  costMicros: left.costMicros + right.costMicros,
+})
+
+const entryMisses = (entry: UsageEntry): CacheMisses => entry.cacheMisses ?? { ...noMisses, unclassified: Math.max(0, entry.inputTokens - entry.cachedTokens) }
+
+const tokensOf = (amounts: UsageAmounts) => amounts.inputTokens + amounts.outputTokens
+
+const keysOf = (entry: UsageEntry): UsageMix['keys'] => ({
+  model: modelKeyOf(entry),
+  provider: entry.provider,
+  account: entry.account,
+  project: entry.project,
+  purpose: entry.purpose ?? 'other',
+})
+
+/** The rows a store that holds its calls in memory answers: one of each per call, and the latencies. */
 const dashboardRowsOf = (read: UsageDashboardRead, entries: ReadonlyArray<UsageEntry>): UsageDashboardRows => {
   const inWindows = entries.filter(
     entry =>
@@ -181,144 +241,76 @@ const dashboardRowsOf = (read: UsageDashboardRead, entries: ReadonlyArray<UsageE
       (read.purpose === undefined || (entry.purpose ?? 'other') === read.purpose) &&
       (read.account === undefined || entry.account === read.account),
   )
-  const slots = inWindows.map((entry): UsageSlot => ({
-    slot: slotOf(entry.at, read.offset),
-    current: entry.at >= read.from,
-    model: entry.model,
-    provider: entry.provider,
-    account: entry.account,
-    project: entry.project,
-    purpose: entry.purpose,
-    thread: entry.thread ?? null,
-    lastAt: entry.at,
-    requests: 1,
-    failures: entry.outcome === 'failed' ? 1 : 0,
-    estimatedCalls: entry.measured ? 0 : 1,
-    inputTokens: entry.inputTokens,
-    cachedTokens: entry.cachedTokens,
-    cacheWriteTokens: entry.cacheWriteTokens,
-    outputTokens: entry.outputTokens,
-    costMicros: entry.costMicros,
-    misses: entry.cacheMisses ?? { ...noMisses, unclassified: Math.max(0, entry.inputTokens - entry.cachedTokens) },
-  }))
-  const latencies = read.bars.flatMap(bar => {
-    const answered = inWindows.filter(entry => entry.outcome === 'succeeded' && entry.at >= bar.from && entry.at < bar.to)
-    const measures = [
-      ['ttft', answered.flatMap(entry => (entry.ttftMs === null ? [] : [entry.ttftMs]))],
-      ['duration', answered.flatMap(entry => (entry.durationMs === null ? [] : [entry.durationMs]))],
-    ] as const
-    return measures.flatMap(([metric, values]): ReadonlyArray<UsageLatency> => {
-      const sorted = values.toSorted((left, right) => left - right)
-      const p50 = sorted[rankOf(sorted.length, 50) - 1]
-      const p90 = sorted[rankOf(sorted.length, 90) - 1]
-      return p50 === undefined || p90 === undefined ? [] : [{ start: bar.start, metric, p50, p90 }]
-    })
-  })
-  return { slots, latencies }
-}
-
-const tokensOf = (slot: UsageSlot) => slot.inputTokens + slot.outputTokens
-
-const keyOf = (slot: UsageSlot, dimension: UsageDimension): string | null => {
-  switch (dimension) {
-    case 'model':
-      return modelKeyOf(slot)
-    case 'provider':
-      return slot.provider
-    case 'account':
-      return slot.account
-    case 'project':
-      return slot.project
-    case 'purpose':
-      return slot.purpose ?? 'other'
+  const calls = inWindows.filter(entry => entry.at >= read.from).map(entry => ({ entry, amounts: amountsOf(entry), keys: keysOf(entry) }))
+  const before = inWindows.filter(entry => entry.at < read.from)
+  return {
+    times: calls.map(({ entry, amounts, keys }) => ({ ...amounts, start: startOf(read.times, entry.at, read.offset), key: keys[read.group] })),
+    mixes: calls.map(({ entry, amounts, keys }) => ({ ...amounts, keys, misses: entryMisses(entry) })),
+    threads: calls.flatMap(({ entry, amounts, keys }) =>
+      entry.thread === undefined
+        ? []
+        : [
+            {
+              thread: entry.thread,
+              project: entry.project,
+              key: keys[read.group],
+              lastAt: entry.at,
+              requests: 1,
+              tokens: tokensOf(amounts),
+              costMicros: entry.costMicros,
+            },
+          ],
+    ),
+    previous: {
+      ...before.map(amountsOf).reduce(addAmounts, noAmounts),
+      threads: new Set(before.flatMap(entry => entry.thread ?? [])).size,
+      misses: sumMisses(before.map(entry => ({ misses: entryMisses(entry) }))),
+    },
+    latencies: read.bars.flatMap(bar => {
+      const answered = inWindows.filter(entry => entry.outcome === 'succeeded' && entry.at >= bar.from && entry.at < bar.to)
+      return measures.flatMap(metric =>
+        latencyOf(
+          bar.start,
+          metric,
+          answered.flatMap(entry => (metric === 'ttft' ? entry.ttftMs : entry.durationMs) ?? []),
+        ),
+      )
+    }),
   }
 }
 
-const emptyTotals = (): UsageTotals => ({
-  requests: 0,
-  failures: 0,
-  threads: 0,
-  inputTokens: 0,
-  cachedTokens: 0,
-  cacheWriteTokens: 0,
-  outputTokens: 0,
-  costMicros: 0,
-  estimatedCalls: 0,
-})
-
-/** A running total: the counts, and the thread ids behind `threads`. */
-class Tally {
-  totals = emptyTotals()
-  readonly threadIds = new Set<string>()
-  add(slot: UsageSlot) {
-    const totals = this.totals
-    this.totals = {
-      requests: totals.requests + slot.requests,
-      failures: totals.failures + slot.failures,
-      threads: totals.threads,
-      inputTokens: totals.inputTokens + slot.inputTokens,
-      cachedTokens: totals.cachedTokens + slot.cachedTokens,
-      cacheWriteTokens: totals.cacheWriteTokens + slot.cacheWriteTokens,
-      outputTokens: totals.outputTokens + slot.outputTokens,
-      costMicros: totals.costMicros + slot.costMicros,
-      estimatedCalls: totals.estimatedCalls + slot.estimatedCalls,
-    }
-    if (slot.thread !== null) this.threadIds.add(slot.thread)
-  }
-  result(): UsageTotals {
-    return { ...this.totals, threads: this.threadIds.size }
-  }
-}
-
-const tallyOf = (slots: Iterable<UsageSlot>) => {
-  const tally = new Tally()
-  for (const slot of slots) tally.add(slot)
-  return tally.result()
-}
+const totalsOf = (rows: ReadonlyArray<UsageAmounts>, threads: number): UsageTotals => ({ ...rows.reduce(addAmounts, noAmounts), threads })
 
 /** Costliest first; equal costs by requests, then by key, so the order never depends on the store's row order. */
 const byCost = <A extends { readonly key: string | null; readonly costMicros: number; readonly requests: number }>(left: A, right: A) =>
   right.costMicros - left.costMicros || right.requests - left.requests || String(left.key).localeCompare(String(right.key))
 
-const sharesOf = (slots: ReadonlyArray<UsageSlot>, dimension: UsageDimension): ReadonlyArray<UsageShare> => {
+const sharesOf = (mixes: ReadonlyArray<UsageMix>, dimension: UsageDimension): ReadonlyArray<UsageShare> => {
   const shares = new Map<string | null, UsageShare>()
-  for (const slot of slots) {
-    const key = keyOf(slot, dimension)
+  for (const mix of mixes) {
+    const key = mix.keys[dimension]
     const share = shares.get(key) ?? { key, requests: 0, tokens: 0, costMicros: 0 }
-    shares.set(key, { key, requests: share.requests + slot.requests, tokens: share.tokens + tokensOf(slot), costMicros: share.costMicros + slot.costMicros })
+    shares.set(key, { key, requests: share.requests + mix.requests, tokens: share.tokens + tokensOf(mix), costMicros: share.costMicros + mix.costMicros })
   }
   return [...shares.values()].toSorted(byCost)
 }
 
 const bucketOf = (options: {
   readonly start: number
-  readonly slots: ReadonlyArray<UsageSlot>
+  readonly times: ReadonlyArray<UsageTime>
   readonly latencies: ReadonlyMap<string, UsageLatency>
-  readonly group: UsageDimension
   readonly series: ReadonlyArray<string | null>
   readonly other: boolean
 }): UsageBucket => {
   const amounts = options.series.map(() => ({ requests: 0, tokens: 0, costMicros: 0 }))
   const rest = { requests: 0, tokens: 0, costMicros: 0 }
-  let cachedTokens = 0
-  let cacheWriteTokens = 0
-  let inputTokens = 0
-  let outputTokens = 0
-  let requests = 0
-  let failures = 0
-  for (const slot of options.slots) {
-    const index = options.series.indexOf(keyOf(slot, options.group))
-    const amount = amounts[index] ?? rest
-    amount.requests += slot.requests
-    amount.tokens += tokensOf(slot)
-    amount.costMicros += slot.costMicros
-    inputTokens += slot.inputTokens
-    cachedTokens += slot.cachedTokens
-    cacheWriteTokens += slot.cacheWriteTokens
-    outputTokens += slot.outputTokens
-    requests += slot.requests
-    failures += slot.failures
+  for (const time of options.times) {
+    const amount = amounts[options.series.indexOf(time.key)] ?? rest
+    amount.requests += time.requests
+    amount.tokens += tokensOf(time)
+    amount.costMicros += time.costMicros
   }
+  const { inputTokens, cachedTokens, cacheWriteTokens, outputTokens, requests, failures } = options.times.reduce(addAmounts, noAmounts)
   const ttft = options.latencies.get(`${options.start}:ttft`)
   const duration = options.latencies.get(`${options.start}:duration`)
   return {
@@ -337,60 +329,63 @@ const bucketOf = (options: {
   }
 }
 
-/** Slots grouped under the grain start that holds each one; every start of the window is present, empty or not. */
-const groupByStart = (slots: ReadonlyArray<UsageSlot>, starts: ReadonlyArray<number>, grain: UsageGrain, offset: number) => {
-  const grouped = new Map<number, Array<UsageSlot>>(starts.map(start => [start, []]))
-  for (const slot of slots) grouped.get(startOf(grain, slot.slot, offset))?.push(slot)
+/** Times grouped under the grain start that holds each one; every start of the window is present, empty or not. */
+const groupByStart = (times: ReadonlyArray<UsageTime>, starts: ReadonlyArray<number>, grain: UsageGrain, offset: number) => {
+  const grouped = new Map<number, Array<UsageTime>>(starts.map(start => [start, []]))
+  for (const time of times) grouped.get(startOf(grain, time.start, offset))?.push(time)
   return grouped
 }
 
-const topThreadsOf = (slots: ReadonlyArray<UsageSlot>): UsageDashboard['topThreads'] => {
-  const threads = new Map<string, { thread: string; project: string | null; at: number; requests: number; tokens: number; costMicros: number }>()
-  for (const slot of slots) {
-    if (slot.thread === null) continue
-    const thread = threads.get(slot.thread) ?? { thread: slot.thread, project: slot.project, at: slot.lastAt, requests: 0, tokens: 0, costMicros: 0 }
-    threads.set(slot.thread, {
-      thread: slot.thread,
-      project: slot.lastAt >= thread.at ? slot.project : thread.project,
-      at: Math.max(slot.lastAt, thread.at),
-      requests: thread.requests + slot.requests,
-      tokens: thread.tokens + tokensOf(slot),
-      costMicros: thread.costMicros + slot.costMicros,
-    })
+const topCount = 10
+
+/** The threads each key counts, and the costliest ones: kept as a short list, since a year holds too many to sort. */
+const threadsOf = (rows: ReadonlyArray<UsageOfThread>) => {
+  const byKey = new Map<string | null, Set<string>>()
+  const threads = new Map<string, { key: string; project: string | null; lastAt: number; requests: number; tokens: number; costMicros: number }>()
+  for (const row of rows) {
+    const ofKey = byKey.get(row.key) ?? new Set<string>()
+    byKey.set(row.key, ofKey.add(row.thread))
+    const thread = threads.get(row.thread) ?? { key: row.thread, project: row.project, lastAt: row.lastAt, requests: 0, tokens: 0, costMicros: 0 }
+    threads.set(row.thread, thread)
+    if (row.lastAt >= thread.lastAt) thread.project = row.project
+    thread.lastAt = Math.max(row.lastAt, thread.lastAt)
+    thread.requests += row.requests
+    thread.tokens += row.tokens
+    thread.costMicros += row.costMicros
   }
-  return [...threads.values()]
-    .map(thread => ({ key: thread.thread, ...thread }))
-    .toSorted(byCost)
-    .slice(0, 10)
-    .map(thread => ({ thread: thread.thread, project: thread.project, requests: thread.requests, tokens: thread.tokens, costMicros: thread.costMicros }))
+  let top: ReadonlyArray<typeof threads extends Map<string, infer Thread> ? Thread : never> = []
+  for (const thread of threads.values()) {
+    const last = top[topCount - 1]
+    if (last === undefined || byCost(thread, last) < 0) top = [...top, thread].toSorted(byCost).slice(0, topCount)
+  }
+  return {
+    count: threads.size,
+    ofKey: (key: string | null) => byKey.get(key)?.size ?? 0,
+    top: top.map(({ key, project, requests, tokens, costMicros }) => ({ thread: key, project, requests, tokens, costMicros })),
+  }
 }
 
-/** The dashboard a plan draws from the slots and latencies the store read for it. */
+/** The dashboard a plan draws from what the store read for it. */
 const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDashboard => {
-  const current = rows.slots.filter(slot => slot.current)
-  const previous = rows.slots.filter(slot => !slot.current)
   const group = plan.group
+  const threads = threadsOf(rows.threads)
 
-  const tallies = [...Map.groupBy(current, slot => keyOf(slot, group))].map(([key, slots]) => ({ key, ...tallyOf(slots) })).toSorted(byCost)
+  const tallies = [...Map.groupBy(rows.mixes, mix => mix.keys[group])].map(([key, mixes]) => ({ key, ...totalsOf(mixes, threads.ofKey(key)) })).toSorted(byCost)
   const other = tallies.length > maxSeries + 1
   const series = tallies.slice(0, other ? maxSeries : tallies.length).map(row => row.key)
 
   const latencies = new Map(rows.latencies.map(latency => [`${latency.start}:${latency.metric}`, latency]))
-  const byStart = groupByStart(current, plan.starts, plan.grain, plan.offset)
-  const buckets = plan.starts.map(start => bucketOf({ start, slots: byStart.get(start) ?? [], latencies, group, series, other }))
+  const byStart = groupByStart(rows.times, plan.starts, plan.grain, plan.offset)
+  const buckets = plan.starts.map(start => bucketOf({ start, times: byStart.get(start) ?? [], latencies, series, other }))
 
   // The calendar is always days: the last 366 of the window when it is longer.
-  const dayStarts = startsOf({ grain: 'day', from: plan.from, to: plan.to, offset: plan.offset, limit: Number.POSITIVE_INFINITY }).slice(-maxBuckets)
-  const byDay = groupByStart(current, dayStarts, 'day', plan.offset)
+  const dayStarts = plan.dayStarts.slice(-maxBuckets)
+  const byDay = groupByStart(rows.times, dayStarts, 'day', plan.offset)
   const days = dayStarts.map(start => {
-    const slots = byDay.get(start) ?? []
-    return {
-      start,
-      requests: slots.reduce((total, slot) => total + slot.requests, 0),
-      tokens: slots.reduce((total, slot) => total + tokensOf(slot), 0),
-      costMicros: slots.reduce((total, slot) => total + slot.costMicros, 0),
-    }
+    const total = (byDay.get(start) ?? []).reduce(addAmounts, noAmounts)
+    return { start, requests: total.requests, tokens: tokensOf(total), costMicros: total.costMicros }
   })
+  const { misses: previousMisses, ...previous } = rows.previous
 
   return {
     from: plan.from,
@@ -398,21 +393,21 @@ const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDash
     previousFrom: plan.previousFrom,
     grain: plan.grain,
     group,
-    totals: tallyOf(current),
-    previous: tallyOf(previous),
-    cacheMisses: { current: sumMisses(current), previous: sumMisses(previous) },
+    totals: totalsOf(rows.mixes, threads.count),
+    previous,
+    cacheMisses: { current: sumMisses(rows.mixes), previous: previousMisses },
     series,
     other,
     buckets,
     rows: tallies,
     shares: {
-      model: sharesOf(current, 'model'),
-      account: sharesOf(current, 'account'),
-      project: sharesOf(current, 'project'),
-      purpose: sharesOf(current, 'purpose'),
+      model: sharesOf(rows.mixes, 'model'),
+      account: sharesOf(rows.mixes, 'account'),
+      project: sharesOf(rows.mixes, 'project'),
+      purpose: sharesOf(rows.mixes, 'purpose'),
     },
     days,
-    topThreads: topThreadsOf(current),
+    topThreads: threads.top,
     ...(rows.threadsUncountedBefore === undefined ? {} : { threadsUncountedBefore: rows.threadsUncountedBefore }),
     ...(rows.latenciesUncountedBefore === undefined ? {} : { latenciesUncountedBefore: rows.latenciesUncountedBefore }),
   }
@@ -420,9 +415,12 @@ const foldDashboard = (plan: DashboardPlan, rows: UsageDashboardRows): UsageDash
 
 /** `usage.dashboard`'s plan, the memory store's rows and the fold the two stores share. */
 export class UsageDashboards {
-  static readonly slotMs = slotMs
-  static readonly causes = causes
-  static readonly missesOf = missesOf
+  static readonly measures = measures
+  static readonly latencyOf = latencyOf
+  static readonly sumMisses = sumMisses
+  static readonly addAmounts = addAmounts
+  static readonly noAmounts = noAmounts
+  static readonly noMisses = noMisses
   static readonly plan = planDashboard
   static readonly rowsOf = dashboardRowsOf
   static readonly fold = foldDashboard
