@@ -8,12 +8,11 @@ import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-fie
 import { Effect, Schema } from 'effect'
 import { type IntegrationEntry, type LandingHistoryRow, type LandingQueueEntry, LandingQueueView, type OpenLandingLine } from '../src/contracts.ts'
 import {
-  AskDropFleetLine,
-  CloseStoppedLine,
+  AskStopFleetLine,
+  DropFleetLine,
   CopyFleetCommand,
   CopyFleetSha,
-  DiscardFleetLine,
-  DropFleetLine,
+  StopFleetLine,
   LandingFleetMessage,
   LandingFleetNoDeps,
   LoadFleetLog,
@@ -253,8 +252,8 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.attr('data-fleet-reason-send')).toHaveAttribute('disabled', '')
       s.type(Locator.attr('data-fleet-reason'), '  replaced by l-new ')
       s.submit(Locator.attr('data-fleet-reason-form', '41'))
-        .expectExact(CloseStoppedLine.make({ bookmark: 'l-lost', reason: 'replaced by l-new' }))
-        .resolve(CloseStoppedLine, LandingFleetMessage.ActFailed({ message: 'l-lost is queued again' }))
+        .expectExact(DropFleetLine.make({ bookmark: 'l-lost', reason: 'replaced by l-new' }))
+        .resolve(DropFleetLine, LandingFleetMessage.ActFailed({ message: 'l-lost is queued again' }))
       s.expect(Locator.attr('data-fleet-notice')).toHaveText('l-lost is queued again')
 
       const none = yield* opened([alpha])
@@ -652,7 +651,7 @@ describe('Fleet landing queue panel', () => {
       // Nothing is deleted: the row keeps its log and its way back.
       s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-log', 'l-r124-delta'))).toHaveText('Log')
       s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue'))).toHaveText('Requeue')
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'discard'))).toBeAbsent()
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'drop'))).toBeAbsent()
     }),
   )
 
@@ -674,33 +673,87 @@ describe('Fleet landing queue panel', () => {
     }),
   )
 
-  it.effect('scene: Discard sits on a refusal with one line saying what it does, and its toast undoes it', () =>
+  // 2026-12-25: a refused line stood in two sections with two words for letting go of it.
+  it.effect('scene: a refused line main lacks shows once, under Stopped, with its check, Log, Requeue and one Drop…', () =>
     Effect.gen(function* () {
-      const s = yield* opened([], [historyRefused])
-      s.expect(Locator.attr('data-fleet-discard-hint')).toHaveText('Discard leaves Needs attention; Requeue queues it again.')
-      s.expect(Locator.attr('data-fleet-action', 'discard')).toHaveText('Discard')
-      s.expect(Locator.attr('data-fleet-action', 'discard')).toHaveAttribute('type', 'button')
-      s.click(Locator.attr('data-fleet-action', 'discard'))
-        .expectExact(DiscardFleetLine.make({ bookmark: 'l-r124-delta' }))
-        .resolve(DiscardFleetLine, LandingFleetMessage.Acted({ notice: 'Discarded l-r124-delta: it is out of Needs attention.', undo: 'l-r124-delta' }))
-      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [], open: [], history: [], threads: null, now }))
-      // The row is gone from the queue and the notice keeps the way back.
+      const refused: OpenLandingLine = {
+        seq: 9,
+        bookmark: 'l-r124-delta',
+        state: 'refused',
+        stoppedAt: '2026-12-08 21:30:00',
+        reason: 'gate=tests',
+        by: null,
+        thread: null,
+        commits: [{ sha: 'a'.repeat(40), title: 'feat: delta', carriedBy: null }],
+      }
+      const s = yield* opened([], [historyRefused], [refused])
+      const at = Locator.attr('data-fleet-stopped', '9')
+      s.expect(Locator.attr('data-fleet-group', 'attention')).toBeAbsent()
       s.expect(row('l-r124-delta')).toBeAbsent()
-      s.expect(Locator.attr('data-fleet-notice')).toHaveText('Discarded l-r124-delta: it is out of Needs attention.')
-      s.expect(Locator.attr('data-fleet-undo')).toHaveText('Undo')
-      s.click(Locator.attr('data-fleet-undo')).expectExact(RequeueFleetLine.make({ bookmark: 'l-r124-delta' }))
-      s.resolve(RequeueFleetLine, LandingFleetMessage.Acted({ notice: 'Queued again: l-r124-delta waits at the back of the line.' }))
-      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [], open: [], history: [], threads: null, now }))
-      // A queued line has Drop, not Discard: nothing of it was refused.
-      const waiting = yield* opened([alpha])
-      waiting.expect(Locator.attr('data-fleet-action', 'discard')).toBeAbsent()
-      waiting.expect(Locator.attr('data-fleet-action', 'drop')).toHaveText('Drop')
+      s.expect(Locator.inside(at, Locator.attr('data-fleet-check', 'l-r124-delta'))).toHaveText(/^tests failed/u)
+      s.expect(Locator.inside(at, Locator.attr('data-fleet-action', 'requeue'))).toHaveText('Requeue')
+      s.expect(Locator.inside(at, Locator.attr('data-fleet-action', 'drop'))).toHaveText('Drop…')
+      s.click(Locator.inside(at, Locator.attr('data-fleet-log', 'l-r124-delta')))
+        .expect(Locator.inside(at, Locator.attr('data-fleet-log-loading')))
+        .toExist()
+
+      s.resolve(LoadFleetLog, LandingFleetMessage.LogFailed({ bookmark: 'l-r124-delta', message: 'the note is unreadable' }))
+      s.expect(Locator.inside(at, Locator.attr('data-fleet-log-error', 'l-r124-delta'))).toHaveText('the note is unreadable')
+
+      // Queued again, the new attempt stands in Next and the old one stays listed until main has its work.
+      const again = yield* opened([entry({ position: 1, id: '', bookmark: 'l-r124-delta', status: 'queued', seq: 12 })], [historyRefused], [refused])
+      again.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('#1')
+      again.expect(at).toExist()
     }),
   )
 
-  it.effect('scene: a discarded line reads Discarded under Recent, keeps its refusal in the history and can be requeued', () =>
+  it.effect('scene: a refusal not compared with main yet stays in Needs attention, and Drop… there asks for the reason too', () =>
     Effect.gen(function* () {
-      const discarded: LandingHistoryRow = {
+      const s = yield* opened([], [historyRefused])
+      const line = row('l-r124-delta')
+      s.expect(Locator.attr('data-fleet-group', 'attention')).toHaveText('Needs attention1')
+      s.click(Locator.inside(line, Locator.attr('data-fleet-action', 'drop')))
+        .expect(Locator.inside(line, Locator.attr('data-fleet-reason-form')))
+        .toExist()
+      s.type(Locator.attr('data-fleet-reason'), 'not wanted')
+      s.submit(Locator.attr('data-fleet-reason-form'))
+        .expectExact(DropFleetLine.make({ bookmark: 'l-r124-delta', reason: 'not wanted' }))
+        .resolve(DropFleetLine, LandingFleetMessage.Acted({ notice: 'Dropped l-r124-delta: not wanted' }))
+      s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [], open: [], history: [], threads: null, now }))
+      s.expect(Locator.attr('data-fleet-notice')).toHaveText('Dropped l-r124-delta: not wanted')
+    }),
+  )
+
+  it.effect('scene: the list reading again keeps the reason being typed, in both sections, until its row is gone', () =>
+    Effect.gen(function* () {
+      const cancelled: OpenLandingLine = {
+        seq: 41,
+        bookmark: 'l-files-wrap',
+        state: 'cancelled',
+        stoppedAt: '2026-12-08 21:30:00',
+        reason: 'by lead, hold',
+        by: null,
+        thread: null,
+        commits: [{ sha: 'b'.repeat(40), title: 'feat: wrap', carriedBy: null }],
+      }
+      const reason = Locator.attr('data-fleet-reason')
+      const reads = (open: ReadonlyArray<OpenLandingLine>, history: ReadonlyArray<LandingHistoryRow>) =>
+        LandingFleetMessage.Loaded({ entries: [], open, history, threads: null, now })
+      for (const at of [Locator.attr('data-fleet-stopped', '41'), row('l-r124-delta')]) {
+        const s = yield* opened([], [historyRefused], [cancelled])
+        s.click(Locator.inside(at, Locator.attr('data-fleet-action', 'drop')))
+        s.type(reason, 'not wanted')
+        s.click(Locator.attr('data-fleet-refresh')).resolve(LoadLandingFleet, reads([cancelled], [historyRefused]))
+        s.expect(Locator.inside(at, reason)).toHaveValue('not wanted')
+        s.click(Locator.attr('data-fleet-refresh')).resolve(LoadLandingFleet, reads([], []))
+        s.expect(reason).toBeAbsent()
+      }
+    }),
+  )
+
+  it.effect('scene: a dropped line reads Dropped under Recent and one only taken out reads Cancelled, both with Requeue', () =>
+    Effect.gen(function* () {
+      const cancelled = (detail: string): LandingHistoryRow => ({
         n: 10,
         at: '2026-12-08 23:00:00',
         bookmark: 'l-r124-delta',
@@ -714,20 +767,22 @@ describe('Fleet landing queue panel', () => {
         firstRed: null,
         reds: [],
         by: null,
-        detail: 'discarded by=thread-9f1c2d3e',
+        detail,
         attention: null,
-      }
+      })
       // The panel reads the verdicts newest first, as `landing.history` answers them.
-      const s = yield* opened([], [discarded, historyRefused])
+      const s = yield* opened([], [cancelled('dropped by=thread-9f1c2d3e'), historyRefused])
       s.expect(Locator.attr('data-fleet-group', 'attention')).toBeAbsent()
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Discarded')
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'discard'))).toBeAbsent()
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Dropped')
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'drop'))).toBeAbsent()
       s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue'))).toHaveText('Requeue')
       s.click(Locator.attr('data-fleet-attempts', '2'))
         .expect(Locator.attr('data-fleet-history-row'))
         .toHaveCount(2)
         .expect(Locator.attr('data-fleet-history', 'fleet:l-r124-delta'))
-        .toHaveText(/#1 · refused[\s\S]*#2 · discarded/u)
+        .toHaveText(/#1 · refused[\s\S]*#2 · dropped/u)
+      const out = yield* opened([], [cancelled('by lead'), historyRefused])
+      out.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-verdict'))).toHaveText('Cancelled')
     }),
   )
 
@@ -808,10 +863,10 @@ describe('Fleet landing queue panel', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('scene: Requeue a refused line, Drop a waiting one after asking, and the list reads again', () =>
+  it.effect('scene: Requeue a refused line, Stop a waiting one after asking, and the list reads again', () =>
     Effect.gen(function* () {
       const s = yield* opened([alpha], [historyRefused])
-      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'drop'))).toBeAbsent()
+      s.expect(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'stop'))).toBeAbsent()
       s.click(Locator.inside(row('l-r124-delta'), Locator.attr('data-fleet-action', 'requeue')))
         .expectExact(RequeueFleetLine.make({ bookmark: 'l-r124-delta' }))
         .resolve(RequeueFleetLine, LandingFleetMessage.Acted({ notice: 'Queued again: l-r124-delta waits at the back of the line.' }))
@@ -819,11 +874,11 @@ describe('Fleet landing queue panel', () => {
       s.expect(Locator.attr('data-fleet-notice')).toHaveText('Queued again: l-r124-delta waits at the back of the line.')
       s.resolve(LoadLandingFleet, LandingFleetMessage.Loaded({ entries: [alpha], open: [], history: [historyRefused], threads: null, now }))
       s.expect(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-action', 'requeue'))).toBeAbsent()
-      s.click(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-action', 'drop')))
-        .expectExact(AskDropFleetLine.make({ bookmark: 'l-r124-hmrb56' }))
-        .resolve(AskDropFleetLine, LandingFleetMessage.ConfirmedDrop({ bookmark: 'l-r124-hmrb56' }))
-        .expectExact(DropFleetLine.make({ bookmark: 'l-r124-hmrb56' }))
-        .resolve(DropFleetLine, LandingFleetMessage.ActFailed({ message: 'l-r124-hmrb56 is running its gate' }))
+      s.click(Locator.inside(row('l-r124-hmrb56'), Locator.attr('data-fleet-action', 'stop')))
+        .expectExact(AskStopFleetLine.make({ bookmark: 'l-r124-hmrb56' }))
+        .resolve(AskStopFleetLine, LandingFleetMessage.ConfirmedStop({ bookmark: 'l-r124-hmrb56' }))
+        .expectExact(StopFleetLine.make({ bookmark: 'l-r124-hmrb56' }))
+        .resolve(StopFleetLine, LandingFleetMessage.ActFailed({ message: 'l-r124-hmrb56 is running its gate' }))
       s.expect(Locator.attr('data-fleet-notice')).toHaveText('l-r124-hmrb56 is running its gate')
     }),
   )

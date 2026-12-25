@@ -323,18 +323,21 @@ describe('open lines: landq.sh', () => {
   it.live('drop closes a stopped entry or one commit of it with a reason, and refuses a waiting one', () =>
     run(
       Effect.gen(function* () {
-        const { call, notes } = yield* commands
+        const { call, standing, notes } = yield* commands
         assert.notStrictEqual((yield* call('drop', 'l-three')).code, 0)
         assert.notStrictEqual((yield* call('drop', 'l-one', 'not', 'wanted')).code, 0)
         assert.deepStrictEqual(yield* notes, [])
         assert.include((yield* call('status')).stdout, 'feat: three')
         assert.strictEqual((yield* call('drop', '3', 'only', 'this', '--commit', 'abcdef123456')).code, 0)
         assert.notInclude((yield* call('status')).stdout, 'feat: three', 'a drop shows at once, before the next comparison')
+        assert.strictEqual((yield* standing).get(3), 'refused', 'one commit given up leaves the verdict')
         assert.strictEqual((yield* call('drop', 'l-three', 'replaced', 'by', 'l-four')).code, 0)
         assert.deepStrictEqual(yield* notes, [
           [3, 'dropped abcdef123456 by tester: only this'],
           [3, 'dropped by tester: replaced by l-four'],
         ])
+        // Given up as a whole, the refusal is settled too: the panel must not ask for it under Needs attention again.
+        assert.strictEqual((yield* standing).get(3), 'cancelled')
       }),
     ),
   )

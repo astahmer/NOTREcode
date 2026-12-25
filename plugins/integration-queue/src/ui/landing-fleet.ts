@@ -16,7 +16,6 @@ import { Link } from '@notrecode/web-plugin/link'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { toasts } from '@notrecode/web-plugin/toast'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { threadsSearch } from '@notrecode/threads/contracts'
@@ -108,20 +107,18 @@ export const LandingFleetMessage = UiSchema.TaggedEnum({
   LogFailed: { bookmark: Schema.String, message: Schema.String },
   OpenedOwner: { by: Schema.String, intent: Schema.optionalKey(LinkIntentSchema) },
   Requeue: { bookmark: Schema.String },
-  /** A refused line let go of: `landing.drop` records it as discarded, and the notice offers the way back. */
-  Discard: { bookmark: Schema.String },
-  AskedDrop: { bookmark: Schema.String },
-  ConfirmedDrop: { bookmark: Schema.String },
+  AskedStop: { bookmark: Schema.String },
+  ConfirmedStop: { bookmark: Schema.String },
   KeptLine: {},
-  /** A stopped line's Drop pressed: its reason field opens, or closes again. */
-  AskedReason: { seq: Schema.Int },
+  /** Drop… pressed on a line that stopped: its reason field opens, or closes again. */
+  AskedReason: { row: Schema.String },
   DraftedReason: { value: Schema.String },
-  ClosedStopped: { bookmark: Schema.String },
+  SentDrop: { bookmark: Schema.String },
   RetryThread: { id: Schema.String },
   /** A plugin's entry on the owner thread (`MenuItem` on `thread.row`, "Open changes in viewer"): the page runs its command. */
   PickedEntry: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) },
-  /** A write answered: the panel reads the queue again and says what changed; `undo` is the line its Undo queues again. */
-  Acted: { notice: Schema.String, undo: Schema.optionalKey(Schema.String) },
+  /** A write answered: the panel reads the queue again and says what changed. */
+  Acted: { notice: Schema.String },
   ActFailed: { message: Schema.String },
 })
 type Msg = typeof LandingFleetMessage.Type
@@ -498,19 +495,15 @@ const styles = {
   /** The row's writes: quiet text buttons after the facts, never above the verdict. */
   actions: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, paddingInlineStart: '24px', paneNarrow: { paddingInlineStart: 0 } }),
   /**
-   * Discard and the toast's Undo: a full 44 px target on a phone, where a refusal's action row is the whole reach area
+   * Requeue and Drop…: a full 44 px target on a phone, where a stopped line's action row is the whole reach area
    * (WCAG 2.5.8 asks 24, the owner's phone rule 44), without growing the pointer's dense row.
    */
   actionTap: css.class({
     phone: { minHeight: '44px', minWidth: '44px' },
     touch: { minHeight: '44px', minWidth: '44px' },
   }),
-  /** What Discard does, in the one line the row says beside it: an action that changes a verdict says so. */
-  actionHint: css.class({ flex: '1 1 100%', minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
   /** Why this refusal no longer needs attention, in the words `landing.queue` answered (`replaced by 3099`, `on main`). */
   attention: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
-  /** The notice and its Undo, on one line: the toast's own shape, inside the panel that raised it. */
-  noticeRow: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }),
   again: css.class({ fontSize: 'xs', color: 'danger-ink', fontWeight: 'medium', whiteSpace: 'nowrap' }),
   history: css.class({
     display: 'flex',
@@ -619,13 +612,8 @@ interface CheckedRow {
 
 const openStates = new Set<LandingStatus>(['running', 'queued', 'held'])
 
-/**
- * A line a person let go of: `landing.drop` on a refusal appends one `cancelled` record naming who, so the word on screen
- * is the person's own ("Discarded"), never the queue's `cancel` ("Dropped").
- */
-const discardedOf = (detail: string | null): boolean => detail !== null && detail.startsWith('discarded by=')
-
-const discardedLine = (line: Line): boolean => line.state === 'cancelled' && discardedOf(line.current.detail)
+/** Whether a cancelled line was given up: `landing.drop` writes who did on a line its gate had already stopped. */
+const givenUp = (detail: string | null): boolean => detail !== null && detail.startsWith('dropped by=')
 
 /** The panel only places rows: whether a refusal still belongs under Needs attention is the operation's answer. */
 const needsAttention = (line: Line): boolean => line.attention?.needsAttention ?? true
@@ -645,7 +633,6 @@ const sectionTitles = { now: 'Landing now', next: 'Next', stopped: 'Stopped, not
 
 /** The one word the right-hand column says for a line. */
 const verdictOf = (line: Line, place: number): string => {
-  if (discardedLine(line)) return 'Discarded'
   switch (line.state) {
     case 'running':
       return 'Landing'
@@ -656,7 +643,7 @@ const verdictOf = (line: Line, place: number): string => {
     case 'host-failed':
       return 'Machine failed'
     case 'cancelled':
-      return 'Dropped'
+      return givenUp(line.current.detail) ? 'Dropped' : 'Cancelled'
     case 'held':
       return `Held #${String(place)}`
     default:
@@ -723,11 +710,10 @@ const stateWords = {
   pushed: 'pushed',
   refused: 'refused',
   'host-failed': 'machine failed',
-  cancelled: 'dropped',
+  cancelled: 'cancelled',
 } satisfies Record<LandingStatus, string>
 
-/** The word one attempt's own detail gives it (a discarded line is not the queue's `cancelled`). */
-const attemptWord = (attempt: Attempt): string => (attempt.state === 'cancelled' && discardedOf(attempt.detail) ? 'discarded' : stateWords[attempt.state])
+const attemptWord = (attempt: Attempt): string => (attempt.state === 'cancelled' && givenUp(attempt.detail) ? 'dropped' : stateWords[attempt.state])
 
 const clipAssertion = (text: string): string => {
   const line = text.split(' > ').at(-1) ?? text
@@ -1009,7 +995,12 @@ const sectionsOf = (model: Model): ReadonlyArray<readonly [Section, ReadonlyArra
     .toSorted((left, right) => (left.order ?? left.enqueuedAt) - (right.order ?? right.enqueuedAt))
   const threads = (model.threads ?? []).map(entry => threadLine(entry, model.owners, entry.status === 'queued' ? waiting.indexOf(entry) + 1 : null))
   // Only a fleet line carries the queue's answer: a thread entry is its own queue's line, which the ledger never numbers.
-  const lines = [...fleetLines({ entries: model.entries ?? [], history: model.history ?? [] }), ...threads]
+  const stopped = new Set(model.open.map(line => line.bookmark))
+  // A line that stopped with work main lacks stands under "Stopped, not on main" alone, until it is queued again or lands.
+  const fleet = fleetLines({ entries: model.entries ?? [], history: model.history ?? [] }).filter(
+    line => openStates.has(line.state) || line.state === 'pushed' || !stopped.has(line.name),
+  )
+  const lines = [...fleet, ...threads]
   const newest = (left: Line, right: Line) => (right.current.atMs ?? 0) - (left.current.atMs ?? 0)
   const of = (section: Section) => lines.filter(line => sectionOf(line) === section)
 
@@ -1066,14 +1057,151 @@ const attemptText = (attempt: Attempt, index: number, now: number): string =>
     .filter(part => part !== '')
     .join(' · ')
 
+/** One mark per attempt and their number; pressed, it opens the history below the row. */
+const attemptsFact = (h: Html.H<Msg>, input: { readonly line: Line; readonly model: Model; readonly now: number }) => {
+  const { line, model, now } = input
+  const expanded = model.expanded.includes(line.key)
+
+  return line.attempts.length > 1 || expanded
+    ? h.button
+        .attr('type', 'button')
+        .attr('data-fleet-attempts', String(line.attempts.length))
+        .attr('aria-expanded', expanded ? 'true' : 'false')
+        .attr('aria-label', `${String(line.attempts.length)} attempts`)
+        .class(styles.attemptsToggle)
+        .on('click', () => LandingFleetMessage.Toggled({ key: line.key }))
+        .children(
+          h.ol
+            .class(styles.attempts)
+            .attr('aria-hidden', 'true')
+            .children(
+              ...line.attempts.map((attempt, index) =>
+                h.li
+                  .class(markClass(attempt.state))
+                  .attr('data-fleet-attempt', attempt.state)
+                  .attr('data-tip', attemptText(attempt, index, now)),
+              ),
+            ),
+          String(line.attempts.length),
+        )
+    : null
+}
+
+/** What a line's row says below its facts: the failing check, the log once opened, and the history once opened. */
+const explained = (h: Html.H<Msg>, input: { readonly line: Line; readonly model: Model; readonly now: number }) => {
+  const { line, model, now } = input
+  const current = line.current
+  const checkOpen = model.openChecks.includes(line.key)
+  const logOpen = line.bookmark !== null && model.openLogs.includes(line.bookmark)
+  const check = failingCheck({ state: line.state, detail: current.detail, gate: current.gate, reds: current.reds, firstRed: current.firstRed })
+  const repeat = repeatOf(line)
+
+  return [
+    check.short !== '' &&
+      h.div.class(styles.checkWrap).children(
+        h.div.class(styles.checkLine).children(
+          !logOpen &&
+            h.button
+              .attr('type', 'button')
+              .attr('data-fleet-check', line.name)
+              .attr('aria-expanded', checkOpen ? 'true' : 'false')
+              .attr('data-tip', check.full)
+              .class(styles.check)
+              .on('click', () => LandingFleetMessage.ToggledCheck({ key: line.key }))
+              .children(h.span.class(checkOpen ? styles.checkFull : styles.checkClip).children(checkOpen ? check.full : check.short)),
+        ),
+        repeat !== null &&
+          h.span
+            .class(styles.again)
+            .attr('data-fleet-repeat', String(repeat))
+            .children(`Same failure as attempt ${String(repeat)}`),
+        line.attention?.reason != null && h.span.class(styles.attention).attr('data-fleet-attention', line.attention.reason).children(line.attention.reason),
+        logOpen &&
+          line.bookmark !== null &&
+          logPanel(h, { bookmark: line.bookmark, log: model.logs[line.bookmark], error: model.logErrors[line.bookmark] ?? '' }),
+      ),
+    model.expanded.includes(line.key) &&
+      h.ol
+        .class(styles.history)
+        .attr('data-fleet-history', line.key)
+        .children(
+          ...line.attempts.map((attempt, index) =>
+            h.li
+              .class(styles.historyRow)
+              .attr('data-fleet-history-row', attempt.state)
+              .children(
+                h.span.class(markClass(attempt.state)).attr('aria-hidden', 'true'),
+                h.span.class(styles.historyText).children(attemptText(attempt, index, now)),
+              ),
+          ),
+        ),
+  ]
+}
+
+/** Log, on a refused line: its note and the failing gate's output, opened in place. */
+const logButton = (h: Html.H<Msg>, input: { readonly line: Line; readonly model: Model }) => {
+  const bookmark = input.line.bookmark
+  if (bookmark === null || input.line.state !== 'refused') return false
+  const open = input.model.openLogs.includes(bookmark)
+
+  return Button(h, { props: { type: 'button' }, onPress: LandingFleetMessage.ToggledLog({ bookmark }) })
+    .attr('data-fleet-log', bookmark)
+    .attr('aria-expanded', open ? 'true' : 'false')
+    .class(classes(buttonClasses.ghostXs, styles.actionTap))
+    .children(open ? 'Hide log' : 'Log')
+}
+
+/** Drop…, on a line that stopped: `row` names the row whose reason field it opens. */
+const dropButton = (h: Html.H<Msg>, input: { readonly row: string; readonly model: Model }) => {
+  const asking = input.model.closing === input.row
+
+  return Button(h, { props: { type: 'button', disabled: input.model.busy !== '' }, onPress: LandingFleetMessage.AskedReason({ row: input.row }) })
+    .attr('data-fleet-action', 'drop')
+    .attr('aria-expanded', asking ? 'true' : 'false')
+    .class(classes(buttonClasses.ghostXs, styles.actionTap))
+    .children(asking ? 'Keep' : 'Drop…')
+}
+
+const dropForm = (h: Html.H<Msg>, input: { readonly row: string; readonly bookmark: string; readonly model: Model }) =>
+  input.model.closing === input.row &&
+  h.form
+    .class(styles.reasonForm)
+    .attr('data-fleet-reason-form', input.row)
+    .on('submit', () => LandingFleetMessage.SentDrop({ bookmark: input.bookmark }), { preventDefault: true })
+    .children(
+      h.input
+        .class(panelClasses.input, styles.reasonInput)
+        .attr('type', 'text')
+        .attr('data-fleet-reason', '')
+        .attr('aria-label', `Why ${input.bookmark} is given up`)
+        .attr('placeholder', 'Why this work is given up')
+        .attr('maxlength', '400')
+        .value(input.model.reason)
+        .on('input', ({ value }) => LandingFleetMessage.DraftedReason({ value })),
+      h.button
+        .attr('type', 'submit')
+        .attr('data-fleet-reason-send', '')
+        .attr('disabled', input.model.busy !== '' || input.model.reason.trim() === '' ? '' : undefined)
+        .class(buttonClasses.primarySm, styles.actionTap)
+        .children('Drop'),
+    )
+
+/** The owner thread's entries other plugins add to a thread row ("Open changes in viewer"): a phone has no right click. */
+const threadEntries = (h: Html.H<Msg>, threadId: string | null) =>
+  (threadId === null ? [] : pageMenuItems.entries({ menu: 'thread.row', facts: { threadId } })).map(entry =>
+    Button(h, { props: { type: 'button' }, onPress: LandingFleetMessage.PickedEntry(pageMenuItems.runArgs(entry)) })
+      .key(entry.value)
+      .attr('data-fleet-entry', entry.value)
+      .class(buttonClasses.ghostXs)
+      .children(entry.label),
+  )
+
 const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: number; readonly model: Model; readonly now: number }) => {
   const { line, place, model, now } = input
   const current = line.current
   const expanded = model.expanded.includes(line.key)
   const checkOpen = model.openChecks.includes(line.key)
   const logOpen = line.bookmark !== null && model.openLogs.includes(line.bookmark)
-  const check = failingCheck({ state: line.state, detail: current.detail, gate: current.gate, reds: current.reds, firstRed: current.firstRed })
-  const repeat = repeatOf(line)
   const [glyph, tone] = glyphOf(line.state)
   const elapsed = line.state === 'running' && current.atMs !== null ? TextKit.elapsed({ since: current.atMs, now }) : null
   const relative = line.state === 'running' ? null : relativeTime(current.atMs, now)
@@ -1085,29 +1213,7 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
   const dot = () => h.span.class(styles.factDot).attr('aria-hidden', 'true').children('·')
   const busy = model.busy === line.key
   const facts = [
-    line.attempts.length > 1 || expanded
-      ? h.button
-          .attr('type', 'button')
-          .attr('data-fleet-attempts', String(line.attempts.length))
-          .attr('aria-expanded', expanded ? 'true' : 'false')
-          .attr('aria-label', `${String(line.attempts.length)} attempts`)
-          .class(styles.attemptsToggle)
-          .on('click', () => LandingFleetMessage.Toggled({ key: line.key }))
-          .children(
-            h.ol
-              .class(styles.attempts)
-              .attr('aria-hidden', 'true')
-              .children(
-                ...line.attempts.map((attempt, index) =>
-                  h.li
-                    .class(markClass(attempt.state))
-                    .attr('data-fleet-attempt', attempt.state)
-                    .attr('data-tip', attemptText(attempt, index, now)),
-                ),
-              ),
-            String(line.attempts.length),
-          )
-      : null,
+    attemptsFact(h, { line, model, now }),
     line.by === null
       ? null
       : (model.owners[line.by] ?? null) !== null || threadRef(line.by) !== null
@@ -1153,16 +1259,12 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
           ),
   ].filter(fact => fact !== null)
   const requeue = line.source === 'fleet' && (line.state === 'refused' || line.state === 'host-failed' || line.state === 'cancelled')
-  // A refusal nobody will fix is let go of rather than cancelled: the ledger keeps its verdicts and records who discarded it.
-  // One that already left Needs attention offers nothing to discard: Requeue is what brings it back.
-  const discard = line.source === 'fleet' && line.bookmark !== null && line.state === 'refused' && needsAttention(line)
-  const drop = line.source === 'fleet' && (line.state === 'queued' || line.state === 'held')
+  // Drop… gives the work up with a reason. Stop only takes a waiting line out of the queue: its work stays listed as stopped.
+  const drop = line.source === 'fleet' && line.bookmark !== null && (line.state === 'refused' || line.state === 'host-failed') && needsAttention(line)
+  const stop = line.source === 'fleet' && (line.state === 'queued' || line.state === 'held')
   const retry = line.source === 'thread' && (line.state === 'refused' || line.state === 'cancelled')
-  const log = line.bookmark !== null && line.state === 'refused'
-  // The owner thread's entries other plugins add to a thread row (the code viewer's "Open changes in viewer"), as
-  // buttons beside the line's own: a phone has no right click.
-  const ownerThread = line.by === null ? null : (model.owners[line.by]?.id ?? (line.source === 'thread' ? line.by : null))
-  const entries = ownerThread === null ? [] : pageMenuItems.entries({ menu: 'thread.row', facts: { threadId: ownerThread } })
+  const log = logButton(h, { line, model })
+  const entries = threadEntries(h, line.by === null ? null : (model.owners[line.by]?.id ?? (line.source === 'thread' ? line.by : null)))
   const action = (marker: string, label: string, message: Msg) =>
     Button(h, { props: { type: 'button', disabled: busy }, onPress: message })
       .attr('data-fleet-action', marker)
@@ -1219,89 +1321,35 @@ const rowView = (h: Html.H<Msg>, input: { readonly line: Line; readonly place: n
               .class(styles.facts)
               .attr('data-fleet-facts', '')
               .children(...facts.flatMap((fact, index) => (index === 0 ? [fact] : [h.span.class(styles.factGroup).children(dot(), fact)]))),
-          check.short !== '' &&
-            h.div.class(styles.checkWrap).children(
-              h.div.class(styles.checkLine).children(
-                !logOpen &&
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-fleet-check', line.name)
-                    .attr('aria-expanded', checkOpen ? 'true' : 'false')
-                    .attr('data-tip', check.full)
-                    .class(styles.check)
-                    .on('click', () => LandingFleetMessage.ToggledCheck({ key: line.key }))
-                    .children(h.span.class(checkOpen ? styles.checkFull : styles.checkClip).children(checkOpen ? check.full : check.short)),
-              ),
-              repeat !== null &&
-                h.span
-                  .class(styles.again)
-                  .attr('data-fleet-repeat', String(repeat))
-                  .children(`Same failure as attempt ${String(repeat)}`),
-              line.attention?.reason != null &&
-                h.span.class(styles.attention).attr('data-fleet-attention', line.attention.reason).children(line.attention.reason),
-              logOpen &&
-                line.bookmark !== null &&
-                logPanel(h, { bookmark: line.bookmark, log: model.logs[line.bookmark], error: model.logErrors[line.bookmark] ?? '' }),
-            ),
-          expanded &&
-            h.ol
-              .class(styles.history)
-              .attr('data-fleet-history', line.key)
-              .children(
-                ...line.attempts.map((attempt, index) =>
-                  h.li
-                    .class(styles.historyRow)
-                    .attr('data-fleet-history-row', attempt.state)
-                    .children(
-                      h.span.class(markClass(attempt.state)).attr('aria-hidden', 'true'),
-                      h.span.class(styles.historyText).children(attemptText(attempt, index, now)),
-                    ),
-                ),
-              ),
-          (requeue || discard || drop || retry || log || entries.length > 0) &&
+          ...explained(h, { line, model, now }),
+          (requeue || stop || drop || retry || log !== false || entries.length > 0) &&
             h.div
               .class(styles.actions)
               .attr('data-fleet-actions', '')
               .children(
-                log &&
-                  line.bookmark !== null &&
-                  Button(h, { props: { type: 'button' }, onPress: LandingFleetMessage.ToggledLog({ bookmark: line.bookmark }) })
-                    .attr('data-fleet-log', line.bookmark)
-                    .attr('aria-expanded', logOpen ? 'true' : 'false')
-                    .class(buttonClasses.ghostXs)
-                    .children(logOpen ? 'Hide log' : 'Log'),
+                log,
                 requeue && line.bookmark !== null && action('requeue', 'Requeue', LandingFleetMessage.Requeue({ bookmark: line.bookmark })),
-                discard &&
-                  line.bookmark !== null &&
-                  Button(h, { props: { type: 'button', disabled: busy }, onPress: LandingFleetMessage.Discard({ bookmark: line.bookmark }) })
-                    .attr('data-fleet-action', 'discard')
-                    .attr('data-tip', 'Discard: it leaves Needs attention, and Requeue queues it again')
-                    .class(classes(buttonClasses.ghostXs, styles.actionTap))
-                    .children('Discard'),
-                drop && line.bookmark !== null && action('drop', 'Drop', LandingFleetMessage.AskedDrop({ bookmark: line.bookmark })),
+                stop && line.bookmark !== null && action('stop', 'Stop', LandingFleetMessage.AskedStop({ bookmark: line.bookmark })),
+                drop && dropButton(h, { row: line.key, model }),
                 retry && line.entry !== null && action('retry', 'Retry', LandingFleetMessage.RetryThread({ id: line.entry })),
-                ...entries.map(entry =>
-                  Button(h, { props: { type: 'button' }, onPress: LandingFleetMessage.PickedEntry(pageMenuItems.runArgs(entry)) })
-                    .key(entry.value)
-                    .attr('data-fleet-entry', entry.value)
-                    .class(buttonClasses.ghostXs)
-                    .children(entry.label),
-                ),
-                discard &&
-                  h.span.class(styles.actionHint).attr('data-fleet-discard-hint', '').children('Discard leaves Needs attention; Requeue queues it again.'),
+                ...entries,
               ),
+          drop && line.bookmark !== null && dropForm(h, { row: line.key, bookmark: line.bookmark, model }),
         ),
     )
 }
 
 const stoppedWords = { cancelled: 'Cancelled', refused: 'Refused', 'host-failed': 'Machine failed' } satisfies Record<OpenLandingLine['state'], string>
 
-/** One stopped line main does not have: its commits, who queued it, and the two ways out (Requeue, or Drop with a reason). */
-const stoppedRow = (h: Html.H<Msg>, input: { readonly line: OpenLandingLine; readonly model: Model; readonly now: number }) => {
-  const { line, model, now } = input
+/**
+ * One stopped line main does not have: its commits, who queued it, why it was refused, and the two ways out (Requeue, or
+ * Drop… with a reason). `verdicts` is what the queue's history says of the same line, null when it is older than the panel reads.
+ */
+const stoppedRow = (h: Html.H<Msg>, input: { readonly line: OpenLandingLine; readonly verdicts: Line | null; readonly model: Model; readonly now: number }) => {
+  const { line, verdicts, model, now } = input
+  const row = String(line.seq)
   const by = line.by
   const busy = model.busy !== ''
-  const closing = model.closing === line.seq
   const relative = relativeTime(ledgerTime(line.stoppedAt), now)
 
   return h.li
@@ -1322,6 +1370,7 @@ const stoppedRow = (h: Html.H<Msg>, input: { readonly line: OpenLandingLine; rea
             h.span.class(verdictClass(line.state)).children(stoppedWords[line.state]),
           ),
         h.div.class(styles.facts).children(
+          verdicts !== null && attemptsFact(h, { line: verdicts, model, now }),
           by !== null &&
             (threadRef(by) !== null
               ? Link.on(
@@ -1350,39 +1399,17 @@ const stoppedRow = (h: Html.H<Msg>, input: { readonly line: OpenLandingLine; rea
                   ),
               ),
             ),
+        ...(verdicts === null ? [] : explained(h, { line: verdicts, model, now })),
         h.div.class(styles.actions).children(
+          verdicts !== null && logButton(h, { line: verdicts, model }),
           Button(h, { props: { type: 'button', disabled: busy }, onPress: LandingFleetMessage.Requeue({ bookmark: line.bookmark }) })
             .attr('data-fleet-action', 'requeue')
             .class(classes(buttonClasses.ghostXs, styles.actionTap))
             .children('Requeue'),
-          Button(h, { props: { type: 'button', disabled: busy }, onPress: LandingFleetMessage.AskedReason({ seq: line.seq }) })
-            .attr('data-fleet-action', 'drop')
-            .attr('aria-expanded', closing ? 'true' : 'false')
-            .class(classes(buttonClasses.ghostXs, styles.actionTap))
-            .children(closing ? 'Keep' : 'Drop…'),
+          dropButton(h, { row, model }),
+          ...threadEntries(h, by === null ? null : (model.owners[by]?.id ?? null)),
         ),
-        closing &&
-          h.form
-            .class(styles.reasonForm)
-            .attr('data-fleet-reason-form', String(line.seq))
-            .on('submit', () => LandingFleetMessage.ClosedStopped({ bookmark: line.bookmark }), { preventDefault: true })
-            .children(
-              h.input
-                .class(panelClasses.input, styles.reasonInput)
-                .attr('type', 'text')
-                .attr('data-fleet-reason', '')
-                .attr('aria-label', `Why ${line.bookmark} is given up`)
-                .attr('placeholder', 'Why this work is given up')
-                .attr('maxlength', '400')
-                .value(model.reason)
-                .on('input', ({ value }) => LandingFleetMessage.DraftedReason({ value })),
-              h.button
-                .attr('type', 'submit')
-                .attr('data-fleet-reason-send', '')
-                .attr('disabled', busy || model.reason.trim() === '' ? '' : undefined)
-                .class(buttonClasses.primarySm, styles.actionTap)
-                .children('Drop'),
-            ),
+        dropForm(h, { row, bookmark: line.bookmark, model }),
       ),
     )
 }
@@ -1402,6 +1429,16 @@ const groupRow = (h: Html.H<Msg>, input: { readonly id: Section | 'stopped'; rea
       h.span.class(styles.groupCount).children(String(input.count)),
     )
 
+/** Whether the row whose reason is being typed is still there, so a list that reads again keeps the draft. */
+const asksReason = (input: {
+  readonly row: string | null
+  readonly entries: ReadonlyArray<LandingQueueEntry>
+  readonly open: ReadonlyArray<OpenLandingLine>
+  readonly history: ReadonlyArray<LandingHistoryRow>
+}): boolean =>
+  input.row !== null &&
+  (input.open.some(line => String(line.seq) === input.row) || fleetLines(input).some(line => line.key === input.row && sectionOf(line) === 'attention'))
+
 const Model = Schema.Struct({
   source: LandingSource,
   /** The queue shown: `''` is the fleet's own, else a name of `integration-queue.queues`. */
@@ -1409,16 +1446,14 @@ const Model = Schema.Struct({
   names: QueueNames,
   entries: Schema.NullOr(Schema.Array(LandingQueueEntry)),
   open: Schema.Array(OpenLandingLine),
-  /** The stopped line whose reason is being written, by its number; null when none. */
-  closing: Schema.NullOr(Schema.Int),
+  /** The row whose reason is being written: a stopped line's number, or the key of one that needs attention; null when none. */
+  closing: Schema.NullOr(Schema.String),
   reason: Schema.String,
   history: Schema.NullOr(Schema.Array(LandingHistoryRow)),
   threads: Schema.NullOr(Schema.Array(IntegrationEntry)),
   owners: Owners,
   error: Schema.String,
   notice: Schema.String,
-  /** The line the notice's Undo puts back in the queue (`''` when the notice offers none). */
-  undo: Schema.String,
   /** The line a write is in flight for; `''` when none. */
   busy: Schema.String,
   setup: Schema.NullOr(Schema.Struct({ queue: Schema.String, ledger: Schema.String })),
@@ -1617,32 +1652,8 @@ export class RequeueFleetLine extends Command.Service<RequeueFleetLine>()('landi
   )
 }
 
-/**
- * `landing.drop` on a refused line: one `cancelled` record naming who let it go, so the row leaves Needs attention with
- * its verdicts kept. Nothing is lost — Requeue (here, the toast's Undo, or the row's own button) queues it again.
- */
-export class DiscardFleetLine extends Command.Service<DiscardFleetLine>()('landing-fleet/Discard', {
-  args: { bookmark: Schema.String, ...queueArg },
-  success: LandingFleetMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      KernelClient,
-      client =>
-        ({ bookmark, queue }: { readonly bookmark: string; readonly queue?: string | undefined }) =>
-          client.invoke(landingDrop, { bookmark, ...named(queue) }).pipe(
-            Effect.tap(() => Effect.sync(() => toasts.show({ message: `Discarded ${bookmark}: it is out of Needs attention.` }))),
-            Effect.match({
-              onSuccess: () => LandingFleetMessage.Acted({ notice: `Discarded ${bookmark}: it is out of Needs attention.`, undo: bookmark }),
-              onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
-            }),
-          ),
-    ),
-  )
-}
-
-/** Dropping a waiting line is the person's decision, asked in the page dialog. */
-export class AskDropFleetLine extends Command.Service<AskDropFleetLine>()('landing-fleet/AskDrop', {
+/** Stopping a waiting line is the person's decision, asked in the page dialog. */
+export class AskStopFleetLine extends Command.Service<AskStopFleetLine>()('landing-fleet/AskStop', {
   args: { bookmark: Schema.String },
   success: LandingFleetMessage,
 }) {
@@ -1653,11 +1664,11 @@ export class AskDropFleetLine extends Command.Service<AskDropFleetLine>()('landi
         ({ bookmark }: { readonly bookmark: string }) =>
           askPerson<Msg>(dialogs, {
             plugin: 'integration-queue',
-            title: `Drop ${bookmark}?`,
-            body: 'It leaves the queue and nothing of it lands; Requeue puts it back at the end of the line.',
-            confirmLabel: 'Drop the line',
+            title: `Stop ${bookmark}?`,
+            body: 'It leaves the queue. Its work stays under “Stopped, not on main” until you requeue it or drop it with a reason.',
+            confirmLabel: 'Stop the line',
             tone: 'danger',
-            yes: LandingFleetMessage.ConfirmedDrop({ bookmark }),
+            yes: LandingFleetMessage.ConfirmedStop({ bookmark }),
             no: LandingFleetMessage.KeptLine(),
             busy: message => LandingFleetMessage.ActFailed({ message }),
           }),
@@ -1665,7 +1676,7 @@ export class AskDropFleetLine extends Command.Service<AskDropFleetLine>()('landi
   )
 }
 
-export class DropFleetLine extends Command.Service<DropFleetLine>()('landing-fleet/Drop', {
+export class StopFleetLine extends Command.Service<StopFleetLine>()('landing-fleet/Stop', {
   args: { bookmark: Schema.String, ...queueArg },
   success: LandingFleetMessage,
 }) {
@@ -1676,7 +1687,7 @@ export class DropFleetLine extends Command.Service<DropFleetLine>()('landing-fle
         ({ bookmark, queue }: { readonly bookmark: string; readonly queue?: string | undefined }) =>
           client.invoke(landingDrop, { bookmark, ...named(queue) }).pipe(
             Effect.match({
-              onSuccess: () => LandingFleetMessage.Acted({ notice: `Dropped: ${bookmark} left the queue.` }),
+              onSuccess: () => LandingFleetMessage.Acted({ notice: `Stopped ${bookmark}: it left the queue, and its work is not on main.` }),
               onFailure: error => LandingFleetMessage.ActFailed({ message: describeError(error) }),
             }),
           ),
@@ -1685,7 +1696,7 @@ export class DropFleetLine extends Command.Service<DropFleetLine>()('landing-fle
 }
 
 /** `landing.drop` with a reason: the work of a line that stopped is given up, so it leaves the list. */
-export class CloseStoppedLine extends Command.Service<CloseStoppedLine>()('landing-fleet/CloseStopped', {
+export class DropFleetLine extends Command.Service<DropFleetLine>()('landing-fleet/Drop', {
   args: { bookmark: Schema.String, reason: Schema.String, ...queueArg },
   success: LandingFleetMessage,
 }) {
@@ -1764,7 +1775,6 @@ export const LandingFleetNoDeps = Def.make({
       owners: {},
       error: '',
       notice: '',
-      undo: '',
       busy: '',
       setup: null,
       setupError: '',
@@ -1793,7 +1803,7 @@ export const LandingFleetNoDeps = Def.make({
       const next = $.evolve({
         entries,
         open,
-        ...(open.some(line => line.seq === $.model.closing) ? {} : { closing: null, reason: '' }),
+        ...(asksReason({ row: $.model.closing, entries, open, history }) ? {} : { closing: null, reason: '' }),
         history,
         threads,
         now,
@@ -1825,7 +1835,6 @@ export const LandingFleetNoDeps = Def.make({
             history: null,
             error: '',
             notice: '',
-            undo: '',
             busy: '',
             setup: null,
             expanded: [],
@@ -1846,7 +1855,6 @@ export const LandingFleetNoDeps = Def.make({
             history: null,
             error: '',
             notice: '',
-            undo: '',
             setup: { queue, ledger },
             setupError: '',
             saving: false,
@@ -1904,32 +1912,24 @@ export const LandingFleetNoDeps = Def.make({
     },
     PickedEntry: ($, { command, input }) => $.emit(IslandEvents.RunCommand({ command, input })),
     Requeue: ($, { bookmark }) =>
-      $.model.busy !== ''
-        ? $
-        : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(RequeueFleetLine.make({ bookmark, ...named($.model.repository) })),
-    Discard: ($, { bookmark }) =>
-      $.model.busy !== ''
-        ? $
-        : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(DiscardFleetLine.make({ bookmark, ...named($.model.repository) })),
-    AskedDrop: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ notice: '' }).run(AskDropFleetLine.make({ bookmark }))),
-    ConfirmedDrop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(DropFleetLine.make({ bookmark, ...named($.model.repository) })),
+      $.model.busy !== '' ? $ : $.evolve({ busy: `fleet:${bookmark}`, notice: '' }).run(RequeueFleetLine.make({ bookmark, ...named($.model.repository) })),
+    AskedStop: ($, { bookmark }) => ($.model.busy !== '' ? $ : $.evolve({ notice: '' }).run(AskStopFleetLine.make({ bookmark }))),
+    ConfirmedStop: ($, { bookmark }) => $.evolve({ busy: `fleet:${bookmark}` }).run(StopFleetLine.make({ bookmark, ...named($.model.repository) })),
     KeptLine: $ => $,
-    AskedReason: ($, { seq }) => $.evolve({ closing: $.model.closing === seq ? null : seq, reason: '' }),
+    AskedReason: ($, { row }) => $.evolve({ closing: $.model.closing === row ? null : row, reason: '' }),
     DraftedReason: ($, { value }) => $.evolve({ reason: value }),
-    ClosedStopped: ($, { bookmark }) =>
+    SentDrop: ($, { bookmark }) =>
       $.model.busy !== '' || $.model.reason.trim() === ''
         ? $
-        : $.evolve({ busy: `fleet:${bookmark}`, notice: '', undo: '' }).run(
-            CloseStoppedLine.make({ bookmark, reason: $.model.reason.trim(), ...named($.model.repository) }),
+        : $.evolve({ busy: `fleet:${bookmark}`, notice: '' }).run(
+            DropFleetLine.make({ bookmark, reason: $.model.reason.trim(), ...named($.model.repository) }),
           ),
     RetryThread: ($, { id }) => ($.model.busy !== '' ? $ : $.evolve({ busy: `thread:${id}`, notice: '' }).run(RetryThreadLine.make({ id }))),
-    Acted: ($, { notice, undo }) =>
-      $.evolve({ notice, undo: undo ?? '', error: '', busy: '' }).run(
-        LoadLandingFleet.make({ threads: $.model.source === 'all', ...named($.model.repository) }),
-      ),
-    ActFailed: ($, { message }) => $.evolve({ busy: '', notice: message, undo: '' }),
+    Acted: ($, { notice }) =>
+      $.evolve({ notice, error: '', busy: '' }).run(LoadLandingFleet.make({ threads: $.model.source === 'all', ...named($.model.repository) })),
+    ActFailed: ($, { message }) => $.evolve({ busy: '', notice: message }),
     Refresh: $ =>
-      $.evolve({ error: '', setupError: '', copied: '', notice: '', undo: '' }).run(
+      $.evolve({ error: '', setupError: '', copied: '', notice: '' }).run(
         LoadLandingFleet.make({ threads: $.model.source === 'all', ...named($.model.repository) }),
       ),
   },
@@ -1938,6 +1938,12 @@ export const LandingFleetNoDeps = Def.make({
     const history = model.history
     const now = model.now === 0 ? WallClock.currentTimeMillis() : model.now
     const sections = entries === null || history === null ? [] : sectionsOf(model).filter(([, lines]) => lines.length > 0)
+    /** What the history says of each stopped line. Why a refusal left Needs attention is not said on a line still listed. */
+    const settled = new Map(
+      fleetLines({ entries: [], history: history ?? [] }).flatMap(line =>
+        line.state === 'pushed' ? [] : [[line.name, { ...line, attention: null }] as const],
+      ),
+    )
     const live = sections.filter(([name]) => name === 'now' || name === 'next').reduce((sum, [, lines]) => sum + lines.length, 0)
     const setup = model.setup
     const setupReady = setup !== null && setup.queue.trim() !== '' && setup.ledger.trim() !== '' && !model.saving
@@ -2031,7 +2037,7 @@ export const LandingFleetNoDeps = Def.make({
                       id: 'landing-queue-shown',
                       label: 'Landing queue shown',
                       value: model.repository,
-                      // A write in flight answers with an Undo for the queue it was made on.
+                      // A write in flight belongs to the queue it was made on, and so does its answer.
                       disabled: model.busy !== '',
                       // A queue taken out of the settings while it is shown stays named, so the select never reads as another one.
                       options: ['', ...new Set([...model.names, ...(model.repository === '' ? [] : [model.repository])])].map(name => ({
@@ -2055,21 +2061,7 @@ export const LandingFleetNoDeps = Def.make({
               ),
             ),
           ),
-        model.notice === ''
-          ? []
-          : h.div
-              .class(styles.noticeRow)
-              .attr('data-fleet-notice-row', '')
-              .children(
-                h.p.attr('data-fleet-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
-                // The toast's Undo, where this panel can offer one: the write is one more ledger record, so requeueing is
-                // the whole undo, and a person who reads past it still has the row's own Requeue.
-                model.undo !== '' &&
-                  Button(h, { props: { type: 'button', disabled: model.busy !== '' }, onPress: LandingFleetMessage.Requeue({ bookmark: model.undo }) })
-                    .attr('data-fleet-undo', '')
-                    .class(classes(buttonClasses.ghostXs, styles.actionTap))
-                    .children('Undo'),
-              ),
+        model.notice === '' ? [] : h.p.attr('data-fleet-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         setup !== null
           ? setupForm
           : model.error === ''
@@ -2087,7 +2079,9 @@ export const LandingFleetNoDeps = Def.make({
                       ? []
                       : [
                           groupRow(h, { id: 'stopped', count: model.open.length, open: !model.collapsed.includes('stopped') }),
-                          ...(model.collapsed.includes('stopped') ? [] : model.open.map(line => stoppedRow(h, { line, model, now }))),
+                          ...(model.collapsed.includes('stopped')
+                            ? []
+                            : model.open.map(line => stoppedRow(h, { line, verdicts: settled.get(line.bookmark) ?? null, model, now }))),
                         ]),
                     ...sections.flatMap(([name, lines]) => {
                       const open = !model.collapsed.includes(name)
@@ -2123,10 +2117,9 @@ export const LandingFleet = LandingFleetNoDeps.pipe(
       CopyFleetCommand.layer,
       LoadFleetLog.layer,
       RequeueFleetLine.layer,
-      DiscardFleetLine.layer,
-      AskDropFleetLine.layer.pipe(Layer.provide(PageDialog.layer)),
+      AskStopFleetLine.layer.pipe(Layer.provide(PageDialog.layer)),
+      StopFleetLine.layer,
       DropFleetLine.layer,
-      CloseStoppedLine.layer,
       RetryThreadLine.layer,
     ],
     { local: true },

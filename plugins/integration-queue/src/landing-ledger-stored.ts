@@ -100,9 +100,9 @@ export const makeStoredLandingLedger = Effect.fnUntraced(function* (input: {
     )
   })
 
-  /** The file ledger's discard, in storage: one `cancelled` record naming who let the line go, its refusal note gone. */
-  const discard = Effect.fn('landing ledger stored discard')(function* (event: { readonly seq: number; readonly branch: string; readonly by: string }) {
-    const row = yield* append(event.seq, event.branch, 'cancelled', `discarded by=${event.by}`)
+  /** The file ledger's drop, in storage: one `cancelled` record naming who gave the line up, its refusal note gone. */
+  const drop = Effect.fn('landing ledger stored drop')(function* (event: { readonly seq: number; readonly branch: string; readonly by: string }) {
+    const row = yield* append(event.seq, event.branch, 'cancelled', `dropped by=${event.by}`)
     yield* clearRefused(event.branch)
 
     return row
@@ -121,7 +121,7 @@ export const makeStoredLandingLedger = Effect.fnUntraced(function* (input: {
     note,
     enqueue,
     cancel,
-    discard,
+    drop,
     wait,
     withSeqLock: files.withSeqLock,
   } satisfies LandingLedger<LandingQueueUnavailable>

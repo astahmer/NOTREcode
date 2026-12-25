@@ -239,6 +239,11 @@
           "test": "scene: a stopped line main does not have stands on top with its commits, and goes only with a written reason"
         },
         {
+          "kind": "unit",
+          "file": "plugins/integration-queue/test/fleet-queue.ui.effect.test.ts",
+          "test": "scene: a refused line main lacks shows once, under Stopped, with its check, Log, Requeue and one Drop…"
+        },
+        {
           "kind": "screenshot",
           "desktop": "plugins/integration-queue/artifacts/stopped-lines/desktop-01-landing-queue.webp",
           "phone": "plugins/integration-queue/artifacts/stopped-lines/phone-01-landing-queue.webp"

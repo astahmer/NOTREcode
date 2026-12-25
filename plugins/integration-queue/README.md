@@ -454,7 +454,8 @@ place.
 and `reds`, because `landq.sh enqueue` writes no file line. `landing.requeue <bookmark>` appends a queued event under
 the line's last owner, as `enqueue` would; `landing.drop` also cancels the line in the ledger as `cancel` does (a
 running one is withdrawn, on `hold` unless `withdraw` says `replaced`; a gate whose lines are all on `hold` is stopped), so a dropped file line does not come back as a ledger-only one. On a stopped line `landing.drop` needs a written
-`reason`, and `commit` drops one of its commits alone. The Landing panel's Requeue and Drop call these two.
+`reason`, and `commit` drops one of its commits alone. In the Landing panel, Requeue calls the first, "Drop…" gives work up
+with a reason, and Stop takes a waiting line out of the queue: its work then stays listed as stopped.
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 
@@ -479,7 +480,9 @@ no queued line and not on main; nothing had named them. `src/open-lines.ts` keep
 - **What counts as the same work.** The same patch, or the same title with nearly all the added lines, in the same file
   name (a file may land in another folder). A title alone proves nothing.
 - **Where it shows.** `landing.queue` returns `open` beside `entries`; `landq.sh status` and the Landing panel list them
-  under "Stopped, not on main"; the Work board marks a built ask whose line stopped.
+  under "Stopped, not on main"; the Work board marks a built ask whose line stopped. In the panel a refused line stands
+  there alone, with its failing check, Log, Requeue and Drop…, and under "Needs attention" only while it is not listed as
+  stopped (its commits are not compared yet).
 - **No mail yet.** Nobody is written to about an open line: the host's `notre agents send` has no way to name the queue as
   the sender, so a reminder would arrive as the owner's words. `thread` is the `by=` of the line when it names one.
 - **Limits.** A line that was never queued is not seen, and a commit rewritten under another title reads as open until

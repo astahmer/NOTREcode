@@ -161,6 +161,9 @@ describe('web: a landing line that stopped without reaching main', () => {
             assert.include(yield* textOf(page, lost), 'Stopped, not on main')
             assert.strictEqual(yield* Effect.promise(() => page.locator(`${line(41)} [data-fleet-stopped-commit]`).count()), 2)
             assert.include(yield* textOf(page, line(42)), 'now in line 43')
+            // The refused one stands here alone, with what Needs attention would offer it.
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-fleet-group="attention"]').count()), 0)
+            assert.strictEqual(yield* Effect.promise(() => page.locator(`${line(42)} [data-fleet-log="l-reader"]`).count()), 1)
             yield* seeNoSideScroll(page, 'the Landing queue')
             yield* shoot('01-landing-queue')
 

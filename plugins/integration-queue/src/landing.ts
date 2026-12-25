@@ -534,14 +534,21 @@ const byNow = Effect.gen(function* () {
 })
 
 /**
- * A line whose last record is `cancelled` is not queued any more (a drop, or a discard of a refusal): the answer says how
+ * A line whose last record is `cancelled` is not queued any more: the answer says how
  * to bring it back rather than repeating "not in the queue" about a line the ledger still holds in full.
  */
-const cancelledAlready = (bookmark: string, detail: string) =>
+const cancelledAlready = (bookmark: string) =>
   new LandingNotFound({
     bookmark,
-    message: `${bookmark} was ${detail.startsWith('discarded by=') ? 'already discarded' : 'already dropped'}`,
-    hint: 'Its verdicts stay in the history; queue it again with `landing.requeue` (or `notre landing requeue --bookmark <branch>`) when you want it to land.',
+    message: `${bookmark} already left the queue`,
+    hint: 'Its verdicts stay in the history; queue it again with `landing.requeue` (or `notre landing requeue --bookmark <branch>`) when you want it to land, or give its work up with a `reason`.',
+  })
+
+const withoutReason = (bookmark: string) =>
+  new LandingNotFound({
+    bookmark,
+    message: `${bookmark} already stopped, so there is nothing to take out of the queue: a drop gives its work up, and needs a \`reason\``,
+    hint: 'Say why the work is given up in `reason`, or queue it again with `landing.requeue`. Until then it stays listed under `open` in `landing.queue`.',
   })
 
 const commitOfStopped = (bookmark: string) =>
@@ -554,10 +561,10 @@ const commitOfStopped = (bookmark: string) =>
 /**
  * Drops a file line under the queue lock; a line only the ledger holds is cancelled there (`landq.sh cancel`), and one whose
  * gate runs is withdrawn: no later gate takes the line, and a green one lands it only when `withdraw` says `replaced`;
- * otherwise a gate with no other line in it is stopped. A refused
- * line is discarded instead (2026-12-22): one `cancelled` record naming who let it go is appended, so nothing is deleted
- * — the refusal stays in the history, `landing.requeue` queues the line again and the branch is left alone — and the
- * state stays one every reader of the ledger already knows (`landq.sh` reads `cancelled` as it reads `cancel`'s).
+ * otherwise a gate with no other line in it is stopped. A line its gate stopped (refused, or a machine that failed) is only
+ * given up, so it needs the reason: one `cancelled` record naming who is appended and nothing is deleted. Its verdicts stay
+ * in the history, `landing.requeue` queues the line again and the branch is left alone. The state stays one every reader
+ * of the ledger already knows (`landq.sh` reads `cancelled` as it reads `cancel`'s).
  */
 const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, { bookmark, withdraw, reason, commit }: typeof landingDrop.input.Type) {
   const fleet = yield* fleetOf(deps)
@@ -589,9 +596,11 @@ const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, { b
 
     return yield* entriesNow(deps)
   }
+  const failed = standing?.state === 'refused' || standing?.state === 'host-failed' ? standing : undefined
+  if (failed !== undefined && reason === undefined) return yield* Effect.fail(withoutReason(bookmark))
   // A file line is edited under the queue lock before anything else is read, as it always was: a lock another writer
   // holds refuses the whole drop, so a refused line takes the same lock below rather than a second path around it.
-  if (filed && standing?.state !== 'refused') {
+  if (filed && failed === undefined) {
     yield* editQueue(deps, { next: lines => lines.filter(line => line.bookmark !== bookmark), require: requireBookmark(bookmark) })
     // The ledger still holding the line queued would list it again as a ledger-only line.
     const ended = yield* cancel
@@ -599,20 +608,20 @@ const dropLine = Effect.fn('fleet queue drop')(function* (deps: LandingDeps, { b
 
     return yield* entriesNow(deps)
   }
-  if (standing?.state === 'refused') {
+  if (failed !== undefined) {
     if (filed) yield* editQueue(deps, { next: lines => lines.filter(line => line.bookmark !== bookmark), require: requireBookmark(bookmark) })
-    yield* ledger.discard({ seq: standing.seq, branch: bookmark, by: yield* byNow }).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
-    yield* close(standing.seq)
+    yield* ledger.drop({ seq: failed.seq, branch: bookmark, by: yield* byNow }).pipe(Effect.mapError(ledgerFailure(fleet.ledger)))
+    yield* close(failed.seq)
 
     return yield* entriesNow(deps)
   }
-  // A line that landed since still has its earlier stopped ones closed here; a refused one took the branch above.
+  // A line that landed since still has its earlier stopped ones closed here; a refused or failed one took the branch above.
   if (reason !== undefined && (stoppedSeq !== null || (standing?.state === 'pushed' && earlier.length > 0))) {
     yield* close(stoppedSeq)
 
     return yield* entriesNow(deps)
   }
-  if (standing?.state === 'cancelled') return yield* Effect.fail(cancelledAlready(bookmark, standing.detail))
+  if (standing?.state === 'cancelled') return yield* Effect.fail(cancelledAlready(bookmark))
   const cancelled = yield* cancel
   if (cancelled._tag === 'NotQueued') return yield* Effect.fail(missing(bookmark, deps.name))
   yield* close(cancelled.row.seq)

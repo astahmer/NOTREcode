@@ -313,8 +313,8 @@ export const makeSharedLandingLedger = Effect.fnUntraced(function* (input: {
     return { _tag: result._tag, row } satisfies CancelResult
   })
 
-  const discard = Effect.fn('landing ledger shared discard')(function* (event: { readonly seq: number; readonly branch: string; readonly by: string }) {
-    const row = yield* append(event.seq, event.branch, 'cancelled', `discarded by=${event.by}`)
+  const drop = Effect.fn('landing ledger shared drop')(function* (event: { readonly seq: number; readonly branch: string; readonly by: string }) {
+    const row = yield* append(event.seq, event.branch, 'cancelled', `dropped by=${event.by}`)
     yield* clearRefused(event.branch)
 
     return row
@@ -427,7 +427,7 @@ export const makeSharedLandingLedger = Effect.fnUntraced(function* (input: {
     note: files.note,
     enqueue,
     cancel,
-    discard,
+    drop,
     wait,
     withSeqLock: files.withSeqLock,
     sync,

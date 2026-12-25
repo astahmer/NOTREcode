@@ -661,7 +661,7 @@ describe('landing writes', () => {
   // 2026-12-22 (owner: "should these be landed or not? cause if not we should discard them or somth"): a refused
   // attempt nobody will fix leaves Needs attention through the one drop operation, and the ledger keeps every line.
   it.live(
-    'a refused line is discarded, never deleted: its verdict stays, one cancelled record names who, and landq.sh still reads the ledger',
+    'a refused line is dropped only with a reason, never deleted: its verdict stays, one cancelled record names who, and landq.sh still reads the ledger',
     () =>
       withQueue(({ kernel, fleet }) =>
         Effect.gen(function* () {
@@ -686,25 +686,31 @@ describe('landing writes', () => {
           const before = yield* fs.readFileString(fleet.ledger)
           const queueBefore = yield* fs.readFileString(fleet.queue)
           const worker = human('lead', { scope: { thread: '9f1c2d3e' }, correlationId: 'test' })
-          const dropped = yield* kernel.invoke(landingDrop, { bookmark: stale }).pipe(withInvocation(worker))
+          const wordless = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: stale }).pipe(withInvocation(worker)))
+          assert.include(wordless.message, 'needs a `reason`')
+          assert.strictEqual(yield* fs.readFileString(fleet.ledger), before, 'nothing is written without the reason')
+          const dropped = yield* kernel.invoke(landingDrop, { bookmark: stale, reason: 'not wanted' }).pipe(withInvocation(worker))
           assert.ok(!dropped.some(entry => entry.bookmark === stale))
           const after = yield* fs.readFileString(fleet.ledger)
           // Append-only: the queue file is untouched, the refusal it already wrote is still there, and one record follows.
           assert.strictEqual(yield* fs.readFileString(fleet.queue), queueBefore)
           assert.isTrue(after.startsWith(before))
-          assert.match(after.slice(before.length), /^60\t\S+ \S+\tl-r124-stale-1\tcancelled\tdiscarded by=thread-9f1c2d3e\n$/u)
+          assert.match(
+            after.slice(before.length),
+            /^60\t\S+ \S+\tl-r124-stale-1\tcancelled\tdropped by=thread-9f1c2d3e\n60\t\S+ \S+\tl-r124-stale-1\tnote\tdropped by thread-9f1c2d3e: not wanted\n$/u,
+          )
           assert.isFalse(yield* fs.exists(noteFile))
           // The reader `landq.sh` runs (`makeLandingLedger`) reads every line of it, damaged none, and still answers.
           const shell = yield* makeLandingLedger({ directory: path.dirname(fleet.ledger) })
           const rows = yield* shell.rows
-          assert.strictEqual(rows.length, after.trimEnd().split('\n').length)
+          assert.strictEqual(rows.length, after.split('\n').filter(row => row !== '' && !row.includes('\tnote\t')).length)
           assert.deepStrictEqual(LandingQueueFiles.parseLedgerReport(after).damaged, [])
           assert.strictEqual((yield* shell.latest).findLast(row => row.branch === stale)?.state, 'cancelled')
           const ended = yield* shell.wait(60, { timeoutSeconds: 1, pollMillis: 1 })
           assert.strictEqual(ended._tag, 'Ended')
           assert.strictEqual(ended._tag === 'Ended' ? ended.row.state : '', 'cancelled')
           assert.strictEqual((yield* shell.cancel(stale, 'lead'))._tag, 'NotQueued')
-          // History is kept in the other direction too: the discarded line queues again under its own owner.
+          // History is kept in the other direction too: the dropped line queues again under its own owner.
           const requeued = yield* kernel.invoke(landingRequeue, { bookmark: stale }).pipe(withInvocation(worker))
           const line = requeued.find(entry => entry.bookmark === stale)
           assert.deepStrictEqual([line?.status, line?.by], ['queued', 'thread-b8f7186b'])
@@ -713,6 +719,17 @@ describe('landing writes', () => {
             /^61\t\S+ \S+\tl-r124-stale-1\tqueued\tby=thread-b8f7186b$/u,
           )
           assert.include(after, '60\t2026-12-21 08:04:00\tl-r124-stale-1\trefused')
+
+          // A line its machine failed is given up the same way.
+          const failed = `${yield* fs.readFileString(fleet.ledger)}62\t2026-12-21 09:00:00\tl-r124-host\tqueued\tby=lead\n62\t2026-12-21 09:05:00\tl-r124-host\thost-failed\tssh 255\n`
+          yield* fs.writeFileString(fleet.ledger, failed)
+          const unsaid = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-host' }).pipe(withInvocation(worker)))
+          assert.include(unsaid.message, 'needs a `reason`')
+          yield* kernel.invoke(landingDrop, { bookmark: 'l-r124-host', reason: 'not wanted' }).pipe(withInvocation(worker))
+          assert.match(
+            (yield* fs.readFileString(fleet.ledger)).slice(failed.length),
+            /^62\t[^\t]+\tl-r124-host\tcancelled\tdropped by=thread-9f1c2d3e\n62\t[^\t]+\tl-r124-host\tnote\tdropped by thread-9f1c2d3e: not wanted\n$/u,
+          )
         }),
       ),
     20_000,
@@ -739,11 +756,11 @@ describe('landing writes', () => {
           assert.strictEqual(left.find(entry => entry.bookmark === 'l-r124-gating')?.status, 'running')
           const after = yield* fs.readFileString(fleet.ledger)
           assert.match(after.slice(before.length), /^70\t[^\t]+\tl-r124-gating\tnote\twithdrawn \(replaced\) by \S+\n$/u)
-          // Already discarded: the answer names the way back rather than repeating the queue's "not in the queue".
-          yield* fs.writeFileString(fleet.ledger, `${before}70\t2026-12-21 09:05:00\tl-r124-gating\tcancelled\tdiscarded by=thread-9f1c2d3e\n`)
+          // Already out of the queue: the answer names the way back rather than repeating the queue's "not in the queue".
+          yield* fs.writeFileString(fleet.ledger, `${before}70\t2026-12-21 09:05:00\tl-r124-gating\tcancelled\tby thread-9f1c2d3e\n`)
           const twice = yield* Effect.flip(kernel.invoke(landingDrop, { bookmark: 'l-r124-gating' }).pipe(withInvocation(alice)))
           assert.strictEqual(twice._tag, 'LandingNotFound')
-          assert.include(twice.message, 'already discarded')
+          assert.include(twice.message, 'already left the queue')
           assert.include(twice.hint, 'landing.requeue')
         }),
       ),

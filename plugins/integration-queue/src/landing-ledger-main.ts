@@ -383,6 +383,8 @@ export const program = Effect.gen(function* () {
     }
     const { seq, branch } = stopped.value
     yield* ledger.note({ seq, branch, detail: OpenLinesRules.dropped({ by, reason, commit }) })
+    // Given up whole, it asks for nobody's attention any more: the same record `landing.drop` writes.
+    if (commit === undefined && stopped.value.state !== 'cancelled') yield* ledger.drop({ seq, branch, by })
     yield* Console.log(`DROPPED ${String(seq)} ${branch}${commit === undefined ? '' : ` ${commit}`}: ${reason}`)
     return
   }

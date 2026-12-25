@@ -61,7 +61,7 @@ export interface LandingLedger<E> {
   readonly enqueue: (branch: string, by: string) => Effect.Effect<EnqueueResult, E | LandingQueueBusy>
   /** `word` counts for a line whose gate runs; without one it is held. */
   readonly cancel: (key: string, by: string, word?: WithdrawWord) => Effect.Effect<CancelResult, E | LandingQueueBusy>
-  readonly discard: (input: { readonly seq: number; readonly branch: string; readonly by: string }) => Effect.Effect<LedgerRow, E>
+  readonly drop: (input: { readonly seq: number; readonly branch: string; readonly by: string }) => Effect.Effect<LedgerRow, E>
   readonly wait: (seq: number, options?: { readonly timeoutSeconds?: number; readonly pollMillis?: number }) => Effect.Effect<WaitResult, E>
   readonly withSeqLock: <A, E2, R>(effect: Effect.Effect<A, E2, R>) => Effect.Effect<A, E2 | LandingQueueBusy, R>
 }
@@ -345,13 +345,13 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
   })
 
   /**
-   * A refused line nobody is going to fix, let go of (2026-12-22): one more `cancelled` record naming who discarded it,
+   * A line its gate stopped, given up (2026-12-22): one more `cancelled` record naming who dropped it,
    * never a rewritten or deleted line, so the refusal it already wrote stays readable and `cancel`'s own state (a state
    * every reader of the ledger knows) is the one the shell and `wait` see. Its refusal note goes: `landq.sh refused`
    * lists the lines still waiting for a fix, and this one is not.
    */
-  const discard = Effect.fn('landing ledger discard')(function* (input: { readonly seq: number; readonly branch: string; readonly by: string }) {
-    const row = yield* append(input.seq, input.branch, 'cancelled', `discarded by=${input.by}`)
+  const drop = Effect.fn('landing ledger drop')(function* (input: { readonly seq: number; readonly branch: string; readonly by: string }) {
+    const row = yield* append(input.seq, input.branch, 'cancelled', `dropped by=${input.by}`)
     yield* clearRefused(input.branch)
 
     return row
@@ -359,5 +359,5 @@ export const makeLandingLedger = Effect.fnUntraced(function* (input: {
 
   const wait = LedgerWait.of({ fs, file, latest })
 
-  return { file, rows, latest, withdrawn, append, note, enqueue, cancel, discard, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
+  return { file, rows, latest, withdrawn, append, note, enqueue, cancel, drop, wait, withSeqLock } satisfies LandingLedger<PlatformError.PlatformError>
 })
