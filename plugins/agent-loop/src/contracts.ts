@@ -228,7 +228,7 @@ export const agentRun = defineOperation({
     }),
     movedFrom: Schema.optionalKey(RouteMove).annotate({
       description:
-        "What a turn moved past to reach this CLI: the agent's own model and why each account before this one was skipped. agent.run sets it itself when an agent's API routes have no room and its next route is a CLI.",
+        "Set by agent.run: the agent's own model and why each account before this CLI was skipped.",
     }),
     /**
      * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly
@@ -635,10 +635,10 @@ export const agentCliFallback = defineOperation({
   id: 'agent.cliFallback',
   kind: 'query',
   description:
-    'The CLI and model the next turn of a thread would run on because the API accounts its agent names have no room now, or null when that turn stays on the API or its account was named. Read-only.',
+    "The CLI and model a thread's next turn would run on because its API accounts have no room, or null when it stays on the API. Read-only.",
   input: Schema.Struct({
-    threadId: Schema.String.annotate({ description: 'Thread id the turn would run on.' }),
-    agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id that would run it; default: the thread’s own.' }),
+    threadId: Schema.String.annotate({ description: 'Thread id.' }),
+    agent: Schema.optionalKey(Schema.String).annotate({ description: 'Agent id; default: the thread’s own.' }),
   }),
   output: Schema.NullOr(Schema.Struct({ harness: Schema.String, model: Schema.String })),
   error: AgentLoopFailure,
