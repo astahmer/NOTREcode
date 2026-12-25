@@ -121,12 +121,12 @@ describe('WorkstreamBoard', () => {
     const rows = compute().rows
     assert.deepStrictEqual(['ak000001', 'ak000002', 'ak000003', 'ak000004', 'ak000005', 'ak000007', 'ak000008'].map(stageOf), [
       'queued/open',
-      'in-progress/answered',
+      'queued/answered',
       'built/built',
       'landed/landed',
       'closed/declined',
-      'in-progress/decided',
-      'in-progress/answered',
+      'queued/decided',
+      'queued/answered',
     ])
     assert.isUndefined(rows.find(row => row.id === 'ak000006'))
     // A landed ask no longer needs the person (owner, 2026-12-18): it is done, not waiting on a close.
@@ -201,7 +201,31 @@ describe('WorkstreamBoard', () => {
   })
 
   it('counts each stage and the rows that need the person', () => {
-    assert.deepStrictEqual(WorkstreamBoard.counts(compute().rows), { queued: 3, inProgress: 6, built: 2, landed: 2, closed: 1, needsYou: 1 })
+    assert.deepStrictEqual(WorkstreamBoard.counts(compute().rows), { queued: 6, inProgress: 3, built: 2, landed: 2, closed: 1, needsYou: 1 })
+  })
+
+  it('requires active work or a queue place and verifies a linked landing after the link', () => {
+    const thread = { id: 'worker', title: 'Search', at: now - 60 * hour }
+    const stages = (active: boolean, waiting: boolean, at: number) =>
+      WorkstreamBoard.compute({
+        project,
+        files: [{ ...asks, asks: asks.asks.map(ask => ({ ...ask, revs: [] })) }],
+        revisions,
+        threads: new Map([
+          ['ak000001', [thread]],
+          ['ak000003', [{ ...thread, at }]],
+        ]),
+        active: new Set(active ? ['worker'] : []),
+        landed: new Map([['worker', 'cccccccc1111']]),
+        queue: new Map(waiting ? [['worker', { position: 1, status: 'queued' }]] : []),
+        now,
+        since: 0,
+      })
+        .rows.slice(0, 3)
+        .map(row => row.stage)
+    assert.deepStrictEqual(stages(false, false, now), ['queued', 'queued', 'built'])
+    assert.deepStrictEqual(stages(true, false, thread.at), ['in-progress', 'queued', 'landed'])
+    assert.deepStrictEqual(stages(false, true, now), ['in-progress', 'queued', 'built'])
   })
 
   it('lands an ask a trunk commit names in Work-Done, with no rev: written in the file', () => {

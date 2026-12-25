@@ -99,7 +99,7 @@ describe('workstream.asks.built', () => {
         yield* kernel.invoke(workstreamLink, { threadId: 't1', nodes: ['aaaa0001'], root })
         const read = kernel.invoke(workstreamBoard, { threadId: 't1' }).pipe(Effect.map(board => [board.rows.map(row => row.stage), board.counts]))
         const none = { queued: 0, inProgress: 0, built: 0, landed: 0, closed: 0, needsYou: 0 }
-        assert.deepStrictEqual(yield* read, [['in-progress'], { ...none, inProgress: 1 }])
+        assert.deepStrictEqual(yield* read, [['queued'], { ...none, queued: 1 }])
         yield* kernel.invoke(workstreamAsksBuilt, { root, id: 'aaaa0001', apply: true }).pipe(withInvocation(agent))
         assert.deepStrictEqual(yield* read, [['built'], { ...none, built: 1 }])
 

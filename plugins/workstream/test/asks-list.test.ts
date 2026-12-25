@@ -60,7 +60,7 @@ describe('workstream.asks.list', () => {
         assert.deepStrictEqual([...ids(all.groups.flatMap(group => group.rows))].sort(), [...ids(all.rows)].sort(), 'every ask is in one group')
 
         const queue = yield* kernel.invoke(workstreamAsksList, { root: scratch.root, stage: ['queued'] })
-        assert.deepStrictEqual(ids(queue.rows), ['aaaa0001', 'cccc0003'])
+        assert.deepStrictEqual(ids(queue.rows), ['aaaa0001', 'bbbb0002', 'cccc0003'])
 
         const needsYou = yield* kernel.invoke(workstreamAsksList, { root: scratch.root, needsYou: true })
         assert.deepStrictEqual(ids(needsYou.rows), ['aaaa0001', 'cccc0003'], 'a person-owned ask nobody decided waits for the person')
