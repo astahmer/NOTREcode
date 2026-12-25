@@ -18,13 +18,17 @@ export const TurnFooterMessage = UiSchema.TaggedEnum({
   Failed: { error: Schema.String },
 })
 
-/** The footers a page draws together ask `turns.summary` once, by thread. */
+/**
+ * The footers a page draws together ask `turns.summary` once, by thread. A completed turn never changes, so scrolling back
+ * to it reads nothing; any other turn can still go on.
+ */
 const batchOf = perConnection((client: KernelClient['Service']) =>
   pageBatch({
     max: 50,
+    settled: { when: (turn: TurnSummary) => turn.state === 'completed', most: 500 },
     read: request =>
       client
-        .invoke(turnsSummary, { threadId: request.group, runIds: request.ids }, { keep: true })
+        .invoke(turnsSummary, { threadId: request.group, runIds: request.ids })
         .pipe(Effect.map(output => new Map(output.turns.map(turn => [turn.runId, turn])))),
   }),
 )
