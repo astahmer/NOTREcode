@@ -47,7 +47,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 | `notifications.terminal`       | call                                                 | Terminal notification escapes (OSC 9/99/777) on the CLI's stdout/stderr, stripped before parsing, recorded as source `agent`/<id> in the thread.                 |
 | `usage.record`                 | call                                                 | Each usage line the CLI reports is recorded as the external agent, in the thread, `measured: true`.                                                              |
 | `agent.external.account`       | call (defined here, registered by an account plugin) | Before each CLI process: which account and profile environment the turn runs as. Skipped while no plugin registers it.                                           |
-| `agent.external.accountFailed` | call                                                 | After a quota or sign-in refusal with no output yet: records it; `retry: true` runs the turn again on the next account.                                          |
+| `agent.external.accountFailed` | call                                                 | After a quota or sign-in refusal: records it; with no output yet, `retry: true` runs the turn again on the next account.                                         |
 | `agent.external.rateLimits`    | call (defined here, registered by an account plugin) | Each Claude Code `rate_limit_event` of a leased turn: its windows, for the account. Dropped while no plugin registers it.                                        |
 | `agent.external.planCheck`     | call (defined here, registered by an account plugin) | Asked while a leased turn runs, at its start, after each rate-limit report and every `nextCheckMs`: `stop` ends the CLI. Not asked while no plugin registers it. |
 | `agent.external.room`          | call (defined here, registered by an account plugin) | Asked while a turn waits for a refill: until when Send now would wait too. Nothing is claimed while no plugin registers it.                                      |
@@ -412,7 +412,7 @@ the account plugin is gone. The profile environment it never journaled is read f
 the CLI reports live is recorded as always (`agent.external.accountFailed`), but a strict turn keeps its pin: it starts no
 second CLI on another account inside the attempt it already began.
 
-## Going on after a spent plan
+## Going on after a spent plan or an ended sign-in
 
 `plugins.builtin.agent-runtimes.config.quotaResume` (on by default) covers a turn a spent plan ended: every account
 refused it before any output, or it was stopped, or refused, after it had begun. That turn fails — its CLI was launched, so
@@ -422,7 +422,13 @@ strict quota mode whatever `NOTRECODE_EXTERNAL_QUOTA_HOLDS` says. It sends the l
 first account, in the accounts' own order, whose reading proves room; extra usage is never used. With no such account it
 parks on `quota-reset:<n>` until the earliest reset the account plugin names (an exhausted account's `exhaustedUntil`, else
 its cooldown), also across a restart. Without a known reset the strict admission refuses, so nothing spins. A thread whose
-route names an account waits for that account. A turn that worked on a fleet worker starts no follow-up: its files are there.
+route names an account waits for that account.
+
+A sign-in that ends is handled the same way (`refusal: 'auth'`), before or after the first output: the account is recorded
+as signed out, so the next turns skip it, and the follow-up goes on on another account with room, or waits for a reset. A
+turn that finds no account at all, because each is signed out or spent, starts the same follow-up. With every account signed
+out it parks on `sign-in:<n>`, whatever `waitForSignIn` says: a sign-in wakes it, and it asks again by itself every half hour,
+about two days long. Its line reads "Waiting for sign-in". A turn that worked on a fleet worker starts no follow-up: its files are there.
 
 `agent-runtimes.quotaResume` is thread-scoped too (`notre config set agent-runtimes.quotaResume true --thread <id>`): the
 composer's auto-retry chip writes that thread layer, and the turn reads it with `config.resolve` before the follow-up
@@ -431,8 +437,8 @@ with (the project's or the installation's) applies, and a kernel without `config
 
 The follow-up's run id is `quota-resume-<n>-<first run id>`: one failure starts at most one follow-up, and a chain stops
 after three in a row that got nothing done. One that worked, or a turn a person starts, begins a new chain. A new
-message, a retry or a fresh session asked through `agent.run` cancels every turn of the thread still `waiting` on
-`quota-reset:<n>`, follow-up or not, and runs a turn of its own, which reads the unread messages. A session drops a message it already holds, so a retry or a
+message, a retry or a fresh session asked through `agent.run` cancels every follow-up of the thread that still
+waits, and every other turn `waiting` on `quota-reset:<n>`, and runs a turn of its own, which reads the unread messages. A session drops a message it already holds, so a retry or a
 follow-up whose message it holds is asked to go on instead, and is told that its last tool call may already have run. A
 server that leaves after it stopped a CLI for a spent plan and before that turn ended changes nothing: the next server
 asks the plan again, ends the turn as one its plan stopped, and starts the follow-up. A turn limited to some
@@ -818,4 +824,4 @@ turn that had opened a new session would have posted a second marker with anothe
     at all, and no live turn was run from this repository: the first turn on a real account is the proof. A release that
     moves the result line fails the turn typed (missing terminal line) rather than posting a wrong answer.
 15. **Account refusals are recognized by text.** A CLI wording a quota or sign-in refusal differently fails the turn
-    instead of moving to the next account; a refusal after the CLI already posted output is never retried.
+    instead of moving to the next account; a refusal after the CLI already posted output is not retried in the same turn, but in a follow-up.

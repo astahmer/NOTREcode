@@ -80,6 +80,24 @@ const claude = prompt => {
     process.exitCode = 1
     return
   }
+  // A profile named `signed-out` answers like Claude Code whose sign-in ended (its own words, 2026-12-20): the text as a
+  // `<synthetic>` assistant message, then the failed result. A prompt asking for `answer-first` has answered before that.
+  if (profile.endsWith('/signed-out')) {
+    const ended = 'Failed to authenticate: OAuth session expired and could not be refreshed'
+    write({ type: 'system', subtype: 'init', session_id: 'sess-signed-out', model: 'claude-sonnet-4-5' })
+    if (prompt.includes('answer-first'))
+      write({ type: 'assistant', session_id: 'sess-signed-out', message: { content: [{ type: 'text', text: 'half done' }] } })
+    write({
+      type: 'assistant',
+      session_id: 'sess-signed-out',
+      parent_tool_use_id: null,
+      message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: ended }] },
+      error: 'authentication_failed',
+    })
+    write({ type: 'result', subtype: 'success', is_error: true, result: ended, session_id: 'sess-signed-out' })
+    process.exitCode = 1
+    return
+  }
   // A profile named `billed` is past its plan with extra usage on: the CLI is not refused, it reports that the provider
   // bills the turn, and goes on working. A prompt asking for `answer-first` has answered (with its pid) before that.
   if (profile.endsWith('/billed')) {

@@ -169,6 +169,10 @@ const refillOf = (run: {
     ? Option.fromNullishOr(run.pendingWait.until)
     : Option.none()
 
+/** Whether a turn is a follow-up that waits for its account: for the refill of a spent limit, or for a sign-in. */
+const waitsForAccount = (run: Parameters<typeof refillOf>[0]) =>
+  Option.isSome(refillOf(run)) || (run.state === 'waiting' && run.runId.startsWith(quotaResumePrefix) && run.pendingWait?.key.startsWith('sign-in:') === true)
+
 /** One send's hold on its row: the end it last wrote, which is how it knows the row is still its own. */
 interface Claim {
   until: number
@@ -534,8 +538,8 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
       const last = yield* lastTurn(row.thread_id)
       const steers = row.steers ?? undefined
-      // Only Send now reaches a turn that waits for a refill: it holds no session to steer, so a turn of its own starts.
-      const refilling = steers === undefined ? Option.getOrUndefined(Option.filter(last, turn => Option.isSome(refillOf(turn))))?.runId : undefined
+      // Only Send now reaches a turn that waits for its account: it holds no session to steer, so a turn of its own starts.
+      const refilling = steers === undefined ? Option.getOrUndefined(Option.filter(last, waitsForAccount))?.runId : undefined
       const target = refilling === undefined ? (steers ?? Option.getOrUndefined(last)?.runId) : undefined
       /**
        * Posts the whole message, pictures included, then starts the turn that answers it on the thread's agent and route

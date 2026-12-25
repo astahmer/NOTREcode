@@ -834,9 +834,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           Effect.map(Option.getOrElse((): boolean => definition.quotaResume === true)),
         )
       /**
-       * A turn a spent plan ended fails; with `quotaResume` on for its thread, one follow-up reads the same input in strict
-       * quota mode and the same session, so it goes on now on an account that proves headroom, or parks on the earliest
-       * reset the account plugin names. It waits for the failed run to settle first, whichever drive settles it, and its run
+       * A turn its account ended (a spent plan, a sign-in that ended) fails; with `quotaResume` on for its thread, one
+       * follow-up reads the same input in strict quota mode and the same session, so it goes on now on an account that proves
+       * headroom, or parks on the earliest reset the account plugin names, or until an account is signed in. It waits for the failed run to settle first, whichever drive settles it, and its run
        * id derives from that run, so one failure starts at most one follow-up.
        */
       const resumeAfterQuota = (spent: { readonly runId: string; readonly threadId: string }, runId: string) =>
@@ -860,14 +860,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ...(model === undefined ? {} : { model }),
             ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
           })
-        }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn refused for quota did not start', { cause })))
+        }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn its account ended did not start', { cause })))
       /** Starts that follow-up beside the failing turn, and answers whether one starts. */
       const followQuota = (spent: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) =>
         Effect.gen(function* () {
           if (!(yield* resumeQuotaIn(spent.threadId))) return false
           const runId = quotaResumeOf(spent.runId, spent.worked)
           if (runId === null) {
-            yield* Effect.logWarning('a turn was refused for quota again after its follow-ups; no further follow-up starts', {
+            yield* Effect.logWarning('a turn was refused by its account again after its follow-ups; no further follow-up starts', {
               runId: spent.runId,
               follow: maxQuotaResumes,
             })
@@ -934,7 +934,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : null,
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
-        quotaSpent: followQuota,
+        goOn: followQuota,
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
         publish: event => publishAgentEvent(bus, event),

@@ -149,7 +149,7 @@ export const AgentRuntimesConfig = Schema.Struct({
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   quotaResume: Schema.Boolean.annotate({
     description:
-      'After a spent plan ends a turn (every account refused it, or it was stopped or refused half way), start one follow-up turn that goes on with the same message and the same session: at once on another account that has room, never on extra usage, else at the earliest reset the account plugin names. A thread that names its account waits for that one. At most 3 in a row that get nothing done; a new message cancels a waiting one. A thread sets its own from the composer, so one thread goes on and another stays stopped. Default true.',
+      'After a spent plan or an ended sign-in ends a turn (no account could take it, or it was stopped or refused half way), start one follow-up turn that goes on with the same message and the same session: at once on another account that has room, never on extra usage, else at the earliest reset the account plugin names, or once an account is signed in. A thread that names its account waits for that one. At most 3 in a row that get nothing done; a new message cancels a waiting one. A thread sets its own from the composer, so one thread goes on and another stays stopped. Default true.',
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   unreadRetryMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
