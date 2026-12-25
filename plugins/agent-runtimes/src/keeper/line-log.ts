@@ -333,7 +333,8 @@ export const makeLineLog = Effect.fnUntraced(function* (options: {
         Effect.suspend(() => {
           exit = { _tag: 'Exit', ...how }
           exitOwed = true
-          return writeAndShow
+          // Tried also after a refusal: it comes once, and a helper may leave before the timer looks again.
+          return tryAndShow
         }),
       ),
     /** Gives `onLine` each line after `after` up to `through`, in order and once. */

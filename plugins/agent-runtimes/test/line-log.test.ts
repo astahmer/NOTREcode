@@ -139,6 +139,36 @@ describe('the keeper log', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
+  it.live('writes how the CLI ended when the disk has room again before the next retry', () =>
+    Effect.gen(function* () {
+      const real = yield* FileSystem.FileSystem
+      let full = true
+      const refusing = FileSystem.FileSystem.of({
+        ...real,
+        open: (path, options) =>
+          Effect.map(real.open(path, options), file => {
+            const writeAll: FileSystem.File['writeAll'] = bytes =>
+              Effect.suspend(() =>
+                full
+                  ? Effect.fail(PlatformError.systemError({ _tag: 'Unknown', module: 'FileSystem', method: 'write', description: 'ENOSPC: no space left' }))
+                  : file.writeAll(bytes),
+              )
+            const wrapped: FileSystem.File = Object.create(file, { writeAll: { value: writeAll } })
+            return wrapped
+          }),
+      })
+      const { file, log } = yield* open({ retryEvery: '1 hour' }).pipe(Effect.provideService(FileSystem.FileSystem, refusing))
+      yield* log.print(numbered(1, 3), quiet)
+      // The timer's look as it starts is over once a second print had its turn.
+      yield* log.print(numbered(4, 5), quiet)
+      full = false
+      yield* log.ended({ exitCode: 0, signal: null, stderr: [] })
+      const spooled = Option.getOrThrow(yield* KeeperClient.readSpoolFile(file))
+      assert.strictEqual(spooled.exit?.exitCode, 0)
+      assert.deepStrictEqual(texts(spooled.lines).slice(0, 3), numbered(1, 3))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live('goes on after half a line in the spool', () =>
     Effect.gen(function* () {
       const { fs, file, log } = yield* open()
