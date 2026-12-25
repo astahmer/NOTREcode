@@ -22,7 +22,7 @@ export interface RetrySettings {
   readonly maxDelayMillis: number
 }
 
-export const defaultRetry: RetrySettings = { retries: 6, baseDelayMillis: 2_000, maxDelayMillis: 30_000 }
+const defaultRetry: RetrySettings = { retries: 6, baseDelayMillis: 2_000, maxDelayMillis: 30_000 }
 
 export const retrySettings = (settings: ModelsSettings): RetrySettings => ({
   retries: settings.retry?.retries ?? defaultRetry.retries,
