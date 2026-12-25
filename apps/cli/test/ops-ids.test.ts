@@ -53,6 +53,7 @@ agent.external.sessions.wake
 agent.interrupt
 agent.mode
 agent.plan.approve
+agent.prompt
 agent.run
 agent.steer
 agent.steer.deliver

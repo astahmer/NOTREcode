@@ -117,6 +117,7 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'agent.events impl live',
         'runs.approve admit humans-approve',
         'agent.threadRoute impl native strength=default',
+        'agent.prompt impl native strength=default',
       ]),
     ),
   )

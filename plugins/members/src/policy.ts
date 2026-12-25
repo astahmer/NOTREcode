@@ -133,6 +133,8 @@ export const defaultOperationRights = {
   'agent.queue.resume': 'steer',
   'threads.create': 'queue',
   'agent.run': 'steer',
+  // Its own start asks for `steer` again: someone who may only post still leaves the message, as two calls did.
+  'agent.prompt': 'queue',
   'agent.steer': 'steer',
   'agent.steer.deliver': 'steer',
   'agent.interrupt': 'steer',

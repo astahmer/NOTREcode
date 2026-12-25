@@ -213,6 +213,12 @@ export const catalogEntries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'agent.prompt',
+    reason: 'the web composer sends with it: messages.send and agent.run in one call; an agent posts with messages.send or agent.steer',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'agent.run',
     reason: 'starts a model turn on pending messages: chat, -p, the REPL and the web composer call it after messages.send',
   },

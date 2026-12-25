@@ -52,6 +52,26 @@
       ]
     },
     {
+      "id": "prompt",
+      "title": "Send a message and start its turn in one call",
+      "summary": "agent.prompt stores the message and starts the turn that answers it in one trip to the server. The message stays in the thread when the turn cannot start, with the reason; the same call repeated after a lost answer or a restarted server gives the same message and one turn. The web composer still makes the two calls until it moves over.",
+      "surfaces": ["server"],
+      "operations": ["agent.prompt"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/prompt.test.ts",
+          "test": "a server closed between the message and the start: sent again, one message and one turn"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/prompt.test.ts",
+          "test": "a refused start keeps the message, says who refused it and why, and the same call again starts the turn"
+        }
+      ]
+    },
+    {
       "id": "steering",
       "title": "Steer a running turn, and see the message land",
       "summary": "agent.steer posts a message into the turn's thread: mode next-step (default) lets the tool and model call in flight finish and rides the next model call, while now cuts the model call at once, keeps its partial text and drops the calls the step had not started. Each message reports its delivery on agent.events as queued, delivered then applied. The web composer sends next-step on Enter and now on Cmd/Ctrl+Enter; the CLI has notre threads steer --now and the REPL /now.",

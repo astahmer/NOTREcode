@@ -5,7 +5,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
-import { runsDriving, runsGet, runsKinds, runsList, runsWatch } from '@notrecode/runs/contracts'
+import { runsDriving, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
 import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
@@ -13,6 +13,7 @@ import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
+import { LastTurn } from './last-turn.ts'
 import {
   agentQueueAdd,
   agentQueueList,
@@ -152,9 +153,6 @@ const answers = (message: Message, seq: number) => {
 }
 
 const activeStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
-
-/** The id prefix of a wake run (agent-runtimes `wake-<keeper>-<line>`). */
-const wakeRunPrefix = 'wake-'
 
 /** One send's hold on its row: the end it last wrote, which is how it knows the row is still its own. */
 interface Claim {
@@ -407,31 +405,6 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       ? Effect.asVoid(place(row.thread_id, row.id, others => others.findLastIndex(other => automationOf(other) === undefined) + 1))
       : Effect.void
 
-  /**
-   * The run kinds that are a thread's turns: every kind `agent.run` starts, the native loop's and each external runtime's
-   * (Claude Code, Codex…), read from the registry so a runtime loaded later counts without this plugin naming it.
-   */
-  const turnKinds = Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const kinds = yield* kernel.invoke(runsKinds, {})
-
-    return kinds.filter(kind => kind.startOperation === agentRun.id).map(kind => kind.kind)
-  })
-
-  /**
-   * The thread's most recent turn of any runtime, or none. A wake run (`wake-…`: a warm session reading its background
-   * output) is not a turn the person's messages wait on: one that hung `running` held the queue for 20 hours (owner
-   * 2026-12-14), so it never stands in for the thread's turn.
-   */
-  const lastTurn = (threadId: string) =>
-    Effect.gen(function* () {
-      const kernel = yield* Kernel
-      // One list over every kind, newest first: a read per kind asked nine times for a thread that runs one CLI.
-      const latest = yield* kernel.invoke(runsList, { kinds: yield* turnKinds, threadId, limit: 20 })
-
-      return Array.findFirst(latest, run => !run.runId.startsWith(wakeRunPrefix))
-    })
-
   /** Notes that the queue's last post on `threadId` is `seq`: the next row waits until a turn answered it. */
   const awaitAnswer = (threadId: string, seq: number) =>
     sql`INSERT INTO message_queue_awaiting (thread_id, seq) VALUES (${threadId}, ${seq}) ON CONFLICT (thread_id) DO UPDATE SET seq = ${seq}`
@@ -532,7 +505,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const posted = withInvocation({ ...invocation, participant, correlationId: row.id })
       const attachments = attachmentsOf(row)
       const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
-      const last = yield* lastTurn(row.thread_id)
+      const last = yield* LastTurn.of(row.thread_id)
       const steers = row.steers ?? undefined
       const target = steers ?? Option.getOrUndefined(last)?.runId
       /**
@@ -547,7 +520,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           const message = yield* kernel.invoke(messagesSend, { thread: row.thread_id, parts, once }).pipe(posted)
           yield* awaitAnswer(row.thread_id, message.seq)
           // Another sender of this row had posted it: only its turn may be missing.
-          if (message.at < before) return yield* runPosted(row, message.seq, yield* lastTurn(row.thread_id)).pipe(posted)
+          if (message.at < before) return yield* runPosted(row, message.seq, yield* LastTurn.of(row.thread_id)).pipe(posted)
 
           const threadId = row.thread_id
           const turn: typeof agentRun.input.Type = agent === undefined ? { threadId } : { threadId, agent }
@@ -678,7 +651,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   /** The failed turn the thread's waiting messages are held behind; a paused queue, or one with nothing to send, has none. */
   const heldBehind = (threadId: string, waiting: boolean) =>
     waiting
-      ? lastTurn(threadId).pipe(
+      ? LastTurn.of(threadId).pipe(
           Effect.map(last =>
             Option.isSome(last) && last.value.state === 'failed'
               ? { runId: last.value.runId, reason: firstLine(last.value.reason ?? 'no reason was recorded'), continuesAt: null }
@@ -709,7 +682,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     if (next === undefined || !shares(next) || (next.retry_at ?? 0) > now) return 'send' as const
     if (gathered + head.text.length + next.text.length > combineChars) return 'send' as const
     // A turn that started meanwhile takes the message as its steer.
-    const last = yield* lastTurn(head.thread_id)
+    const last = yield* LastTurn.of(head.thread_id)
 
     return Option.isSome(last) && activeStates.includes(last.value.state) ? ('send' as const) : ('post' as const)
   })
@@ -739,7 +712,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     if (yield* isPaused(threadId)) return
     const rows = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${threadId} AND state IN ('queued', 'sending') ORDER BY seq`
     if (rows.some(row => row.state === 'sending')) return
-    const last = yield* lastTurn(threadId)
+    const last = yield* LastTurn.of(threadId)
     if (Option.isNone(last) || (last.value.state !== 'cancelled' && last.value.state !== 'failed')) return
     const waiting = rows.filter(row => row.id !== before && shares(row))
     const limit = combineChars === 0 ? defaultCombineChars : combineChars
@@ -788,7 +761,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   const sendAfter = (threadId: string, runId: string | undefined) =>
     Effect.gen(function* () {
       // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
-      const last = yield* lastTurn(threadId)
+      const last = yield* LastTurn.of(threadId)
       if (Option.isNone(last)) {
         // Its first message lost its sender before any turn: no turn's end would ever send it.
         if (runId === undefined) yield* sendNext(threadId)
@@ -818,7 +791,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       due.filter(row => (yielded.get(row.id) ?? 0) <= now),
       row =>
         Effect.gen(function* () {
-          const last = yield* lastTurn(row.thread_id)
+          const last = yield* LastTurn.of(row.thread_id)
           const running = Option.isSome(last) && activeStates.includes(last.value.state)
           if (running && !toMessage(row).posted) {
             yield* sql`UPDATE message_queue SET retry_at = NULL, error = NULL, attempts = 0 WHERE id = ${row.id} AND state = 'queued'`
@@ -839,7 +812,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
    */
   const follows = Effect.fnUntraced(
     function* (row: Row) {
-      const last = yield* lastTurn(row.thread_id)
+      const last = yield* LastTurn.of(row.thread_id)
       if (Option.isNone(last) || last.value.runId === row.steers || !activeStates.includes(last.value.state)) return row
       const kernel = yield* Kernel
       const named = yield* kernel.invoke(runsGet, { runId: row.steers ?? '' })
@@ -888,7 +861,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   /** Sends the next queued message unless the thread's turn still runs (a resume on a busy thread waits for its end). */
   const kick = (threadId: string) =>
     Effect.gen(function* () {
-      const last = yield* lastTurn(threadId)
+      const last = yield* LastTurn.of(threadId)
       if (Option.isSome(last) && activeStates.includes(last.value.state)) return null
       return yield* sendNext(threadId)
     })
@@ -938,7 +911,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           ),
         ),
       )
-      const last = yield* lastTurn(toThreadId)
+      const last = yield* LastTurn.of(toThreadId)
       const busy = Option.isSome(last) && activeStates.includes(last.value.state)
       const outcome = yield* sql.withTransaction(
         Effect.gen(function* () {
@@ -1033,7 +1006,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       Stream.runForEach(event =>
         Effect.gen(function* () {
           const run = yield* kernel.invoke(runsGet, { runId: event.runId })
-          if (run.threadId === null || !(yield* turnKinds).includes(run.kind)) return
+          if (run.threadId === null || !(yield* LastTurn.kinds).includes(run.kind)) return
           yield* sendAfter(run.threadId, run.runId)
         }).pipe(
           Effect.provideService(Kernel, kernel),
@@ -1142,12 +1115,12 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             const queued = { queued: toMessage(stored.row) }
             if (!stored.fresh) return queued
             // Queued first, checked second: a turn that ended in between is caught here, the follower catches the rest.
-            const last = yield* lastTurn(input.threadId)
+            const last = yield* LastTurn.of(input.threadId)
             if (Option.isSome(last) && activeStates.includes(last.value.state)) return queued
             if (yield* isPaused(input.threadId)) return queued
             // Only the queue's head goes out, and only once nothing before it waits and nothing is being sent: a press
             // that lands while the previous row is still posting (under host load the turn has not started yet, so
-            // `lastTurn` still reads the old completed turn) must wait for its own turn instead of going out with it.
+            // `LastTurn.of` still reads the old completed turn) must wait for its own turn instead of going out with it.
             const [ahead] =
               yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${input.threadId} AND id != ${stored.row.id} AND (state = 'sending' OR (state = 'queued' AND seq < (SELECT seq FROM message_queue WHERE id = ${stored.row.id}))) LIMIT 1`
             // Behind a stopped turn nothing sends the rows ahead: an automatic message starts the turn that reads the

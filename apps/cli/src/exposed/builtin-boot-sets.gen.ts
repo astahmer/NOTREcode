@@ -152,6 +152,7 @@ export const builtinContributors: Contributors = {
   "agent.interrupt": ["mcp","members","self-improve"],
   "agent.mode": ["mcp","members","self-improve"],
   "agent.plan.approve": ["mcp","members","self-improve"],
+  "agent.prompt": ["mcp","members","self-improve"],
   "agent.queue.add": ["annotations","mcp","members","self-improve"],
   "agent.queue.list": ["members"],
   "agent.queue.move": ["mcp","members","self-improve"],

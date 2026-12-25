@@ -7,6 +7,7 @@ export {
   agentInterrupt,
   AgentLoopFailure,
   AgentNotFound,
+  agentPrompt,
   agentRun,
   agentsGet,
   agentSteer,

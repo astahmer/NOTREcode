@@ -35,6 +35,7 @@ import { queueDomain } from './contributions/queue.ts'
 import { seamsDomain } from './contributions/seams.ts'
 import { settingsDomain } from './contributions/settings.ts'
 import type { AgentLoopSources, ContributionDomain, TurnState } from './contributions/sources.ts'
+import { promptDomain } from './contributions/prompt.ts'
 import { steeringDomain } from './contributions/steering.ts'
 import { threadRouteDomain } from './contributions/thread-route.ts'
 import { toolsDomain } from './contributions/tools.ts'
@@ -68,6 +69,7 @@ export const agentLoopContributionDomains: ReadonlyArray<ContributionDomain> = [
   composerDomain,
   agentLoopTurnsDomain,
   steeringDomain,
+  promptDomain,
   threadRouteDomain,
   agentsDomain,
   contextDomain,
