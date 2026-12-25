@@ -66,6 +66,9 @@ const selectAsBoxCloses = (page: Page, words: string) =>
     }, words),
   )
 
+/** The Context panel reads the thread again a moment after a change: a picture waits until it says what the page holds. */
+const seeInContext = (page: Page, viewport: { readonly touch?: boolean }, text: string) => (viewport.touch === true ? Effect.void : seeText(page, 'body', text))
+
 /** A desktop selection is a mouse drag over the passage; a phone's is the touch selection the page settles on. */
 const selectPassage = (page: Page, viewport: Viewport, words = passage): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -233,6 +236,7 @@ describe('web: annotations', () => {
 
             yield* seeText(page, '[data-annotations="open"]', '1 annotation')
             yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('notre-quote')))
+            yield* seeInContext(page, viewport, '1 annotation to send')
             if (viewport.touch === true) {
               // No margin on a phone: the underlined passage itself opens its popover.
               const box = yield* passageBox(page, passage)
@@ -372,6 +376,7 @@ describe('web: annotations', () => {
             yield* press(page, '[data-annotations="comment-field"]', 'Enter')
             const [late] = yield* heldCalls(page, server, 1)
             yield* seeText(page, '[data-annotations="open"]', '1 annotation, 1 saving')
+            yield* seeInContext(page, viewport, '1 annotation to send')
             yield* shoot('07-saved-and-saving')
             yield* Effect.promise(() => page.locator('[data-annotations="open"]').click())
             yield* shoot('07-saved-and-saving-list')
@@ -656,6 +661,7 @@ describe('web: annotations', () => {
             // No words, only the annotation: Send is on, and Enter sends it.
             assert.strictEqual(yield* Effect.promise(() => composerValue(page.locator('#message-draft'))), '')
             yield* Effect.promise(() => page.locator('#send:not([disabled])').waitFor({ state: 'visible', timeout: 10_000 }))
+            yield* seeInContext(page, viewport, '1 annotation to send')
             yield* shoot('06-quote-only-draft')
             yield* press(page, '#message-draft', 'Enter')
             const sent = page.locator('#messages [data-turn="user"]').filter({ has: page.locator('[data-part="message-quote"]') })
@@ -667,6 +673,8 @@ describe('web: annotations', () => {
             const unnamed = yield* Effect.promise(() => sent.evaluate(turn => turn.querySelectorAll(':scope > :not([data-part])').length))
             assert.strictEqual(unnamed, 0, 'the sent message draws no text bubble')
             assert.isTrue(yield* Effect.promise(() => page.locator('#send').isDisabled()), 'nothing left to send')
+            // The Context panel follows a moment later, and stops counting what was sent.
+            yield* Effect.promise(() => page.waitForFunction(() => !document.body.innerText.includes('annotation to send')))
             yield* shoot('06-quote-only-sent')
 
             yield* Effect.promise(() => page.reload())
@@ -711,7 +719,7 @@ describe('web: annotations', () => {
               yield* press(page, '[data-annotations="comment-field"]', 'Enter')
               yield* seeText(page, '[data-annotations="open"]', count)
             }
-            if (viewport.touch !== true) yield* seeText(page, 'body', '2 annotations to send')
+            yield* seeInContext(page, viewport, '2 annotations to send')
             yield* shoot('13-one-line')
 
             const pin = page.locator('[data-annotation-pin="1–2"][data-state="saved"]')
@@ -826,6 +834,7 @@ describe('web: annotations', () => {
                 .evaluateAll(spans => spans.map(span => ({ ellipsis: getComputedStyle(span).webkitLineClamp, cut: span.scrollHeight > span.clientHeight }))),
             )
             assert.deepStrictEqual(cut, Array(2).fill({ ellipsis: '3', cut: true }), 'a passage shown in part ends in …')
+            yield* seeInContext(page, viewport, '2 annotations to send')
             yield* shoot('12-long-list')
             yield* Effect.promise(() => page.keyboard.press('Escape'))
             yield* fill(page, '#message-draft', 'See my notes')
