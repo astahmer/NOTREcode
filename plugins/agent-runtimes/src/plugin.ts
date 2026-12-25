@@ -10,7 +10,7 @@ import {
   publishAgentEvent,
 } from '@notrecode/agent-loop'
 import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
-import { agentQueueAdd } from '@notrecode/agent-loop/queue'
+import { agentQueueAdd, quotaResumePrefix } from '@notrecode/agent-loop/queue'
 import { EventBus } from '@notrecode/events-bus'
 import { Host, LaunchPriority } from '@notrecode/host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
@@ -192,12 +192,13 @@ const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: b
   return undefined
 }
 
-/** A quota follow-up's run id: its place in the chain and the turn a person started, so one failure never starts two. */
-const quotaResumePrefix = 'quota-resume-'
 /** Follow-ups in a row that got nothing done; one that worked, or a turn a person starts, begins a new chain. */
 const maxQuotaResumes = 3
 
-/** The run id of the follow-up a quota failure starts, or null once the chain reached its cap. */
+/**
+ * The run id of the follow-up a quota failure starts, or null once the chain reached its cap: its place in the chain and the
+ * turn a person started, so one failure never starts two.
+ */
 const quotaResumeOf = (failedRunId: string, worked: boolean) => {
   // A long job may cross more plans than the cap: it only ends a chain that gets nowhere.
   if (worked) return `${quotaResumePrefix}1-${failedRunId}`
@@ -818,8 +819,6 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * two callers that arrive together join one claim instead of consuming the same prompt twice.
        */
       const claims = new Map<string, TurnClaim>()
-      /** The quota follow-ups this process is starting: claimed in strict quota mode, whatever the installation's default. */
-      const strictResumes = new Set<string>()
       /** Drops a thread's claim only when it is still that claim's run: the journal owns it once the row exists. */
       const releaseClaim = (threadId: string, runId: string) => {
         if (claims.get(threadId)?.runId === runId) claims.delete(threadId)
@@ -936,12 +935,10 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           )
           const failed = yield* kernel.invoke(runsGet, { runId: spent.runId })
           if (failed.state !== 'failed') return
-          strictResumes.add(runId)
           const turn = decodeTurnInput(failed.input)
           const { model, reasoningEffort } = Option.getOrElse(turn, (): Partial<typeof ExternalTurnInput.Type> => ({}))
           // `retry`: a turn stopped after it answered has read its message, so nothing is pending and its input goes again.
-          yield* kernel
-            .invoke(agentRun, {
+          yield* kernel.invoke(agentRun, {
               threadId: spent.threadId,
               agent: definition.id,
               runId,
@@ -950,7 +947,6 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               ...(model === undefined ? {} : { model }),
               ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
             })
-            .pipe(Effect.ensuring(Effect.sync(() => strictResumes.delete(runId))))
         }).pipe(Effect.catchCause(cause => Effect.logWarning('the follow-up of a turn refused for quota did not start', { cause })))
       /** Starts that follow-up beside the failing turn, and answers whether one starts. */
       const followQuota = (spent: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) =>
@@ -1054,12 +1050,18 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       }
       /** Turns whose body ended in this process, whoever started them: `followSettled` reads what each left unread. */
       const turnsEnding = yield* Queue.unbounded<{ readonly runId: string; readonly turn: ExternalTurnInput }>()
+      const resuming = new Set<string>()
       // With `handoverRetry: "auto"`, a failed turn is offered to the lost-turn resume, which reads the reason it settles with.
       const body = (input: ExternalTurnInput) =>
         Effect.flatMap(currentCli, cli => externalTurnBody({ ...turnDeps, ...cli })(input)).pipe(
           Effect.tapError(() =>
             definition.handoverRetry === 'auto' && input.isolation === undefined
-              ? Effect.flatMap(RunScope, scope => Effect.asVoid(Effect.forkIn(resumeAfterLoss(sources, { runId: scope.runId }), forkScope)))
+              ? Effect.flatMap(RunScope, scope => {
+                  // Noted before the run settles, so the thread's queue never sends ahead of the resume.
+                  resuming.add(scope.runId)
+
+                  return Effect.asVoid(Effect.forkIn(resumeAfterLoss(sources, { runId: scope.runId }), forkScope))
+                })
               : Effect.void,
           ),
           Effect.ensuring(
@@ -1230,12 +1232,13 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (thread.archivedAt !== null)
             return yield* new ThreadArchived({ thread: thread.id, hint: 'Unarchive the thread with threads.unarchive, then retry.' })
           // Strict quota is an installation's choice and is frozen here, before the claim: a replay after a restart keeps
-          // the mode the turn was claimed in, whatever the environment says by then.
+          // the mode the turn was claimed in, whatever the environment says by then. A turn that waits for a refill, or
+          // replaces one that did, is always strict.
           const installationStrict = yield* Config.Boolean(externalQuotaHolds).pipe(
             Config.withDefault(false),
             Effect.orElseSucceed(() => false),
           )
-          const followsUp = input.runId !== undefined && strictResumes.has(input.runId)
+          const followsUp = input.runId?.startsWith(quotaResumePrefix) === true
           const strictQuota = installationStrict || followsUp
           // The role this turn carries (`profile`, the composer's agent select): its brief and the accounts it may run as,
           // frozen with the turn so a replay keeps what it was claimed with.
@@ -1536,6 +1539,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         queuesSteering: definition.protocol === codexProtocolId || definition.protocol === codexAppServerProtocol.id,
         keepsWarm: definition.claudeSessions === true && protocol.id === claudeCodeProtocolId,
         commandsMakeWay: (options.protocol === claudeCodeProtocolId && definition.claudeDetachAfterMs !== 0) || protocol.steerServer !== undefined,
+        resuming,
         kills,
         stopOnRegister: runId => {
           stopOnRegister.add(runId)

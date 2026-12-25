@@ -186,6 +186,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           retryMillis: decoded.queue?.retryMillis,
           claimMillis: decoded.queue?.claimMillis,
           combineChars: decoded.queue?.combineChars,
+          proofMillis: decoded.queue?.proofMillis,
         },
       }
       yield* Effect.forkScoped(

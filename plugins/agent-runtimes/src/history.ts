@@ -1,5 +1,6 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import {
+  cutOffPartKind,
   interruptPartKind,
   type Message,
   messagesList,
@@ -236,7 +237,9 @@ const isNoticeOnly = (message: Message): boolean =>
   isUnreadNotice(message) ||
   (message.parts.length > 0 &&
     message.parts.every(
-      part => part._tag === 'Extension' && (part.kind === sessionMarkerKind || part.kind === sessionSpentKind || part.kind === interruptPartKind),
+      part =>
+        part._tag === 'Extension' &&
+        (part.kind === sessionMarkerKind || part.kind === sessionSpentKind || part.kind === interruptPartKind || part.kind === cutOffPartKind),
     ))
 
 /** Which of a thread's messages a read visits: those past `after`, without the ones the agent `notBy` wrote itself. */

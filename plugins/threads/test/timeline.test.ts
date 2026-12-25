@@ -646,6 +646,14 @@ describe('timeline model changes', () => {
     )
   })
 
+  it('draws the line about a cut-off turn as a notice', () => {
+    const messages = [message(1, me, [{ _tag: 'Text', text: 'Hi' }]), message(2, agent, [{ _tag: 'Extension', kind: 'agent.cut-off', data: { runId: 'r1' } }])]
+    assert.deepStrictEqual(
+      rows(input({ messages })).flatMap(item => (item._tag === 'Notice' ? [item.text] : [])),
+      ['The last turn was cut off'],
+    )
+  })
+
   it('draws "Since you left" above the first message someone else posted after the reader last read, once', () => {
     const messages = [
       message(1_000, me, [{ _tag: 'Text', text: 'Do it' }]),

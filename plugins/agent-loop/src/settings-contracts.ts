@@ -369,10 +369,11 @@ export const AgentLoopSettings = Schema.Struct({
       retryMillis: Schema.optionalKey(Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3_600_000 })))),
       claimMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 600_000 }))),
       combineChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }))),
+      proofMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_600_000 }))),
     }),
   ).annotate({
     description:
-      'The thread message queue (`agent.queue.*`): messages sent one per turn after the running turn completes. On by default; `{ enabled: false }` removes it. `retryMillis` lists the waits before a message refused while the server restarts is sent again (default 5 s growing to 5 min, eight tries; `[]` never retries). `claimMillis` is how long a message a server was sending waits, once that server stopped without a word, before another server on the same home takes it (default 30 s). A person’s messages get one turn each; agents’ mails and automatic reminders waiting in a row are read by one turn, up to `combineChars` characters of text together (default 32000; the rest goes into the turn after; 0 gives each its own turn).',
+      'The thread message queue (`agent.queue.*`): messages sent one per turn after the running turn completes. On by default; `{ enabled: false }` removes it. `retryMillis` lists the waits before a message refused while the server restarts is sent again (default 5 s growing to 5 min, eight tries; `[]` never retries). `claimMillis` is how long a message a server was sending waits, once that server stopped without a word, before another server on the same home takes it (default 30 s). A person’s messages get one turn each; agents’ mails and automatic reminders waiting in a row are read by one turn, up to `combineChars` characters of text together (default 32000; the rest goes into the turn after; 0 gives each its own turn). `proofMillis` is how long messages behind a turn that was cut off (a restart, a closed session) wait for the proof that its old process is gone before they stay until Send now (default 60 s).',
   }),
 })
 export type AgentLoopSettings = typeof AgentLoopSettings.Type

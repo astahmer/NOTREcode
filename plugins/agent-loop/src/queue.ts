@@ -5,14 +5,15 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
-import { runsDriving, runsGet, runsWatch } from '@notrecode/runs/contracts'
+import { runsCancel, runsDriving, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
+import { cutOffPartKind, type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Array, Cause, Clock, Duration, Effect, Exit, Option, Schema, Scope, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentRun, agentSteer, deliveryUncertain } from './contracts.ts'
+import { agentRun, agentSteer, deliveryUncertain, turnRunKind } from './contracts.ts'
+import { postOnce } from './engine.ts'
 import { LastTurn, nextTurnOf } from './last-turn.ts'
 import {
   agentQueueAdd,
@@ -23,10 +24,13 @@ import {
   agentQueueResume,
   agentQueueSend,
   agentQueueTransfer,
+  agentTurnEnding,
   type QueuedMessage,
   QueuedState,
   QueueFailure,
+  quotaResumePrefix,
 } from './queue-contracts.ts'
+import { participantIdOf } from './settings.ts'
 import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -153,6 +157,16 @@ const answers = (message: Message, seq: number) => {
 }
 
 const activeStates: ReadonlyArray<string> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
+
+/** When the turn that waits for a spent limit to refill goes on by itself; none for any other turn. */
+const refillOf = (run: {
+  readonly runId: string
+  readonly state: string
+  readonly pendingWait?: { readonly key: string; readonly until: number | null } | null
+}): Option.Option<number> =>
+  run.state === 'waiting' && run.runId.startsWith(quotaResumePrefix) && run.pendingWait?.key.startsWith('quota-reset:') === true
+    ? Option.fromNullishOr(run.pendingWait.until)
+    : Option.none()
 
 /** One send's hold on its row: the end it last wrote, which is how it knows the row is still its own. */
 interface Claim {
@@ -292,10 +306,23 @@ const defaultCombineChars = 32_000
 /** The sender id prefix of a trigger's message (the triggers plugin posts as `trigger:<id>`). */
 const triggerPrefix = 'trigger:'
 
+/** How long the messages behind a cut-off turn wait for the proof that its process is gone, in milliseconds. */
+const defaultProofMillis = 60_000
+
+/** How the reason of a turn no server could continue after a restart starts (runs `pluginsGoneReason`). */
+const stoppedAtRestart = 'stopped at a restart:'
+
+const decodeAgent = Schema.decodeUnknownOption(Schema.Struct({ agent: Schema.String }))
+
+/** A mail, a timer or a wake: anything nobody typed. A row from before senders were kept counts as a person's. */
+const notFromAPerson = (row: Row) =>
+  row.sender !== null && row.sender !== undefined && Option.exists(decodeSender(row.sender), sender => sender.kind !== 'human')
+
 export const queueContributions = Effect.fnUntraced(function* (settings: {
   readonly retryMillis?: ReadonlyArray<number> | undefined
   readonly claimMillis?: number | undefined
   readonly combineChars?: number | undefined
+  readonly proofMillis?: number | undefined
 }) {
   const sql = yield* SqlClient.SqlClient
   const columns = sql.literal(rowColumns)
@@ -304,6 +331,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   const combineChars = settings.combineChars ?? defaultCombineChars
   /** How often due retries are looked for: a row another server put back, or stopped sending, is found this way too. */
   const retryPoll = Math.min(5000, claimMillis, ...retryMillis)
+  const proofMillis = settings.proofMillis ?? defaultProofMillis
+  /** Threads whose last turn was cut off and whose old process may still work: looked at again until it is gone or the wait is over. */
+  const proving = new Set<string>()
   /** Rows this server's own handover refused, and when it may try them again: its successor goes first. */
   const yielded = new Map<string, number>()
   /** The plugin's lifetime: a message added to an idle thread is sent on it, after its add answered. */
@@ -503,7 +533,9 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       const parts: ReadonlyArray<MessagePart> = row.text === '' ? attachments : [{ _tag: 'Text', text: row.text }, ...attachments]
       const last = yield* LastTurn.of(row.thread_id)
       const steers = row.steers ?? undefined
-      const target = steers ?? Option.getOrUndefined(last)?.runId
+      // Only Send now reaches a turn that waits for a refill: it holds no session to steer, so a turn of its own starts.
+      const refilling = steers === undefined ? Option.getOrUndefined(Option.filter(last, turn => Option.isSome(refillOf(turn))))?.runId : undefined
+      const target = refilling === undefined ? (steers ?? Option.getOrUndefined(last)?.runId) : undefined
       /**
        * Posts the whole message, pictures included, then starts the turn that answers it on the thread's agent and route
        * (owner 2026-12-15: both stick to the thread).
@@ -515,9 +547,13 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           yield* awaitAnswer(row.thread_id, message.seq)
           // Another sender of this row had posted it: only its turn may be missing.
           if (message.at < before) return yield* runPosted(row, message.seq, yield* LastTurn.of(row.thread_id)).pipe(posted)
+          // The turn that starts now reads the refused message too, so the one that waited for the refill has nothing left. It
+          // passes the same account check: with no account proven to have room it waits for the refill like the one before.
+          if (refilling !== undefined) yield* kernel.invoke(runsCancel, { runId: refilling, reason: 'Send now replaced this wait for the usage limit' })
 
           const turn = nextTurnOf(row.thread_id, Option.getOrUndefined(previous))
-          return { runId: (yield* kernel.invoke(agentRun, turn).pipe(posted)).runId }
+          const refill = refilling === undefined ? {} : { runId: `${quotaResumePrefix}1-${row.id}` }
+          return { runId: (yield* kernel.invoke(agentRun, { ...turn, ...refill }).pipe(posted)).runId }
         })
       // A steer on an active turn carries the whole row, pictures and annotations included; a turn that already ended
       // posts the message whole and starts its next turn.
@@ -641,14 +677,44 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       })
     })
 
-  /** The failed turn the thread's waiting messages are held behind; a paused queue, or one with nothing to send, has none. */
+  /** How a failed turn ended, as its runtime knows it; a runtime that cannot say proves nothing. */
+  const endingOf = (failed: { readonly runId: string; readonly reason: string | null }) =>
+    Effect.gen(function* () {
+      return yield* (yield* Kernel).invoke(agentTurnEnding, { runId: failed.runId })
+    }).pipe(
+      Effect.catchCause(cause =>
+        Effect.as(Effect.logWarning(`how turn ${failed.runId} ended could not be read: ${Cause.pretty(cause)}`), {
+          cutOff: (failed.reason ?? '').includes(deliveryUncertain),
+          worker: 'unknown' as const,
+        }),
+      ),
+    )
+
+  /** The failed turn, or the one waiting for a refill, the thread's messages are held behind; a paused queue, or one with nothing to send, has none. */
   const heldBehind = (threadId: string, waiting: boolean) =>
     waiting
       ? LastTurn.of(threadId).pipe(
-          Effect.map(last =>
-            Option.isSome(last) && last.value.state === 'failed'
-              ? { runId: last.value.runId, reason: firstLine(last.value.reason ?? 'no reason was recorded'), continuesAt: null }
-              : null,
+          Effect.map(Option.filter(last => last.state === 'failed' || Option.isSome(refillOf(last)))),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeed(null),
+              onSome: failed =>
+                Effect.gen(function* () {
+                  const refill = refillOf(failed)
+                  if (Option.isSome(refill)) return { runId: failed.runId, reason: 'the usage limit is reached', continuesAt: refill.value }
+                  const { cutOff } = yield* endingOf(failed)
+                  if (!cutOff) return { runId: failed.runId, reason: firstLine(failed.reason ?? 'no reason was recorded'), continuesAt: null }
+                  const late = (yield* Clock.currentTimeMillis) >= failed.updatedAt + proofMillis
+
+                  return {
+                    runId: failed.runId,
+                    reason: late
+                      ? 'it was cut off, and nothing proves that its old process stopped. Check the thread, then press Send now'
+                      : 'it was cut off. The queue goes on by itself once its old process has stopped',
+                    continuesAt: null,
+                  }
+                }),
+            }),
           ),
           // A reader who may not list runs (an invited guest), or a home without them, still reads the queue.
           Effect.catchCause(cause => Effect.as(Effect.logDebug(`why the queue waits could not be read: ${Cause.pretty(cause)}`), null)),
@@ -747,10 +813,59 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
       }
     })
 
+  /** Goes on behind a cut-off turn with one row (the next one without an id), after the one line that says so. */
+  const goOn = (threadId: string, cut: { readonly runId: string }, id: string | undefined) =>
+    Effect.gen(function* () {
+      const claimed = yield* claim(threadId, id)
+      if (Option.isNone(claimed)) return
+      // The lost turn never answers its post: nothing waits on that answer any more.
+      yield* sql`DELETE FROM message_queue_awaiting WHERE thread_id = ${threadId}`
+      const kernel = yield* Kernel
+      const key = `cut-off:${cut.runId}`
+      yield* kernel.invoke(runsGet, { runId: cut.runId }).pipe(
+        Effect.flatMap(run =>
+          postOnce({
+            threadId,
+            parts: [{ _tag: 'Extension', kind: cutOffPartKind, data: { runId: cut.runId } }],
+            key,
+            as: {
+              participant: { id: participantIdOf(Option.getOrElse(decodeAgent(run.input), () => ({ agent: 'default' })).agent), kind: 'agent' },
+              scope: { thread: threadId },
+              correlationId: key,
+            },
+          }),
+        ),
+        // The line explains; the message it goes with is what matters.
+        Effect.catchCause(cause => Effect.logWarning(`the line about cut-off turn ${cut.runId} was not posted: ${Cause.pretty(cause)}`)),
+      )
+      yield* send(claimed.value)
+    })
+
+  /** Whether the queue sends what nobody typed behind this failed turn by itself: it was cut off, and its process is known or its delivery is not. */
+  const mailGoesOn = (failed: { readonly runId: string; readonly reason: string | null }) =>
+    Effect.map(endingOf(failed), ({ cutOff, worker }) => cutOff && (worker !== 'unknown' || (failed.reason ?? '').includes(deliveryUncertain)))
+
   /**
-   * Sends the next row when the thread's last turn is `runId` (or any, when undefined) and it completed, or failed because
-   * the process carrying it was lost: that post will never be answered, and the queue would otherwise wait on it forever.
+   * The rows behind a failed turn. One that failed on its own holds them for a person. One that was cut off lets them go
+   * on once its old process is gone; without that proof they hold after `proofMillis`. What nobody typed goes at once
+   * when nothing is known of a lost turn's process, and after the wait at the latest when that process still runs.
    */
+  const afterFailure = (threadId: string, failed: { readonly runId: string; readonly reason: string | null; readonly updatedAt: number }) =>
+    Effect.gen(function* () {
+      if (yield* isPaused(threadId)) return
+      const waiting = yield* sql<Row>`SELECT ${columns} FROM message_queue WHERE thread_id = ${threadId} AND state = 'queued' ORDER BY seq`
+      if (Array.isReadonlyArrayEmpty(waiting)) return
+      const { cutOff, worker } = yield* endingOf(failed)
+      if (!cutOff) return
+      if (worker === 'gone') return yield* goOn(threadId, failed, undefined)
+      const late = (yield* Clock.currentTimeMillis) >= failed.updatedAt + proofMillis
+      const unasked = waiting.find(notFromAPerson)
+      if (unasked !== undefined && (worker === 'running' ? late : (failed.reason ?? '').includes(deliveryUncertain)))
+        return yield* goOn(threadId, failed, unasked.id)
+      if (!late) proving.add(threadId)
+    })
+
+  /** Sends the next row when the thread's last turn is `runId` (or any, when undefined) and it completed, or was cut off (`afterFailure`). */
   const sendAfter = (threadId: string, runId: string | undefined) =>
     Effect.gen(function* () {
       // A later turn of the same thread may already run (a steer started it): its own end sends the next one.
@@ -762,12 +877,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
         return
       }
       if (runId !== undefined && last.value.runId !== runId) return
-      if (last.value.state === 'failed' && (last.value.reason ?? '').includes(deliveryUncertain)) {
-        yield* sql`DELETE FROM message_queue_awaiting WHERE thread_id = ${threadId}`
-        yield* sendNext(threadId)
-
-        return
-      }
+      if (last.value.state === 'failed') return yield* afterFailure(threadId, last.value)
       if (last.value.state !== 'completed') return
       if (!(yield* lastPostAnswered(threadId, last))) return
       yield* sendNext(threadId)
@@ -990,6 +1100,21 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
   /** A claim that lapses after the boot recovery (a server that crashed, or an older one that never finished): its thread goes on then. */
   const recoverLapsed = Effect.flatMap(settleLapsed, threads => Effect.forEach(threads, threadId => sendAfter(threadId, undefined), { discard: true }))
 
+  /** Looks again at each thread that waits for the proof that its cut-off turn's process is gone. */
+  const proveAgain = Effect.suspend(() => {
+    const threads = [...proving]
+    proving.clear()
+
+    return Effect.forEach(
+      threads,
+      threadId =>
+        sendAfter(threadId, undefined).pipe(
+          Effect.catchCause(cause => Effect.logWarning(`the queue behind a cut-off turn could not go on: ${Cause.pretty(cause)}`)),
+        ),
+      { discard: true },
+    )
+  })
+
   const handle = yield* KernelHandle
   const follow = Effect.gen(function* () {
     const kernel = yield* handle.ready
@@ -1014,6 +1139,7 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
     const retrying = recoverLapsed.pipe(
       Effect.andThen(takeSteers),
       Effect.andThen(retryDue),
+      Effect.andThen(proveAgain),
       Effect.provideService(Kernel, kernel),
       Effect.catchCause(cause => Effect.logWarning(`the message queue could not read its retries: ${Cause.pretty(cause)}`)),
       repeatWhileCurrent(handle, Duration.millis(retryPoll)),
@@ -1039,6 +1165,21 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
 
             return yield* next(input)
           }),
+      }),
+      contribute(agentTurnEnding).impl({
+        name: 'native',
+        strength: 'default',
+        run: input =>
+          Effect.gen(function* () {
+            const run = yield* (yield* Kernel).invoke(runsGet, { runId: input.runId })
+            const reason = run.reason ?? ''
+
+            return {
+              cutOff: run.state === 'failed' && (reason.includes(deliveryUncertain) || reason.includes(stoppedAtRestart)),
+              // The native loop runs inside the server: a turn that settled has no process left.
+              worker: run.kind === turnRunKind ? ('gone' as const) : ('unknown' as const),
+            }
+          }).pipe(Effect.mapError(failure('reading how the turn ended'))),
       }),
       contribute(agentQueueList).impl({
         name: 'native',
@@ -1116,11 +1257,24 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
             // `LastTurn.of` still reads the old completed turn) must wait for its own turn instead of going out with it.
             const [ahead] =
               yield* sql`SELECT 1 AS waiting FROM message_queue WHERE thread_id = ${input.threadId} AND id != ${stored.row.id} AND (state = 'sending' OR (state = 'queued' AND seq < (SELECT seq FROM message_queue WHERE id = ${stored.row.id}))) LIMIT 1`
-            // Behind a stopped turn nothing sends the rows ahead: an automatic message starts the turn that reads the
-            // automatic ones too, and leaves a person's where they are.
+            const behindFailed = Option.getOrUndefined(Option.filter(last, turn => turn.state === 'failed'))
+            // An automatic message behind a stopped or failed turn starts the turn that reads the automatic ones ahead too,
+            // and leaves a person's where they are. Behind a cut-off turn the queue goes on by its own rule (`afterFailure`).
             const leftBehind =
-              automationOf(stored.row) !== undefined && Option.isSome(last) && (last.value.state === 'cancelled' || last.value.state === 'failed')
-            if (ahead !== undefined && !leftBehind) return queued
+              automationOf(stored.row) !== undefined &&
+              Option.isSome(last) &&
+              (last.value.state === 'cancelled' || (behindFailed !== undefined && (ahead === undefined || !(yield* mailGoesOn(behindFailed)))))
+            if (ahead !== undefined && !leftBehind) {
+              if (behindFailed !== undefined)
+                yield* Effect.forkIn(
+                  sendAfter(input.threadId, undefined).pipe(
+                    Effect.catchCause(cause => Effect.logWarning(`a message queued behind a failed turn was not sent: ${Cause.pretty(cause)}`)),
+                  ),
+                  scope,
+                )
+
+              return queued
+            }
             // The person's press is answered once the row is stored: posting it and starting its turn can take as long as
             // the runtime does (owner 2026-12-15: an external turn's composer held the sent words until then). A send
             // that fails marks the row `failed` with the reason, as the follower's does.

@@ -6,7 +6,8 @@ import { Schema } from 'effect'
  * A thread's message queue (DSH's queued input): what a person typed while a turn ran and wants sent after it, not
  * read by the running turn the way a steer is. Each message waits unposted; when the thread's turn completes, the first
  * one is sent as the next turn, the rest wait for theirs. A failed or stopped turn sends nothing: the queue says why
- * (`held`), and the person decides, with Send now or Remove.
+ * (`held`), and the person decides, with Send now or Remove. A turn that was cut off (a restart, a closed session) is no
+ * failure of its own: the queue goes on once the old process is proven gone (`agent.turn.ending`), else it holds.
  *
  * A row stays stored until its turn has started (plans/work/claude-runtime.md S6): `sending` while it is posted, `failed`
  * when the post or the start refused it (with the reason), and `uncertain` when the server stopped after it was posted
@@ -41,6 +42,12 @@ export const QueuedMessage = Schema.Struct({
 export type QueuedMessage = typeof QueuedMessage.Type
 
 /**
+ * How the id of a turn that waits for a spent limit to refill starts (agent-runtimes `quotaResume`). A turn with such an id
+ * runs only on an account whose own reading proves room, and waits for the refill otherwise: it never spends extra usage.
+ */
+export const quotaResumePrefix = 'quota-resume-'
+
+/**
  * The turn a thread's queue waits behind, and why in one line: a failed one, or one that waits for a spent limit to
  * refill. `continuesAt` is that refill, when the queue goes on by itself; null when it is unknown or a person decides.
  */
@@ -64,7 +71,8 @@ export const agentQueueList = defineOperation({
     messages: Schema.Array(QueuedMessage),
     paused: Schema.Boolean,
     held: Schema.NullOr(QueueHold).annotate({
-      description: 'Why nothing is sent although messages wait: the last turn failed. Send now, or a later turn that completes, goes on. Null otherwise.',
+      description:
+        'Why nothing is sent although messages wait: the last turn failed, or waits for a spent limit to refill (`continuesAt`, when the queue goes on by itself). Send now, or a later turn that completes, goes on. Null otherwise.',
     }),
   }),
   error: QueueFailure,
@@ -75,7 +83,7 @@ export const agentQueueAdd = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or fails because the process running it was lost (`delivery uncertain`). A person's message goes before the agents' mails and automatic reminders that wait, in a turn of its own; those are read by one turn. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, `failed` with the reason, or `queued` with `retryAt` when the server is restarting). Runs only when the user asked.",
+    "Queues a message on a thread, with its pictures and files (`attachments`), to be sent as its next turn once the turn that runs now completes, or was cut off (a restart, a closed session) and its old process is proven gone. A person's message goes before the agents' mails and automatic reminders that wait, in a turn of its own; those are read by one turn. It answers once the row is stored; on a thread with no turn running the row is then sent at once (`sending` in agent.queue.list, then gone, `failed` with the reason, or `queued` with `retryAt` when the server is restarting). Runs only when the user asked.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'Thread id whose queue takes the message.' }),
     text: Schema.String.annotate({ description: 'The message text to queue.' }),
@@ -200,6 +208,19 @@ export const agentQueueResume = defineOperation({
   error: QueueFailure,
 })
 
+/** Whether the process that carried a turn still works on it: `unknown` is no proof either way. */
+const TurnWorker = Schema.Literals(['gone', 'running', 'unknown'])
+
+export const agentTurnEnding = defineOperation({
+  id: 'agent.turn.ending',
+  kind: 'query',
+  description:
+    'How a failed turn ended, asked by the message queue: `cutOff` when it did not fail on its own (its server restarted, its session closed), and whether the process that carried it is `gone`, still `running`, or `unknown`. A runtime answers for its own turns. Read-only.',
+  input: Schema.Struct({ runId: Schema.String.annotate({ description: 'The failed turn.' }) }),
+  output: Schema.Struct({ cutOff: Schema.Boolean, worker: TurnWorker }),
+  error: QueueFailure,
+})
+
 export const queueOperations = [
   agentQueueList,
   agentQueueAdd,
@@ -209,4 +230,5 @@ export const queueOperations = [
   agentQueueSend,
   agentQueuePause,
   agentQueueResume,
+  agentTurnEnding,
 ] as const
