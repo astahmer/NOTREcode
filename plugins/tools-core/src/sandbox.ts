@@ -256,14 +256,6 @@ const sandboxMechanism = (options: { readonly fs: FileSystem.FileSystem; readonl
       ? darwinMechanism(options)
       : Effect.succeed(unsupportedMechanism(options.platform))
 
-/** What `shell.run` compares against: the same input fields, with `command` rewritten into the sandboxed one. */
-interface SandboxedShellRun {
-  command: string
-  cwd?: string
-  timeoutMs?: number
-  background?: boolean
-}
-
 /**
  * The sandbox as two contributions on `shell.run`, or nothing at all when `mode` is `off`: an unsandboxed call then costs
  * exactly what it did before. The mechanism is discovered once, here — bubblewrap on Linux, `sandbox-exec` on macOS —
@@ -288,12 +280,10 @@ export const sandboxContributions = Effect.fn('sandbox contributions')(function*
           const exists = yield* fs.exists(granted).pipe(Effect.orElseSucceed(() => false))
           if (!exists) return yield* Effect.fail(missingPath(input.command, granted))
         }
-        // A named contract instead of a spread: the wrapped command is the only field this changes.
-        const sandboxed: SandboxedShellRun = { command: yield* mechanism.command({ command: input.command, resolved }) }
+        const command = yield* mechanism.command({ command: input.command, resolved })
+        // Everything else the caller asked for stays: a field left out here is a choice lost without a word.
+        const sandboxed: typeof shellRun.input.Type = { ...input, command }
 
-        if (input.cwd !== undefined) sandboxed.cwd = input.cwd
-        if (input.timeoutMs !== undefined) sandboxed.timeoutMs = input.timeoutMs
-        if (input.background !== undefined) sandboxed.background = input.background
         return sandboxed
       }),
   })

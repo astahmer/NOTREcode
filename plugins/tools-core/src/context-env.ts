@@ -69,12 +69,7 @@ export const contextEnv = Effect.fn('context env')(function* (options: { readonl
           ['NOTRE_HOME', Option.getOrUndefined(yield* home)],
           ['NOTRE_CLI', cli],
         ]
-        return yield* next({
-          command: WrittenCommand.withContext(values, input.command),
-          ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
-          ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
-          ...(input.background === undefined ? {} : { background: input.background }),
-        })
+        return yield* next({ ...input, command: WrittenCommand.withContext(values, input.command) })
       }),
   })
 })

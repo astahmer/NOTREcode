@@ -79,6 +79,18 @@ describe.skipIf(globalThis.process.platform !== 'linux')('shell.run inside the O
   )
 
   it.live.skipIf(bwrap === undefined)(
+    'a command keeps the choice of what happens at its time limit inside the sandbox',
+    () =>
+      Effect.gen(function* () {
+        const context = yield* roots
+        const bound = yield* workspace({ root: context.root, tools: { sandbox: { mode: 'enforce' } } })
+        const kept = yield* bound.kernel.invoke(shellRun, { command: 'exec sleep 30', timeoutMs: 1_500, onTimeout: 'background' })
+        assert.deepInclude(kept, { _tag: 'Backgrounded', status: 'running' })
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    spawns(1),
+  )
+
+  it.live.skipIf(bwrap === undefined)(
     'a path named in allowWrite is writable, and the rest of the disk still is not',
     () =>
       Effect.gen(function* () {

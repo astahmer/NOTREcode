@@ -40,6 +40,34 @@ describe('the context a turn exports into its shell', () => {
   )
 })
 
+/** Runs until its job is stopped, or its scope closes. */
+const endless = 'echo started; exec /bin/sleep 30'
+
+describe('the choice of what happens at the time limit', () => {
+  it.live(
+    'reaches the command through the exports: kill ends it at the limit, background keeps it',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* workspace({ tools: { turnContext: { project: 'p' }, limits: { shellTimeoutMs: 1_500 }, shell: { detachAfterMs: 50 } } })
+        const [killed, kept] = yield* Effect.all(
+          [
+            kernel.invoke(shellRun, { command: endless, onTimeout: 'kill' }).pipe(withInvocation(agentIn('t1'))),
+            kernel.invoke(shellRun, { command: endless, timeoutMs: 1_500, onTimeout: 'background' }).pipe(withInvocation(alice)),
+          ],
+          { concurrency: 'unbounded' },
+        )
+        assert.deepStrictEqual(
+          [killed, kept].map(result => [result._tag, 'status' in result ? result.status : '']),
+          [
+            ['Completed', 'timedOut'],
+            ['Backgrounded', 'running'],
+          ],
+        )
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+    20_000,
+  )
+})
+
 describe('the command as it was written', () => {
   const commands = ['pnpm dev', "echo 'it'\\''s'; true", `export PORT='1'; pnpm dev`, `/bin/sh -c 'tail -f x'`]
   const context = [
