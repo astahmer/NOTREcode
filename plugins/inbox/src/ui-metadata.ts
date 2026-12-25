@@ -71,7 +71,7 @@ export const notificationsPanel = {
   multiple: false,
   // Danger while an ask waits on the person, as the bell's pill is (`bell.ts`): the phone's bar shows this one, and it
   // draws the same number (`badge`: `inbox.badge` says what it counts, never a view's own sum).
-  badge: { operation: 'inbox.counts', field: 'badge', watch: 'inbox.changes', dangerField: 'needsAction' },
+  badge: { operation: 'inbox.counts', field: 'badge', watch: 'inbox.changes', watchSnapshot: false, dangerField: 'needsAction' },
   source: { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' },
 } satisfies UiContribution
 
@@ -118,7 +118,7 @@ export const unreadStatus = {
   plugin: 'inbox',
   id: 'unread',
   title: 'Unread for you',
-  query: { operation: 'inbox.counts', field: 'badge', watch: 'inbox.changes' },
+  query: { operation: 'inbox.counts', field: 'badge', watch: 'inbox.changes', watchSnapshot: false },
   label: ['inbox {count} unread · notre inbox'],
   rank: 100,
   hiddenByDefault: true,
@@ -129,7 +129,7 @@ export const needsYouStatus = {
   plugin: 'inbox',
   id: 'needs-you',
   title: 'Needs you',
-  query: { operation: 'inbox.counts', field: 'needsYou', watch: 'inbox.changes' },
+  query: { operation: 'inbox.counts', field: 'needsYou', watch: 'inbox.changes', watchSnapshot: false },
   label: ['inbox {count} need you · notre inbox'],
   tone: 'warning',
   rank: 101,

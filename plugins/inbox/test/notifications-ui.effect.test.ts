@@ -39,6 +39,7 @@ describe('the Notifications panel', () => {
       operation: 'inbox.counts',
       field: 'badge',
       watch: 'inbox.changes',
+      watchSnapshot: false,
       dangerField: 'needsAction',
     })
     assert.strictEqual(Island.events, NotificationInboxEvents)

@@ -51,7 +51,7 @@ const badgesOf = Schema.decodeUnknownOption(Badges)
 
 /** The row's counts, read again on each `inbox.changes` signal: one grouped read the page's rows share, never the rows. */
 export const rowCounts = (threadId: string) =>
-  queryAnswers({ operation: inboxThreadBadges.id, watch: inboxChanges.id }).pipe(
+  queryAnswers({ operation: inboxThreadBadges.id, watch: inboxChanges.id, watchSnapshot: false }).pipe(
     Stream.map(answer => {
       const badges = Option.getOrUndefined(badgesOf(answer))
       if (badges === undefined) return RowBadgeMessage.Failed({ message: 'Notices unavailable; open the inbox to see them.' })

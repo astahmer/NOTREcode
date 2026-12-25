@@ -31,7 +31,7 @@ export const reviewCard = {
   title: 'Review',
   icon: 'review',
   rank: 300,
-  query: { operation: 'reviews.waiting', input: { threadId: '{threadId}' }, watch: 'inbox.changes' },
+  query: { operation: 'reviews.waiting', input: { threadId: '{threadId}' }, watch: 'inbox.changes', watchSnapshot: false },
   has: { field: 'review' },
   needs: {
     field: 'review',

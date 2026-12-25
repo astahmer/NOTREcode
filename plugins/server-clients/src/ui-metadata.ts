@@ -33,6 +33,7 @@ export const clientsPanel = {
     input: { kind: 'server-clients.new', limit: 100 },
     field: 'items',
     watch: 'inbox.changes',
+    watchSnapshot: false,
     watchOnly: { kind: 'server-clients.new' },
     tone: 'accent',
   },

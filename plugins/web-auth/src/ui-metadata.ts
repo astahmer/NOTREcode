@@ -30,7 +30,7 @@ export const accessRequestsPanel = {
   icon: 'at',
   multiple: false,
   description: 'People asking to join, to approve or refuse.',
-  badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.changes', watchOnly: { kind: 'web.access-request' } },
+  badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.changes', watchSnapshot: false, watchOnly: { kind: 'web.access-request' } },
   source: { _tag: 'Island', module: '@notrecode/web-auth/ui/access-requests' },
 } satisfies UiContribution
 
