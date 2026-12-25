@@ -93,10 +93,9 @@ const closuresOf = Effect.fn('cache pass closures')(function* (input: { readonly
   return [...new Map(closures.map(lines => [lines.join('\n'), lines])).values()]
 })
 
-/** The keys of one file's pass under one closure, against one tree: one per scope, in their order. */
-const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
+/** What one file's pass depends on under one closure, one line per input: its name, then what it is in this tree. */
+const inputsOf = Effect.fn('cache pass inputs')(function* (input: {
   readonly file: string
-  readonly projects: Scopes
   readonly closure: Closure
   readonly tree: Tree
   readonly links: Links
@@ -119,16 +118,27 @@ const passKeysOf = Effect.fn('cache pass keys')(function* (input: {
     ['a link leaves the checkout']
   const everything = closure.everything ? [yield* digest([...tree].map(([path, id]) => `${path} ${id}`).sort())] : []
 
-  const inputs = yield* digest([
-    `${file} ${tree.get(file) ?? 'missing'}`,
-    ...recorder.map(path => `recorder ${path} ${tree.get(path) ?? 'missing'}`),
-    ...everything,
-    ...parts,
-  ])
+  return [`${file} ${tree.get(file) ?? 'missing'}`, ...recorder.map(path => `recorder ${path} ${tree.get(path) ?? 'missing'}`), ...everything, ...parts]
+})
+
+type Inputs = Parameters<typeof inputsOf>[0]
+
+/** The keys of one file's pass under one closure, against one tree: one per scope, in their order. */
+const passKeysOf = Effect.fn('cache pass keys')(function* (input: Inputs & { readonly projects: Scopes }) {
+  const inputs = yield* digest(yield* inputsOf(input))
   const [own, ...shared] = input.projects
   const keyOf = (project: string) => digest(['vitest pass v8', project, inputs])
 
   return [yield* keyOf(own), ...(yield* Effect.forEach(shared, keyOf))] as const
+})
+
+/** The inputs two looks at one checkout disagree on, by name; none where only the installation or the toolchain moved. */
+const movedInputs = Effect.fn('cache pass moved inputs')(function* (before: Inputs, after: Inputs) {
+  const [first, second] = yield* Effect.all([inputsOf(before), inputsOf(after)])
+  const [old, now] = [new Set(first), new Set(second)]
+  const moved = [...first.filter(line => !now.has(line)), ...second.filter(line => !old.has(line))]
+
+  return [...new Set(moved.map(line => line.split(' ').slice(0, -1).join(' ') || 'a tracked file'))]
 })
 
 /**
@@ -202,4 +212,4 @@ const keep = Effect.fn('cache pass keep')(function* (input: {
   yield* put({ key: indexKey, task: `vitest-closures ${input.file}`, deps: kept.flatMap((closure, at) => (at === 0 ? closure : [separator, ...closure])) })
 })
 
-export const Passes = { find, keep, passKeysOf } as const
+export const Passes = { find, keep, movedInputs, passKeysOf } as const

@@ -345,8 +345,8 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           everything: trace.spawned || readers.unseen([file, ...modules], trace.addons),
         }
         const projects = yield* scopes(file)
-        const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed, manifests })
-        const [afterKey] = yield* Passes.passKeysOf({
+        const before = { file, projects, closure, tree, links, listing, installed, manifests }
+        const now = {
           file,
           projects: yield* after.scopes(file),
           closure,
@@ -355,8 +355,13 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           listing: after.listing,
           installed: after.installed,
           manifests: after.manifests,
-        })
-        if (key !== afterKey) return yield* refuse('an input changed while it ran')
+        }
+        const [key] = yield* Passes.passKeysOf(before)
+        const [afterKey] = yield* Passes.passKeysOf(now)
+        if (key !== afterKey) {
+          const moved = yield* Passes.movedInputs(before, now)
+          return yield* refuse(`${moved.length === 0 ? 'the installation or the toolchain' : moved.slice(0, 3).join(', ')} changed while it ran`)
+        }
         const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed, manifests }
         if (verdict.state === 'failed') return yield* Passes.keep({ ...base, passed: false }).pipe(Effect.as(0))
         if (otherPool) return 0
