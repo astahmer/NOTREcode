@@ -48,6 +48,12 @@ const logRoom = 64 * mebibyte
 /** How far the watermark moves before a start with nothing to index writes it anyway. */
 const watermarkSaveRows = 20_000
 
+/** Entries one step asks the author of: it lies behind the message's parts, 12 ms for 50 on a cold disk (2026-12-25). */
+const authorRows = 50
+
+/** Entries read between two saves of how far that got, when none of them was inserted by a service. */
+const authorSaveRows = 5_000
+
 /**
  * The full-text index over `thread_search_entries`: the words of each entry under its rowid, and no text of its own (the
  * text was stored twice, 57 MiB on a database of 67,000 entries, 2026-12-24). Triggers write it, so every process and
@@ -197,6 +203,41 @@ export class ThreadSearchIndex {
         SELECT 1 FROM _migrations WHERE plugin = 'threads' AND id = '025-thread-search-words' AND applied_at <= ${before})`
       if (due.length > 0) yield* Effect.provideService(dropFullTextTable('threads_search_fts'), SqlClient.SqlClient, sql)
     }).pipe(Effect.withSpan('threads earlier search-index drop'))
+  }
+
+  /**
+   * Notes which entries hold text a service inserted, so a search lists what somebody wrote first. The store notes each new
+   * one as it writes it; this reads those of an older build and of rows written outside this plugin, from where the last
+   * start stopped. An entry whose message is archived in a segment is not noted: nothing here says who wrote it.
+   */
+  static noteInserted(sql: SqlClient.SqlClient) {
+    const save = (rowid: number) =>
+      sql`INSERT INTO thread_search_backfill (source, last_rowid) VALUES ('authors', ${rowid})
+        ON CONFLICT (source) DO UPDATE SET last_rowid = excluded.last_rowid`
+
+    return Effect.gen(function* () {
+      const [stored] = yield* sql<{ last_rowid: number }>`SELECT last_rowid FROM thread_search_backfill WHERE source = 'authors'`
+      const [newest] = yield* sql<{ last: number | null }>`SELECT max(rowid) AS last FROM thread_search_entries`
+      const last = newest?.last ?? 0
+      let saved = stored?.last_rowid ?? 0
+      for (let after = saved; after < last; after += authorRows) {
+        const upTo = Math.min(after + authorRows, last)
+        // Read first: a step that notes nothing takes no write lock.
+        const inserted = yield* sql<{ entry: number }>`SELECT e.rowid AS entry FROM thread_search_entries e JOIN messages m ON m.id = e.id
+          WHERE e.rowid > ${after} AND e.rowid <= ${upTo} AND json_extract(m.author, '$.kind') = 'service'`
+        if (inserted.length > 0)
+          yield* sql`INSERT OR IGNORE INTO thread_search_inserted (entry)
+            SELECT rowid FROM thread_search_entries WHERE ${sql.in(
+              'rowid',
+              inserted.map(row => row.entry),
+            )}`
+        if (upTo - saved >= authorSaveRows || upTo === last) {
+          yield* save(upTo)
+          saved = upTo
+        }
+        yield* Effect.yieldNow
+      }
+    }).pipe(Effect.withSpan('threads search-authors fill'))
   }
 
   /**

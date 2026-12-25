@@ -457,6 +457,7 @@ export const makePortableThreadsPlugin = (
           Effect.andThen(handle.ready, Effect.sleep(options.searchCheckAfter ?? Duration.minutes(1))).pipe(
             Effect.andThen(fillWords),
             Effect.andThen(ThreadSearchIndex.backfill(sql)),
+            Effect.andThen(ThreadSearchIndex.noteInserted(sql)),
             Effect.andThen(ThreadSearchIndex.dropEarlier(sql)),
             Effect.catchCause(cause => Effect.logWarning('threads: the search index check stopped; the next server start runs it again', cause)),
           ),

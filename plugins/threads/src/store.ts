@@ -310,6 +310,22 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
   }),
   threadTurnSpansMigration,
+  {
+    // The search entries whose text a service inserted, which rank after what a person or an agent wrote. A table of its own:
+    // an index over the entries would read all of them. A server fills in the older ones (`ThreadSearchIndex.noteInserted`).
+    id: '030-thread-search-inserted',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE thread_search_inserted (entry INTEGER PRIMARY KEY)`,
+          // SQLite may give the number of a deleted entry to a later one.
+          sql`CREATE TRIGGER thread_search_inserted_delete AFTER DELETE ON thread_search_entries BEGIN
+            DELETE FROM thread_search_inserted WHERE entry = old.rowid;
+          END`,
+        ]),
+      ),
+    ),
+  },
 ]
 
 /**
@@ -478,6 +494,8 @@ interface SearchEntry {
   readonly thread: string
   readonly kind: 'title' | 'message'
   readonly text: string
+  /** A service put the text there, as an instruction file: nobody in the thread wrote it. */
+  readonly inserted?: boolean
 }
 
 /** A thread with the parent a plugin recorded for it through `threads.link`, if any. */
@@ -809,13 +827,16 @@ export const makeStore = (options: {
 
   /** The entry's words follow through a trigger (`searchMigrations`). */
   const indexEntry = (entry: SearchEntry) =>
-    sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`
+    Effect.gen(function* () {
+      yield* sql`INSERT INTO thread_search_entries (id, thread_id, kind, text) VALUES (${entry.id}, ${entry.thread}, ${entry.kind}, ${entry.text})`
+      if (entry.inserted === true) yield* sql`INSERT INTO thread_search_inserted (entry) SELECT rowid FROM thread_search_entries WHERE id = ${entry.id}`
+    })
 
   const indexEntries = (entries: ReadonlyArray<SearchEntry>) => Effect.forEach(entries, entry => indexEntry(entry), { discard: true, concurrency: 1 })
 
   const entriesOfMessage = (message: NewMessage): ReadonlyArray<SearchEntry> => {
     const text = ThreadSearch.textOfParts(message.parts)
-    return text.length === 0 ? [] : [{ id: message.id, thread: message.thread, kind: 'message', text }]
+    return text.length === 0 ? [] : [{ id: message.id, thread: message.thread, kind: 'message', text, inserted: message.author.kind === 'service' }]
   }
 
   const insertThreadRow = (thread: Thread) =>

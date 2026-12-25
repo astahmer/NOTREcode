@@ -43,6 +43,11 @@ interface MatchedThread {
   readonly entries: ReadonlyArray<number>
 }
 
+/** A thread as it is ranked: `entries` are those that decide its place, `matches` counts every one that holds a word. */
+interface RankedThread extends MatchedThread {
+  readonly matches: number
+}
+
 /** A thread a search found, with the entry its snippet comes from: `message` is absent for the title. */
 interface FoundThread {
   readonly thread: string
@@ -123,7 +128,7 @@ const chunksOf = <A>(values: ReadonlyArray<A>, size: number): ReadonlyArray<Read
  * Many common words together can still outweigh a rare one, so its best threads never stand behind the first twenty places.
  */
 const inOrder = (input: {
-  readonly threads: ReadonlyArray<MatchedThread>
+  readonly threads: ReadonlyArray<RankedThread>
   readonly wordsOf: (entry: number) => number
   readonly words: number
   readonly all: number
@@ -165,12 +170,37 @@ const inOrder = (input: {
   return [...new Set([...ranked.slice(0, openPlaces), ...holdRarest, ...ranked])].map(thread => ({ ...thread, fullest: thread.fullest.slice(-snippetEntries) }))
 }
 
+/**
+ * The threads where a person or an agent wrote a word of the query, ranked on those entries alone, and the threads that
+ * hold one only in text a service inserted. An instruction file repeated in many threads holds nearly every common word:
+ * on the longest-running home such files took up to nine of the first ten places (2026-12-25).
+ */
+const byWriter = (threads: ReadonlyArray<MatchedThread>, inserted: ReadonlySet<number>) => {
+  const written: Array<RankedThread> = []
+  const others: Array<RankedThread> = []
+  for (const thread of threads) {
+    const matches = thread.entries.length
+    const entries = inserted.size === 0 ? thread.entries : thread.entries.filter(entry => !inserted.has(entry))
+    if (entries.length > 0) written.push({ ...thread, entries, matches })
+    else others.push({ ...thread, matches })
+  }
+
+  return [written, others]
+}
+
 export const makeSearchReads = (options: { readonly sql: SqlClient.SqlClient; readonly titleEntryId: (thread: string) => string }) => {
   const { sql, titleEntryId } = options
 
   const newestEntry = Effect.map(
     sql<{ readonly entry: number | null }>`SELECT max(rowid) AS entry FROM thread_search_entries`,
     ([newest]) => newest?.entry ?? 0,
+  )
+
+  /** The entries whose text a service inserted, as an instruction file is: one short row each. */
+  const insertedEntries = Effect.map(
+    // whole-table-read: it holds nothing else, 118 numbers on the longest-running home (2026-12-25).
+    sql<{ readonly entries: string | null }>`SELECT group_concat(entry) AS entries FROM thread_search_inserted`,
+    ([row]) => new Set(numbers(row?.entries)),
   )
 
   /** How many threads there are, or a few more: a row number is not used again while a later one exists. */
@@ -395,7 +425,8 @@ export const makeSearchReads = (options: { readonly sql: SqlClient.SqlClient; re
   return {
     /**
      * The threads that hold a word of the query, best first: `inOrder` for several words; for one, more matched entries win,
-     * then the most recently updated thread, then the id. The order never depends on `limit`, so a longer list continues a
+     * then the most recently updated thread, then the id. Threads that hold the words only in text a service inserted come
+     * after all others, and such text is shown for no other thread (`byWriter`). The order never depends on `limit`, so a longer list continues a
      * shorter one. The snippet comes from the entry that repeats the words most, among those that hold the most words.
      */
     threads: (input: {
@@ -430,12 +461,16 @@ export const makeSearchReads = (options: { readonly sql: SqlClient.SqlClient; re
           return several ? threadsOfAll(filter, matched) : threadsOfMany(filter, maxEntries, thread => entriesOf(thread, matched.has))
         }
         const threads = yield* find()
-        const ordered = several
-          ? inOrder({ threads, wordsOf: matched.wordsOf, words: words.length, all: yield* threadCount })
-          : threads
-              .toSorted((left, right) => right.entries.length - left.entries.length || newestFirst(left, right))
-              .map(thread => ({ ...thread, fullest: thread.entries }))
-        const best = ordered.slice(0, input.limit)
+        const all = several ? yield* threadCount : 0
+        const order = (group: ReadonlyArray<RankedThread>) =>
+          several
+            ? inOrder({ threads: group, wordsOf: matched.wordsOf, words: words.length, all })
+            : group
+                .toSorted((left, right) => right.entries.length - left.entries.length || newestFirst(left, right))
+                .map(thread => ({ ...thread, fullest: thread.entries }))
+        const best = byWriter(threads, yield* insertedEntries)
+          .flatMap(order)
+          .slice(0, input.limit)
 
         return yield* Effect.forEach(
           best,
@@ -451,7 +486,7 @@ export const makeSearchReads = (options: { readonly sql: SqlClient.SqlClient; re
               if (found === undefined) return []
               const { kind, id, text } = found.row
 
-              return [{ thread: thread.id, matches: thread.entries.length, text, ...(kind === 'title' ? {} : { message: id }) } satisfies FoundThread]
+              return [{ thread: thread.id, matches: thread.matches, text, ...(kind === 'title' ? {} : { message: id }) } satisfies FoundThread]
             }),
           { concurrency: 1 },
         ).pipe(Effect.map(found => found.flat()))

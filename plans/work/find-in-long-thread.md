@@ -34,6 +34,7 @@ longest real one takes 0.4 to 1.1 s and holds the server 29 ms at most (verifica
 - [ ] While the index is not ready, `threads.search` says so in its result and the search list shows one quiet line: "Still preparing search; older messages may take a moment". It goes away by itself when the fill ends (from bs548vza) ^fndready
 - [ ] Words from pasted rules, tool output and agents' instructions count less in a search than what a person or an agent wrote in the thread. Measure first, read only: about ten searches the owner really made, and `condition guards with codemode`, which on 2026-12-25 left d7146f22, the thread about guards, out of the first ten (from bs548vza) ^fndpaste
 - [ ] Click a search result on a scratch server, on desktop and phone: it opens at the message found, and the result shows that message, not only the thread (from bs548vza) ^fndckck2
+- [ ] Once `l-442953e3-written-first` is on main and live: repeat the 12 searches, and check that a search holds the server 50 ms at most with the inserted files noted (from bs548vza) ^fndhand3
 
 ## Any word or all words
 
@@ -48,6 +49,14 @@ The order does not depend on `limit`, so a longer list continues a shorter one.
 
 - `house xylophone` on the made-up database of verification/bench/thread-search: before, 20 threads, all for `house`, and none of the five that say `xylophone`; now those five lead.
 - `backup restore`: a thread that says both in one message comes before one with 40 messages about `backup`, which still follows.
+
+### What a service inserted counts last
+
+Decided 2026-12-25 (the orchestrator's direction, the owner may veto). Measured read only on the real database with 12 searches made from the owner's own messages, because typed searches are not kept: instruction files the server inserts filled 39 of the 120 places in the first ten, nine of ten for one query. They are 118 of about 98,000 entries, each up to 50,000 characters, so each holds nearly every common word.
+
+- A thread where a person or an agent wrote one of the words comes before every thread that holds them only in an inserted file. Those are still found, after the others.
+- After: 0 of 120. `condition guards with codemode` moves d7146f22 from beyond 30 to place 17; that thread never says `codemode`, so threads that do stay ahead. The eight searches whose thread was first before still have it first.
+- Not changed: mails between agents and briefs copied into several threads count like other text, because an agent wrote them. Tool output is in no search over all threads.
 
 References: Meilisearch ranks by the number of words first and its `frequency` strategy gives up the most common word first; Algolia with optional words ranks by the number of words, then by how close they stand; Elasticsearch asks for a share of the words (`minimum_should_match`). Adopted: all words lead, the common word is the one to miss. Adapted: rarity is added up instead of words counted, because `house garden` in one message would otherwise put about 150 threads before the five with `xylophone`.
 
