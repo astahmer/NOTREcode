@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
-import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import { renderCardSlot } from '../src/ui-metadata.ts'
 import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, RenderCardMessage, RenderCardNoDeps } from '../src/ui/render-card.ts'
@@ -16,7 +16,9 @@ import renderCardIsland, { ArtifactRenderCard, LoadCard, RenderCardEvents, Rende
  */
 
 /** The inline page frame fits its page, up to 360 px. */
-const inlineFrame = FitFrame({ label: 'plan.html', min: 48, max: 360 })
+const inlineFrame = (html: string) => SandboxedPage.drawn({ label: 'plan.html', html, fit: { min: 48, max: 360 } })
+/** Full screen, the frame fills the box it is given. */
+const fullFrame = (html: string) => SandboxedPage.drawn({ label: 'plan.html', html })
 
 const page = (source: string) => RenderCardMessage.Loaded({ card: { kind: 'html', title: 'plan.html', source, truncated: false } })
 const diagram = RenderCardMessage.Loaded({ card: { kind: 'mermaid', title: 'Diagram', source: 'graph TD; A-->B', truncated: false } })
@@ -38,25 +40,20 @@ describe('the page and diagram card on Effect UI', () => {
     }),
   )
 
-  it.effect('a page draws in a sandboxed frame that allows no network, themed with the page tokens', () =>
+  it.effect('a page draws in a sandboxed frame, never in the document of the card', () =>
     Effect.gen(function* () {
+      const source = '<h1>Release notes</h1><script>fetch("https://example.com")</script>'
       const s = yield* HtmlScene.make(RenderCardNoDeps, {})
       s.expect(Locator.attr('data-artifact-card', 'loading'))
         .toExist()
-        .resolve(LoadCard, page('<h1>Release notes</h1><script>fetch("https://example.com")</script>'))
-        .expectMount(inlineFrame)
+        .resolve(LoadCard, page(source))
+        .expectMount(inlineFrame(source))
         .expect(Locator.attr('data-artifact-card', 'html'))
         .toExist()
         .expect(Locator.text('plan.html'))
         .toExist()
         .expect(Locator.attr('sandbox'))
         .toHaveAttribute('sandbox', 'allow-scripts')
-        .expect(Locator.attr('srcdoc'))
-        .toHaveAttribute('srcdoc', /default-src 'none'/)
-        .expect(Locator.attr('srcdoc'))
-        .toHaveAttribute('srcdoc', /--notre-color-bg:/)
-        .expect(Locator.attr('srcdoc'))
-        .toHaveAttribute('srcdoc', /:where\(body\)/)
         // The stored page never enters the card's own document.
         .expect(Locator.text('Release notes'))
         .toBeAbsent()
@@ -71,7 +68,7 @@ describe('the page and diagram card on Effect UI', () => {
         .toExist()
         .expect(Locator.attr('data-artifact-diagram-source'))
         .toHaveText('graph TD; A-->B')
-        .expect(Locator.attr('srcdoc'))
+        .expect(Locator.attr('sandbox'))
         .toBeAbsent()
     }),
   )
@@ -114,26 +111,21 @@ describe('the page and diagram card on Effect UI', () => {
     Effect.gen(function* () {
       const one = yield* HtmlScene.make(RenderCardNoDeps, {})
       const two = yield* HtmlScene.make(RenderCardNoDeps, {})
-      one.resolve(LoadCard, page('<h1>One</h1>')).expectMount(inlineFrame)
-      two.resolve(LoadCard, page('<h1>Two</h1>')).expectMount(inlineFrame)
+      one.resolve(LoadCard, page('<h1>One</h1>')).expectMount(inlineFrame('<h1>One</h1>'))
+      two.resolve(LoadCard, page('<h1>Two</h1>')).expectMount(inlineFrame('<h1>Two</h1>'))
       one
         .click(Locator.attr('data-artifact-open-fullscreen'))
+        .expectMount(fullFrame('<h1>One</h1>'))
         .expect(Locator.attr('data-artifact-fullscreen'))
         .toExist()
         .expect(Locator.attr('aria-modal'))
         .toHaveAttribute('aria-modal', 'true')
-      two
-        .expect(Locator.attr('data-artifact-fullscreen'))
-        .toBeAbsent()
-        .expect(Locator.attr('srcdoc'))
-        .toHaveAttribute('srcdoc', /<h1>Two<\/h1>/)
+      two.expect(Locator.attr('data-artifact-fullscreen')).toBeAbsent()
       one
         .click(Locator.attr('data-artifact-close-fullscreen'))
-        .expectMount(inlineFrame)
+        .expectMount(inlineFrame('<h1>One</h1>'))
         .expect(Locator.attr('data-artifact-fullscreen'))
         .toBeAbsent()
-        .expect(Locator.attr('srcdoc'))
-        .toHaveAttribute('srcdoc', /<h1>One<\/h1>/)
     }),
   )
 })

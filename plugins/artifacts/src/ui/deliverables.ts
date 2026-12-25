@@ -18,7 +18,7 @@ import { type Artifact, Artifact as ArtifactSchema, artifactsGet, artifactsList,
 import { isTextual } from '../sniff.ts'
 import { deliverablesThreadParam } from '../ui-metadata.ts'
 import { threadChanges } from './thread-changes.ts'
-import { sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
  * The Deliverables panel (`VISION.md` line 118, "a view of deliverables"): the stored files of one thread, or of the
@@ -1341,12 +1341,8 @@ const previewBody = DeliverablesDef.fragment((h, model: Model, preview: Artifact
           .children(...markdownNodes(h, preview.text ?? '')),
       )
     case 'html':
-      return h.iframe
+      return SandboxedPage.frame(h, { label: `${preview.name}, a stored page`, html: preview.text ?? '' })
         .attr('data-deliverables-frame', '')
-        .attr('aria-label', `${preview.name}, a stored page`)
-        .attr('sandbox', 'allow-scripts')
-        .attr('referrerpolicy', 'no-referrer')
-        .attr('srcdoc', sandboxedPage(preview.text ?? ''))
         .class(styles.frame)
     case 'text':
       return h.div.class(styles.sheet).children(

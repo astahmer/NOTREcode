@@ -10,7 +10,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { artifactsGet } from '../contracts.ts'
-import { FitFrame, sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
  * The page and diagram card under an `artifacts.put` tool row (`timeline.card:artifacts.put`), reimplementing
@@ -157,12 +157,8 @@ const caption = (card: RenderCard): string => `${card.title}${card.truncated ? `
 
 /** The stored page in its sandboxed frame: scripts run on an opaque origin, and its document allows no network. */
 const pageFrame = RenderCardDef.fragment((h, card: RenderCard, full: boolean) => {
-  const frame = h.iframe
-    .attr('aria-label', card.title)
-    .attr('sandbox', 'allow-scripts')
-    .attr('referrerpolicy', 'no-referrer')
-    .attr('srcdoc', sandboxedPage(card.source))
-  return full ? frame.class(styles.fullFrame) : frame.class(styles.frame).onMount(FitFrame({ label: card.title, min: 48, max: 360 }))
+  const shown = { label: card.title, html: card.source }
+  return full ? SandboxedPage.frame(h, shown).class(styles.fullFrame) : SandboxedPage.frame(h, { ...shown, fit: { min: 48, max: 360 } }).class(styles.frame)
 })
 
 /** The diagram through the diagrams plugin's `markdown.code:mermaid` item, or its source when no plugin draws it. */

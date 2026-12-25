@@ -205,9 +205,13 @@ describe('web: the ask-the-user card in the timeline', () => {
               'allow-scripts',
               'the preview runs scripts in an opaque origin',
             )
-            const documentHtml = yield* Effect.promise(() => frame.evaluate(element => element.getAttribute('srcdoc') ?? ''))
-            assert.include(documentHtml, "default-src 'none'", 'the preview document carries its own CSP')
-            assert.include(documentHtml, 'eu-west', 'the preview is the HTML the call asked for')
+            const shown = frame.contentFrame()
+            yield* Effect.promise(() => shown.locator('body', { hasText: 'eu-west' }).waitFor({ timeout: 15_000 }))
+            assert.include(
+              yield* Effect.promise(() => shown.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')),
+              "default-src 'none'",
+              'the preview document carries its own CSP',
+            )
             // Focus reaches the frame: a person can click into the preview and read it with the keyboard. The frame loads
             // its own document, which can take the focus back once, so the wait is on the state, not on the call.
             yield* Effect.promise(() => frame.focus())

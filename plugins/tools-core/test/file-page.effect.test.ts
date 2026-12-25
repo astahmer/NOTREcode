@@ -1,10 +1,10 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import { PathOutsideWorkspace } from '../src/contracts.ts'
-import { CopyPath, FilePageMessage, FilePageNoDeps, GatherFiles, ReadFile, refusal, SaveFile, Shown, WritePage } from '../src/ui/file-page.ts'
+import { CopyPath, FilePageMessage, FilePageNoDeps, GatherFiles, ReadFile, refusal, SaveFile, Shown } from '../src/ui/file-page.ts'
 
 const opened = (path: string, shown: typeof Shown.Type) =>
   Effect.map(HtmlScene.make(FilePageNoDeps, { path, thread: 't1' }), s =>
@@ -17,8 +17,7 @@ describe('a file in a browser tab of its own', () => {
       const s = yield* opened('/w/.tmp/one.html', Shown.Page({ source: '<p>one</p>', missing: [] }))
       const frame = Locator.attr('data-file-page', 'page')
       s.expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
-      s.expect(frame).toHaveAttribute('src', PageFrame.path)
-      s.expectMount(WritePage({ source: '<p>one</p>' }))
+      s.expectMount(SandboxedPage.drawnFile({ label: 'one.html', source: '<p>one</p>' }))
       s.expect(Locator.attr('data-file-page', 'missing')).toBeAbsent()
     }),
   )
@@ -34,7 +33,7 @@ describe('a file in a browser tab of its own', () => {
         }),
       )
       s.expect(Locator.attr('data-file-page', 'missing')).toHaveText(/1 picture could not be loaded.*one\.png.*does not exist/su)
-      s.expectMount(WritePage({ source }))
+      s.expectMount(SandboxedPage.drawnFile({ label: 'one.html', source }))
     }),
   )
 

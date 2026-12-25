@@ -1,12 +1,15 @@
 import { Component, Mount } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
-import { Effect, Option, Schema } from 'effect'
+import { Deferred, Effect, Option, Schema, Stream } from 'effect'
 
 /**
- * The one document agent-made HTML is drawn in (a stored page's card, the Deliverables preview, a question's preview): an `iframe sandbox`
- * `srcdoc` on an opaque origin that cannot reach the page, the kernel or the user's cookies, and whose content policy
- * allows no network at all. The frame is its own document, so the page's `--notre-*` tokens are copied in as values,
- * with system colours standing in when the page cannot be read; under `:where(body)` the stored page's own CSS still wins.
+ * The one frame agent-made HTML is drawn in (a stored page's card, the Deliverables preview, a question's preview, a page
+ * in a browser tab of its own): an `iframe sandbox` on an opaque origin that cannot reach the page, the kernel or the
+ * user's cookies, and whose content policy allows no network at all. It loads `PageFrame.path`, a small document with a
+ * policy of its own, because the served app refuses inline scripts and a `srcdoc` frame takes that policy over. The frame
+ * is its own document, so the page's `--notre-*` tokens are copied in as values, with system colours standing in when the
+ * page cannot be read; under `:where(body)` the stored page's own CSS still wins.
  */
 
 const themeFallbacks = {
@@ -44,33 +47,116 @@ const heightReporter =
   `<script>(()=>{const root=document.documentElement;const post=()=>parent.postMessage({type:'notre.frame-height',height:Math.ceil(root.getBoundingClientRect().height)},'*');` +
   `new ResizeObserver(post).observe(root);addEventListener('load',post)})()</script>`
 
-/** A stored page as the sandboxed frame's `srcdoc`: the no-network policy, the page's theme, its height reporter, then the page. */
-export const sandboxedPage = (source: string): string =>
-  `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PageFrame.contentPolicy}">${themeStyle()}${heightReporter}${source}`
+const policyHead = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PageFrame.contentPolicy}">`
 
-const FrameHeight = Schema.Struct({ type: Schema.Literal('notre.frame-height'), height: Schema.Finite })
-const decodeFrameHeight = Schema.decodeUnknownOption(FrameHeight)
+/** A stored page as the frame's document: the no-network policy, the page's theme, its height reporter, then the page. */
+const documentOf = (source: string): string => `${policyHead}${themeStyle()}${heightReporter}${source}`
 
-/** The height a frame takes for what its page reported, kept between the frame's bounds; anything else changes nothing. */
-export const fittedHeight = (input: { readonly data: unknown; readonly min: number; readonly max: number }): Option.Option<number> =>
-  decodeFrameHeight(input.data).pipe(Option.map(message => Math.min(input.max, Math.max(input.min, message.height))))
+const decodeFrameReady = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.Literal(PageFrame.readyType) }))
+const decodeFrameHeight = Schema.decodeUnknownOption(Schema.Struct({ type: Schema.Literal('notre.frame-height'), height: Schema.Finite }))
+
+const Fit = Schema.Struct({ min: Schema.Number, max: Schema.Number })
+type Fit = typeof Fit.Type
+
+/** How long a frame that loaded may take to say it is ready before its page is drawn without its scripts. */
+const readyGrace = '2 seconds'
 
 /**
- * A sandboxed frame as tall as its page, between `min` and `max` pixels; past `max` the page scrolls inside it. Only the
- * frame's own window is listened to, and only for a height: the page can size its frame, nothing else. `label` is the
- * frame's accessible name, so two frames in one view are two mounts.
+ * The last height of the pages drawn in this tab, by page and frame width: a card that scrolled away and is drawn anew
+ * starts at the height it had, so the messages around it stay where they are.
  */
-export const FitFrame = Mount.make('FitFrame', { args: { label: Schema.String, min: Schema.Number, max: Schema.Number } }, (frame: HTMLIFrameElement, args) =>
+const lastHeights = new Map<string, number>()
+const lastHeightsKept = 200
+const heightKey = (frame: HTMLIFrameElement, source: string) => `${frame.clientWidth}:${source}`
+
+const rememberHeight = (key: string, height: number) => {
+  lastHeights.delete(key)
+  lastHeights.set(key, height)
+  const oldest = lastHeights.keys().next()
+  if (lastHeights.size > lastHeightsKept && oldest.done !== true) lastHeights.delete(oldest.value)
+}
+
+/** One listener for as long as the frame is mounted. */
+const listening = <Name extends 'load' | 'message'>(target: EventTarget, name: Name, hear: (event: Event) => void) =>
   Effect.acquireRelease(
-    Effect.sync(() => {
-      const onMessage = (event: MessageEvent) => {
-        if (event.source !== frame.contentWindow) return
-        const height = fittedHeight({ data: event.data, min: args.min, max: args.max })
-        if (Option.isSome(height)) frame.style.height = `${height.value}px`
-      }
-      globalThis.addEventListener('message', onMessage)
-      return onMessage
+    Effect.sync(() => target.addEventListener(name, hear)),
+    () => Effect.sync(() => target.removeEventListener(name, hear)),
+  )
+
+/**
+ * Loads the frame's document and hands it the page each time it says it is ready. The page inside can do one thing here:
+ * with `fit`, ask for a height, which is kept between the two bounds; past `max` it scrolls inside. Another page for the
+ * same frame loads the document again. A frame that loads and never gets ready (its document was refused or did not
+ * arrive) draws the page as `srcdoc`, under the same no-network policy: its text stays readable, its scripts may not run. `label` is the frame's
+ * accessible name, so two frames in one view are two mounts.
+ */
+const DrawPage = Mount.make(
+  'DrawPage',
+  { args: { label: Schema.String, source: Schema.String, fit: Schema.NullOr(Fit) } },
+  (frame: HTMLIFrameElement, args, changes) =>
+    Effect.gen(function* () {
+      let now = args
+      let ready = yield* Deferred.make<void>()
+      let loaded = yield* Deferred.make<void>()
+      yield* listening(frame, 'load', () => Deferred.doneUnsafe(loaded, Effect.void))
+      yield* listening(globalThis, 'message', event => {
+        // The frame's origin is opaque, so its window is what names it, and `*` is the only address it has.
+        if (!(event instanceof MessageEvent) || event.source !== frame.contentWindow) return
+        if (Option.isSome(decodeFrameReady(event.data))) {
+          Deferred.doneUnsafe(ready, Effect.void)
+          frame.contentWindow?.postMessage({ type: PageFrame.messageType, source: now.source }, '*')
+          return
+        }
+        const height = SandboxedPage.fittedHeight({ data: event.data, fit: now.fit })
+        if (Option.isNone(height)) return
+        frame.style.height = `${height.value}px`
+        rememberHeight(heightKey(frame, now.source), height.value)
+      })
+
+      const load = (next: typeof args) =>
+        Effect.gen(function* () {
+          now = next
+          ready = yield* Deferred.make<void>()
+          loaded = yield* Deferred.make<void>()
+          const last = next.fit === null ? undefined : lastHeights.get(heightKey(frame, next.source))
+          if (last !== undefined) frame.style.height = `${last}px`
+          frame.removeAttribute('srcdoc')
+          frame.src = PageFrame.path
+          yield* Deferred.await(loaded)
+          const answered = yield* Deferred.await(ready).pipe(Effect.timeoutOption(readyGrace))
+          if (Option.isNone(answered)) frame.srcdoc = `${policyHead}${next.source}`
+        })
+      yield* changes.pipe(
+        Stream.switchMap(next => Stream.fromEffect(load(next))),
+        Stream.runDrain,
+      )
+
+      return Component.noop
     }),
-    onMessage => Effect.sync(() => globalThis.removeEventListener('message', onMessage)),
-  ).pipe(Effect.as(Component.noop)),
 )
+
+/** The frame of an agent-made page, and what its tests compare with. */
+export class SandboxedPage {
+  /** The mount that draws `html` with the page's theme, as tall as its content when `fit` gives it bounds. */
+  static readonly drawn = (options: { readonly label: string; readonly html: string; readonly fit?: Fit }) =>
+    DrawPage({ label: options.label, source: documentOf(options.html), fit: options.fit ?? null })
+
+  /** The frame itself; the caller adds its own class. Without `fit` it fills the box the class gives it. */
+  static readonly frame = <M>(h: Html.H<M>, options: { readonly label: string; readonly html: string; readonly fit?: Fit }) =>
+    SandboxedPage.bare(h, options.label).onMount(SandboxedPage.drawn(options))
+
+  /** The same frame for a page that is a document of its own, with none of the app's theme: a file in its own tab. */
+  static readonly fileFrame = <M>(h: Html.H<M>, options: { readonly label: string; readonly source: string }) =>
+    SandboxedPage.bare(h, options.label).onMount(SandboxedPage.drawnFile(options))
+
+  static readonly drawnFile = (options: { readonly label: string; readonly source: string }) => DrawPage({ ...options, fit: null })
+
+  /** The height a frame takes for what its page reported, kept between the frame's bounds; anything else changes nothing. */
+  static readonly fittedHeight = (input: { readonly data: unknown; readonly fit: Fit | null }): Option.Option<number> => {
+    const { fit } = input
+    return fit === null ? Option.none() : decodeFrameHeight(input.data).pipe(Option.map(message => Math.min(fit.max, Math.max(fit.min, message.height))))
+  }
+
+  private static readonly bare = <M>(h: Html.H<M>, label: string) =>
+    h.iframe.attr('aria-label', label).attr('sandbox', 'allow-scripts').attr('referrerpolicy', 'no-referrer')
+}

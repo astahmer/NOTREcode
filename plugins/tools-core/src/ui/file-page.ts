@@ -1,13 +1,13 @@
-import { Command, Component, Mount, UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { startDownload } from '@notrecode/web-plugin/download'
 import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import type { PageThemeHost } from '@notrecode/web-plugin/page-theme'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect, Layer, Match, Schema } from 'effect'
 import { fsDownload, fsReadImage, fsReadText } from '../contracts.ts'
 import { isHomeSecret, isSecretFile } from '../secret-files.ts'
@@ -16,7 +16,7 @@ import { FilesBeside } from './files-beside.ts'
 /**
  * One file in a browser tab of its own. It is read as the Files panel reads it (`fs.readText`, `fs.readImage`), so only
  * from the thread's workspace and the folders its reads reach, on the real path. A page an agent wrote is untrusted: it is
- * drawn in `PageFrame`, where its scripts run and reach neither the server, the network nor this page. The pictures and
+ * drawn in the sandboxed frame (`SandboxedPage`), where its scripts run and reach neither the server, the network nor this page. The pictures and
  * styles in its own folder are read the same way and written into its text (`FilesBeside`).
  */
 
@@ -165,18 +165,6 @@ export class CopyPath extends Command.Service<CopyPath>()('file-page/CopyPath', 
   )
 }
 
-/** Hands the page's text to its frame once the frame's own document is there. The frame's origin is opaque, so `*` names it. */
-export const WritePage = Mount.make('WritePage', { args: { source: Schema.String } }, (frame: HTMLIFrameElement, { source }) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const write = () => frame.contentWindow?.postMessage({ type: PageFrame.messageType, source }, '*')
-      frame.addEventListener('load', write, { once: true })
-      return write
-    }),
-    write => Effect.sync(() => frame.removeEventListener('load', write)),
-  ).pipe(Effect.as(Component.noop)),
-)
-
 const styles = {
   // A page an agent wrote brings its own colours: it is drawn on the browser's plain light page, as when the file is opened.
   page: css.class({ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }),
@@ -250,14 +238,7 @@ export const FilePageNoDeps = FilePageDef.make({
                   .class(styles.missingList)
                   .children(...missing.map(file => h.li.children(h.div.class(styles.missingPath).children(file.path), h.div.children(file.reason)))),
               ),
-          h.iframe
-            .attr('sandbox', 'allow-scripts')
-            .attr('src', PageFrame.path)
-            .attr('referrerpolicy', 'no-referrer')
-            .attr('aria-label', name)
-            .attr('data-file-page', 'page')
-            .class(styles.frame)
-            .onMount(WritePage({ source })),
+          SandboxedPage.fileFrame(h, { label: name, source }).attr('data-file-page', 'page').class(styles.frame),
         ),
       Text: ({ text }) => h.div.class(styles.scroll).attr('data-file-page', 'text').children(h.pre.class(styles.text).children(text)),
       Picture: ({ src }) =>

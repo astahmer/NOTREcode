@@ -1,6 +1,6 @@
 import { Subscription } from '@effect/ui'
 import { askCard, AskNumbers } from '@notrecode/web-plugin/ask-card'
-import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { RadioGroup, RadioGroupEvents } from '@effect/ui-kit'
@@ -203,7 +203,7 @@ describe('the questions dock above the composer', () => {
       const s = yield* HtmlScene.make(QuestionCardNoDeps, {})
       s.subscription(reading, QuestionCardMessage.Read({ questions: [asked], thread: 't-1', place: 'composer' }))
         // Open, the fence draws in its sandboxed frame.
-        .expectMount(FitFrame({ label: 'Header', min: 48, max: 320 }))
+        .expectMount(SandboxedPage.drawn({ label: 'Header', html: '<div>Short header mock</div>', fit: { min: 48, max: 320 } }))
         .click(Locator.attr('data-question-fold', 'open'))
         .expect(Locator.attr('data-question-line', 'q-1'))
         .toHaveText('Which header? Pick one.')

@@ -134,7 +134,7 @@ describe('web: HTML and Mermaid artifact cards', () => {
             assert.isNotNull(drawn)
             yield* Effect.promise(() => drawn.locator('#drawn', { hasText: 'drawn by the page' }).waitFor({ timeout: 15_000 }))
             assert.strictEqual(yield* Effect.promise(() => drawn.locator('h1').innerText()), 'Release plan')
-            assert.strictEqual(yield* Effect.promise(() => drawn.evaluate(() => location.origin)), 'null', 'the page frame is an opaque origin')
+            assert.strictEqual(yield* Effect.promise(() => drawn.evaluate(() => globalThis.origin)), 'null', 'the page frame is an opaque origin')
             assert.strictEqual(
               yield* Effect.promise(() =>
                 drawn.evaluate(() => {
@@ -156,9 +156,14 @@ describe('web: HTML and Mermaid artifact cards', () => {
             yield* Effect.promise(() => full.waitFor({ timeout: 10_000 }))
             const fullFrame = full.locator('iframe')
             assert.strictEqual(yield* Effect.promise(() => fullFrame.getAttribute('sandbox')), 'allow-scripts')
-            assert.include(yield* Effect.promise(() => fullFrame.getAttribute('srcdoc') ?? ''), '--notre-color-bg:', 'the expanded page keeps the theme tokens')
+            yield* Effect.promise(() => fullFrame.contentFrame().locator('h1').waitFor({ timeout: 15_000 }))
             const expanded = yield* frameOf(fullFrame)
             assert.isNotNull(expanded)
+            assert.include(
+              yield* Effect.promise(() => expanded.locator('style').first().innerHTML()),
+              '--notre-color-bg:',
+              'the expanded page keeps the theme tokens',
+            )
             assert.strictEqual(yield* Effect.promise(() => expanded.locator('h1').innerText()), 'Release plan')
             yield* shoot(page, `cards-${viewport.name}-03-fullscreen.png`)
             yield* Effect.promise(() => full.getByRole('button', { name: 'Close full screen' }).click())

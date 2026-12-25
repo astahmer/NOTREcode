@@ -4,6 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import type { Artifact } from '../src/contracts.ts'
 import { deliverablesPanel, mediaPanel } from '../src/ui-metadata.ts'
@@ -259,6 +260,7 @@ describe('Deliverables on Effect UI', () => {
         .resolve(deliverablesUrl.writing, undefined)
         .expectExact(LoadPreview.make({ id: page.id }))
         .resolve(LoadPreview, DeliverablesMessage.LoadedPreview({ preview: preview(page, 'html', '<h1>Release plan</h1><script>alert(1)</script>') }))
+        .expectMount(SandboxedPage.drawn({ label: 'plan.html, a stored page', html: '<h1>Release plan</h1><script>alert(1)</script>' }))
         .expect(Locator.attr('data-deliverables-frame'))
         .toHaveAttribute('sandbox', 'allow-scripts')
         .expect(Locator.text('<h1>Release plan</h1>'))

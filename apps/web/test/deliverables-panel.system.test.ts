@@ -177,7 +177,9 @@ describe('web: the Deliverables panel', () => {
             yield* seeAttached(page, '[data-deliverables-frame]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-deliverables-frame]').getAttribute('sandbox')), 'allow-scripts')
             // The source is the frame's document, never a node of the page.
-            assert.include((yield* Effect.promise(() => page.locator('[data-deliverables-frame]').getAttribute('srcdoc'))) ?? '', 'Release plan')
+            yield* Effect.promise(() =>
+              page.locator('[data-deliverables-frame]').contentFrame().locator('body', { hasText: 'Release plan' }).waitFor({ timeout: 15_000 }),
+            )
             yield* shot(page, `deliverables-${viewport.name}-02-page.png`)
             yield* closeLightbox(page)
 

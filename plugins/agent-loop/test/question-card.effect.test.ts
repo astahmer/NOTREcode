@@ -5,7 +5,7 @@ import { Checkbox, CheckboxEvents, RadioGroup, RadioGroupEvents } from '@effect/
 import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { composerEditorTag, PluginComposer } from '@notrecode/web-plugin/composer'
-import { FitFrame } from '@notrecode/web-plugin/sandboxed-page'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 import { Effect } from 'effect'
 import type { Question } from '../src/question-contracts.ts'
 import { questionTimelineCard } from '../src/ui-metadata.ts'
@@ -44,19 +44,20 @@ const question = (over: Partial<Question> = {}): Question => ({
 const answered = question({ status: 'answered', answer: { selected: ['Yes'], custom: null, by: 'person:alice', at: 1_796_490_060_000 } })
 
 /** The shown question's own-answer field mounts the lent composer's completion: a scene acknowledges it running. */
-const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion> | ReturnType<typeof FitFrame>) => S }>(
+const composing = <S extends { expectMount: (mount: ReturnType<typeof PluginComposer.Completion> | ReturnType<typeof SandboxedPage.drawn>) => S }>(
   s: S,
   values: ReadonlyArray<Question>,
 ): S => {
   const shown = values.filter(value => value.status === 'open' && value.heldBy === undefined)
   return shown.reduce((scene, value) => {
-    const fences = QuestionAnswer.richParts(value.question).flatMap(part => (part._tag === 'Html' ? [part.title || 'Preview'] : []))
-    const choices = value.options.flatMap(option => (option.preview == null ? [] : [`Preview: ${option.label}`]))
-    // Each sandboxed preview fits its page: a fence up to 320 px, a choice's up to 200 px.
-    const framed = [...fences.map(label => FitFrame({ label, min: 48, max: 320 })), ...choices.map(label => FitFrame({ label, min: 48, max: 200 }))].reduce(
-      (next, frame) => next.expectMount(frame),
-      scene,
+    const fences = QuestionAnswer.richParts(value.question).flatMap(part =>
+      part._tag === 'Html' ? [{ label: part.title || 'Preview', html: part.html, fit: { min: 48, max: 320 } }] : [],
     )
+    const choices = value.options.flatMap(option =>
+      option.preview == null ? [] : [{ label: `Preview: ${option.label}`, html: option.preview, fit: { min: 48, max: 200 } }],
+    )
+    // Each sandboxed preview fits its page: a fence up to 320 px, a choice's up to 200 px.
+    const framed = [...fences, ...choices].reduce((next, frame) => next.expectMount(SandboxedPage.drawn(frame)), scene)
     return value.allowCustom ? framed.expectMount(PluginComposer.Completion({})) : framed
   }, s)
 }
@@ -84,8 +85,8 @@ describe('the question card', () => {
         .toHaveAttribute('hidden', '')
         .subscription(reading, QuestionCardMessage.Read({ questions: [question()] }))
         .expectMount(PluginComposer.Completion({}))
-        .expectMount(FitFrame({ label: 'Preview: Yes', min: 48, max: 200 }))
-        .expectMount(FitFrame({ label: 'Preview: No', min: 48, max: 200 }))
+        .expectMount(SandboxedPage.drawn({ label: 'Preview: Yes', html: '<p>Today: ship the card</p>', fit: { min: 48, max: 200 } }))
+        .expectMount(SandboxedPage.drawn({ label: 'Preview: No', html: '<p>Review first</p>', fit: { min: 48, max: 200 } }))
         .expect(Locator.attr('data-question', 'open'))
         .toExist()
         .expect(Locator.attr('data-question-submit', 'q-1'))
@@ -97,8 +98,6 @@ describe('the question card', () => {
         .toHaveCount(2)
         .expect(Locator.inside(Locator.attr('data-question-answer', 'q-1'), Locator.attr('aria-label', 'Preview: Yes')))
         .toHaveAttribute('sandbox', 'allow-scripts')
-        .expect(Locator.attr('aria-label', 'Preview: Yes'))
-        .toHaveAttribute('srcdoc', /default-src 'none'.*--notre-color-bg:/su)
         .childEmit(RadioGroup, 'choices:q-1', RadioGroupEvents.Picked({ value: 'Yes' }))
         .expect(Locator.attr('data-question-choice', 'Yes'))
         .toHaveAttribute('aria-checked', 'true')
@@ -364,8 +363,6 @@ describe('a question rendered rich, recommended and gathered', () => {
         .toHaveCount(1)
         .expect(Locator.attr('aria-label', 'Layout'))
         .toHaveAttribute('sandbox', 'allow-scripts')
-        .expect(Locator.attr('aria-label', 'Layout'))
-        .toHaveAttribute('srcdoc', /default-src 'none'.*<div id="mock">mockup<\/div>/su)
         .expect(Locator.attr('data-question-prompt', 'q-1'))
         .toHaveText(/```html preview\s+<script>never<\/script>/u)
     }),

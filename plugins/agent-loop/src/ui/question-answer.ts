@@ -8,7 +8,7 @@ import { classes } from '@notrecode/web-plugin/design'
 import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { Ui } from '@notrecode/web-plugin/parts'
-import { FitFrame, sandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
+import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
 
 /**
  * The one answer composer of a question: its choices as radio or check rows, the agent's proposed reply with one press
@@ -266,13 +266,9 @@ export class QuestionAnswer {
 
   /** A sandboxed preview frame: scripts run, but with no same origin and no network they reach neither the page nor the kernel. */
   static readonly preview = <M>(h: Html.H<M>, options: { readonly html: string; readonly label: string; readonly choice: boolean }) =>
-    h.iframe
-      .attr('aria-label', options.label)
-      .attr('sandbox', 'allow-scripts')
-      .attr('srcdoc', sandboxedPage(options.html))
+    SandboxedPage.frame(h, { label: options.label, html: options.html, fit: { min: 48, max: options.choice ? 200 : 320 } })
       .attr('data-choice-preview', options.choice ? '' : undefined)
       .class(styles.preview)
-      .onMount(FitFrame({ label: options.label, min: 48, max: options.choice ? 200 : 320 }))
 
   /**
    * A question's or a choice's text split into Markdown and the closed ```html preview fences in it, in order. An unclosed
