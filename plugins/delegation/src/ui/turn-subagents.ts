@@ -523,7 +523,7 @@ const styles = {
   groupRows: css.class({
     '& > li:first-child > div:first-child': { borderTopWidth: 0 },
     '& button': { scrollMarginTop: '30px' },
-    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) & button': { scrollMarginTop: '74px' },
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { '& button': { scrollMarginTop: '74px' } },
   }),
   // dshfiles' Live work row (subagent-preview-dock.tsx), one 32 px line per subagent: the row's press target, then its own ↗.
   line: css.class({
