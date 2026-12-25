@@ -58,6 +58,7 @@ const slow = new Set([
   'nightly',
   'verdict',
   'gate',
+  'seat',
   'fenced',
   'crawls',
   'alone',
