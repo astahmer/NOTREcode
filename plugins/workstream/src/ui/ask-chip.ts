@@ -2,10 +2,10 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { Connection, isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
+import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { codeSpan } from '@notrecode/web-plugin/markdown-blocks'
 import { refCardChip } from '@notrecode/web-plugin/ref-card-chip'
-import { Clock, Effect, Predicate, Schedule, Schema, Stream } from 'effect'
+import { Effect, Predicate, Schedule, Schema, Stream } from 'effect'
 import { workstreamAsksGet, workstreamAsksWatch } from '../contracts.ts'
 import { AskState } from '../markdown.ts'
 import { workPanel } from '../ui-metadata.ts'
@@ -14,7 +14,7 @@ import { workPanel } from '../ui-metadata.ts'
  * An ask a message names (`ask:nvcqa71p`, `ask00003`, a plan line's `^nvcqa71p`): its state's mark and its title.
  * The hover card holds the id, the owner's words, the state, the commits on trunk and the threads on it; a click opens
  * Workstreams on the ask. A slot item of `markdown.inline:ask`, `markdown.inline:id` and `markdown.inline:code`; an id
- * `workstream.asks.get` finds no ask for stays what it was, text or code.
+ * that is no ask stays what it was, text or code, and is never asked for.
  */
 
 const Found = Schema.Struct({
@@ -35,8 +35,8 @@ export const Message = UiSchema.TaggedEnum({
   Params: { askId: Schema.String, code: Schema.Boolean },
   Resolved: { found: Found },
   Missing: {},
-  /** The id this chip drew as text is an ask now. */
-  Saved: {},
+  /** The id is an ask, or became one. */
+  Known: {},
   Clicked: {},
   RequestedOpen: {},
   RequestedClose: {},
@@ -48,39 +48,14 @@ export class ReadParams extends Command.Service<ReadParams>()('ask-chip/ReadPara
   )
 }
 
-/**
- * How long a page takes "no such ask" as the answer. `savedAsk` ends it the moment the ask is saved, so this only bounds
- * the wait of a page that cannot follow the asks.
- */
-const missFor = 10 * 60_000
-
-/**
- * When the server last said an id is no ask, per page connection. A chip is drawn again each time its message comes back
- * on screen, and most ids a message names are not asks. A found ask is not kept here: its state moves.
- */
-const pageMisses = new WeakMap<KernelClient['Service'], Map<string, number>>()
-const missesOf = (client: KernelClient['Service']) => {
-  const page = Connection.of(client)
-  const misses = pageMisses.get(page) ?? new Map<string, number>()
-  pageMisses.set(page, misses)
-
-  return misses
-}
-
-/** The ask behind the id (`workstream.asks.get`); any refusal reads as "no such ask". */
+/** The ask behind the id (`workstream.asks.get`); any refusal keeps what is drawn. */
 export class Resolve extends Command.Service<Resolve>()('ask-chip/Resolve', { args: { askId: Schema.String }, success: Message }) {
   static readonly layer = this.toLayer(
-    Effect.map(KernelClient, client => {
-      const misses = missesOf(client)
-
-      return ({ askId }) =>
-        Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis
-          const missedAt = misses.get(askId)
-          if (missedAt !== undefined && now - missedAt < missFor) return Message.Missing()
-          misses.delete(askId)
-
-          return yield* client.invoke(workstreamAsksGet, { id: askId }).pipe(
+    Effect.map(
+      KernelClient,
+      client =>
+        ({ askId }) =>
+          client.invoke(workstreamAsksGet, { id: askId }).pipe(
             Effect.match({
               onSuccess: ask =>
                 Message.Resolved({
@@ -93,16 +68,10 @@ export class Resolve extends Command.Service<Resolve>()('ask-chip/Resolve', { ar
                     where: askLine({ path: ask.path, line: ask.line }),
                   },
                 }),
-              onFailure: error => {
-                // Only the server's own word is kept: a dropped connection or an unreadable file says nothing about the id.
-                if (error._tag === 'WorkstreamFailure' && error.reason === 'no-ask') misses.set(askId, now)
-
-                return Message.Missing()
-              },
+              onFailure: () => Message.Missing(),
             }),
-          )
-        })
-    }),
+          ),
+    ),
   )
 }
 
@@ -110,10 +79,11 @@ export class Resolve extends Command.Service<Resolve>()('ask-chip/Resolve', { ar
 const unserved = (error: unknown) => isNotExposed(error) || Predicate.isTagged(error, 'UnknownOperation')
 
 /**
- * Says when `askId`, which the server called no ask, is one: the page forgets that answer and the chip asks again. Every
+ * Says when `askId` is an ask, now or once it is saved, and nothing for an id that is none: most ids a message names are
+ * commits, mails and changes, and asking the server for each was 3,922 refused reads in twelve hours (2026-12-25). Every
  * chip of a page shares one `workstream.asks.watch`, kept a minute after the last one left the screen, so scrolling opens none.
  */
-export const savedAsk = (askId: string) =>
+export const knownAsk = (askId: string) =>
   Stream.unwrap(
     KernelClient.use(client =>
       Effect.succeed(
@@ -121,11 +91,7 @@ export const savedAsk = (askId: string) =>
           Stream.retry(Schedule.spaced('30 seconds').pipe(Schedule.while(({ input }) => !unserved(input)))),
           Stream.catch(() => Stream.empty),
           Stream.filter(({ ids }) => ids.includes(askId)),
-          Stream.map(() => {
-            missesOf(client).delete(askId)
-
-            return Message.Saved()
-          }),
+          Stream.map(() => Message.Known()),
         ),
       ),
     ),
@@ -149,19 +115,19 @@ const marks = {
   declined: { glyph: '✕', tone: styles.declined, word: 'declined' },
 } satisfies Record<AskState, { readonly glyph: string; readonly tone: string; readonly word: string }>
 
-const Model = Schema.Struct({ askId: Schema.String, code: Schema.Boolean, found: Schema.NullOr(Found), missing: Schema.Boolean, open: Schema.Boolean })
+const Model = Schema.Struct({ askId: Schema.String, code: Schema.Boolean, found: Schema.NullOr(Found), open: Schema.Boolean })
 
 const Def = Html.component({ name: 'AskChip', model: Model, message: Message, events: IslandEvents })
 
 export const AskChipNoDeps = Def.make({
-  init: $ => $.set({ askId: '', code: false, found: null, missing: false, open: false }).run(ReadParams.make()),
-  subscriptions: $ => [$.model.missing && Subscription.make('saved', $.model.askId, savedAsk)],
+  init: $ => $.set({ askId: '', code: false, found: null, open: false }).run(ReadParams.make()),
+  subscriptions: $ => [$.model.askId !== '' && $.model.found === null && Subscription.make('known', $.model.askId, knownAsk)],
   update: {
-    Params: ($, { askId, code }) => (askId === '' ? $ : $.evolve({ askId, code, missing: false }).run(Resolve.make({ askId }))),
-    Resolved: ($, { found }) => $.evolve({ found, missing: false }),
-    // An ask already drawn keeps its chip when a later read fails: only a first read that finds nothing leaves the text.
-    Missing: $ => $.evolve({ missing: $.model.found === null }),
-    Saved: $ => $.run(Resolve.make({ askId: $.model.askId })),
+    Params: ($, { askId, code }) => $.evolve({ askId, code }),
+    Resolved: ($, { found }) => $.evolve({ found }),
+    // An ask already drawn keeps its chip when a later read fails; one not drawn yet is read again when the asks change.
+    Missing: $ => $,
+    Known: $ => $.run(Resolve.make({ askId: $.model.askId })),
     Clicked: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: workPanel.id, params: { item: $.model.askId } })),
     RequestedOpen: $ => $.evolve({ open: true }).run(Resolve.make({ askId: $.model.askId })),
     RequestedClose: $ => $.evolve({ open: false }),

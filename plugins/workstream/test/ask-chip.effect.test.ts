@@ -14,6 +14,9 @@ import AskChipIsland, { AskChipNoDeps, askLine, Message, ReadParams, Resolve } f
  * found nothing. The chip keeps the id as written, its card says what was asked and how far it got, and a click opens
  * Workstreams on it; an id no ask answers stays what it was.
  */
+/** The key of the chip's wait for `askId` to be an ask. */
+const known = (askId: string) => `known:${JSON.stringify(askId)}`
+
 describe('an ask id in a message', () => {
   it('is offered to the chip as `ask:<id>`, bare, as a plan anchor, or as `ask00003` code', () => {
     assert.deepStrictEqual([askChip.slot, askIdChip.slot, askCodeChip.slot], ['markdown.inline:ask', 'markdown.inline:id', 'markdown.inline:code'])
@@ -35,8 +38,9 @@ describe('an ask id in a message', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AskChipNoDeps, {})
       s.resolve(ReadParams, Message.Params({ askId: 'nvcqa71p', code: false }))
-      s.expectExact(Resolve.make({ askId: 'nvcqa71p' }))
       s.expect(Locator.tag('span')).toHaveText('nvcqa71p')
+      s.subscription(known('nvcqa71p'), Message.Known())
+      s.expectExact(Resolve.make({ askId: 'nvcqa71p' }))
       s.resolve(
         Resolve,
         Message.Resolved({ found: { title: 'Rich references in chat', state: 'built', landed: 1, commits: 2, threads: 1, where: 'plans/work/asks.md:40' } }),
@@ -56,10 +60,12 @@ describe('an ask id in a message', () => {
     }),
   )
 
-  it.effect('stays code when no ask answers', () =>
+  it.effect('stays code while it is no ask, and when its read fails', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AskChipNoDeps, {})
       s.resolve(ReadParams, Message.Params({ askId: 'ask09999', code: true }))
+      s.expect(Locator.tag('code')).toHaveText('ask09999')
+      s.subscription(known('ask09999'), Message.Known())
       s.resolve(Resolve, Message.Missing())
       s.expect(Locator.tag('code')).toHaveText('ask09999')
     }),
