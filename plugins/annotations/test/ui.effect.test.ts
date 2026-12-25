@@ -209,7 +209,7 @@ const layer = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
 
-    s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+    s.expectMount(Surface({ annotations: [], active: [], reveal: null, pending: null }))
     s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [] } }))
     return s
   })
@@ -261,7 +261,7 @@ describe('the timeline layer', () => {
   it.effect('a draft says one thing: saving, or not saved with why and Retry, or nothing once the server has it; Edit and Delete always', () =>
     Effect.gen(function* () {
       const s = yield* layer()
-      const place = (id: string) => s.mounted(Surface, { _tag: 'Placed', margin: true, pins: [{ id, index: 1, left: 820, top: 100, bottom: 120 }] })
+      const place = (id: string) => s.mounted(Surface, { _tag: 'Placed', margin: true, pins: [{ ids: [id], left: 820, room: 60, top: 100, bottom: 120 }] })
       const show = (over: Partial<ShownAnnotation>) =>
         s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [{ ...annotation(1), ...over }] } }))
       const pin = Locator.attr('data-annotation-pin', '1')
@@ -303,12 +303,12 @@ describe('the timeline layer', () => {
   it.effect('names its thread before the drafts watch answers, and offers no Annotate while the thread is unknown', () =>
     Effect.gen(function* () {
       const unknown = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
-      unknown.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      unknown.expectMount(Surface({ annotations: [], active: [], reveal: null, pending: null }))
       unknown.mounted(Surface, { _tag: 'Selected', passage })
       unknown.expect(Locator.attr('data-annotations', 'annotate')).toBeAbsent()
 
       const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
-      s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      s.expectMount(Surface({ annotations: [], active: [], reveal: null, pending: null }))
       s.subscription('drafts', LayerMessage.Bound({ threadId: 't1' }))
       s.mounted(Surface, { _tag: 'Selected', passage })
       s.click(Locator.attr('data-annotations', 'annotate'))
@@ -324,7 +324,7 @@ describe('the timeline layer', () => {
   it.effect('offers no Annotate once the drafts watch is refused', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsLayerNoDeps, {})
-      s.expectMount(Surface({ annotations: [], active: '', reveal: null, pending: null }))
+      s.expectMount(Surface({ annotations: [], active: [], reveal: null, pending: null }))
       s.subscription('drafts', LayerMessage.Bound({ threadId: 't1' }))
       s.mounted(Surface, { _tag: 'Selected', passage })
       s.expect(Locator.attr('data-annotations', 'annotate')).toExist()
@@ -368,8 +368,8 @@ describe('the timeline layer', () => {
         _tag: 'Placed',
         margin: true,
         pins: [
-          { id: 'a1', index: 1, left: 820, top: 100, bottom: 120 },
-          { id: 'a2', index: 2, left: 820, top: 140, bottom: 160 },
+          { ids: ['a1'], left: 820, room: 60, top: 100, bottom: 120 },
+          { ids: ['a2'], left: 820, room: 60, top: 140, bottom: 160 },
         ],
       })
       s.expect(Locator.attr('data-annotation-pin', '1')).toHaveText('1')
@@ -399,8 +399,65 @@ describe('the timeline layer', () => {
       s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [annotation(1)] } }))
       s.mounted(Surface, { _tag: 'Placed', margin: false, pins: [] })
       s.expect(Locator.attr('data-annotation-pin', '1')).toBeAbsent()
-      s.mounted(Surface, { _tag: 'PressedMark', id: 'a1', line: { left: 20, top: 200, right: 300, bottom: 220 } })
+      s.mounted(Surface, { _tag: 'PressedMark', ids: ['a1'], line: { left: 20, top: 200, right: 300, bottom: 220 } })
       s.expect(Locator.attr('data-annotations', 'mark-comment')).toHaveText('comment 1')
+    }),
+  )
+
+  // Owner 2026-12-25: several annotations on one line drew their pins over each other, and only the last number showed.
+  it.effect('annotations on one line share a pin that says which, and its popover holds each one', () =>
+    Effect.gen(function* () {
+      const s = yield* layer()
+      const show = (annotations: ReadonlyArray<ShownAnnotation>) =>
+        s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations } }))
+      const place = (ids: ReadonlyArray<string>) =>
+        s.mounted(Surface, { _tag: 'Placed', margin: true, pins: [{ ids, left: 820, room: 60, top: 100, bottom: 120 }] })
+      const box = Locator.attr('data-annotations', 'mark-popover')
+      const entries = Locator.attr('data-annotations', 'mark-entry')
+      show([annotation(1), { ...annotation(2), id: 'local:k2', state: 'failed', error: 'The server is offline' }])
+      place(['a1', 'local:k2'])
+      const pin = Locator.attr('data-annotation-pin', '1–2')
+      s.expect(pin).toHaveText('1–2!')
+      s.expect(pin).toHaveAttribute('aria-label', 'Annotations 1 and 2, not saved')
+      s.click(pin)
+      s.expect(pin).toHaveAttribute('aria-expanded', 'true')
+      s.expect(box).toHaveCount(1)
+      s.expect(entries).toHaveCount(2)
+
+      // Its Retry keeps the popover on the line; saved under the server's id, it stays the same draft.
+      s.click(Locator.attr('data-annotations', 'retry'))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Retry', id: 'local:k2' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
+      s.expect(entries).toHaveCount(2)
+      s.click(HtmlLocator.role('button', { name: 'Edit annotation 2' }))
+      s.mounted(FocusField)
+      s.type(HtmlLocator.role('textbox', { name: 'Comment on annotation 2' }), 'sharper')
+      show([annotation(1), { ...annotation(2), id: 'alice:k2' }])
+      place(['a1', 'alice:k2'])
+      s.expect(pin).toHaveText('1–2')
+      s.keydown(HtmlLocator.role('textbox', { name: 'Comment on annotation 2' }), 'Enter')
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Update', id: 'alice:k2', comment: 'sharper' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
+
+      // Deleting one keeps the other's; deleting the last closes the popover.
+      s.click(HtmlLocator.role('button', { name: 'Delete annotation 1' }))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Remove', id: 'a1' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
+      s.expect(entries).toHaveCount(1)
+      s.click(HtmlLocator.role('button', { name: 'Delete annotation 2' }))
+      s.expectHas(WriteDraft.make({ threadId: 't1', write: { _tag: 'Remove', id: 'alice:k2' } }))
+      s.resolve(WriteDraft, LayerMessage.Answered())
+      s.expect(box).toBeAbsent()
+    }),
+  )
+
+  it.effect('on a phone, a pressed line with several annotations opens them all', () =>
+    Effect.gen(function* () {
+      const s = yield* layer()
+      s.subscription('drafts', LayerMessage.Watched({ threadId: 't1', event: { _tag: 'Drafts', annotations: [annotation(1), annotation(2)] } }))
+      s.mounted(Surface, { _tag: 'PressedMark', ids: ['a1', 'a2'], line: { left: 20, top: 200, right: 300, bottom: 220 } })
+      s.expect(Locator.attr('data-annotations', 'mark-entry')).toHaveCount(2)
+      s.expect(Locator.attr('data-annotations', 'mark-popover')).toHaveAttribute('aria-label', 'Annotations 1 and 2')
     }),
   )
 })

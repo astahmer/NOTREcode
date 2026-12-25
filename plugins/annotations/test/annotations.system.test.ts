@@ -553,6 +553,75 @@ describe('web: annotations', () => {
       240_000,
     )
 
+    // Owner 2026-12-25: two annotations on one line drew their pins over each other, and only the last number showed.
+    it.effect(
+      'two annotations on one line share a pin that says which, and it opens them both',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([turns[0], turns[0]]), { artifacts })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
+            yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
+          for (const viewport of viewports) {
+            const page = yield* open(pinViewport(viewport))
+            const shoot = (name: string) => paths.shoot(page, `annotations/${name}-${viewport.name}.png`)
+            yield* fill(page, '#message-draft', `How does the retry work (${viewport.name})?`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages [data-turn="agent"][data-message-id]', 'then the job is marked failed')
+            yield* Effect.promise(() => page.locator('#thread-working').waitFor({ state: 'detached', timeout: 30_000 }))
+            yield* Effect.promise(() => page.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
+            for (const [words, comment, count] of [
+              ['retry loop', 'Which loop?', '1 annotation'],
+              ['three times', 'Make the count configurable', '2 annotations'],
+            ] as const) {
+              yield* selectPassage(page, viewport, words)
+              yield* seeVisible(page, '[data-annotations="annotate"]', 30_000)
+              yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
+              yield* fill(page, '[data-annotations="comment-field"]', comment)
+              yield* press(page, '[data-annotations="comment-field"]', 'Enter')
+              yield* seeText(page, '[data-annotations="open"]', count)
+            }
+            if (viewport.touch !== true) yield* seeText(page, 'body', '2 annotations to send')
+            yield* shoot('13-one-line')
+
+            const pin = page.locator('[data-annotation-pin="1–2"][data-state="saved"]')
+            yield* Effect.promise(() => pin.waitFor({ state: 'visible', timeout: 10_000 }))
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-annotation-pin]').count()), 1, 'one pin for the line')
+            const box = yield* Effect.promise(() => pin.boundingBox())
+            const text = yield* passageBox(page, 'three times')
+            assert.isAtMost((box?.x ?? 0) + (box?.width ?? 0), pinViewport(viewport).width, 'the pin stays in the window')
+            assert.isAtLeast(box?.x ?? 0, text?.last.right ?? Infinity, 'the pin covers no annotated word')
+            if (viewport.touch === true) {
+              const area = yield* tapArea(page, '[data-annotation-pin]')
+              assert.isAtLeast(area?.width ?? 0, 44, 'a finger-wide pin')
+              assert.isAtLeast(area?.height ?? 0, 44, 'a finger-tall pin')
+            }
+            const both = Effect.gen(function* () {
+              yield* seeText(page, '[data-annotations="mark-popover"]', 'Which loop?')
+              yield* seeText(page, '[data-annotations="mark-popover"]', 'Make the count configurable')
+              assert.strictEqual(yield* Effect.promise(() => page.locator('[data-annotations="mark-popover"]').count()), 1)
+            })
+            yield* Effect.promise(() => (viewport.touch === true ? pin.tap() : pin.click()))
+            yield* both
+            yield* shoot('13-one-line-open')
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* Effect.promise(() => page.locator('[data-annotations="mark-popover"]').waitFor({ state: 'detached' }))
+            // The underlined text of either one opens the same two.
+            const middle = { x: (text?.first.left ?? 0) + 20, y: (text?.first.top ?? 0) + (text?.first.height ?? 0) / 2 }
+            yield* Effect.promise(() => (viewport.touch === true ? page.touchscreen.tap(middle.x, middle.y) : page.mouse.click(middle.x, middle.y)))
+            yield* both
+            // Deleting one leaves the other, under its own number.
+            yield* Effect.promise(() => page.getByRole('button', { name: 'Delete annotation 1' }).click())
+            yield* seeText(page, '[data-annotations="open"]', '1 annotation')
+            yield* Effect.promise(() => page.waitForFunction(() => document.querySelectorAll('[data-annotations="mark-entry"]').length === 1))
+            yield* seeText(page, '[data-annotations="mark-comment"]', 'Make the count configurable')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page or console error')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, two pages, two scripted turns and the plugin's island chunks' first compile.
+      240_000,
+    )
+
     // Owner 2026-12-24, 14:41: annotating a long selection was refused, in the words of the Schema.
     it.effect(
       'selections of 4,001 and of 20,000 characters are annotated whole, from controls that stay on the screen',

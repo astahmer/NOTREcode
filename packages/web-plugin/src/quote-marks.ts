@@ -200,6 +200,19 @@ const flash = (input: { readonly element: Element }) => {
 /** Viewport rectangles of a range's lines: where a pointer on a marked passage lands. */
 const lines = (range: Range): ReadonlyArray<QuoteBox> => [...range.getClientRects()].map(boxOf)
 
+/** The rectangle a range starts on, read from its first character: every line of a very long passage costs too much to measure on each scroll. */
+const firstLine = (range: Range): QuoteBox | undefined => {
+  const { startContainer: node, startOffset: from } = range
+  if (node.nodeType === Node.TEXT_NODE && from < (node.nodeValue?.length ?? 0)) {
+    const start = node.ownerDocument?.createRange()
+    start?.setStart(node, from)
+    start?.setEnd(node, from + 1)
+    const box = start?.getClientRects()[0]
+    if (box !== undefined) return boxOf(box)
+  }
+  return lines(range)[0]
+}
+
 /** Whether a point lies on one of a range's lines. */
 const hits = (range: Range, x: number, y: number): boolean => lines(range).some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)
 
@@ -213,5 +226,6 @@ export class QuoteMarks {
   static readonly reveal = reveal
   static readonly flash = flash
   static readonly lines = lines
+  static readonly firstLine = firstLine
   static readonly hits = hits
 }

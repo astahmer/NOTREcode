@@ -49,16 +49,19 @@ storage is full and the page reloads. A send takes the drafts out of the chip in
 pictures, and a refused send puts all of them back.
 
 The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
-underlines with a numbered margin pin and one popover each, the reveal; any posted message is annotated, a person's as
-an agent's, and the quote keeps its message id; the layer draws only when `reader` is not `view`, so a viewer reads
+underlines with a numbered margin pin and one popover each, one pin for the drafts that start on one line, the reveal;
+any posted message is annotated, a person's as an agent's, and the quote keeps its message id; the layer draws only when `reader` is not `view`, so a viewer reads
 without Annotate), the composer chip (`thread.composer.attachments`,
 beside the images: "N annotations", its list, ×; it emits `IslandEvents.SendableChanged`, so Send and Enter send the
 drafts alone from an empty draft) and the Annotations panel (`page.annotations.list`). Every action is a
 page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`, `.send`, `.discuss`.
 
 Delta from DSH: the underline marks the quoted words themselves (CSS Custom Highlights, no element wraps the text), one
-pin per draft in the margin at the passage's first line instead of a column of numbered markers, and one popover at a
-time instead of a stack; on a phone the underlined text is what a finger presses. Drafts survive a reload. DSH's
+pin per line in the margin at the passage's first line instead of a column of numbered markers, and one popover at a time
+instead of a stack; on a phone the underlined text is what a finger presses. Drafts whose passages start on one line, or
+so near that their pins would cover each other (`src/ui/pins.ts`), share a pin that names them ("1–2", "1,4", "1+2" for
+the first and two more), and its popover lists each with its own Edit, Delete and Retry; such a line has its pin on a
+phone too. Drafts survive a reload. DSH's
 "Quote text" action is left out.
 
 ## Design: comments on code lines

@@ -12,6 +12,7 @@ import { Effect, Match, Schema, Stream } from 'effect'
 import { FocusField } from './drafts-view.ts'
 import { annotationIcons } from './icons.ts'
 import { LocalDrafts, ShownAnnotation, ShownEvent } from './local-drafts.ts'
+import { Pins } from './pins.ts'
 import { Box, layerUi, Passage, Pin, Reveal, Surface, SurfaceReport } from './surface.ts'
 
 /**
@@ -21,7 +22,9 @@ import { Box, layerUi, Passage, Pin, Reveal, Surface, SurfaceReport } from './su
  * 1. Select text in any message: a small Annotate button rises above the selection (on a phone once the native
  *    selection settles, 44 px). It opens the comment box: "Add a comment, Enter to save", Cancel / Annotate.
  * 2. Each draft is underlined in the text; a small numbered pin sits in the margin at the passage's first line. Hovering
- *    or pressing a pin (or, on a phone, the underlined text) shows that draft's one popover: never a stack of them.
+ *    or pressing a pin (or, on a phone, the underlined text) shows its one popover: never a stack of them. Drafts whose
+ *    passages start on one line share a pin that says which ("1–2"), and its popover lists them, as Notion and Google
+ *    Docs do with several comments on one line; on a phone such a line has that pin too.
  *    A draft is drawn from the press, before the server has it: grey and dashed until it is saved. One that could not
  *    be saved loses its underline and its pin reads "!", with why and Retry in its popover. Edit and Delete work in
  *    every state.
@@ -44,7 +47,7 @@ export const LayerMessage = UiSchema.TaggedEnum({
   Left: {},
   PressedPin: { id: Schema.String },
   Dismissed: {},
-  Edited: {},
+  Edited: { id: Schema.String },
   EditTyped: { value: Schema.String },
   EditSaved: {},
   Removed: { id: Schema.String },
@@ -109,8 +112,13 @@ const watched = Stream.unwrap(
   }),
 )
 
-/** The one draft whose popover shows, where it opens from, and whether a press keeps it open past the pointer. */
-const Active = Schema.Struct({ id: Schema.String, anchor: Box, pinned: Schema.Boolean, editing: Schema.NullOr(Schema.String) })
+/** The drafts the one popover shows, where it opens from, whether a press keeps it open past the pointer, and the comment being edited. */
+const Active = Schema.Struct({
+  ids: Schema.Array(Schema.String),
+  anchor: Box,
+  pinned: Schema.Boolean,
+  editing: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
+})
 
 const LayerModel = Schema.Struct({
   threadId: Schema.String,
@@ -199,6 +207,7 @@ const styles = {
     minWidth: '20px',
     height: '20px',
     paddingInline: 0.5,
+    whiteSpace: 'nowrap',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'accent',
@@ -217,7 +226,8 @@ const styles = {
     // Not on the server: the mark it stood for is gone, and the pin says why it is still here.
     '&[data-state="failed"]': { borderColor: 'danger', color: 'danger-ink' },
     '&[data-state="failed"][aria-expanded="true"]': { backgroundColor: 'danger', color: 'bg', borderColor: 'danger' },
-    touch: { minWidth: '44px', height: '44px' },
+    // A finger's 44 px around the pin's own 20.
+    touch: { '&::after': { content: '""', position: 'absolute', inset: '-13px' } },
   }),
   popover: css.class({
     position: 'fixed',
@@ -237,6 +247,13 @@ const styles = {
     boxShadow: 'popover',
     color: 'fg',
     fontSize: 'sm',
+    overflowY: 'auto',
+  }),
+  entry: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    '& + &': { paddingTop: 0.75, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   popoverHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   number: css.class({ fontSize: 'xs', color: 'fg-subtle' }),
@@ -277,9 +294,16 @@ const cardPlace = (passage: typeof Passage.Type) => {
 const popoverPlace = (anchor: typeof Box.Type) => ({
   left: `clamp(8px, ${px(anchor.right - 320)}, calc(100vw - min(320px, 100vw - 16px) - 8px))`,
   top: px(anchor.bottom + 6),
+  // Several drafts, or a very long comment, scroll inside the window.
+  'max-height': `max(160px, calc(100vh - ${px(anchor.bottom + 14)}))`,
 })
 
 const anchorOf = (pin: Pin) => ({ left: pin.left, top: pin.top, right: pin.left + 20, bottom: pin.bottom })
+
+const pinOf = (pins: ReadonlyArray<Pin>, id: string | undefined) =>
+  id === undefined ? undefined : pins.find(pin => pin.ids.some(each => DraftAnnotations.same(each, id)))
+
+const annotationOf = (annotations: ReadonlyArray<ShownAnnotation>, id: string) => annotations.find(each => DraftAnnotations.same(each.id, id))
 
 /**
  * A pin's popover follows its pin while the timeline scrolls, and a pin scrolled away takes its popover with it. Without
@@ -288,7 +312,7 @@ const anchorOf = (pin: Pin) => ({ left: pin.left, top: pin.top, right: pin.left 
 const followPin = (active: typeof Active.Type | null, placed: Extract<SurfaceReport, { readonly _tag: 'Placed' }>) => {
   if (active === null) return null
   if (!placed.margin) return active
-  const pin = placed.pins.find(each => each.id === active.id)
+  const pin = pinOf(placed.pins, active.ids[0])
   return pin === undefined ? null : { ...active, anchor: anchorOf(pin) }
 }
 
@@ -314,8 +338,10 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       if (event._tag === 'Reveal') return $.evolve({ threadId, reveal: { at: event.at, text: event.annotation.text, messageId: event.annotation.messageId } })
       const shown = $.model.active
       // A draft just saved comes back under the server's id: its open popover stays with it.
-      const still = shown === null ? undefined : event.annotations.find(annotation => DraftAnnotations.same(annotation.id, shown.id))
-      const active = shown === null || still === undefined ? null : { ...shown, id: still.id }
+      const ids = shown === null ? [] : shown.ids.flatMap(id => annotationOf(event.annotations, id)?.id ?? [])
+      const edited = shown === null || shown.editing === null ? undefined : annotationOf(event.annotations, shown.editing.id)
+      const editing = shown === null || shown.editing === null || edited === undefined ? null : { ...shown.editing, id: edited.id }
+      const active = shown === null || ids.length === 0 ? null : { ...shown, ids, editing }
       return $.evolve({ threadId, annotations: event.annotations, active, closed: false })
     },
     Bound: ($, { threadId }) => $.evolve({ threadId }),
@@ -330,7 +356,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         },
         Unselected: () => ($.model.composing ? $.evolve({}) : $.evolve({ selection: null })),
         Placed: report => $.evolve({ pins: report.pins, active: followPin($.model.active, report) }),
-        PressedMark: report => $.evolve({ active: { id: report.id, anchor: report.line, pinned: true, editing: null }, selection: null }),
+        PressedMark: report => $.evolve({ active: { ids: report.ids, anchor: report.line, pinned: true, editing: null }, selection: null }),
         Dismissed: () => $.evolve({ active: null }),
       })
     },
@@ -351,32 +377,48 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
     Cancelled: $ => $.evolve({ composing: false, comment: '', selection: null }),
     Hovered: ($, { id }) => {
       if ($.model.active?.pinned === true) return $.evolve({})
-      const pin = $.model.pins.find(each => each.id === id)
-      return pin === undefined ? $.evolve({}) : $.evolve({ active: { id, anchor: anchorOf(pin), pinned: false, editing: null } })
+      const pin = pinOf($.model.pins, id)
+      return pin === undefined ? $.evolve({}) : $.evolve({ active: { ids: pin.ids, anchor: anchorOf(pin), pinned: false, editing: null } })
     },
     Left: $ => ($.model.active === null || $.model.active.pinned ? $.evolve({}) : $.evolve({ active: null })),
     PressedPin: ($, { id }) => {
-      const pin = $.model.pins.find(each => each.id === id)
+      const pin = pinOf($.model.pins, id)
       if (pin === undefined) return $.evolve({})
-      if ($.model.active?.id === id && $.model.active.pinned) return $.evolve({ active: null })
-      return $.evolve({ active: { id, anchor: anchorOf(pin), pinned: true, editing: null } })
+      if ($.model.active?.pinned === true && pinOf([pin], $.model.active.ids[0]) !== undefined) return $.evolve({ active: null })
+      return $.evolve({ active: { ids: pin.ids, anchor: anchorOf(pin), pinned: true, editing: null } })
     },
     Dismissed: $ => $.evolve({ active: null }),
-    Edited: $ => {
+    Edited: ($, { id }) => {
       const active = $.model.active
-      const annotation = active === null ? undefined : $.model.annotations.find(each => each.id === active.id)
-      return active === null || annotation === undefined ? $.evolve({}) : $.evolve({ active: { ...active, pinned: true, editing: annotation.comment } })
+      const annotation = annotationOf($.model.annotations, id)
+      return active === null || annotation === undefined
+        ? $.evolve({})
+        : $.evolve({ active: { ...active, pinned: true, editing: { id: annotation.id, value: annotation.comment } } })
     },
-    EditTyped: ($, { value }) => ($.model.active === null ? $.evolve({}) : $.evolve({ active: { ...$.model.active, editing: value } })),
+    EditTyped: ($, { value }) => {
+      const active = $.model.active
+      return active === null || active.editing === null ? $.evolve({}) : $.evolve({ active: { ...active, editing: { ...active.editing, value } } })
+    },
     EditSaved: $ => {
       const active = $.model.active
       if (active === null || active.editing === null) return $.evolve({})
       return $.evolve({ active: { ...active, editing: null } }).run(
-        WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Update', id: active.id, comment: active.editing.trim() } }),
+        WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Update', id: active.editing.id, comment: active.editing.value.trim() } }),
       )
     },
-    Removed: ($, { id }) => $.evolve({ active: null }).run(WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Remove', id } })),
-    Retried: ($, { id }) => $.evolve({ active: null }).run(WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Retry', id } })),
+    // The popover stays with the other drafts of its line, and closes with the last one.
+    Removed: ($, { id }) => {
+      const active = $.model.active
+      const ids = active === null ? [] : active.ids.filter(each => !DraftAnnotations.same(each, id))
+      const editing = active === null || active.editing === null || DraftAnnotations.same(active.editing.id, id) ? null : active.editing
+      return $.evolve({ active: active === null || ids.length === 0 ? null : { ...active, ids, editing, pinned: true } }).run(
+        WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Remove', id } }),
+      )
+    },
+    Retried: ($, { id }) =>
+      $.evolve({ active: $.model.active !== null && $.model.active.ids.length > 1 ? $.model.active : null }).run(
+        WriteDraft.make({ threadId: $.model.threadId, write: { _tag: 'Retry', id } }),
+      ),
     Answered: $ => $.evolve({ error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
@@ -442,104 +484,117 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
         )
     }
 
-    const popover = () => {
-      const active = model.active
-      const annotation = active === null ? undefined : model.annotations.find(each => each.id === active.id)
-      if (active === null || annotation === undefined) return null
-      const failed = annotation.state === 'failed'
-      return (
-        h.div
-          // Its id changes when it is saved: the key does not, so a comment being typed keeps its field.
-          .key(`popover:${DraftAnnotations.keyOf(annotation.id)}`)
-          .attr(layerUi, 'popover')
-          .attr('data-annotations', 'mark-popover')
-          .attr('role', 'dialog')
-          .attr('aria-label', `Annotation ${String(annotation.index)}`)
-          .class(styles.popover)
-          .style(popoverPlace(active.anchor))
-          .on('mouseenter', LayerMessage.Hovered({ id: annotation.id }))
-          .on('mouseleave', LayerMessage.Left())
-          .children(
-            h.div.class(styles.popoverHead).children(
-              h.span.class(styles.number).children(`Annotation ${String(annotation.index)}`),
-              annotation.state === 'saving' && h.span.class(`${styles.number} ${textShimmer}`).attr('role', 'status').children('Not saved yet, saving…'),
-              h.span.children(
+    /** One draft of the popover: its number and state, Edit and Delete, the passage, and the comment or its field. */
+    const entry = (annotation: ShownAnnotation, editing: { readonly id: string; readonly value: string } | null) =>
+      h.div
+        // Its id changes when it is saved: the key does not, so a comment being typed keeps its field.
+        .key(DraftAnnotations.keyOf(annotation.id))
+        .class(styles.entry)
+        .attr('data-annotations', 'mark-entry')
+        .children(
+          h.div.class(styles.popoverHead).children(
+            h.span.class(styles.number).children(`Annotation ${String(annotation.index)}`),
+            annotation.state === 'saving' && h.span.class(`${styles.number} ${textShimmer}`).attr('role', 'status').children('Not saved yet, saving…'),
+            h.span.children(
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.iconSm)
+                .attr('aria-label', `Edit annotation ${String(annotation.index)}`)
+                .attr('data-tip', 'Edit')
+                .on('click', LayerMessage.Edited({ id: annotation.id }))
+                .children(h.span.class(annotationIcons.pencil).attr('aria-hidden', 'true')),
+              h.button
+                .attr('type', 'button')
+                .class(buttonClasses.iconSm)
+                .attr('aria-label', `Delete annotation ${String(annotation.index)}`)
+                .attr('data-tip', 'Delete')
+                .on('click', LayerMessage.Removed({ id: annotation.id }))
+                .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
+            ),
+          ),
+          h.p.class(styles.quote).children(annotation.text),
+          editing === null || !DraftAnnotations.same(editing.id, annotation.id)
+            ? annotation.comment === ''
+              ? h.p.class(styles.noComment).children('No comment')
+              : h.p.class(styles.comment).attr('data-annotations', 'mark-comment').children(annotation.comment)
+            : h.div.children(
+                h.textarea
+                  .class(styles.field)
+                  .attr('aria-label', `Comment on annotation ${String(annotation.index)}`)
+                  .attr('placeholder', 'Add a comment, Enter to save')
+                  .value(editing.value)
+                  .onMount(FocusField({}))
+                  .on('input', ({ value }) => LayerMessage.EditTyped({ value }))
+                  .on(
+                    'keydown',
+                    ({ key, shift, composing }) => {
+                      if (composing) return undefined
+                      if (key === 'Enter' && !shift) return LayerMessage.EditSaved()
+                      if (key === 'Escape') return LayerMessage.Dismissed()
+                      return undefined
+                    },
+                    { preventDefault: true },
+                  ),
+              ),
+          annotation.state === 'failed' &&
+            h.div.children(
+              h.p
+                .attr('role', 'alert')
+                .class(inlineError)
+                .children(`Not saved: ${annotation.error ?? ''}`),
+              h.div.class(styles.actions).children(
                 h.button
                   .attr('type', 'button')
-                  .class(buttonClasses.iconSm)
-                  .attr('aria-label', `Edit annotation ${String(annotation.index)}`)
-                  .attr('data-tip', 'Edit')
-                  .on('click', LayerMessage.Edited())
-                  .children(h.span.class(annotationIcons.pencil).attr('aria-hidden', 'true')),
-                h.button
-                  .attr('type', 'button')
-                  .class(buttonClasses.iconSm)
-                  .attr('aria-label', `Delete annotation ${String(annotation.index)}`)
-                  .attr('data-tip', 'Delete')
-                  .on('click', LayerMessage.Removed({ id: annotation.id }))
-                  .children(h.span.class(annotationIcons.trash).attr('aria-hidden', 'true')),
+                  .class(buttonClasses.primarySm)
+                  .attr('data-annotations', 'retry')
+                  .on('click', LayerMessage.Retried({ id: annotation.id }))
+                  .children('Retry'),
               ),
             ),
-            h.p.class(styles.quote).children(annotation.text),
-            active.editing === null
-              ? annotation.comment === ''
-                ? h.p.class(styles.noComment).children('No comment')
-                : h.p.class(styles.comment).attr('data-annotations', 'mark-comment').children(annotation.comment)
-              : h.div.children(
-                  h.textarea
-                    .class(styles.field)
-                    .attr('aria-label', `Comment on annotation ${String(annotation.index)}`)
-                    .attr('placeholder', 'Add a comment, Enter to save')
-                    .value(active.editing)
-                    .onMount(FocusField({}))
-                    .on('input', ({ value }) => LayerMessage.EditTyped({ value }))
-                    .on(
-                      'keydown',
-                      ({ key, shift, composing }) => {
-                        if (composing) return undefined
-                        if (key === 'Enter' && !shift) return LayerMessage.EditSaved()
-                        if (key === 'Escape') return LayerMessage.Dismissed()
-                        return undefined
-                      },
-                      { preventDefault: true },
-                    ),
-                ),
-            failed &&
-              h.div.children(
-                h.p
-                  .attr('role', 'alert')
-                  .class(inlineError)
-                  .children(`Not saved: ${annotation.error ?? ''}`),
-                h.div.class(styles.actions).children(
-                  h.button
-                    .attr('type', 'button')
-                    .class(buttonClasses.primarySm)
-                    .attr('data-annotations', 'retry')
-                    .on('click', LayerMessage.Retried({ id: annotation.id }))
-                    .children('Retry'),
-                ),
-              ),
-          )
-      )
+        )
+
+    const popover = () => {
+      const active = model.active
+      const shown = active === null ? [] : active.ids.flatMap(id => annotationOf(model.annotations, id) ?? [])
+      const [first] = shown
+      if (active === null || first === undefined) return null
+      return h.div
+        .key(`popover:${DraftAnnotations.keyOf(first.id)}`)
+        .attr(layerUi, 'popover')
+        .attr('data-annotations', 'mark-popover')
+        .attr('role', 'dialog')
+        .attr('aria-label', Pins.named(shown.map(each => each.index)))
+        .class(styles.popover)
+        .style(popoverPlace(active.anchor))
+        .on('mouseenter', LayerMessage.Hovered({ id: first.id }))
+        .on('mouseleave', LayerMessage.Left())
+        .children(...shown.map(each => entry(each, active.editing)))
     }
 
     const pins = model.pins.map(pin => {
-      const state = model.annotations.find(each => DraftAnnotations.same(each.id, pin.id))?.state
-      const failed = state === 'failed'
-      return h.button
-        .key(DraftAnnotations.keyOf(pin.id))
-        .attr('type', 'button')
-        .attr(layerUi, 'pin')
-        .attr('data-annotation-pin', String(pin.index))
-        .attr('aria-label', `Annotation ${String(pin.index)}${failed ? ', not saved' : state === 'saving' ? ', not saved yet' : ''}`)
-        .attr('aria-expanded', model.active?.id === pin.id ? 'true' : 'false')
-        .attr('data-state', state ?? 'saved')
-        .class(styles.pin)
-        .style({ left: px(pin.left), top: px((pin.top + pin.bottom) / 2 - 10) })
-        .on('mouseenter', LayerMessage.Hovered({ id: pin.id }))
-        .on('mouseleave', LayerMessage.Left())
-        .on('click', LayerMessage.PressedPin({ id: pin.id }))
-        .children(failed ? '!' : String(pin.index))
+      const held = pin.ids.flatMap(id => annotationOf(model.annotations, id) ?? [])
+      const [first] = held
+      if (first === undefined) return null
+      const numbers = held.map(each => each.index)
+      const state = Pins.stateOf(held)
+      const label = Pins.label(numbers)
+      return (
+        h.button
+          .key(DraftAnnotations.keyOf(first.id))
+          .attr('type', 'button')
+          .attr(layerUi, 'pin')
+          .attr('data-annotation-pin', label)
+          .attr('aria-label', `${Pins.named(numbers)}${state === 'failed' ? ', not saved' : state === 'saving' ? ', not saved yet' : ''}`)
+          .attr('aria-expanded', pinOf([pin], model.active?.ids[0]) === undefined ? 'false' : 'true')
+          .attr('data-state', state)
+          .class(styles.pin)
+          // A wide label moves over the margin's edge into the column rather than out of the pane.
+          .style({ left: px(pin.left), top: px((pin.top + pin.bottom) / 2 - Pins.size / 2), translate: `min(0px, calc(${px(pin.room)} - 100%)) 0` })
+          .on('mouseenter', LayerMessage.Hovered({ id: first.id }))
+          .on('mouseleave', LayerMessage.Left())
+          .on('click', LayerMessage.PressedPin({ id: first.id }))
+          .children(state !== 'failed' ? label : numbers.length > 1 ? `${label}!` : '!')
+      )
     })
 
     return h.div
@@ -548,7 +603,7 @@ export const AnnotationsLayerNoDeps = LayerDef.make({
       .onMount(
         Surface({
           annotations: model.annotations,
-          active: model.active?.id ?? '',
+          active: model.active?.ids ?? [],
           reveal: model.reveal,
           pending: model.composing && model.selection !== null ? { text: model.selection.text, messageId: model.selection.messageId } : null,
         }).pipe(Mount.map(report => LayerMessage.Reported({ report }))),

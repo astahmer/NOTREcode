@@ -2,6 +2,7 @@ import { Mount } from '@effect/ui'
 import { QuoteMarks } from '@notrecode/web-plugin/quote-marks'
 import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { ShownAnnotation } from './local-drafts.ts'
+import { Pins } from './pins.ts'
 
 /**
  * The timeline's side of the annotations layer, ported from DSH's `AnnotateSelection.tsx` and `annotation-anchors.ts`
@@ -10,14 +11,21 @@ import { ShownAnnotation } from './local-drafts.ts'
  * data; nothing here decides what happens next.
  *
  * Delta from DSH: marks are CSS Custom Highlights on the quoted text itself (DSH marked the whole paragraph), one pin per
- * draft in the margin at the passage's first line instead of a stack of numbered markers with stacked popovers, and on a
+ * line in the margin, at the passage's first line, instead of a stack of numbered markers with stacked popovers, and on a
  * phone the highlighted text itself is what a finger presses.
  */
 
 export const Box = Schema.Struct({ left: Schema.Number, top: Schema.Number, right: Schema.Number, bottom: Schema.Number })
 export type Box = typeof Box.Type
 
-export const Pin = Schema.Struct({ id: Schema.String, index: Schema.Int, left: Schema.Number, top: Schema.Number, bottom: Schema.Number })
+/** One margin pin: the drafts it stands for, in the order of their numbers, and the room to the pane's edge it keeps inside. */
+export const Pin = Schema.Struct({
+  ids: Schema.Array(Schema.String),
+  left: Schema.Number,
+  room: Schema.Number,
+  top: Schema.Number,
+  bottom: Schema.Number,
+})
 export type Pin = typeof Pin.Type
 
 export const Passage = Schema.Struct({ text: Schema.String, messageId: Schema.String, rect: Box, end: Box, touch: Schema.Boolean })
@@ -28,10 +36,13 @@ export const Reveal = Schema.Struct({ at: Schema.Number, text: Schema.String, me
 export const SurfaceReport = Schema.Union([
   Schema.TaggedStruct('Selected', { passage: Passage }),
   Schema.TaggedStruct('Unselected', {}),
-  /** Where each visible draft's pin sits (viewport px); `margin: false` when the pane leaves no margin for pins. */
+  /**
+   * Where the visible drafts' pins sit (viewport px). `margin: false` when the pane leaves no margin for them: only a line
+   * that holds several drafts has one there, as its text alone cannot say so.
+   */
   Schema.TaggedStruct('Placed', { pins: Schema.Array(Pin), margin: Schema.Boolean }),
-  /** A press on a highlighted passage: the draft it marks, and the line pressed (viewport px). */
-  Schema.TaggedStruct('PressedMark', { id: Schema.String, line: Box }),
+  /** A press on a highlighted passage: the drafts it marks with those that share their pin, and the line pressed (viewport px). */
+  Schema.TaggedStruct('PressedMark', { ids: Schema.Array(Schema.String), line: Box }),
   /** A press outside the layer's own UI, or Escape: an open popover closes. */
   Schema.TaggedStruct('Dismissed', {}),
 ])
@@ -52,7 +63,7 @@ export const Surface = Mount.makeStream(
   {
     args: {
       annotations: Schema.Array(ShownAnnotation),
-      active: Schema.String,
+      active: Schema.Array(Schema.String),
       reveal: Schema.NullOr(Reveal),
       /** The passage the comment box is open on: it keeps its wash while the selection moves into the box. */
       pending: Schema.NullOr(Schema.Struct({ text: Schema.String, messageId: Schema.String })),
@@ -69,6 +80,7 @@ export const Surface = Mount.makeStream(
         let revealed = initial.reveal?.at ?? 0
         let ranges = new Map<string, Range>()
         let lastPlaced: SurfaceReport | undefined
+        let groups: ReturnType<typeof Pins.group> = []
         let pointerType = 'mouse'
         let dragging = false
         let pressedOwn = false
@@ -88,14 +100,16 @@ export const Surface = Mount.makeStream(
           const pane = scroller.getBoundingClientRect()
           const right = column.getBoundingClientRect().right
           const margin = pane.right - right >= marginNeeded
-          const pins = margin
-            ? current.annotations.flatMap(annotation => {
-                const range = ranges.get(annotation.id)
-                const first = range === undefined ? undefined : QuoteMarks.lines(range)[0]
-                if (first === undefined || first.bottom <= pane.top || first.top >= pane.bottom) return []
-                return [{ id: annotation.id, index: annotation.index, left: right + 8, top: first.top, bottom: first.bottom }]
-              })
-            : []
+          groups = Pins.group(
+            current.annotations.flatMap(annotation => {
+              const range = ranges.get(annotation.id)
+              const first = range === undefined ? undefined : QuoteMarks.firstLine(range)
+              if (first === undefined || first.bottom <= pane.top || first.top >= pane.bottom) return []
+              return [{ id: annotation.id, top: first.top, bottom: first.bottom }]
+            }),
+          )
+          const left = right + (margin ? 8 : 4)
+          const pins = groups.flatMap(({ ids, top, bottom }) => (margin || ids.length > 1 ? [{ ids, left, room: pane.right - left - 2, top, bottom }] : []))
           const placed: SurfaceReport = { _tag: 'Placed', pins, margin }
           if (lastPlaced !== undefined && samePlacement(lastPlaced, placed)) return
           lastPlaced = placed
@@ -117,9 +131,9 @@ export const Surface = Mount.makeStream(
           const inState = (state: 'saving' | undefined) => [...ranges].flatMap(([id, range]) => (states.get(id) === state ? [range] : []))
           QuoteMarks.paint({ name: QuoteMarks.names.drafts, owner, ranges: inState(undefined) })
           QuoteMarks.paint({ name: QuoteMarks.names.saving, owner, ranges: inState('saving') })
-          const active = states.get(current.active) === 'failed' ? undefined : ranges.get(current.active)
+          const active = current.active.map(id => (states.get(id) === 'failed' ? undefined : ranges.get(id)))
           const pending = current.pending === null ? undefined : marks.locate(current.pending)
-          QuoteMarks.paint({ name: QuoteMarks.names.active, owner, ranges: [active, pending].filter(range => range !== undefined) })
+          QuoteMarks.paint({ name: QuoteMarks.names.active, owner, ranges: [...active, pending].filter(range => range !== undefined) })
           place()
         }
 
@@ -135,7 +149,7 @@ export const Surface = Mount.makeStream(
         const onPointerDown = (event: PointerEvent) => {
           pressedOwn = event.target instanceof Element && event.target.closest(`[${layerUi}]`) !== null
           if (pressedOwn) return
-          if (current.active !== '') report({ _tag: 'Dismissed' })
+          if (current.active.length > 0) report({ _tag: 'Dismissed' })
           pointerType = event.pointerType
           // A touch long-press selects with pointercancel and no pointerup: `selectionchange` carries the result.
           dragging = event.pointerType !== 'touch'
@@ -151,16 +165,23 @@ export const Surface = Mount.makeStream(
           }
           if (!(event.target instanceof Node) || !scroller.contains(event.target)) return
           if (window.getSelection()?.isCollapsed === false) return
-          for (const [id, range] of ranges) {
-            if (current.annotations.some(annotation => annotation.id === id && annotation.state === 'failed')) continue
-            const line = QuoteMarks.lines(range).find(
-              box => event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom,
-            )
-            if (line !== undefined) return report({ _tag: 'PressedMark', id, line })
-          }
+          const pressed = current.annotations.flatMap(({ id, state }) => {
+            const range = state === 'failed' ? undefined : ranges.get(id)
+            const line =
+              range === undefined
+                ? undefined
+                : QuoteMarks.lines(range).find(
+                    box => event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom,
+                  )
+            return line === undefined ? [] : [{ id, line }]
+          })
+          const [first] = pressed
+          if (first === undefined) return
+          const together = new Set(pressed.flatMap(({ id }) => groups.find(each => each.ids.includes(id))?.ids ?? [id]))
+          report({ _tag: 'PressedMark', ids: current.annotations.flatMap(({ id }) => (together.has(id) ? [id] : [])), line: first.line })
         }
         const onKey = (event: KeyboardEvent) => {
-          if (event.key === 'Escape' && current.active !== '') report({ _tag: 'Dismissed' })
+          if (event.key === 'Escape' && current.active.length > 0) report({ _tag: 'Dismissed' })
         }
         const onSelectionChange = () => {
           if (dragging || pressedOwn) return
