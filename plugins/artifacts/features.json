@@ -256,7 +256,7 @@
         {
           "kind": "unit",
           "file": "plugins/artifacts/test/render-card.effect.test.ts",
-          "test": "a page draws in a sandboxed frame that allows no network, themed with the page tokens"
+          "test": "a page draws in a sandboxed frame, never in the document of the card"
         },
         {
           "kind": "unit",
