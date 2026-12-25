@@ -1,8 +1,7 @@
 import type { Disconnected, ProtocolError, Unauthenticated } from '@notrecode/transport/client'
-import { Duration, Effect, Layer, Schedule } from 'effect'
+import { Reconnect } from '@notrecode/transport/reconnect'
+import { Effect, Layer, type Schedule } from 'effect'
 import type { KernelClient } from './kernel-client.ts'
-
-const untilServed = Schedule.min([Schedule.exponential(Duration.millis(100)), Schedule.spaced(Duration.seconds(5))])
 
 /**
  * The served page's connection. A first dial that finds no server (the page loaded while `notre serve` was down, usually
@@ -20,7 +19,7 @@ export const servedKernel = (options: {
   const reloadOnceServed: Effect.Effect<Layer.Layer<KernelClient>, Disconnected | Unauthenticated | ProtocolError> = Effect.scoped(
     Layer.build(options.kernel),
   ).pipe(
-    Effect.retry({ schedule: options.redial ?? untilServed, while: error => error._tag === 'Disconnected' }),
+    Effect.retry({ schedule: options.redial ?? Reconnect.pauses, while: error => error._tag === 'Disconnected' }),
     Effect.andThen(options.reload),
     Effect.andThen(Effect.never),
   )

@@ -29,6 +29,7 @@ import type { ContractDrift } from './contract-documents.ts'
 import { ContractCompiler, contractFingerprint, type LoadCode } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
 import type { Departure, MakeReadLine, ReadLine } from './read-line.ts'
+import { Reconnect } from './reconnect.ts'
 import type { SyncProbe } from './sync-probe.ts'
 import type { SyncSnapshot } from './sync-snapshot.ts'
 import {
@@ -258,7 +259,7 @@ export interface ConnectOptions {
   readonly provenToken?: Effect.Effect<Option.Option<string>>
   /** What this client is, for the server's opt-in connection registry. Self-reported: it labels the session, grants nothing. */
   readonly client?: ClientInfo | undefined
-  /** Delay between reconnect attempts. Default: exponential from 100 ms, capped at 5 s, forever. */
+  /** Delay between reconnect attempts. Default: `Reconnect.pauses`, forever. */
   readonly reconnect?: Schedule.Schedule<unknown>
   readonly openTimeout?: Duration.Input
   /** Protocol versions this client speaks. Default: every version this package implements (`supportedProtocol`). */
@@ -408,8 +409,6 @@ export class Invalidation {
   /** Whether an operation id is the one a pattern names, or under its `prefix.*`. */
   static readonly matches = matches
 }
-
-const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(100)), Schedule.spaced(Duration.seconds(5))])
 
 const invalidValue = (operationId: string) => (error: Schema.SchemaError) =>
   new ProtocolError({ message: `${operationId}: a value does not match the operation's Schema: ${error.message}` })
@@ -944,7 +943,7 @@ export const connect = Effect.fn('client connect')(function* (
 
   // The schedule's delay is waited out here, where Retry now can end it, and published for a countdown; the schedule
   // itself then sleeps zero.
-  const reconnect = (options.reconnect ?? defaultReconnect).pipe(
+  const reconnect = (options.reconnect ?? Reconnect.pauses).pipe(
     Schedule.modifyDelay(({ attempt, duration }) =>
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis

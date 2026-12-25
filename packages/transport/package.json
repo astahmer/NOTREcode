@@ -15,6 +15,7 @@
     "./health": "./src/health.ts",
     "./http-mount": "./src/http-mount.ts",
     "./node-server": "./src/node-server.ts",
+    "./reconnect": "./src/reconnect.ts",
     "./read-line": "./src/read-line.ts",
     "./server": "./src/server-entry.ts",
     "./sync-probe": "./src/sync-probe.ts",
