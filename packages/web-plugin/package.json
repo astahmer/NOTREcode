@@ -35,6 +35,7 @@
     "./card-tabs": "./src/card-tabs.ts",
     "./hover-intent": "./src/hover-intent.ts",
     "./hovered-row": "./src/hovered-row.ts",
+    "./row-fold": "./src/row-fold.ts",
     "./stack-card": "./src/stack-card.ts",
     "./ask-card": "./src/ask-card.ts",
     "./status-dot": "./src/status-dot.ts",

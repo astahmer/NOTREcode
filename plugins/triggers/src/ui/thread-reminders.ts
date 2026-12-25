@@ -269,30 +269,37 @@ export const ThreadRemindersNoDeps = Def.make({
       .attr('data-part', 'reminders')
       .attr('aria-label', 'Automations')
       .children(
-        h.div.class(classes(stackRow.line, phoneTargets)).children(
-          h.button
-            .attr('type', 'button')
-            .class(stackBanner.fold)
-            .attr('data-reminders-action', 'toggle')
-            .attr('aria-expanded', model.open ? 'true' : 'false')
-            .on('click', ThreadRemindersMessage.ToggledOpen())
-            .children(
-              h.span
-                .class(stackRow.toggle)
-                .attr('data-part', 'reminders-fold')
-                .children(h.span.class(stackIcons.chevron).attr('data-part', 'reminders-chevron').attr('data-banner-chevron', '').attr('aria-hidden', 'true')),
-              h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
-              h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(String(model.reminders.length)),
-              !model.open && next !== undefined && h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'reminders-next').children(next.title),
-              !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.nextText === null ? next.summary : `next ${next.nextText}`),
-            ),
-          model.open &&
-            button({
-              label: '+ Remind',
-              message: ThreadRemindersMessage.ToggledRemind(),
-              attrs: { 'data-reminders-action': 'remind', 'aria-expanded': model.picking ? 'true' : 'false' },
-            }),
-        ),
+        h.div
+          .class(classes(stackRow.line, phoneTargets))
+          .attr('data-row-fold', '')
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(stackBanner.fold)
+              .attr('data-reminders-action', 'toggle')
+              .attr('aria-expanded', model.open ? 'true' : 'false')
+              .on('click', ThreadRemindersMessage.ToggledOpen())
+              .children(
+                h.span
+                  .class(stackRow.toggle)
+                  .attr('data-part', 'reminders-fold')
+                  .children(
+                    h.span.class(stackIcons.chevron).attr('data-part', 'reminders-chevron').attr('data-banner-chevron', '').attr('aria-hidden', 'true'),
+                  ),
+                h.span.class(stackRow.word).attr('data-banner-title', '').children('Automations'),
+                h.span.class(stackBanner.count).attr('data-part', 'reminders-count').children(String(model.reminders.length)),
+                !model.open &&
+                  next !== undefined &&
+                  h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'reminders-next').children(next.title),
+                !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.nextText === null ? next.summary : `next ${next.nextText}`),
+              ),
+            model.open &&
+              button({
+                label: '+ Remind',
+                message: ThreadRemindersMessage.ToggledRemind(),
+                attrs: { 'data-reminders-action': 'remind', 'aria-expanded': model.picking ? 'true' : 'false' },
+              }),
+          ),
         model.open &&
           model.picking &&
           h.div

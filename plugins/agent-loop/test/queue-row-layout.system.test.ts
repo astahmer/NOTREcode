@@ -115,7 +115,12 @@ const moved = (before: ReadonlyArray<Part>, after: ReadonlyArray<Part>) =>
     .map(({ part, next }) => `${part.name} ${JSON.stringify(part)} -> ${JSON.stringify(next)}`)
 
 /** Where a part sits inside its row: an unfold keeps every one of these, whatever the page does around it. */
-const inside = (row: Box, part: Box) => ({ dx: part.x - row.x, dy: part.y - row.y, w: part.w })
+const inside = (row: Box, part: Box) => {
+  // The boxes hold tenths of a pixel; their difference in floats is 6.000000000000014 for one row and 6 for another.
+  const tenths = (value: number) => Math.round(value * 10) / 10
+
+  return { dx: tenths(part.x - row.x), dy: tenths(part.y - row.y), w: part.w }
+}
 
 const shifted = (before: Geometry, after: Geometry) =>
   before.controls
@@ -244,7 +249,7 @@ describe('web: a queued row’s text under the pointer and the keyboard', () => 
           assert.isTrue(shortFocused.focusVisible, 'a keyboard’s focus is `:focus-visible` on the short text too')
           unchanged('a short text under the keyboard', shortFolded, shortFocused)
 
-          // The goal row draws the same text class in the stack's other line: the press moves nothing there either.
+          // The goal row folds (owner, 2026-12-25): a mouse press anywhere on it opens it, the next one gives the row its shape back.
           const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
           const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
           const thread = yield* Effect.promise(() => page.locator('[data-thread-panel]').first().getAttribute('data-thread-panel'))
@@ -263,10 +268,11 @@ describe('web: a queued row’s text under the pointer and the keyboard', () => 
           const goalBefore = yield* geometry(page, goal, objective)
           assert.isTrue(goalBefore.cut, 'the goal row cuts its objective to one line')
           yield* Effect.promise(() => page.locator(objective).click())
-          const goalPressed = yield* geometry(page, goal, objective)
+          yield* seeVisible(page, `${goal} [data-goal-part="body"]`, 10_000)
           yield* shoot('05-goal-pressed')
-          assert.isTrue(goalPressed.focused, 'the press focuses the goal’s objective')
-          unchanged('the goal row pressed with a mouse', goalBefore, goalPressed)
+          yield* Effect.promise(() => page.locator(`${goal} [data-banner-title]`).click())
+          yield* Effect.promise(() => page.locator(`${goal} [data-goal-part="body"]`).waitFor({ state: 'hidden', timeout: 10_000 }))
+          unchanged('the goal row opened and folded with a mouse', goalBefore, yield* geometry(page, goal, objective))
           yield* Effect.promise(() => page.keyboard.press('Tab'))
           yield* Effect.promise(() => page.locator(objective).focus())
           const goalUnfolded = yield* geometry(page, goal, objective)

@@ -17,6 +17,7 @@ import { PageMount } from './shell/page-mount.ts'
 import { PageTheme } from '@notrecode/web-plugin/theme'
 import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { ListKeys } from '@notrecode/web-plugin/list-keys'
+import { RowFold } from '@notrecode/web-plugin/row-fold'
 
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
@@ -34,6 +35,7 @@ const container = document.getElementById('app')
 if (container === null) throw new Error('the page has no #app element; restore index.html.')
 // One delegated keyboard listener gives every `[data-list]` / `[data-list-row]` list its roving focus.
 ListKeys.watch(document)
+RowFold.watch(document)
 // The person's input is counted from the first frame, so a reload nobody asked for (`reload-moment.ts`, a served page's
 // sign-in or strict boot) holds off their real last keystroke rather than a pause it has to guess.
 ReloadMoment.followInput()

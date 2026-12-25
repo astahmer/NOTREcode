@@ -2046,6 +2046,15 @@ describe.concurrent('a child that works again after its delegated turn', () => {
               ],
             )
 
+            const lastStep = Effect.map(kernel.invoke(delegationThreadSubagents, { threadId: thread.id }), read => read.rows[0]?.lastStepAt)
+            const step = yield* kernel.invoke(messagesSend, {
+              thread: child.threadId,
+              parts: [{ _tag: 'Extension', kind: 'agent.step', data: { runId: childTurn.runId, step: 1 } }],
+            })
+            assert.strictEqual(yield* lastStep, step.at, 'its own step moves the time')
+            yield* kernel.invoke(messagesSend, { thread: child.threadId, parts: [{ _tag: 'Text', text: 'Any news?' }] })
+            assert.strictEqual(yield* lastStep, step.at, 'a message it was sent does not')
+
             yield* Deferred.succeed(released, undefined)
             yield* Effect.all([ended(childTurn.runId), ended(grandTurn.runId)], { concurrency: 2 })
             assert.deepStrictEqual(yield* card(thread.id), { rows: [['child', 'passed']], running: 0, waiting: 0, text: '' })

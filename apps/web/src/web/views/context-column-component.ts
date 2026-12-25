@@ -1075,7 +1075,7 @@ const styles = {
       backgroundColor: 'bg',
       position: 'relative',
       minHeight: '36px',
-      paddingInlineStart: '28px',
+      paddingInlineStart: '40px',
       paddingInlineEnd: '14px',
     },
     '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
@@ -1091,7 +1091,13 @@ const styles = {
     flex: 'none',
     alignItems: 'center',
     justifyContent: 'center',
-    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { position: 'absolute', insetInlineStart: 0, top: 0, bottom: 0, width: '28px' },
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': {
+      position: 'absolute',
+      insetInlineStart: '20px',
+      top: 0,
+      bottom: 0,
+      width: '20px',
+    },
   }),
   /** The card's name before what it says, bold as the titles of the rows beside it. */
   stripTitle: css.class({ '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { fontWeight: 'semibold' } }),

@@ -107,6 +107,7 @@ describe("web: a thread's row of subagents", () => {
             // Beside a turn at work a phone's line has room for one count, the queue: the row in the list says it there.
             if (viewport.touch !== true) yield* seeText(page, '[data-part="thread-line"] [data-band="delegation.subagents"]', '3 subagents running')
             yield* openStatus(page, '', header(running, false))
+            yield* paths.shoot(page, `turn-subagents/line-${viewport.name}-00-folded.png`)
             yield* press(page, header(running, false), 'Enter')
             yield* seeVisible(page, header(running, true))
             yield* paths.shoot(page, `turn-subagents/line-${viewport.name}-01-running.png`)

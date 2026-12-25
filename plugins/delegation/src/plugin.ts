@@ -628,6 +628,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
        * the parent's (up to 10k messages each): a coordinator's panel paid that per child on every refresh and pushed serve
        * past its heap.
        */
+      /** When the newest step among the messages was: mail and a person's words carry no step stamp. */
+      const stepIn = (messages: ReadonlyArray<Message>) =>
+        messages.reduce<number | null>(
+          (newest, message) =>
+            message.parts.some(part => part._tag === 'Extension' && part.kind === 'agent.step') ? Math.max(newest ?? 0, message.at) : newest,
+          null,
+        )
+
       const modelIn = (messages: ReadonlyArray<Message>) => ModelChanges.currentOf(messages.toReversed())?.model ?? null
 
       /**
@@ -1495,7 +1503,13 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         })
 
       /** What a child's row takes from its messages: its model, the step it is on, and its last answer as one line and as text. */
-      type Spoken = { readonly model: string | null; readonly current: string | null; readonly answer: { readonly line: string; readonly text: string } | null }
+      type Spoken = {
+        readonly model: string | null
+        readonly current: string | null
+        readonly answer: { readonly line: string; readonly text: string } | null
+        /** When its newest step was, null when the messages read name none. */
+        readonly stepAt: number | null
+      }
       const readSpoken = (asked: { readonly threadId: string; readonly settled: boolean; readonly since: number | null }) =>
         Effect.gen(function* () {
           const later = asked.since === null ? null : yield* messagesSince(asked.threadId, asked.since)
@@ -1550,6 +1564,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             model: modelIn(messages) ?? before?.model ?? null,
             current: input.settled ? null : (ChildOutcome.currentStep({ messages, views: yield* input.views }) ?? before?.current ?? null),
             answer: answer === null ? null : { line: oneLine(answer), text: TextKit.clip({ text: answer.trim(), max: 4_000 }) },
+            stepAt: stepIn(messages) ?? before?.stepAt ?? null,
           }
           // An unreadable thread answers no message: that is asked again, never kept.
           if (input.newestSeq !== undefined && messages.length > 0) {
@@ -1595,7 +1610,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     onSome: found =>
                       found.state === 'failed' ? null : 'A cancelled run cannot be retried: ask the agent of this thread to delegate the task again.',
                   })
-          const { answer, current, model } = yield* spoken({
+          const { answer, current, model, stepAt } = yield* spoken({
             threadId: input.row.child_thread,
             settled,
             newestSeq: input.placements.get(input.row.child_thread)?.newestSeq,
@@ -1621,6 +1636,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             // When it was delegated, whatever turn its thread runs now: rows keep their order, and its own delegations their window.
             startedAt: Option.match(run, { onNone: () => input.row.created_at, onSome: found => found.createdAt }),
             ...(reading.since === undefined ? {} : { stateSince: reading.since }),
+            ...(settled || stepAt === null ? {} : { lastStepAt: stepAt }),
             finishedAt: reading.finishedAt,
             current,
             ...(reading.waitingOn === undefined ? {} : { waitingOn: reading.waitingOn }),

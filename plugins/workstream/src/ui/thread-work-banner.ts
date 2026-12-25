@@ -147,8 +147,8 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     paddingInline: 1.5,
-    // In the thread's open list every row starts on one edge, past the mark's column.
-    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { paddingInlineStart: '28px' },
+    // In the thread's open list every row starts on one edge, past the columns of the fold and the mark.
+    '[data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { paddingInlineStart: '40px' },
   }),
   open: css.class({
     display: 'flex',
@@ -221,30 +221,33 @@ export const ThreadWorkBannerNoDeps = Def.make({
       .attr('data-part', 'thread-work')
       .attr('aria-label', 'Workstream')
       .children(
-        h.div.class(classes(stackRow.line, phoneTargets)).children(
-          h.button
-            .attr('type', 'button')
-            .class(stackBanner.fold)
-            .attr('data-thread-work-action', 'toggle')
-            .attr('aria-expanded', model.open ? 'true' : 'false')
-            .on('click', ThreadWorkBannerMessage.ToggledOpen())
-            .children(
-              h.span
-                .class(classes(stackIcons.chevron, stackBanner.chevron))
-                .attr('data-part', 'work-chevron')
-                .attr('data-banner-chevron', '')
-                .attr('aria-hidden', 'true'),
-              h.span.class(stackRow.word).attr('data-banner-title', '').children('Workstream'),
-              h.span
-                .class(stackBanner.count)
-                .attr('data-part', 'thread-work-count')
-                .children(`${String(landed)}/${String(model.rows.length)}`),
-              !model.open &&
-                next !== undefined &&
-                h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'thread-work-next').children(next.title),
-              !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.stageText),
-            ),
-        ),
+        h.div
+          .class(classes(stackRow.line, phoneTargets))
+          .attr('data-row-fold', '')
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(stackBanner.fold)
+              .attr('data-thread-work-action', 'toggle')
+              .attr('aria-expanded', model.open ? 'true' : 'false')
+              .on('click', ThreadWorkBannerMessage.ToggledOpen())
+              .children(
+                h.span
+                  .class(classes(stackIcons.chevron, stackBanner.chevron))
+                  .attr('data-part', 'work-chevron')
+                  .attr('data-banner-chevron', '')
+                  .attr('aria-hidden', 'true'),
+                h.span.class(stackRow.word).attr('data-banner-title', '').children('Workstream'),
+                h.span
+                  .class(stackBanner.count)
+                  .attr('data-part', 'thread-work-count')
+                  .children(`${String(landed)}/${String(model.rows.length)}`),
+                !model.open &&
+                  next !== undefined &&
+                  h.span.class(classes(stackBanner.title, stackText)).attr('data-part', 'thread-work-next').children(next.title),
+                !model.open && next !== undefined && h.span.class(stackBanner.meta).children(next.stageText),
+              ),
+          ),
         model.open && h.div.class(stackBanner.rows).children(...model.rows.map(workRow)),
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
       )
