@@ -206,13 +206,12 @@ export const turnSummaryContributions = Effect.fn('turn summary contributions')(
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const asked = input.runIds ?? (input.runId === undefined ? undefined : [input.runId])
-      const runs = yield* kernel.invoke(runsList, {
+      if (asked?.length === 0) return []
+      const selected = yield* kernel.invoke(runsList, {
         kind: 'agent.turn',
         threadId: input.threadId,
-        limit: asked === undefined ? (input.limit ?? 20) : 200,
+        ...(asked === undefined ? { limit: input.limit ?? 20 } : { runIds: asked, limit: asked.length }),
       })
-      const wanted = asked === undefined ? undefined : new Set(asked)
-      const selected = wanted === undefined ? runs : runs.filter(run => wanted.has(run.runId))
       if (selected.length === 0) return []
       const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 500 })
       const calls = callsByRun(page.messages.toReversed())
