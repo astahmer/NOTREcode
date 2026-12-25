@@ -1787,12 +1787,15 @@ class RefreshImage extends Command.Service<RefreshImage>()('RefreshImage', {
 }
 
 /** A picture the reader is likely to look at next, fetched by the browser before it is drawn; a failure waits for the draw. */
-const FetchAhead = Command.make('FetchAhead', { args: { uri: Schema.String, src: Schema.String } }, ({ uri, src }) =>
-  attachmentIo.pipe(
-    Effect.flatMap(io => io.fetchAhead(src)),
-    Effect.ignore,
-    Effect.as(ThreadViewMessage.FetchedAhead({ uri })),
-  ),
+const FetchAhead = Command.make(
+  'FetchAhead',
+  { args: { uri: Schema.String, src: Schema.String, priority: Schema.Literals(['high', 'low']) } },
+  ({ uri, src, priority }) =>
+    attachmentIo.pipe(
+      Effect.flatMap(io => io.fetchAhead(src, priority)),
+      Effect.ignore,
+      Effect.as(ThreadViewMessage.FetchedAhead({ uri })),
+    ),
 )
 
 /**
@@ -4124,9 +4127,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     LoadedFull: (message): ThreadViewStep => {
       if (message.after === 'ahead') {
         const { [message.uri]: _waiting, ...others } = model.full
-        if (message.dataUrl === '') return only({ ...model, full: others })
-        const read = { ...model, full: { ...others, [message.uri]: message.dataUrl } }
-        return fetchable(message.dataUrl) ? { model: read, commands: [FetchAhead.make({ uri: '', src: message.dataUrl })] } : only(read)
+        if (message.dataUrl === '') return readAhead({ ...model, full: others })
+        const read = readAhead({ ...model, full: { ...others, [message.uri]: message.dataUrl } })
+        return fetchable(message.dataUrl)
+          ? { ...read, commands: [FetchAhead.make({ uri: '', src: message.dataUrl, priority: 'high' }), ...read.commands] }
+          : read
       }
       const next = { ...model, full: { ...model.full, [message.uri]: message.dataUrl } }
       if (message.after === '') return only(next)
@@ -4224,17 +4229,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ReceivedNamedImages: (message): ThreadViewStep => {
       const next = { ...model, named: message.images }
       const open = next.gallery === '' && imagesOf(next).some(image => image.uri === message.open) ? { ...next, gallery: message.open } : next
-      // A path a message carries a copy of needs no read; a refused one was asked for again as the thread opened.
-      const covered = new Set(model.messages.flatMap(coveredPaths))
       const opened = withFull(open)
-      const uris = message.images.map(image => image.uri).filter(uri => !covered.has(uri))
-      // The strip's nearest pictures first, after the open one: the reader steps to those.
-      const at = Math.max(0, uris.indexOf(message.open))
-      const read = readNamed(
-        opened.model,
-        uris.toSorted((left, right) => Math.abs(uris.indexOf(left) - at) - Math.abs(uris.indexOf(right) - at)),
-      )
-      return { ...read, commands: [...opened.commands, ...read.commands] }
+      const strip = readAhead(opened.model)
+      return { ...strip, commands: [...opened.commands, ...strip.commands] }
     },
     PreviewedImage: (message): ThreadViewStep => readNamed(model, [message.uri]),
     ReceivedEmbeds: (message): ThreadViewStep => readNamed(model, message.uris),
@@ -4266,7 +4263,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const next = images[Math.max(0, Math.min(images.length - 1, at + message.delta))]
       return withFull(at === -1 || next === undefined ? model : { ...model, gallery: next.uri })
     },
-    ClosedImage: (): ThreadViewStep => only({ ...model, gallery: '' }),
+    ClosedImage: (): ThreadViewStep => readAhead({ ...model, gallery: '' }),
     OpenedImageMenu: (message): ThreadViewStep => only({ ...model, imageMenu: { uri: message.uri, x: message.x, y: message.y } }),
     ClosedImageMenu: (): ThreadViewStep => only({ ...model, imageMenu: null }),
     ImageActionFailed: (message): ThreadViewStep => only({ ...model, error: message.message, errorTag: '', imageFailure: message.message }),
@@ -5627,18 +5624,19 @@ const loadFull = (model: ThreadViewModel, uri: string, after: '' | 'ahead' | 'co
   return LoadFull.make({ uri, threadId: model.threadId, after, ...(seq === undefined ? {} : { seq }) })
 }
 
-/** The image the gallery shows, read at full size once, then the ones a step away, so a step draws at once. */
+/** The image the gallery shows, then the ones a step away, so a step draws at once: none of them waits for a place (`readAhead`). */
 const withFull = (model: ThreadViewModel): ThreadViewStep => {
   if (model.gallery === '') return only(model)
   const images = imagesOf(model)
   const at = images.findIndex(image => image.uri === model.gallery)
   const beside = at === -1 ? [] : [images[at + 1], images[at - 1]].flatMap(image => (image === undefined ? [] : [image.uri]))
-  const wanted = [model.gallery, ...beside].filter(uri => hasWhole(uri) && model.full[uri] === undefined && model.unreadable[uri] === undefined)
-  if (wanted.length === 0) return only(model)
+  const shown = [model.gallery, ...beside].filter(uri => hasWhole(uri) && model.unreadable[uri] === undefined)
+  // A path's preview is read beside it and says why when it cannot be: the whole file's read stays quiet.
+  const previews = readNamed(model, shown)
+  const wanted = shown.filter(uri => model.full[uri] === undefined)
   return {
-    model: { ...model, full: { ...model.full, ...Object.fromEntries(wanted.map(uri => [uri, ''])) } },
-    // A path's preview is read beside it and says why when it cannot be: the whole file's read stays quiet.
-    commands: wanted.map(uri => loadFull(model, uri, uri === model.gallery && uri.startsWith('artifact:') ? '' : 'ahead')),
+    model: { ...previews.model, full: { ...model.full, ...Object.fromEntries(wanted.map(uri => [uri, ''])) } },
+    commands: [...previews.commands, ...wanted.map(uri => loadFull(model, uri, uri === model.gallery && uri.startsWith('artifact:') ? '' : 'ahead'))],
   }
 }
 
@@ -5676,16 +5674,39 @@ const without = (uris: ReadonlyArray<string>, uri: string) => uris.filter(other 
 /** How many pictures are read ahead at once: the server answers everything on one thread, and the reader's own asks come first. */
 const aheadAtOnce = 2
 
-/**
- * Reads the pictures the reader may point at next: those named within a screen of them, the last to come near first,
- * `aheadAtOnce` together. One that leaves before its turn is not read. A stored picture's bytes go to the browser's
- * cache once its address is known; a path a person's message names comes as data. An agent's path waits for its copy.
- */
-const readAhead = (model: ThreadViewModel): ThreadViewStep => {
-  const waiting = model.near.filter(uri => {
+/** Whether a file the reader pointed at, opened or is a step from is still being read: nothing more is read ahead meanwhile. */
+const readerWaits = (model: ThreadViewModel) =>
+  Object.entries(model.thumbs).some(([uri, src]) => src === '' && !uri.startsWith('artifact:') && !(uri in model.unreadable) && !model.ahead.includes(uri)) ||
+  Object.entries(model.full).some(([uri, src]) => src === '' && !uri.startsWith('artifact:'))
+
+/** The files of the open gallery's strip with no preview yet, the farthest from the open picture first. */
+const unreadInStrip = (model: ThreadViewModel) => {
+  const images = imagesOf(model)
+  const open = images.findIndex(image => image.uri === model.gallery)
+  return images
+    .map((image, at) => ({ uri: image.uri, far: Math.abs(at - open) }))
+    .filter(({ uri }) => hasWhole(uri) && !(uri in model.thumbs) && !(uri in model.unreadable))
+    .toSorted((left, right) => right.far - left.far)
+    .map(({ uri }) => uri)
+}
+
+/** The pictures named within a screen of the reader and not read yet, the last to come near at the end. */
+const unreadNear = (model: ThreadViewModel) =>
+  model.near.filter(uri => {
     if (httpImage.test(uri) || uri in model.unreadable || model.aheadDone.includes(uri) || model.ahead.includes(uri)) return false
     return uri.startsWith('artifact:') ? fetchable(model.thumbs[uri] ?? '') : !(uri in model.thumbs) && namedByPerson(model, uri)
   })
+
+/**
+ * Reads the pictures the reader may look at next, `aheadAtOnce` together: those named within a screen of them, the last
+ * to come near first, or, with the gallery open, the ones of its strip, nearest first. One that leaves before its turn is
+ * not read, and none starts while a picture the reader asked for is being read. A stored picture's bytes go to the
+ * browser's cache once its address is known; a path a person's message names comes as data. An agent's path waits for
+ * its copy, or for the strip.
+ */
+const readAhead = (model: ThreadViewModel): ThreadViewStep => {
+  if (readerWaits(model)) return only(model)
+  const waiting = model.gallery === '' ? unreadNear(model) : unreadInStrip(model)
   const next = waiting.toReversed().slice(0, Math.max(0, aheadAtOnce - model.ahead.length))
   if (next.length === 0) return only(model)
   const read = readNamed(
@@ -5694,7 +5715,10 @@ const readAhead = (model: ThreadViewModel): ThreadViewStep => {
   )
   return {
     ...read,
-    commands: [...read.commands, ...next.filter(uri => uri.startsWith('artifact:')).map(uri => FetchAhead.make({ uri, src: model.thumbs[uri] ?? '' }))],
+    commands: [
+      ...read.commands,
+      ...next.filter(uri => uri.startsWith('artifact:')).map(uri => FetchAhead.make({ uri, src: model.thumbs[uri] ?? '', priority: 'low' })),
+    ],
   }
 }
 
@@ -5708,9 +5732,7 @@ const imagesOf = (model: ThreadViewModel) => {
     const images = message.parts.flatMap(part => (part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) ? [part] : []))
     return images.flatMap((part, at) => {
       const src = model.full[part.uri] || model.thumbs[part.uri]
-      return src === undefined || src === ''
-        ? []
-        : [{ uri: part.uri, name: part.name ?? part.uri, src, thumb: model.thumbs[part.uri] || src, place: { number: at + 1, of: images.length } }]
+      return src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src, thumb: model.thumbs[part.uri] || src, number: at + 1 }]
     })
   })
   // A path a message carries a copy of is that copy, already among the attachments; a refused one is there once it loaded.
@@ -5725,7 +5747,7 @@ const imagesOf = (model: ThreadViewModel) => {
       name: image.name,
       src: httpImage.test(image.uri) ? image.uri : model.full[image.uri] || (model.thumbs[image.uri] ?? ''),
       thumb: httpImage.test(image.uri) ? image.uri : (model.thumbs[image.uri] ?? ''),
-      place: null,
+      number: null,
     }))
   const drafted = model.pending.flatMap((file, index) => (Attachments.isImage(file.mediaType) ? [{ file, index }] : []))
   // What tools answered with (a screenshot, a picture a tool read), once each, in the order the thread holds them.
@@ -5739,13 +5761,13 @@ const imagesOf = (model: ThreadViewModel) => {
     const src = model.thumbs[uri]
     return src === undefined || src === '' || attached.some(sent => sent.uri === uri)
       ? []
-      : [{ uri, name: 'Tool image', src: model.full[uri] || src, thumb: src, place: null }]
+      : [{ uri, name: 'Tool image', src: model.full[uri] || src, thumb: src, number: null }]
   })
   const queued = model.queuedImages.flatMap((image, at) => {
     const src = model.full[image.uri] || model.thumbs[image.uri]
     return src === undefined || src === '' || attached.some(sent => sent.uri === image.uri)
       ? []
-      : [{ uri: image.uri, name: image.name, src, thumb: model.thumbs[image.uri] || src, place: { number: at + 1, of: model.queuedImages.length } }]
+      : [{ uri: image.uri, name: image.name, src, thumb: model.thumbs[image.uri] || src, number: at + 1 }]
   })
   return [
     ...attached,
@@ -5756,7 +5778,7 @@ const imagesOf = (model: ThreadViewModel) => {
       name: file.name,
       src: file.dataUrl,
       thumb: file.dataUrl,
-      place: { number: at + 1, of: drafted.length },
+      number: at + 1,
     })),
     ...queued,
   ]

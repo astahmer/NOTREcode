@@ -164,8 +164,8 @@ describe('web: revisions and images an answer names', () => {
           yield* seeVisible(page, galleryImage('before.png'), 15_000)
           yield* seeVisible(page, '[data-part="gallery-strip"] [data-gallery-thumb][aria-label$="after.png"] img', 15_000)
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-gallery-thumb]').count()), 2)
-          // The copies are the message's own pictures, so the gallery counts them as it counts any message's images.
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="gallery-count"]').innerText()), 'Image 1 of 2 · before.png')
+          // The copies are the message's own pictures, so the gallery holds each once.
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="gallery-count"]').innerText()), '1 of 2 · before.png')
           yield* paths.shoot(page, 'chat-refs/desktop-03-gallery.png')
           yield* Effect.promise(() => page.keyboard.press('ArrowRight'))
           yield* seeAttached(page, galleryImage('after.png'))

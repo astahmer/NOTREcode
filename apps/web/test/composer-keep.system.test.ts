@@ -59,7 +59,7 @@ describe('web: the composer keeps its draft, keeps its files and follows web.bus
 
           // A tile opens the gallery on its picture.
           yield* Effect.promise(() => page.getByRole('button', { name: 'Open Image 12, shot-12.png' }).click())
-          yield* seeText(page, '[data-part="gallery-count"]', 'Image 12 of 12 · shot-12.png')
+          yield* seeText(page, '[data-part="gallery-count"]', '12 of 12 · shot-12.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
           // Another thread and back: the draft and the files are still there.

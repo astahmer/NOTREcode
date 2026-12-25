@@ -13,9 +13,9 @@ import { GalleryKeys, ZoomImage } from '@notrecode/threads/web/image-zoom'
  */
 
 const images = [
-  { uri: 'artifact:first', name: 'first.png', src: 'data:image/png;base64,AAAA', thumb: 'data:image/png;base64,AAAA', place: { number: 1, of: 1 } },
-  { uri: 'shots/second.png', name: 'second.png', src: 'data:image/png;base64,BBBB', thumb: 'data:image/png;base64,BBBB', place: null },
-  { uri: 'shots/third.png', name: 'third.png', src: '', thumb: '', place: null },
+  { uri: 'artifact:first', name: 'first.png', src: 'data:image/png;base64,AAAA', thumb: 'data:image/png;base64,AAAA', number: 1 },
+  { uri: 'shots/second.png', name: 'second.png', src: 'data:image/png;base64,BBBB', thumb: 'data:image/png;base64,BBBB', number: null },
+  { uri: 'shots/third.png', name: 'third.png', src: '', thumb: '', number: null },
 ]
 
 const thumb = (uri: string) => Locator.attr('data-gallery-thumb', uri)
@@ -37,17 +37,17 @@ describe('the image gallery’s strip', () => {
     }),
   )
 
-  it.effect('numbers each image as its message or draft does: "Image n of N" and a number per strip thumbnail (owner round 33, item 13)', () =>
+  it.effect('counts what the arrows walk, and numbers each strip thumbnail as its message or draft does (owner round 33, item 13)', () =>
     Effect.gen(function* () {
       const numbered = [
-        { uri: 'artifact:a', name: 'a.png', src: 'data:image/png;base64,AAAA', thumb: 'data:image/png;base64,AAAA', place: { number: 1, of: 2 } },
-        { uri: 'artifact:b', name: 'b.png', src: 'data:image/png;base64,BBBB', thumb: 'data:image/png;base64,BBBB', place: { number: 2, of: 2 } },
-        { uri: 'pending:0', name: 'c.png', src: 'data:image/png;base64,CCCC', thumb: 'data:image/png;base64,CCCC', place: { number: 1, of: 1 } },
+        { uri: 'artifact:a', name: 'a.png', src: 'data:image/png;base64,AAAA', thumb: 'data:image/png;base64,AAAA', number: 1 },
+        { uri: 'artifact:b', name: 'b.png', src: 'data:image/png;base64,BBBB', thumb: 'data:image/png;base64,BBBB', number: 2 },
+        { uri: 'pending:0', name: 'c.png', src: 'data:image/png;base64,CCCC', thumb: 'data:image/png;base64,CCCC', number: 1 },
       ]
       const s = yield* HtmlScene.make(ImageGallery, { images: numbered, index: 1, menu: null })
       s.expectMount(GalleryKeys({}))
       s.expectMount(ZoomImage({ uri: 'artifact:b' }))
-      s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 2 of 2 · b.png')
+      s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('2 of 3 · b.png')
       s.expect(Locator.inside(thumb('artifact:b'), Locator.attr('data-part', 'thumb-number'))).toHaveText('2')
       s.expect(Locator.inside(thumb('pending:0'), Locator.attr('data-part', 'thumb-number'))).toHaveText('1')
       // A new message's (or the draft's) images start a new run in the strip, set apart from the previous one.
@@ -56,7 +56,7 @@ describe('the image gallery’s strip', () => {
       const alone = yield* HtmlScene.make(ImageGallery, { images: numbered.slice(2), index: 0, menu: null })
       alone.expectMount(GalleryKeys({}))
       alone.expectMount(ZoomImage({ uri: 'pending:0' }))
-      alone.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('Image 1 of 1 · c.png')
+      alone.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('c.png')
     }),
   )
 
