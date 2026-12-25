@@ -41,11 +41,30 @@ export interface ServiceUnitOptions {
   /** The address in the description: `127.0.0.1`, a tailnet address, … */
   readonly host: string
   readonly port: number
+  /**
+   * The `PATH` of the shell that installs (`searchPathFor`). A service manager starts a unit on its own short one, without Nix, Homebrew or
+   * a version manager, so the server would find no agent CLI, `jj` or `git` there. Absent when the shell has none.
+   */
+  readonly searchPath?: string | undefined
+}
+
+/**
+ * The installer's `PATH` as a unit keeps it: without the folders inside the installation home, which an agent's shell puts
+ * first and which end with that agent's session. `undefined` when nothing is left.
+ */
+const searchPathFor = (input: { readonly path: string | undefined; readonly home: string }): string | undefined => {
+  const kept = (input.path ?? '').split(':').filter(folder => folder !== '' && folder !== input.home && !folder.startsWith(`${input.home}/`))
+
+  return kept.length === 0 ? undefined : kept.join(':')
 }
 
 /** systemd's ExecStart quoting: plain arguments as-is, anything with a space, quote or special character double-quoted. */
 const systemdArgument = (argument: string): string =>
   /^[A-Za-z0-9_./:@%+,=-]+$/u.test(argument) ? argument : `"${argument.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+
+/** One `Environment=` line, quoted whole: a value may hold spaces, and systemd reads a bare `%` as the start of a specifier. */
+const systemdEnvironment = (name: string, value: string): string =>
+  `Environment="${name}=${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"\n`
 
 /** The user unit: one file, no root, `systemctl --user` from the account that installed it. */
 const systemdUnit = (options: ServiceUnitOptions): string => {
@@ -61,7 +80,7 @@ Environment=NO_COLOR=1
 Environment=NOTRECODE_HOME=${options.home}
 Environment=NOTRECODE_PROJECT=${options.workingDirectory}
 Environment=NOTRECODE_SERVE_UNIT=${labelOf('systemd')}
-ExecStart=${execStart}
+${options.searchPath ? systemdEnvironment('PATH', options.searchPath) : ''}ExecStart=${execStart}
 Restart=on-failure
 RestartSec=5
 # A takeover (\`notre serve\` meeting another build) starts the next server inside this unit; the old one hands it the main
@@ -104,7 +123,7 @@ ${argumentsXml}
     <key>NOTRECODE_PROJECT</key>
     <string>${xmlEscape(options.workingDirectory)}</string>
     <key>NOTRECODE_SERVE_UNIT</key>
-    <string>${labelOf('launchd')}</string>
+    <string>${labelOf('launchd')}</string>${options.searchPath ? `\n    <key>PATH</key>\n    <string>${xmlEscape(options.searchPath)}</string>` : ''}
   </dict>
   <key>WorkingDirectory</key>
   <string>${xmlEscape(options.workingDirectory)}</string>
@@ -277,6 +296,7 @@ export const installServe = Effect.fn('serve install')(function* (options: Insta
     workingDirectory,
     host: resolved.host,
     port: resolved.port,
+    searchPath: searchPathFor({ path: environment.PATH, home: hints.home }),
   }
 
   if (options.remove) {
@@ -484,6 +504,7 @@ export const serveUnit = {
   flavorOf,
   fileNameOf,
   unitsDirectory,
+  searchPathFor,
   systemdUnit,
   launchdAgent,
   lingerCommand,

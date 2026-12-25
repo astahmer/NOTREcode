@@ -74,6 +74,30 @@ describe('notre serve install', () => {
     assert.include(text, '<key>NOTRECODE_SERVE_UNIT</key>\n    <string>com.notrecode.serve</string>')
   })
 
+  it('PATH: the unit carries the one it was installed with, so the server finds the agent CLIs, jj and git', () => {
+    // A service manager starts a unit on its own short PATH, which has no Nix, Homebrew or version-manager folder.
+    const options = {
+      command,
+      home: '/home/alice/.notrecode',
+      workingDirectory: '/home/alice/.notrecode',
+      host: '127.0.0.1',
+      port: 7340,
+      searchPath: '/nix/profile/bin:/opt/my tools/bin:/opt/50%/a"b&c:/usr/bin',
+    }
+    assert.include(serveUnit.systemdUnit(options), 'Environment="PATH=/nix/profile/bin:/opt/my tools/bin:/opt/50%%/a\\"b&c:/usr/bin"\n')
+    assert.include(serveUnit.launchdAgent(options), '<key>PATH</key>\n    <string>/nix/profile/bin:/opt/my tools/bin:/opt/50%/a&quot;b&amp;c:/usr/bin</string>')
+  })
+
+  it('PATH: leaves out the folders of an agent session, which are gone when the unit starts', () => {
+    const home = '/home/alice/.notrecode'
+    assert.strictEqual(
+      serveUnit.searchPathFor({ path: `${home}/ai-accounts/profiles/claude/rm-guard/1f:/nix/profile/bin::/home/alice/.notrecode-tools/bin:/usr/bin`, home }),
+      '/nix/profile/bin:/home/alice/.notrecode-tools/bin:/usr/bin',
+    )
+    assert.isUndefined(serveUnit.searchPathFor({ path: `${home}/bin`, home }))
+    assert.isUndefined(serveUnit.searchPathFor({ path: undefined, home }))
+  })
+
   it('quotes an argument that systemd would otherwise split', () => {
     const text = serveUnit.systemdUnit({
       command: { executable: '/opt/notre home/notre', args: ['serve', '--host', '127.0.0.1'] },
@@ -177,6 +201,32 @@ describe('notre serve install', () => {
         assert.isTrue(publicBind.success, publicBind.output)
         assert.include(publicBind.stderr, 'server.tokens is empty')
         assert.include(publicBind.stderr, 'neither loopback nor a tailnet address')
+      }),
+    60_000,
+  )
+
+  live(
+    'PATH: install writes the PATH of the shell it runs in',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const directory = path.join(dirs.root, 'units')
+        const installed = yield* runCliIn({
+          home: dirs.home,
+          project: dirs.project,
+          args: ['serve', 'install', '--dir', directory, '--host', '127.0.0.1', '--port', '9000'],
+        })
+        assert.isTrue(installed.success, installed.output)
+        const [file = ''] = yield* fs.readDirectory(directory)
+        const text = yield* fs.readFileString(path.join(directory, file))
+        // The installer reads the environment of its own process, which here is the test's.
+        const kept = serveUnit.searchPathFor({ path: globalThis.process.env['PATH'], home: dirs.home })
+        const [first = ''] = (kept ?? '').split(':')
+        assert.isNotEmpty(first)
+        assert.match(text, /PATH(?:=|<\/key>)/u)
+        assert.include(text, `${first}:`)
       }),
     60_000,
   )
