@@ -5,7 +5,7 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
-import { runsCancel, runsDriving, runsGet, runsWatch } from '@notrecode/runs/contracts'
+import { runsDriving, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { RunReason } from '@notrecode/runs/run-control'
 import { type Migration, migrate } from '@notrecode/storage'
 import { cutOffPartKind, type Message, MessagePart, messagesList, messagesSend, threadsGet } from '@notrecode/threads/contracts'
@@ -548,12 +548,12 @@ export const queueContributions = Effect.fnUntraced(function* (settings: {
           yield* awaitAnswer(row.thread_id, message.seq)
           // Another sender of this row had posted it: only its turn may be missing.
           if (message.at < before) return yield* runPosted(row, message.seq, yield* LastTurn.of(row.thread_id)).pipe(posted)
-          // The turn that starts now reads the refused message too, so the one that waited for the refill has nothing left. It
-          // passes the same account check: with no account proven to have room it waits for the refill like the one before.
-          if (refilling !== undefined) yield* kernel.invoke(runsCancel, { runId: refilling, reason: 'Send now replaced this wait for the usage limit' })
-
+          // The turn that starts now reads the refused message too, so `agent.run` ends the one that waited for the refill
+          // under the thread's own lock: ended here, its follow-up started an ordinary turn first, on the spent account. It
+          // passes the same account check: with no account proven to have room it waits like the one before.
           const turn = nextTurnOf(row.thread_id, Option.getOrUndefined(previous))
           const refill = refilling === undefined ? {} : { runId: `${quotaResumePrefix}1-${row.id}` }
+
           return { runId: (yield* kernel.invoke(agentRun, { ...turn, ...refill }).pipe(posted)).runId }
         })
       // A steer on an active turn carries the whole row, pictures and annotations included; a turn that already ended
