@@ -8,7 +8,7 @@ import { quarantineList, SystemProject } from '../land-queue/system-project.ts'
 import { type CacheContext, envParts, toolchainOf, type VitestOutcome } from './cache.ts'
 import { linksOf, manifestsIn, resolutionParts } from './closure.ts'
 import { listedBy, listingOf } from './listing.ts'
-import { installedIn, isInstalledPath } from './installed.ts'
+import { installedIn, isInstalledPath, sourceBehind } from './installed.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
 import { releasedIn } from './released.ts'
@@ -303,7 +303,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       else if (unhandled > 0) notes.push(`${unhandled} error(s) outside a test: nothing from this run was stored`)
 
       // The key says what an installed path holds on disk (`installed.ts`). A workspace link is no installed package: it
-      // leads back to a source, which the key would name by the wrong path.
+      // leads back to a source (`sourceBehind`).
       const isPackage = Effect.fn('cache installed package')(function* (input: string) {
         if (!isInstalledPath(input) || Option.isNone(packages)) return false
         const real = yield* fs.realPath(path.join(cwd, input)).pipe(Effect.orElseSucceed(() => ''))
@@ -367,6 +367,12 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
         for (const input of new Set(opened.paths)) {
           if (tree.has(input) || folders.paths.includes(input)) continue
           if (yield* isPackage(input)) continue
+          // The key holds the source's text and path; only a file git tracks is one every checkout has.
+          const source = isInstalledPath(input) ? yield* sourceBehind({ cwd, path: input }) : undefined
+          if (source !== undefined && tree.has(source)) {
+            if (tree.get(source) === after.get(source)) continue
+            return yield* refuse(`${source}, behind ${input}, changed while it ran`)
+          }
           const kind = yield* fs.stat(path.join(cwd, input)).pipe(Effect.option)
           if (Option.isSome(kind) && kind.value.type === 'File') return yield* refuse(`it read ${input}, which git does not track`)
         }
