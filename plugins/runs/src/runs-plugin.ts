@@ -1707,10 +1707,11 @@ const makeEngine = (options: {
   const withSlotReasons = (runs: ReadonlyArray<RunSummary>) =>
     Effect.gen(function* () {
       if (!runs.some(run => run.state !== 'running' && !RunLifecycle.isFinal(run.state))) return runs
-      const places = RunSlots.places({
-        ...(yield* journal.line({ kinds: yield* turnKinds, strandedMillis: strandedTurnMillis })),
-        limit: options.drivers.slots.limit,
-      })
+      // Nearly always nobody stands in line, and every list with a waiting run comes here: the kinds are asked for only then.
+      const turns = yield* journal.line()
+      if (turns.length === 0) return runs
+      const working = yield* journal.working({ kinds: yield* turnKinds, strandedMillis: strandedTurnMillis })
+      const places = RunSlots.places({ turns, working, limit: options.drivers.slots.limit })
 
       return runs.map(run => {
         const place = places.get(run.runId)

@@ -1111,17 +1111,24 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       ),
     leaveLine: (runIds: ReadonlyArray<string>) =>
       runIds.length === 0 ? Effect.void : query('leaveLine')(Effect.asVoid(sql`DELETE FROM run_line WHERE ${sql.in('run_id', runIds)}`)),
-    /** The turns in line for a slot on every server, in the order they start, and how many hold one now. */
-    line: (options: { readonly kinds: ReadonlyArray<string>; readonly strandedMillis: number }) =>
+    /** The turns in line for a slot on every server, in the order they start. */
+    line: () =>
       query('line')(
         Effect.gen(function* () {
-          const at = yield* now
-          const rows = yield* sql`SELECT l.run_id AS run_id, l.goes_first AS goes_first FROM ${standing(at)} ORDER BY l.goes_first DESC, l.created_at, l.run_id`
-          const turns = (yield* decodeLine(rows)).map(row => ({ runId: row.run_id, goesFirst: row.goes_first === 1 }))
-          if (turns.length === 0) return { turns, working: 0 }
-          const [held] = yield* decodeCount(yield* sql`SELECT COUNT(*) AS count FROM ${atWork(at, options)}`)
+          const rows =
+            yield* sql`SELECT l.run_id AS run_id, l.goes_first AS goes_first FROM ${standing(yield* now)} ORDER BY l.goes_first DESC, l.created_at, l.run_id`
 
-          return { turns, working: held?.count ?? 0 }
+          return (yield* decodeLine(rows)).map(row => ({ runId: row.run_id, goesFirst: row.goes_first === 1 }))
+        }),
+      ),
+
+    /** How many turns of `kinds` hold a slot now, on every server (`atWork`). */
+    working: (options: { readonly kinds: ReadonlyArray<string>; readonly strandedMillis: number }) =>
+      query('working')(
+        Effect.gen(function* () {
+          const [held] = yield* decodeCount(yield* sql`SELECT COUNT(*) AS count FROM ${atWork(yield* now, options)}`)
+
+          return held?.count ?? 0
         }),
       ),
 

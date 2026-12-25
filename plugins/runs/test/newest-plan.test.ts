@@ -360,11 +360,11 @@ describe('the turns at work', () => {
         yield* run('next', { state: 'queued', at: at - hour })
         yield* journal.standInLine({ turns: [{ runId: 'next', goesFirst: false, createdAt: at }], forMillis: hour })
 
-        assert.strictEqual((yield* journal.line({ kinds, strandedMillis: 60_000 })).working, 6)
+        assert.strictEqual(yield* journal.working({ kinds, strandedMillis: 60_000 }), 6)
         const take = (limit: number) =>
           journal.reserveSlot({ runId: 'next', goesFirst: false, createdAt: at, owner: 'here', leaseMillis: hour, limit, kinds, strandedMillis: 60_000 })
         const plans = [
-          yield* planOf({ db, read: journal.line({ kinds, strandedMillis: 60_000 }), like: /SELECT COUNT.*FROM runs WHERE owner IS NOT NULL/su }),
+          yield* planOf({ db, read: journal.working({ kinds, strandedMillis: 60_000 }), like: /SELECT COUNT.*FROM runs WHERE owner IS NOT NULL/su }),
           yield* planOf({ db, read: take(6), like: /^\s*UPDATE runs SET owner/u }),
         ]
         for (const plan of plans) {
