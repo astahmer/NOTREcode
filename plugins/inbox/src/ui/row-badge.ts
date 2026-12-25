@@ -1,11 +1,11 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { queryAnswers } from '@notrecode/web-plugin/query-answers'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Option, Schema, Scope, Stream } from 'effect'
 import { inboxChanges, inboxList, inboxMarkRead, ThreadBadge, inboxThreadBadges } from '../contracts.ts'
 
 /**
@@ -49,9 +49,30 @@ export class Configure extends Command.Service<Configure>()('inbox-row-badge/Con
 const Badges = Schema.Struct({ threads: Schema.Array(ThreadBadge) })
 const badgesOf = Schema.decodeUnknownOption(Badges)
 
-/** The row's counts, read again on each `inbox.changes` signal: one grouped read the page's rows share, never the rows. */
+/**
+ * The list's counts, one feed per page that every row shares: read again on each `inbox.changes` signal, never the rows.
+ * The list mounts a row's badge anew when its thread is opened or picked, and a badge that read for itself asked for the
+ * whole list's counts each time. A badge drawn later takes the last counts, and the feed outlives the moment between a
+ * badge that goes and the one that replaces it.
+ */
+const feeds = new WeakMap<KernelClient['Service'], Stream.Stream<Schema.Json | null>>()
+const feedScope = Scope.makeUnsafe()
+
+const listCounts = Effect.fn(function* (client: KernelClient['Service']) {
+  const known = feeds.get(Connection.of(client))
+  if (known !== undefined) return known
+  const counts = queryAnswers({ operation: inboxThreadBadges.id, watch: inboxChanges.id, watchSnapshot: false }).pipe(
+    Stream.provideService(KernelClient, client),
+  )
+  const shared = yield* Stream.share(counts, { capacity: 1, strategy: 'sliding', replay: 1, idleTimeToLive: '5 seconds' }).pipe(Scope.provide(feedScope))
+  feeds.set(Connection.of(client), shared)
+
+  return shared
+})
+
+/** The row's counts, out of the list's. */
 export const rowCounts = (threadId: string) =>
-  queryAnswers({ operation: inboxThreadBadges.id, watch: inboxChanges.id, watchSnapshot: false }).pipe(
+  Stream.unwrap(KernelClient.use(listCounts)).pipe(
     Stream.map(answer => {
       const badges = Option.getOrUndefined(badgesOf(answer))
       if (badges === undefined) return RowBadgeMessage.Failed({ message: 'Notices unavailable; open the inbox to see them.' })
