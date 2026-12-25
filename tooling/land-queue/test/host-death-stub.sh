@@ -51,6 +51,12 @@ g_now typecheck killed; passes host_death typecheck
 printf '%s\n' cached >"$G/typecheck.cmd"; echo own >"$T/now"; host_retry typecheck 2>/dev/null
 check "the retry that is red by itself is asked about again, once" '! host_death typecheck && ! host_death typecheck && [ "$(asked typecheck)" = 2 ]'
 
+# 2026-12-24: four gates ran their unit step twice, and no record said so or kept the first run's times.
+echo own >"$T/now"; g_now tests cached; echo first >"$G/phases.tsv"; echo true >"$T/now"; host_retry tests 2>/dev/null
+check "a unit step run again keeps the first run's phases and says who ended it" \
+  '[ "$(cat "$G/phases.first.tsv")" = first ] && [ ! -f "$G/phases.tsv" ] && grep -q "^gate: tests was killed by the host" "$G/host.retries"'
+check "both go into the kept folder of the gate" 'case " $GATE_KEEP_FILES " in *" phases.first.tsv host.retries "*) ;; *) false ;; esac'
+
 # The repair's typecheck: red before by the code's fault and asked about, killed when it runs again, then green.
 echo own >"$T/now"; g_now typecheck cached; host_death typecheck
 : >"$T/calls"; echo 'export const a = 2' >gen.ts; git commit -qam repair; DERIVEDNOTE=""

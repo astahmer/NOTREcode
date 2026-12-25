@@ -232,8 +232,9 @@ verdict_notes() { # → NOTESNOTE (`; untested …; test lock: …`), or empty
 lost_note() { [ ! -s "$G/shards/lost.note" ] || printf '; %s' "$(paste -sd'|' - <"$G/shards/lost.note" | sed 's/|helper lost/; helper lost/g')"; }
 # complete <log>: vitest printed its summary, so its FAIL lines are the whole answer.
 complete() { lander complete "$1"; }
-# ran_files <log>...: the test files a vitest log ran (a ✓, ❯ or × file line, any project, its badge with or without pipes).
-ran_files() { lander ran-files "$@"; }
+# ran_files <log>: the test files a vitest log shows ended (a ✓, ❯, × or ↓ file line, any project): one that skips itself
+# too, or it is named "not run" in every verdict of a cut rest and nobody can ever clear it.
+ran_files() { lander ended-files "$1"; }
 # kr_drop_passed <log>...: a known red whose file ran in these logs without that test failing is green now: its row
 # goes (2026-12-07: rows were only ever carried forward, the list reached 107 while main was green, and verdicts said
 # "already red on main" for tests that pass). Called on a gate that lands and on a rerun of main itself, never on a
@@ -1146,13 +1147,24 @@ direct_waits() {
   DIRECT_ASKED=$now
   lander direct-waiting "$G" $(rest_logs) >"$G/direct.waiting" 2>"$G/direct.err" && [ -s "$G/direct.waiting" ]
 }
+# rest_storing: past the deadline, whether every file of the rest has ended and the run only stores their passes. It gets
+# STORE_GRACE more seconds, once: four gates of 2026-12-24 were cut there and lost 1,656 files' passes. Never past the
+# queue's own limit; a question that dies gives no time.
+rest_storing() {
+  [ ! -f "$G/landq.deadline" ] && [ "$STORE_GRACE" -gt 0 ] || return 1
+  if [ "$STORE_SINCE" = 0 ]; then
+    lander rest-unfinished "$G" $(rest_logs) >"$G/rest.unfinished" 2>"$G/rest.err" && [ ! -s "$G/rest.unfinished" ] || return 1
+    STORE_SINCE=$(date +%s); phase storing
+  fi
+  [ $(($(date +%s) - STORE_SINCE)) -lt "$STORE_GRACE" ]
+}
 # floor_refused_log: the step's log after floor_refuse, as after a deadline: the floor's, and the reds the rest had finished.
 floor_refused_log() {
   [ -f "$G/tests.rc" ] && return 0
   lander deadline-cut "$G" tests $(rest_logs) >"$G/tests.cut" 2>"$G/tests.cut.err" || cp "$G/floor.log" "$G/tests.log"
   echo 1 >"$G/tests.rc"; echo $(( $(date +%s) - $(cat "$G/tests.start") )) >"$G/tests.secs"
   # First in the detail, which the ledger cuts at its end: an author who reads one red must not take it for the whole list.
-  grep -vxF -f <(lander ran-files "$G/tests.log") "$G/extra.files" >"$G/tests.notrun"
+  grep -vxF -f <(ran_files "$G/tests.log") "$G/extra.files" >"$G/tests.notrun"
   local n; n=$(grep -c . "$G/tests.notrun")
   UNTESTEDNOTE="$UNTESTEDNOTE; stopped early, NOT every red: $n unit file(s) did not run ($(head -5 "$G/tests.notrun" | tr '\n' ' ' | sed 's/ $//')$([ "$n" -gt 5 ] && echo " and $((n - 5)) more in tests.notrun"))"
 }
@@ -1421,7 +1433,8 @@ g_now() { # g_now <name> <cmd...>: one step in the foreground, its log/rc/second
 host_retry() { # host_retry <step> → 0 when the retried step passes; writes <step>.host when the host killed it again
   local n=$1 why prev
   why=$(host_state)
-  printf 'gate: %s was killed by the host (%s), not by the line: retrying %s once\n' "$n" "$why" "$n" >&2
+  printf 'gate: %s was killed by the host (%s), not by the line: retrying %s once\n' "$n" "$why" "$n" | tee -a "$G/host.retries" >&2
+  [ "$n" = tests ] && [ -f "$G/phases.tsv" ] && mv "$G/phases.tsv" "$G/phases.first.tsv"  # the second run starts its own
   prev=$(cat "$G/$n.secs" 2>/dev/null || echo 0)
   STEP_NICE=$(cat "$G/$n.nice" 2>/dev/null || echo 0) g_now "$n" $(cat "$G/$n.cmd")
   echo $(( $(cat "$G/$n.secs" 2>/dev/null || echo 0) + prev )) >"$G/$n.secs"
@@ -1494,7 +1507,9 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
   # a landing 5 minutes sooner (orchestrator, 2026-12-24; seq 3562 left 298 files unfinished at 300 s): while one has not
   # ended, the rest goes on until LAND_DIRECT_DEADLINE seconds after the step started, or the queue's own limit.
   DIRECT_DEADLINE=${LAND_DIRECT_DEADLINE:-600}
-  local CUTAT=$DEADLINE DIRECT_ASKED=0
+  # What a run that ended all its files may still take to store their passes: 7 to 23 s for 4 to 200 files (cachyos).
+  STORE_GRACE=${LAND_STORE_GRACE:-40}
+  local CUTAT=$DEADLINE DIRECT_ASKED=0 STORE_SINCE=0
   # The system step's own deadline (2026-12-18, PR #36: the step had none, so a plan that ran long lost the whole gate to
   # the queue's 600 s kill, three gates per chunk): its floor (the always files and the line's own system files) runs to
   # completion, and the rest of its plan is stopped LAND_SYSTEM_DEADLINE seconds after the step started, goes to
@@ -1638,8 +1653,8 @@ gates() { # gates → 0 when every gate passes; FAILGATE/FAILLINE/REDS set other
       # The queue can ask for the same answer (it writes $G/landq.deadline before its own budget kill), so its kill never
       # becomes a requeue of the same job.
       if [ ! -f "$G/tests.rc" ] && [ ! -f "$G/tests.untested" ] && [ -f "$G/tests.extra.start" ] && [ "$(cat "$G/tests.floor.rc" 2>/dev/null)" = 0 ] \
-        && { { [ "$DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/tests.start") )) -gt "$DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; } && ! direct_waits; then
-        [ "$DIRECT_ASKED" = 0 ] || CUTAT=$(( $(date +%s) - $(cat "$G/tests.start") ))
+        && { { [ "$DEADLINE" -gt 0 ] && [ $(( $(date +%s) - $(cat "$G/tests.start") )) -gt "$DEADLINE" ]; } || [ -f "$G/landq.deadline" ]; } && ! direct_waits && ! rest_storing; then
+        [ "$DIRECT_ASKED$STORE_SINCE" = 00 ] || CUTAT=$(( $(date +%s) - $(cat "$G/tests.start") ))
         echo "$CUTAT" >"$G/tests.untested"
         p=$SP_tests; kill_group "$p"  # kill_group reads the caller's p while it expands its locals
         UNTESTEDNOTE="$UNTESTEDNOTE; untested: the rest of the selection stopped ${CUTAT}s after the test step started (LAND_GATE_DEADLINE), the floor passed"
@@ -1916,7 +1931,7 @@ keep_deferred() { # keep_deferred <target file> [branch...]: copies $G/system.de
 # keep_gate_logs <refused|ready|host|batch> → the folder: every gate's logs and what it chose to run, under
 # LANDER_GATE_LOGS. A refusal keeps its plain `<time>-<line>` name for 7 days; any other verdict is suffixed and kept
 # 24 h. 2026-12-19 (#2044): a pushed gate kept nothing, so "why did it pass" needed a replay instead of a grep.
-GATE_KEEP_FILES='guards.txt direct.files direct.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
+GATE_KEEP_FILES='guards.txt direct.files direct.unrun direct.err floor.cache.json steps.tsv steps.sh steps.err regate.err changed.files oxlint.files select.json select.note selected.files phases.tsv phases.first.tsv host.retries floor.early away.files floor.files floor.moved moved.untested extra.files slow.files deferred.full deferred.unknown cache-plan.json tests.failing tests.new tests.flaky tests.hostred tests.rerunwhere tests.refused tests.notrun floor.failing floor.new floor.flaky floor.hostred floor.rerunwhere floor.cache.err red-first.err system.failing system.deferred reds.main main-record.txt tests.host shards.out red-before.files red-before.err'
 keep_gate_logs() {
   local a=$LANDER_GATE_LOGS/$(date +%Y%m%d-%H%M%S)-${MEMBERS[0]//\//-} f
   [ "$1" = refused ] || a=$a-$1

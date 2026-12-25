@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache|direct|direct-ended]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
+# gate-floor-stub.sh [<land-git.sh>|-] [late|round|cache|direct|direct-ended|storing|storing-cut]: LAND_GATE_DEADLINE never cuts the floor (2026-12-13). A batch of 6 landed on
 # cachyos at load ~30 with `tests  system  s` empty: the 300 s deadline, counted from the gate's start, ended both test
 # steps while the static steps still ran, the batch was READY with zero tests, and main went red on
 # apps/cli/test/core-commands.test.ts. Now the tree guards and the line's own test files always run to completion, only the
@@ -44,9 +44,11 @@ case "\$1" in
   --run) sleep "\$(cat "$T/static-sleep" 2>/dev/null || echo 0)"; exit 0 ;;
   verification/src/scratch/main.ts) exit 0 ;;
   # A shard run whose only round is still running: its output is in <host>.log.batch, and <host>.log is still empty.
+  # Beside them, \$T/rest-ended ends both files (one skips itself), and what comes after the sleep is the storing.
   */shard-unit.ts) mkdir -p "\$3"; cat "\$SHARD_LIKELY_RED" >"$T/shard-red" 2>/dev/null; cat "\$SHARD_FIRST" >"$T/shard-first" 2>/dev/null; : >"\$3/one.log"; { echo ' ✓ extra2.test.ts (1 test) 3ms'
-    [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'; } >"\$3/one.log.batch"
-    sleep "\$(cat "$T/extra-sleep")"; exit 0 ;;
+    [ -f "$T/extra-red" ] && printf ' ❯ extra1.test.ts (1 test | 1 failed) 3ms\n   ❯ rest (1)\n     × breaks 1ms\n'
+    [ -f "$T/rest-ended" ] && echo ' ↓ extra1.test.ts (1 test | 1 skipped)'; } >"\$3/one.log.batch"
+    sleep "\$(cat "$T/extra-sleep")"; : >"$T/stored"; exit 0 ;;
   *verdict-notes.ts) exit 0 ;;
 esac
 exec "$REAL_NODE" "\$@"
@@ -90,6 +92,7 @@ run_gate() { # run_gate → GATERV, GATEFAIL, GATELINE, GATETIME, ELAPSED
 }
 set_case() { echo "$1" >"$T/install-sleep"; echo "$2" >"$T/static-sleep"; echo "$3" >"$T/floor-sleep"; echo "$4" >"$T/extra-sleep"; echo "${5:-0}" >"$T/floor-rc"; }
 echo "$SEL" >"$T/selection"
+export LAND_STORE_GRACE=1 # the reds below stand in a rest whose files all ended: read at the cut, not after the sleep
 
 if [ -z "$PART" ]; then
 # 1. A floor slower than the deadline: it runs to the end, only the rest of the selection is cut.
@@ -171,6 +174,30 @@ set_case 0 0 0 40; direct_sel extra2.test.ts ''
 STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 LAND_GATE_DEADLINE=2 run_gate
 check "a rest whose direct test ended is cut at the deadline" '[ "$GATERV" = 0 ] && echo "$GATETIME" | grep -q "untested 1 unit file" && ! echo "$GATETIME" | grep -q "NOT every"'
 echo "$SEL" >"$T/selection"
+fi
+
+# A rest whose files all ended only stores their passes (2026-12-24: four gates cut there, 1,656 files' passes lost).
+storing() { rm -f "$T/stored"; STUB_NO_SHARD=0 LAND_SHARD_ABOVE=-1 run_gate; }
+if part storing; then
+set_case 0 0 0 6; : >"$T/rest-ended"
+LAND_GATE_DEADLINE=2 LAND_STORE_GRACE=30 storing
+check "a rest that only stores its passes at the deadline ends by itself" '[ "$GATERV" = 0 ] && [ -f "$T/stored" ]'
+check "a file that skips itself is not named as untested" '! echo "$GATETIME" | grep -q untested'
+set_case 0 0 0 40
+LAND_GATE_DEADLINE=2 LAND_STORE_GRACE=2 storing
+rm -f "$T/rest-ended"
+check "storing past its own time is cut, and still names no file" '[ "$GATERV" = 0 ] && [ ! -f "$T/stored" ] && [ "$ELAPSED" -lt 35 ] && ! echo "$GATETIME" | grep -q "untested [0-9]"'
+fi
+
+if part storing-cut; then
+set_case 0 0 0 8
+LAND_GATE_DEADLINE=2 LAND_STORE_GRACE=30 storing
+check "a rest with a file still running gets no such time" '[ "$GATERV" = 0 ] && [ ! -f "$T/stored" ] && echo "$GATETIME" | grep -q "untested 1 unit file"'
+set_case 0 0 0 40; : >"$T/rest-ended"; rm -f "$T/shard-red"
+( until [ -f "$T/shard-red" ]; do sleep 0.2; done; sleep 3; touch "$G/landq.deadline" ) &
+LAND_GATE_DEADLINE=1 LAND_STORE_GRACE=60 storing
+rm -f "$T/rest-ended"
+check "the queue's own limit ends the storing at once" '[ "$GATERV" = 0 ] && [ ! -f "$T/stored" ] && [ "$ELAPSED" -lt 35 ]'
 fi
 if [ -n "$PART" ]; then echo "pass=$pass fail=$fail"; [ "$fail" = 0 ]; exit; fi
 
