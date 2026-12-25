@@ -2,13 +2,14 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { stackBanner, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { StripFold } from '@notrecode/web-plugin/strip-fold'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Schedule, Schema, Stream } from 'effect'
 import { triggersDisable, triggersFire, triggersList, triggersWatch, wakeMe } from '../contracts.ts'
 
 /**
@@ -17,8 +18,8 @@ import { triggersDisable, triggersFire, triggersList, triggersWatch, wakeMe } fr
  * recurring prompts alike. Each row says what will happen (its own prompt, or the trigger's title) and when it next
  * fires (`nextText`, falling back to the source's own description), with how often it fired, Run now (`triggers.fire`)
  * and Cancel (`triggers.disable`). + Remind arms another wake-up (`wake.me` on a timer: 30 minutes, 2 hours, tomorrow)
- * and reads the list again, as does one armed, fired or cancelled anywhere else (`triggers.watch`); the palette's `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws
- * nothing. Folded (owner 2026-12-17: the rows took too much of the stack) it is one line: how many, and the one that
+ * and reads the list again, as does one armed, fired or cancelled anywhere else (`triggers.watch`) and a connection that
+ * is back; the palette's `page.triggers.remind` and `notre wake` arm the same. Nothing armed draws nothing. Folded (owner 2026-12-17: the rows took too much of the stack) it is one line: how many, and the one that
  * fires next; a press unfolds every row with its actions.
  */
 
@@ -53,9 +54,10 @@ export const ThreadRemindersMessage = UiSchema.TaggedEnum({
   /** The slot's thread and the tab that draws the item, read from the island's params once it mounts. */
   Started: { threadId: Schema.String, panel: Schema.String },
   Loaded: { reminders: Schema.Array(Reminder) },
-  /** One was armed, changed, fired or disabled, here or anywhere else (`triggers.watch`). */
-  Changed: {},
-  Failed: { message: Schema.String },
+  /** The person's own action (Run now, Cancel, + Remind) is done: the list is read at once. */
+  Acted: {},
+  /** `list`: the list could not be read, so the next list that is read takes the reason away. */
+  Failed: { message: Schema.String, list: Schema.optionalKey(Schema.Boolean) },
   Cancelled: { id: Schema.String },
   RanNow: { id: Schema.String },
   ToggledRemind: {},
@@ -70,6 +72,10 @@ const Model = Schema.Struct({
   panel: Schema.String,
   reminders: Schema.Array(Reminder),
   error: Schema.String,
+  /** Whether `error` is about the list: a list read later clears that one, never a refused action's reason. */
+  listFailed: Schema.Boolean,
+  /** How often the person's own action asked for a read at once. */
+  asked: Schema.Int,
   picking: Schema.Boolean,
   open: Schema.Boolean,
 })
@@ -86,24 +92,29 @@ const nextOf = (reminders: ReadonlyArray<typeof Reminder.Type>) =>
     return soonest.nextAt === null || reminder.nextAt < soonest.nextAt ? reminder : soonest
   }, undefined)
 
-const list = (client: KernelClient['Service'], threadId: string) =>
-  client.invoke(triggersList, { threadId, enabled: true }).pipe(
-    Effect.map(found => ThreadRemindersMessage.Loaded({ reminders: found.map(reminderOf) })),
-    Effect.catch(error =>
-      Effect.succeed(
-        isNotExposed(error)
-          ? ThreadRemindersMessage.Loaded({ reminders: [] })
-          : ThreadRemindersMessage.Failed({ message: `Could not read the automations: ${describeError(error)}` }),
-      ),
-    ),
-  )
+/** A watch that failed is followed again after this wait. */
+const retryAfter = Schedule.spaced('30 seconds')
 
-/** Its opening event reads too: one armed between the first read and the watch would otherwise never show. */
-const watchReminders = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(triggersWatch, { threadId, enabled: true })))).pipe(
-    Stream.map(() => ThreadRemindersMessage.Changed()),
-    Stream.catchCause(() => Stream.empty),
-  )
+/** One armed, changed, fired or disabled for the thread, here or anywhere else, or the connection is back after a drop. */
+const reminderChanges = (threadId: string) =>
+  Stream.unwrap(
+    KernelClient.use(client =>
+      Effect.succeed(Stream.merge(client.stream(triggersWatch, { threadId, enabled: true }).pipe(Stream.retry(retryAfter)), Connection.returns(client))),
+    ),
+  ).pipe(Stream.catchCause(() => Stream.empty))
+
+/** What is armed for the thread, read again as it changes. A credential that cannot reach the triggers sees none. */
+const remindersRead = (threadId: string) =>
+  LiveRead.follow({
+    changes: reminderChanges(threadId),
+    read: KernelClient.use(client => client.invoke(triggersList, { threadId, enabled: true })).pipe(
+      Effect.map(found => ThreadRemindersMessage.Loaded({ reminders: found.map(reminderOf) })),
+    ),
+    failed: error =>
+      isNotExposed(error)
+        ? ThreadRemindersMessage.Loaded({ reminders: [] })
+        : ThreadRemindersMessage.Failed({ message: `Could not read the automations: ${describeError(error)}`, list: true }),
+  })
 
 /** The thread this slot item sits under: the shell passes it as the island's `threadId` param. */
 export class StartThreadReminders extends Command.Service<StartThreadReminders>()('thread-reminders/Start', {
@@ -119,22 +130,8 @@ export class StartThreadReminders extends Command.Service<StartThreadReminders>(
   )
 }
 
-export class LoadReminders extends Command.Service<LoadReminders>()('thread-reminders/Load', {
-  args: { threadId: Schema.String },
-  success: ThreadRemindersMessage,
-  mode: 'switch',
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-
-      return ({ threadId }) => list(client, threadId)
-    }),
-  )
-}
-
 export class CancelReminder extends Command.Service<CancelReminder>()('thread-reminders/Cancel', {
-  args: { threadId: Schema.String, id: Schema.String, now: Schema.optionalKey(Schema.Boolean) },
+  args: { id: Schema.String, now: Schema.optionalKey(Schema.Boolean) },
   success: ThreadRemindersMessage,
 }) {
   static readonly layer = this.toLayer(
@@ -142,19 +139,19 @@ export class CancelReminder extends Command.Service<CancelReminder>()('thread-re
       const client = yield* KernelClient
 
       // `now`: Run now fires it once (its own checks apply) and keeps it armed; otherwise Cancel disarms it.
-      return ({ threadId, id, now }) =>
+      return ({ id, now }) =>
         (now === true
           ? Effect.asVoid(client.invoke(triggersFire, { id, summary: 'run now from the thread' }))
           : Effect.asVoid(client.invoke(triggersDisable, { id }))
         ).pipe(
-          Effect.andThen(list(client, threadId)),
+          Effect.as(ThreadRemindersMessage.Acted()),
           Effect.catch(error => Effect.succeed(ThreadRemindersMessage.Failed({ message: `Could not cancel it: ${describeError(error)}` }))),
         )
     }),
   )
 }
 
-/** Arms a wake-up for the thread (`wake.me` on a timer), then reads the list again so the new one shows. */
+/** Arms a wake-up for the thread (`wake.me` on a timer). */
 export class SetReminder extends Command.Service<SetReminder>()('thread-reminders/Set', {
   args: { threadId: Schema.String, after: After },
   success: ThreadRemindersMessage,
@@ -165,7 +162,7 @@ export class SetReminder extends Command.Service<SetReminder>()('thread-reminder
 
       return ({ threadId, after }) =>
         client.invoke(wakeMe, { threadId, on: 'timer', target: after }).pipe(
-          Effect.andThen(list(client, threadId)),
+          Effect.as(ThreadRemindersMessage.Acted()),
           Effect.catch(error => Effect.succeed(ThreadRemindersMessage.Failed({ message: `The reminder was not set: ${describeError(error)}` }))),
         )
     }),
@@ -185,17 +182,16 @@ const picks = [
 const Def = Html.component({ name: 'ThreadReminders', model: Model, message: ThreadRemindersMessage, events: IslandEvents })
 
 export const ThreadRemindersNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', panel: '', reminders: [], error: '', picking: false, open: false }).run(StartThreadReminders.make()),
+  init: $ =>
+    $.set({ threadId: '', panel: '', reminders: [], error: '', listFailed: false, asked: 0, picking: false, open: false }).run(StartThreadReminders.make()),
   update: {
     Started: ($, { threadId, panel }) =>
-      threadId === ''
-        ? $.evolve({ threadId })
-        : $.evolve({ threadId, panel, open: StripFold.mount('automations', [{ panel, thread: threadId }]) }).run(LoadReminders.make({ threadId })),
-    Loaded: ($, { reminders }) => $.evolve({ reminders, error: '' }),
-    Changed: $ => $.run(LoadReminders.make({ threadId: $.model.threadId })),
-    Failed: ($, { message }) => $.evolve({ error: message }),
-    Cancelled: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id })),
-    RanNow: ($, { id }) => $.run(CancelReminder.make({ threadId: $.model.threadId, id, now: true })),
+      threadId === '' ? $.evolve({ threadId }) : $.evolve({ threadId, panel, open: StripFold.mount('automations', [{ panel, thread: threadId }]) }),
+    Loaded: ($, { reminders }) => $.evolve({ reminders, listFailed: false, error: $.model.listFailed ? '' : $.model.error }),
+    Acted: $ => $.evolve({ asked: $.model.asked + 1, error: '', listFailed: false }),
+    Failed: ($, { message, list = false }) => $.evolve({ error: message, listFailed: list }),
+    Cancelled: ($, { id }) => $.run(CancelReminder.make({ id })),
+    RanNow: ($, { id }) => $.run(CancelReminder.make({ id, now: true })),
     ToggledRemind: $ => $.evolve({ picking: !$.model.picking }),
     ToggledOpen: $ => {
       StripFold.press('automations', [{ panel: $.model.panel, thread: $.model.threadId }], !$.model.open)
@@ -204,7 +200,9 @@ export const ThreadRemindersNoDeps = Def.make({
     PickedRemind: ($, { after }) =>
       $.model.threadId === '' ? $.evolve({ picking: false }) : $.evolve({ picking: false }).run(SetReminder.make({ threadId: $.model.threadId, after })),
   },
-  subscriptions: ({ model }) => [model.threadId === '' ? false : Subscription.make('triggers', model.threadId, watchReminders)],
+  subscriptions: ({ model }) => [
+    model.threadId === '' ? false : Subscription.make('triggers', [model.threadId, model.asked], ([threadId]) => remindersRead(threadId)),
+  ],
   view: (h, model) => {
     if (model.reminders.length === 0 && model.error === '') return h.div.attr('data-part', 'reminders').attr('hidden', '')
     const button = (options: { readonly label: string; readonly message: ThreadRemindersMessage; readonly attrs: Readonly<Record<string, string>> }) =>
@@ -279,7 +277,7 @@ export const ThreadRemindersNoDeps = Def.make({
 })
 
 export const ThreadReminders = ThreadRemindersNoDeps.pipe(
-  Component.provide([StartThreadReminders.layer, LoadReminders.layer, CancelReminder.layer, SetReminder.layer], { local: true }),
+  Component.provide([StartThreadReminders.layer, CancelReminder.layer, SetReminder.layer], { local: true }),
 )
 
 export default { component: ThreadReminders, events: IslandEvents } satisfies IslandModule
