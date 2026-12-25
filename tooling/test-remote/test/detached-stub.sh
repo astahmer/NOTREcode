@@ -23,6 +23,8 @@ drained() { for _ in $(seq 1 100); do [ -d "$T/$1/d" ] || break; (exec 9>"$T/$1/
 on_a() { local v; for v in "$T"/a/d/host-*.sh; do :; done; HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$v" "$@"; }
 # This test may itself run inside a detached run, whose switches would reach the queue under test.
 unset ${!NOTRECODE_TEST_DETACHED_@}
+# A preflight names its host's recorded test map, and the selector would read this small checkout against it.
+unset NOTRECODE_TEST_MAP SHARD_HOSTS_FILE
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t STUB=$T NOTRECODE_HOME=$T/none XDG_CACHE_HOME=$T/cache
 mkdir -p "$T/bin" "$T/answers" "$T/w/t" "$T/w/tooling/test-remote"
 # macOS scans every executable it has not seen, one at a time for the whole machine: every fake is one committed file under
