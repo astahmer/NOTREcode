@@ -100,11 +100,12 @@ const isSpent = (reason: AiError.AiErrorReason) => {
 }
 
 const classify = (reason: AiError.AiErrorReason, target: Target): Classified => {
-  const fallbackHint = `configure a fallback chain starting with ${target.model} in models.fallbacks`
+  const fallbackHint = `press Add fallback in the model picker to name the model that runs when ${target.model} cannot`
   const quotaExhausted = (): Classified => ({
     kind: 'quota',
     message: `${target.provider} quota is exhausted`,
-    hint: `Add credits, switch the account, or ${fallbackHint}.`,
+    // Never credits: a spent plan is waited out or left for another account, and paying more is a person's own idea.
+    hint: `Switch the account, or ${fallbackHint}.`,
   })
   if (isSpent(reason)) return quotaExhausted()
   return Match.value(reason).pipe(
