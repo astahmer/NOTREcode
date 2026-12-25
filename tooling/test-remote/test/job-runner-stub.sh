@@ -198,7 +198,8 @@ checkout)
   mkdir -p "$HOME/.config/notrecode"; echo "LANDER_CLONE=$HOME/clone" >"$HOME/.config/notrecode/lander.conf"
   out=$(fj checkout thread:$one main); dir=$(echo "$out" | head -1); fj wait "$(echo "$out" | tail -1)" 20 >"$T/out"
   check "the first checkout has the asked revision and its owner, and is clean" '[ "$(cat "$dir/file")" = two ] && [ "$(cat "$dir/.owner")" = "thread:$one" ] && [ -z "$(git -C "$dir" status --porcelain)" ]'
-  check "its packages are second names of the store" 'grep -q "pnpm install .*--package-import-method=hardlink" "$T/out"'
+  linked=1; [ "$(uname)" = Darwin ] && linked=0
+  check "its packages are second names of the store, and clones on a Mac" 'grep -q "pnpm install --frozen-lockfile" "$T/out" && [ "$(grep -c -e "--package-import-method=hardlink" "$T/out")" = $linked ]'
   again=$(fj checkout $one "$first" | head -1)
   check "the thread's next checkout is the same folder at the other revision" '[ "$again" = "$dir" ] && [ "$(cat "$dir/file")" = one ]'
   fj wait "$(ls -t "$S/fj" | grep install | head -1)" 20 >/dev/null

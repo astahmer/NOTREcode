@@ -166,8 +166,9 @@ checkout) shift; more=; [ "${1:-}" = --more ] && { more=1; shift; }
   else git -C "$dir" checkout -q --detach "$sha" || exit 1; fi
   flock -u 9; exec 9>&-
   echo "$dir"
-  # Packages are second names of the store's files: a further checkout costs its own files only.
-  cd "$dir" && "$here/$(basename "$0")" run --workers 1 install -- pnpm install --frozen-lockfile --prefer-offline --package-import-method=hardlink;;
+  # A further checkout costs its own files only: APFS clones the store's files for free, elsewhere packages are second names of them.
+  link=(--package-import-method=hardlink); [ "$(uname)" = Darwin ] && link=()
+  cd "$dir" && "$here/$(basename "$0")" run --workers 1 install -- pnpm install --frozen-lockfile --prefer-offline ${link[@]+"${link[@]}"};;
 log) cat "$J/$2/log";;
 stop) d=$J/$2; [ -f "$d/rc" ] && exit 0; p=$(cat "$d/pid"); s=$(ps -o command= -p "$p"); case "$s" in *"$2"*) kill -TERM -- "-$p"
     # The runner gives the job 3 s to end; only then what left its group is ended.

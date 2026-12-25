@@ -238,10 +238,10 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
 - **A job that is stopped or cut at its limit leaves nothing running**, also not what it started in a session of its own. A job that ends by
   itself keeps what it left running, such as a server for the next jobs: stop that yourself.
 - **`fjbin checkout <thread> <revision>` instead of a copy.** It moves a free checkout the thread already has on that host (a third argument names which one), or makes its first: a
-  git worktree of one shared repository, with packages that are second names of the pnpm store's files. `--more` adds another. It refuses to
+  git worktree of one shared repository, with packages that are second names of the pnpm store's files on Linux and clones of them on a Mac. `--more` adds another. It refuses to
   move a checkout with unsaved edits, or one a job uses. An older folder joins with `echo thread:<id> > <folder>/.owner`.
-- These are hard links because cachyos runs ext4, which cannot clone files. A tool that writes into `node_modules` in place would change
-  the store for every checkout, so nothing there is edited by hand.
+- On Linux these are hard links because cachyos runs ext4, which cannot clone files. A tool that writes into `node_modules` in place would
+  change the store for every checkout, so nothing there is edited by hand. On a Mac they are clones: APFS makes them faster than links.
 
 ### A narrowed run
 
