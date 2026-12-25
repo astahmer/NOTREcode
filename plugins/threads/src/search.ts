@@ -53,7 +53,7 @@ const watermarkSaveRows = 20_000
  *
  * A list of its own, applied by `prepare`: a build without FTS5 migrates everything else and searches with LIKE.
  */
-export const searchMigrations: ReadonlyArray<Migration> = [
+const searchMigrations: ReadonlyArray<Migration> = [
   rewriteInBatches({
     id: '025-thread-search-words',
     table: 'thread_search_entries',
