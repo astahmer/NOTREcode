@@ -2525,9 +2525,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   ),
                 )
               const rows = BackgroundJobs.sorted([...rowsAt(now, active.length > 0), ...BackgroundJobs.ofShell(shell, now)])
-              const runningCount = rows.filter(row => row.mark === 'running').length
 
-              return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
+              return { rows, ...BackgroundJobs.counted(rows) }
             }).pipe(Effect.mapError(failure("reading the thread's background commands"))),
         }),
         contribute(delegationTurnChildren).impl({ name: 'threads', run: turnChildren }),

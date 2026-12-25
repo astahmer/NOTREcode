@@ -53,9 +53,9 @@ describe("the context column's Background commands card", () => {
           ['check', 'node --run check', '', 'passed', null, 'check: 3 red', '6s'],
         ],
       )
-      const answer = { rows: rows.map(row => ({ ...row })), count: 2, running: 1, runningText: '1 running' }
+      const answer = { rows: rows.map(row => ({ ...row })), ...BackgroundJobs.counted(rows) }
       const card = ContextCards.view({ now: 10_000, card: backgroundJobsCard, answer, threadId: 't1' })
-      assert.strictEqual(card?.summary, '1 running · 2 commands')
+      assert.strictEqual(card?.summary, '1 of 2 running')
       assert.strictEqual(card?.rows[0]?.label, 'Land the stack')
       assert.strictEqual(card?.rows[0]?.detail, 'tooling/land-line/land-line.sh abc thread-1')
       assert.isNull(card?.rows[1]?.detail)
@@ -66,6 +66,25 @@ describe("the context column's Background commands card", () => {
       )
     }),
   )
+
+  it('the heading counts what runs, or what ended once none runs, and never calls a command nobody reports an end for ended', () => {
+    const heading = (now: number, followed: boolean, messages: ReadonlyArray<Message>) => {
+      const rows = BackgroundJobs.of(messages, now, followed)
+
+      return ContextCards.view({
+        now,
+        card: backgroundJobsCard,
+        answer: { rows: rows.map(row => ({ ...row })), ...BackgroundJobs.counted(rows) },
+        threadId: 't1',
+      })?.summary
+    }
+    const landed = message(5, 9_500, [{ _tag: 'ToolResult', callId: 'land', output: { status: 'completed', summary: '' }, isError: false }])
+    assert.strictEqual(heading(4_000, true, thread.slice(0, 3)), '2 running')
+    assert.strictEqual(heading(10_000, true, thread), '1 of 2 running')
+    assert.strictEqual(heading(10_000, true, [...thread, landed]), '2 ended')
+    assert.strictEqual(heading(10_000, false, thread), '1 of 2 ended')
+    assert.strictEqual(heading(4_000, false, thread.slice(0, 3)), '2 unknown')
+  })
 
   it.effect('lists a foreground command the CLI moved to the background, and not one whose output only quotes that line', () =>
     Effect.sync(() => {
@@ -122,7 +141,7 @@ describe("the context column's Background commands card", () => {
         BackgroundJobs.of(thread, 9_000 + finishedLingerMs + 1, true).map(row => row.callId),
         ['land'],
       )
-      assert.isNull(ContextCards.view({ now: 0, card: backgroundJobsCard, answer: { rows: [], count: 0, running: 0, runningText: '' }, threadId: 't1' }))
+      assert.isNull(ContextCards.view({ now: 0, card: backgroundJobsCard, answer: { rows: [], ...BackgroundJobs.counted([]) }, threadId: 't1' }))
     }),
   )
 
@@ -180,7 +199,7 @@ describe("the context column's Background commands card", () => {
       const rows = BackgroundJobs.of(ended, 251_000, true)
       assert.strictEqual(rows[0]?.mark, 'passed')
       assert.isTrue(rows[0]?.outcome.startsWith('exit 0 · '))
-      const answer = { rows: rows.map(row => ({ ...row })), count: 1, running: 0, runningText: '' }
+      const answer = { rows: rows.map(row => ({ ...row })), ...BackgroundJobs.counted(rows) }
       const card = ContextCards.view({ now: 251_000, card: backgroundJobsCard, answer, threadId: 't1' })
       assert.strictEqual(card?.rows[0]?.detail, 'until s=$(notre runs list)')
       assert.strictEqual(card?.rows[0]?.value, rows[0]?.outcome)

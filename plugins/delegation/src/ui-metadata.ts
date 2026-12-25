@@ -172,7 +172,7 @@ export const backgroundJobsCard = {
   rank: 260,
   query: { operation: 'delegation.threadBackgroundJobs', input: { threadId: '{threadId}' } },
   has: { field: 'rows' },
-  summary: ['{runningText} · {count|plural:command|commands}', '{count|plural:command|commands}'],
+  summary: ['{countText}'],
   rows: {
     list: 'rows',
     label: ['{name}'],
