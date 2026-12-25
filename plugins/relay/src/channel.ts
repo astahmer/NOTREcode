@@ -13,12 +13,16 @@ import { Base64Url } from 'effect/encoding'
  * direction with HKDF-SHA-256 over the X25519 secret (plus the one-time pairing secret in pair mode), salted with the
  * transcript hash. Every record carries a 64-bit counter that must be exactly the next one: a replayed, dropped,
  * reordered or reflected record ends the session. Keys ratchet forward (HKDF) every `rekeyEvery` records.
+ *
+ * A message larger than one record travels as several: two bits above the counter say that more follows and that the
+ * record goes on from the one before. They are authenticated with the counter, so a relay can neither cut a message
+ * short nor join two.
  */
 const protocolId = 'notrecode-relay/1'
 
-const ChannelErrorReason = Schema.Literals(['handshake', 'tampered', 'replayed', 'refused'])
+const ChannelErrorReason = Schema.Literals(['handshake', 'tampered', 'replayed', 'refused', 'too-large'])
 
-/** A relay channel failure: the handshake, a tampered or replayed record, or the installation's refusal. */
+/** A relay channel failure: the handshake, a tampered or replayed record, a message past its limit, or the installation's refusal. */
 export class ChannelError extends Schema.TaggedError<ChannelError>()('ChannelError', {
   reason: ChannelErrorReason,
   message: Schema.String,
@@ -31,6 +35,7 @@ const channelHints = {
   tampered: 'Something between the device and the installation altered a frame; reconnect, and change relay if it keeps happening.',
   replayed: 'A frame was replayed or lost on the way; reconnect to start a fresh session.',
   refused: 'Pair this device again with a fresh link from `notre pair`, or ask the owner to check `notre devices list`.',
+  'too-large': 'Send less in one message: pass large content as a picture or a file, then reconnect.',
 } satisfies Record<typeof ChannelErrorReason.Type, string>
 
 /** A channel failure with the recovery path its reason calls for. */
@@ -95,6 +100,17 @@ const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   }
   return out
 }
+
+/** Set on a record when more of the same message follows it, and on every record of a message after its first. */
+const moreFollows = 1n << 63n
+const continues = 1n << 62n
+const counterMask = continues - 1n
+
+/** What a record adds to the bytes it carries: its counter and the AES-GCM tag. */
+const recordOverhead = 8 + 16
+
+/** Leaves a record, in base64url and inside the relay's JSON envelope, under the 1 MiB frame the relay takes. */
+const defaultRecordBytes = 512 * 1024
 
 const counterBytes = (counter: bigint): Uint8Array => {
   const bytes = new Uint8Array(8)
@@ -161,17 +177,23 @@ interface DirectionState {
 export interface ChannelOptions {
   /** Records per direction before both sides ratchet the key forward. Default 2^20. */
   readonly rekeyEvery?: number | undefined
+  /** The largest record this side writes, which is what its carrier takes (`Carrier.maxRecordBytes`). Default 512 KiB. */
+  readonly recordBytes?: number | undefined
 }
 
 /**
  * One established session. `send` seals and hands records to `write` in counter order, under a lock, so concurrent
- * writers never put records on the wire out of order. `open` accepts only the next counter.
+ * writers never put records on the wire out of order. A message larger than one record is written as several, and
+ * `receive` joins them. Both readers accept only the next counter.
  */
 export interface SecureSession {
   /** base64url SHA-256 of the transcript: what the device signs to prove its key. */
   readonly transcriptHash: string
   readonly send: <E, R>(plaintext: Uint8Array, write: (record: Uint8Array) => Effect.Effect<void, E, R>) => Effect.Effect<void, E, R>
+  /** A message that is one record; a part of a longer one is refused, so a peer not proven yet cannot make this side hold bytes. */
   readonly open: (record: Uint8Array) => Effect.Effect<Uint8Array, ChannelError>
+  /** The next whole message, read from `next` record by record. One larger than `maxBytes` (default: any size) ends the session. */
+  readonly receive: <E, R>(next: Effect.Effect<Uint8Array, E, R>, maxBytes?: number) => Effect.Effect<Uint8Array, E | ChannelError, R>
 }
 
 const makeSession = Effect.fn('relay session make')(function* (options: {
@@ -180,6 +202,7 @@ const makeSession = Effect.fn('relay session make')(function* (options: {
   readonly receiveKey: Uint8Array
   readonly sendDirection: number
   readonly rekeyEvery: number
+  readonly recordBytes: number
 }) {
   const aead = yield* Aead.Aead
   const kdf = yield* Kdf.Kdf
@@ -197,34 +220,73 @@ const makeSession = Effect.fn('relay session make')(function* (options: {
       state.key = yield* Aead.key(Aead.aes256Gcm, raw)
     }).pipe(Effect.orDie)
 
+  const partBytes = Math.max(1, options.recordBytes - recordOverhead)
+
+  const openRecord = (record: Uint8Array) =>
+    receiveLock.withPermit(
+      Effect.gen(function* () {
+        if (record.length < recordOverhead) return yield* channelError('tampered', 'a record is shorter than its counter and tag')
+        const header = new DataView(record.buffer, record.byteOffset, 8).getBigUint64(0)
+        const counter = header & counterMask
+        if (counter !== receiving.counter)
+          return yield* channelError('replayed', `record ${counter} arrived where ${receiving.counter} was expected; the session ends`)
+        yield* ratchet(receiving)
+        const plaintext = yield* aead
+          .decrypt(receiving.key, record.subarray(8), { nonce: nonceOf(1 - options.sendDirection, counter), aad: record.subarray(0, 8) })
+          .pipe(Effect.mapError(() => channelError('tampered', 'a record failed authentication; the session ends')))
+
+        receiving.counter += 1n
+        return { plaintext, more: (header & moreFollows) !== 0n, continued: (header & continues) !== 0n }
+      }),
+    )
+
+  /** The parts of the message being read. They outlive one `receive`, so a reader interrupted between two parts goes on. */
+  let parts: Array<Uint8Array> = []
+  let held = 0
+
   const session: SecureSession = {
     transcriptHash: options.transcriptHash,
     send: (plaintext, write) =>
       sendLock.withPermit(
         Effect.gen(function* () {
-          yield* ratchet(sending)
-          const counter = counterBytes(sending.counter)
-          const sealed = yield* Effect.orDie(aead.encrypt(sending.key, plaintext, { nonce: nonceOf(options.sendDirection, sending.counter), aad: counter }))
-          sending.counter += 1n
-          yield* write(concat(counter, sealed))
+          let sent = 0
+          do {
+            const end = Math.min(sent + partBytes, plaintext.length)
+            yield* ratchet(sending)
+            const header = counterBytes(sending.counter | (end < plaintext.length ? moreFollows : 0n) | (sent > 0 ? continues : 0n))
+            const nonce = nonceOf(options.sendDirection, sending.counter)
+            const sealed = yield* Effect.orDie(aead.encrypt(sending.key, plaintext.subarray(sent, end), { nonce, aad: header }))
+            sending.counter += 1n
+            yield* write(concat(header, sealed))
+            sent = end
+          } while (sent < plaintext.length)
         }),
       ),
     open: record =>
-      receiveLock.withPermit(
-        Effect.gen(function* () {
-          if (record.length < 8 + 16) return yield* channelError('tampered', 'a record is shorter than its counter and tag')
-          const counter = new DataView(record.buffer, record.byteOffset, 8).getBigUint64(0)
-          if (counter !== receiving.counter)
-            return yield* channelError('replayed', `record ${counter} arrived where ${receiving.counter} was expected; the session ends`)
-          yield* ratchet(receiving)
-          const plaintext = yield* aead
-            .decrypt(receiving.key, record.subarray(8), { nonce: nonceOf(1 - options.sendDirection, counter), aad: record.subarray(0, 8) })
-            .pipe(Effect.mapError(() => channelError('tampered', 'a record failed authentication; the session ends')))
-
-          receiving.counter += 1n
-          return plaintext
-        }),
+      Effect.flatMap(openRecord(record), opened =>
+        opened.more || opened.continued
+          ? channelError('tampered', 'a part of a longer message arrived where a whole one was expected')
+          : Effect.succeed(opened.plaintext),
       ),
+    receive: (next, maxBytes = Number.POSITIVE_INFINITY) =>
+      Effect.gen(function* () {
+        for (;;) {
+          const opened = yield* Effect.flatMap(next, openRecord)
+          // A writer interrupted between two parts leaves a message without its end; the next one starts afresh.
+          if (!opened.continued) {
+            parts = []
+            held = 0
+          } else if (parts.length === 0) return yield* channelError('tampered', 'a message arrived without its beginning')
+          held += opened.plaintext.length
+          if (held > maxBytes) return yield* channelError('too-large', `a message is larger than the ${maxBytes} bytes this side takes; the session ends`)
+          if (!opened.more && parts.length === 0) return opened.plaintext
+          parts.push(opened.plaintext)
+          if (opened.more) continue
+          const whole = concat(...parts)
+          parts = []
+          return whole
+        }
+      }),
   }
   return session
 })
@@ -235,6 +297,7 @@ const deriveSession = Effect.fn('relay session derive')(function* (options: {
   readonly psk: Uint8Array
   readonly side: 'client' | 'host'
   readonly rekeyEvery: number
+  readonly recordBytes: number
 }) {
   const digest = yield* Digest.Digest
   const kdf = yield* Kdf.Kdf
@@ -249,6 +312,7 @@ const deriveSession = Effect.fn('relay session derive')(function* (options: {
     receiveKey: options.side === 'client' ? hostToClient : clientToHost,
     sendDirection: options.side === 'client' ? 0 : 1,
     rekeyEvery: options.rekeyEvery,
+    recordBytes: options.recordBytes,
   })
 })
 
@@ -332,6 +396,7 @@ export const startClient = Effect.fn('relay client handshake')(function* (
           psk: options.pairing?.secret ?? new Uint8Array(0),
           side: 'client',
           rekeyEvery: options.rekeyEvery ?? defaultRekeyEvery,
+          recordBytes: options.recordBytes ?? defaultRecordBytes,
         })
       }),
   }
@@ -374,7 +439,14 @@ export const acceptClient = Effect.fn('relay host handshake')(function* (
     ...pairingOf(hello.pairing),
   }
   const shared = yield* sharedSecret(own.pair.privateKey, hello.e)
-  const session = yield* deriveSession({ transcript, shared, psk, side: 'host', rekeyEvery: options.rekeyEvery ?? defaultRekeyEvery })
+  const session = yield* deriveSession({
+    transcript,
+    shared,
+    psk,
+    side: 'host',
+    rekeyEvery: options.rekeyEvery ?? defaultRekeyEvery,
+    recordBytes: options.recordBytes ?? defaultRecordBytes,
+  })
   const signature = yield* options.identity.sign(transcript)
 
   const accepted: HostAccepted = {

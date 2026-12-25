@@ -35,6 +35,12 @@ const HostCloseCodes = {
 /** Frames a device may have queued at the installation before it is dropped. */
 const mailboxCapacity = 256
 
+/**
+ * The largest message a paired device may send in parts: the transport's own largest frame (`maxFrameBytes`, 32 MiB),
+ * so the channel never refuses what the transport takes and a device cannot make the installation hold more.
+ */
+const messageBytes = 32 * 1024 * 1024
+
 const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(200)), Schedule.spaced(Duration.seconds(30))])
 
 /** The raw Ed25519 public key of the installation and its rendezvous id. */
@@ -280,6 +286,7 @@ const serveDevice = (
       rendezvous: options.rendezvous,
       identity: options.identity,
       rekeyEvery: options.rekeyEvery,
+      recordBytes: options.carrier.maxRecordBytes,
       pairingSecret: pairing =>
         options.store
           .pairingSecret(pairing)
@@ -546,7 +553,7 @@ const serveDevice = (
         Effect.flatMap(record => Queue.offer(requests, record)),
         Effect.forever,
       )
-      const exchanges = serveHttpTunnel({ session, next: Queue.take(requests), sealed, app: app.value }).pipe(Effect.forever)
+      const exchanges = serveHttpTunnel({ session, next: Queue.take(requests), maxBytes: messageBytes, sealed, app: app.value }).pipe(Effect.forever)
       yield* pump.pipe(Effect.raceFirst(exchanges), Effect.raceFirst(revocation))
       return yield* new DeviceClosed({
         code: 1000,
@@ -642,8 +649,7 @@ const serveDevice = (
       remoteAddress: `relay:${device.id}`,
     }).pipe(Effect.provideService(Kernel, options.kernel), Effect.provideService(Authenticate, authenticate))
 
-    const pump = next.pipe(
-      Effect.flatMap(session.open),
+    const pump = session.receive(next, messageBytes).pipe(
       Effect.flatMap(plaintext => Queue.offer(inbound, Bytes.toText(plaintext))),
       Effect.forever,
     )

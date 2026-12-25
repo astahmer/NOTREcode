@@ -19,6 +19,7 @@ const handshake = (
     readonly hostSecret?: Uint8Array
     readonly rekeyEvery?: number
     readonly hostRekeyEvery?: number
+    readonly recordBytes?: number
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -26,7 +27,14 @@ const handshake = (
     const installation = yield* identities.generate
     const mode = options.mode ?? 'resume'
     const pairing = mode === 'pair' ? { id: 'p_1', secret: options.clientSecret ?? new Uint8Array(32).fill(7) } : undefined
-    const client = yield* startClient({ rendezvous, installationDid: installation.did, mode, pairing, rekeyEvery: options.rekeyEvery })
+    const client = yield* startClient({
+      rendezvous,
+      installationDid: installation.did,
+      mode,
+      pairing,
+      rekeyEvery: options.rekeyEvery,
+      recordBytes: options.recordBytes,
+    })
     const host = yield* acceptClient({
       hello: client.hello,
       rendezvous,
@@ -130,6 +138,85 @@ describe('relay channel', () => {
       yield* skewed.host.open(yield* send(skewed.client, 'a'))
       yield* skewed.host.open(yield* send(skewed.client, 'b'))
       assert.strictEqual((yield* Effect.flip(skewed.host.open(yield* send(skewed.client, 'c')))).reason, 'tampered')
+    }).pipe(Effect.provide(relayCryptoLayer)),
+  )
+
+  /** The records of one message, written on a carrier that takes 40 bytes: 16 bytes of the message in each. */
+  const partsOf = (session: SecureSession, text: string) =>
+    Effect.gen(function* () {
+      const out = wire()
+      yield* session.send(Bytes.fromText(text), out.write)
+
+      return out.records
+    })
+  const reader = (records: ReadonlyArray<Uint8Array>) => {
+    const queue = [...records]
+    return Effect.sync(() => queue.shift() ?? new Uint8Array())
+  }
+  const recordBytes = 40
+  const long = 'a message of more than one record, whose é falls where two of them meet'
+
+  it.effect('a message larger than a record is written in parts its carrier takes, and read whole', () =>
+    Effect.gen(function* () {
+      const { client, host } = yield* handshake({ recordBytes, rekeyEvery: 2 })
+      const records = yield* partsOf(client, long)
+      assert.isAbove(records.length, 3)
+      for (const record of records) assert.isAtMost(record.length, recordBytes)
+      const exact = yield* partsOf(client, 'x'.repeat(32))
+      assert.lengthOf(exact, 2, 'a message that fills its records gets no empty one')
+      const empty = yield* partsOf(client, '')
+      assert.lengthOf(empty, 1)
+      const next = reader([...records, ...exact, ...empty])
+      assert.strictEqual(Bytes.toText(yield* host.receive(next)), long, 'across two key changes')
+      assert.strictEqual(Bytes.toText(yield* host.receive(next)), 'x'.repeat(32))
+      assert.strictEqual(Bytes.toText(yield* host.receive(next)), '')
+    }).pipe(Effect.provide(relayCryptoLayer)),
+  )
+
+  it.effect('a relay can neither cut a message short, nor drop or join its parts', () =>
+    Effect.gen(function* () {
+      const flags = (record: Uint8Array | undefined, mask: number) => {
+        const forged = Uint8Array.from(record ?? [])
+        forged[0] = (forged[0] ?? 0) ^ mask
+        return forged
+      }
+      // The first part, said to be the last one; then a whole message, said to have more behind it.
+      const cut = yield* handshake({ recordBytes })
+      const [first] = yield* partsOf(cut.client, long)
+      assert.strictEqual((yield* Effect.flip(cut.host.receive(reader([flags(first, 0x80)])))).reason, 'tampered')
+      const whole = yield* handshake({ recordBytes })
+      const [short] = yield* partsOf(whole.client, 'short')
+      assert.strictEqual((yield* Effect.flip(whole.host.receive(reader([flags(short, 0x80)])))).reason, 'tampered')
+      const joined = yield* handshake({ recordBytes })
+      const [one] = yield* partsOf(joined.client, 'one')
+      assert.strictEqual((yield* Effect.flip(joined.host.receive(reader([flags(one, 0x40)])))).reason, 'tampered')
+      const dropped = yield* handshake({ recordBytes })
+      const [start, , ...rest] = yield* partsOf(dropped.client, long)
+      assert.strictEqual((yield* Effect.flip(dropped.host.receive(reader([start ?? new Uint8Array(), ...rest])))).reason, 'replayed')
+    }).pipe(Effect.provide(relayCryptoLayer)),
+  )
+
+  it.effect('a peer not proven yet sends one record at most, and a proven one stays under the limit', () =>
+    Effect.gen(function* () {
+      const early = yield* handshake({ recordBytes })
+      const [part] = yield* partsOf(early.client, long)
+      assert.strictEqual((yield* Effect.flip(early.host.open(part ?? new Uint8Array()))).reason, 'tampered')
+      const { client, host } = yield* handshake({ recordBytes })
+      const next = reader([...(yield* partsOf(client, 'x'.repeat(48))), ...(yield* partsOf(client, 'x'.repeat(49)))])
+      assert.lengthOf(yield* host.receive(next, 48), 48)
+      assert.strictEqual((yield* Effect.flip(host.receive(next, 48))).reason, 'too-large')
+    }).pipe(Effect.provide(relayCryptoLayer)),
+  )
+
+  it.effect('a message whose writer stopped half way does not mix with the next one', () =>
+    Effect.gen(function* () {
+      const { client, host } = yield* handshake({ recordBytes })
+      const out = wire()
+      const stop = (record: Uint8Array) => (out.records.length < 2 ? out.write(record) : Effect.fail('the carrier went away' as const))
+      assert.strictEqual(yield* Effect.flip(client.send(Bytes.fromText(long), stop)), 'the carrier went away')
+      // The part that was not written took a number: the session ends there rather than read on.
+      const after = yield* partsOf(client, 'the next message')
+      assert.strictEqual((yield* Effect.flip(host.receive(reader([...out.records, ...after])))).reason, 'replayed')
     }).pipe(Effect.provide(relayCryptoLayer)),
   )
 })

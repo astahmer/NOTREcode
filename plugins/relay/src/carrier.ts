@@ -56,6 +56,8 @@ export class CarrierWriteFailed extends Schema.TaggedError<CarrierWriteFailed>()
  */
 export interface Carrier {
   readonly path: CarrierPath
+  /** The largest record this carrier takes; the channel splits a longer message. Default: the channel's own 512 KiB. */
+  readonly maxRecordBytes?: number | undefined
   /** Releases an accepted carrier when its host finishes serving it. */
   readonly close?: Effect.Effect<void>
   /** The next record from the peer, or why the carrier ended. */

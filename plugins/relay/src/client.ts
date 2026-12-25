@@ -174,13 +174,14 @@ export const openChannel = Effect.fn('relay channel open')(function* (options: {
     mode: options.mode,
     pairing: options.door === undefined ? options.pairing : { id: options.door, secret: new Uint8Array(0) },
     rekeyEvery: options.rekeyEvery,
+    recordBytes: options.carrier.maxRecordBytes,
   })
   yield* sendRaw(start.hello)
   const session: SecureSession = yield* Effect.flatMap(next, start.finish)
 
   return {
     session,
-    next: Effect.flatMap(next, session.open),
+    next: session.receive(next),
     send: (plaintext: Uint8Array) => session.send(plaintext, sendRaw),
     path: options.carrier.path,
   }

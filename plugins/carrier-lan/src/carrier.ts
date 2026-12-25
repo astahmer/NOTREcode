@@ -117,7 +117,7 @@ const carrierOn = Effect.fn('carrier on')(function* (options: {
               cause => new CarrierWriteFailed({ message: `the LAN connection to ${options.path.via} did not take the record: ${describe(cause)}` }),
             ),
           )
-  return { path: options.path, receive, send } satisfies Carrier
+  return { path: options.path, maxRecordBytes, receive, send } satisfies Carrier
 })
 
 interface LanReach {

@@ -147,7 +147,7 @@ const carrierOf = Effect.fn('carrier of')(function* (options: {
         })
       }),
     )
-  return { path, receive, send }
+  return { path, maxRecordBytes, receive, send }
 })
 
 export const makeIrohCarrier = (options: IrohCarrierOptions = {}): IrohCarriers => {

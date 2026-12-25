@@ -20,7 +20,8 @@ IrohCarrier.listen(identity) ── reach {did, endpoint, addresses, relayUrl} �
 - **The key is unchanged.** The installation's Ed25519 seed is the iroh secret key, so the endpoint id a peer dials is
   the key the did:key embeds: dialing takes the did from the offer, not a second identity (plan §7.2).
 - **Records are opaque.** The carrier frames what it is given with a 2-byte big-endian length (max 65 535 B, refused
-  above it) and never reads a key or a plaintext frame. `@notrecode/relay`'s `channel.ts` handshake, match code (`SAS`),
+  above it; the channel reads that bound as `maxRecordBytes` and splits a longer message into several records) and never
+  reads a key or a plaintext frame. `@notrecode/relay`'s `channel.ts` handshake, match code (`SAS`),
   record counters and key ratchet run unchanged over it, so QUIC-TLS is an extra layer and never the trust anchor.
 - **The path is reported, both sides.** `Carrier.path.kind` is `iroh-direct` or `iroh-relayed`, `via` the selected
   address or relay URL from `connection.paths()`, so both screens can say `direct (iroh) 127.0.0.1:51358` or

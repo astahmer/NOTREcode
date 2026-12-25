@@ -237,11 +237,13 @@ export const makeRelayHttpClient = Effect.fn('relay peer client')(function* (opt
 export const serveHttpTunnel = Effect.fn('relay peer serve')(function* <ReadError, WriteError>(options: {
   readonly session: SecureSession
   readonly next: Effect.Effect<Uint8Array, ReadError>
+  /** The largest request the peer may send. */
+  readonly maxBytes: number
   readonly sealed: (session: SecureSession, plaintext: Uint8Array) => Effect.Effect<void, WriteError>
   readonly app: PeerApp
 }) {
   const reply = (message: TunnelReply) => options.sealed(options.session, ChannelMessages.encode(TunnelReply, message))
-  const request = yield* Effect.flatMap(Effect.flatMap(options.next, options.session.open), ChannelMessages.decode(TunnelRequest))
+  const request = yield* Effect.flatMap(options.session.receive(options.next, options.maxBytes), ChannelMessages.decode(TunnelRequest))
   const body = Bytes.fromBase64Url(request.body)
   if (body === undefined) return yield* channelError('tampered', 'the request body is not base64url')
   const init: RequestInit = { method: request.method, headers: request.headers }

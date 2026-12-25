@@ -7,7 +7,7 @@ import { pairingPlugin } from '@notrecode/pairing'
 import { pairingAccept, pairingDecide, pairingOffer, pairingRequests } from '@notrecode/pairing/contracts'
 import { PairingDoors, relayPlugin } from '@notrecode/relay'
 import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
-import { acceptClient, ChannelMessages, ClientAuth, HostAuth, relayCryptoLayer, sasOf } from '@notrecode/relay/channel'
+import { acceptClient, Bytes, ChannelMessages, ClientAuth, HostAuth, relayCryptoLayer, sasOf } from '@notrecode/relay/channel'
 import { openChannel, type HeadStarts } from '@notrecode/relay/client'
 import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { relayServe, relayStatus } from '@notrecode/relay/contracts'
@@ -190,6 +190,7 @@ describe('the LAN carrier between two loopback installations', () => {
               rendezvous,
               identity: installation,
               pairingSecret: () => Effect.succeed(new Uint8Array(32).fill(7)),
+              recordBytes: host.maxRecordBytes,
             })
             yield* host.send(opened.reply)
 
@@ -225,6 +226,15 @@ describe('the LAN carrier between two loopback installations', () => {
         )
         const answer = yield* Effect.flatMap(channel.next, ChannelMessages.decode(HostAuth))
         assert.strictEqual(answer._tag, 'Paired')
+
+        // One LAN frame takes 65,535 bytes: a longer message crosses in parts, both ways.
+        const long = 'é'.repeat(100_000)
+        const up = yield* Effect.forkChild(hostSide.session.receive(host.receive))
+        yield* channel.send(Bytes.fromText(long))
+        assert.isTrue(Bytes.toText(yield* Fiber.join(up)) === long, 'the device to the installation')
+        const down = yield* Effect.forkChild(channel.next)
+        yield* hostSide.session.send(Bytes.fromText(long), record => host.send(record))
+        assert.isTrue(Bytes.toText(yield* Fiber.join(down)) === long, 'the installation to the device')
       }).pipe(Effect.scoped, Effect.provide(environment)),
     { timeout: 20_000 },
   )

@@ -220,10 +220,15 @@ endpoint id is the key the did:key embeds, so no second identity exists); see `p
 4. **Records.** `[u64 counter][AES-256-GCM(ciphertext‖tag)]`, nonce `[0,0,0,direction][counter]`, AAD = counter. The
    receiver accepts only the next counter: a replay, a drop, a reorder or a reflection ends the session. Keys ratchet
    (`HKDF(key, info = rekey)`) every `rekeyEvery` records on both sides.
-5. **Device auth** (first record). `Pair { device did, name, sig }` or `Resume { device did, sig }`, `sig` = the
+   A message longer than one record crosses in parts: the two top bits of the authenticated header say "more follows"
+   and "continues the one before", the counter keeps the other 62, so a relay can neither cut a message short nor join
+   two. A record is at most the carrier's `maxRecordBytes` (LAN and iroh 65,535 bytes) or 512 KiB, which stays under the
+   relay's 1 MiB frame once wrapped. A message that fits one record is byte for byte what it was before parts existed.
+5. **Device auth** (first record, never in parts: nothing is joined for a device that has not proven its key). `Pair { device did, name, sig }` or `Resume { device did, sig }`, `sig` = the
    device's Ed25519 signature over `{ purpose, transcript hash }`. Pair consumes the pairing and registers the device in
    one transaction and answers `Paired { deviceId, token, installation }`; Resume answers `Resumed` or `Refused`.
-6. **Transport.** After `Resumed`, each record carries one transport frame. The host serves them with the transport's
+6. **Transport.** After `Resumed`, each message carries one transport frame. The host takes up to 32 MiB in one message, as
+   its own socket does, and refuses more with `too-large`; an answer has no limit. The host serves them with the transport's
    own `serveSocket` (first-frame `Hello { token }`, exposure, typed errors), so nothing is relay-specific above the
    socket. The token must belong to the device that proved its key on this channel.
 
@@ -291,7 +296,10 @@ per peer app fail the peers test; a runtime that does not wrap federation's clie
 plugins/relay/test/pair-browser.system.test.ts deploy/test/relay.system.test.ts`:
 
 1. `channel.test.ts`: matching keys and transcript, tampered record, replayed/skipped/reflected record, wrong pinned
-   did, swapped ephemeral key, wrong pairing secret, rekey in step (a non-ratcheting peer fails at record 2).
+   did, swapped ephemeral key, wrong pairing secret, rekey in step (a non-ratcheting peer fails at record 2);
+   a long message crosses in parts its carrier takes and is read whole across key changes, a changed part mark, a dropped
+   part and a part before the device is proven are refused. `any-size.test.ts` (Node relay with its default limits): a
+   paired phone gets a 3 MB answer and sends one of more than 1 MiB, and the same connection answers the next call.
 2. `hub.test.ts`: only the key holder hosts, backlog bound, rate limit, frame size, full room.
 3. `qr.test.ts`: link fields round-trip, QR decoded by jsQR equals the link, relay URL mapping.
 4. `relay.test.ts` (Node relay, loopback): pairing end to end, `threads.list` over `relays://`, the relay's
