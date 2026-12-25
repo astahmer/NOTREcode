@@ -171,7 +171,8 @@ Two reads answer what an agent otherwise opens an ssh session for:
     for a host that cannot fence a gate, a Mac: `echo 4500 > ~/.cache/notrecode/test-remote/detached/beside-gate` there lets one
     unit or system run start beside a gate, with one worker, while 4,500 MB are free past the 1.5 GB that always stay free. Such a
     run then needs that memory after a gate too. Typechecks, preflights and acceptance runs are passed over and keep their turn
-    after a gate. The queue reads the file each time it picks a run, and `rm` ends it; a file with no whole number from 1 is off.
+    after a gate. The queue reads the file each time it picks a run, and `rm` ends it; a file with no whole number from 1 is off,
+    and so is one nobody touched for more than 60 seconds: whoever turns it on keeps a process that touches it.
     It starts nothing more and stops nothing that runs.
   - A run a gate has kept waiting for 10 minutes goes to another allowed host without one, and says so. `run` and `wait` move
     it, `wait` only from the workspace that sent it. With one allowed host it stays, and `wait` says why.
