@@ -199,7 +199,7 @@ export const fsReadImage = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Reads one image file (PNG, JPEG, WebP or GIF) of the workspace as base64 with its media type, for a client to draw: the web timeline previews an image a message names with it. `size: "preview"` answers a large picture as a smaller WebP copy where the artifacts plugin is on, and whole otherwise. `thread` reads in that thread’s workspace when the call carries no thread of its own. Refuses paths outside the workspace, other file types and files over the size limit. Read-only.',
+    'Reads one image file (PNG, JPEG, WebP or GIF) of the workspace as base64 with its media type, for a client to draw. `size: "preview"` answers a large picture as a smaller WebP copy where the artifacts plugin is on. `thread` reads in that thread’s workspace when the call carries no thread of its own. Refuses paths outside the workspace, other file types and files over the size limit. Read-only.',
   input: Schema.Struct({
     path: RelativePath,
     thread: Schema.optionalKey(ClientThread),
