@@ -48,6 +48,24 @@ const passageBox = (page: Page, text: string) =>
     }, text),
   )
 
+/** The words, selected in the moment the comment box closes: the annotation just added is still on its way to the server. */
+const selectAsBoxCloses = (page: Page, words: string) =>
+  Effect.promise(() =>
+    page.evaluate(needle => {
+      const closed = new MutationObserver(() => {
+        if (document.querySelector('[data-annotations="comment-field"]') !== null) return
+        closed.disconnect()
+        const holder = [...document.querySelectorAll('[data-turn="agent"][data-message-id]')].find(each => each.textContent?.includes(needle))
+        const walker = holder === undefined ? undefined : document.createTreeWalker(holder, NodeFilter.SHOW_TEXT)
+        let node: Node | null | undefined = walker?.nextNode()
+        while (node !== null && node !== undefined && node.textContent?.includes(needle) !== true) node = walker?.nextNode()
+        const start = node?.textContent?.indexOf(needle) ?? -1
+        if (node !== null && node !== undefined) window.getSelection()?.setBaseAndExtent(node, start, node, start + needle.length)
+      })
+      closed.observe(document.body, { childList: true, subtree: true })
+    }, words),
+  )
+
 /** A desktop selection is a mouse drag over the passage; a phone's is the touch selection the page settles on. */
 const selectPassage = (page: Page, viewport: Viewport, words = passage): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -59,9 +77,11 @@ const selectPassage = (page: Page, viewport: Viewport, words = passage): Effect.
       yield* Effect.promise(() => page.mouse.down())
       yield* Effect.promise(() => page.mouse.move(box.last.right - 1, box.last.top + box.last.height / 2, { steps: 8 }))
       yield* Effect.promise(() => page.mouse.up())
-      // On a busy machine the conversation can still move under the drag, as when the first annotation's chip appears.
+      // On a busy machine the conversation can still move under the drag, as when the first annotation's chip appears: a
+      // drag that missed the words selects nothing, and a person drags again.
       const after = yield* passageBox(page, words)
-      if (after?.first.top !== box.first.top || after?.first.left !== box.first.left) yield* selectPassage(page, viewport, words)
+      if (after?.first.top !== box.first.top || after?.first.left !== box.first.left) return yield* selectPassage(page, viewport, words)
+      assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => window.getSelection()?.toString().trim())), words, 'the drag selected the passage')
       return
     }
     // A long-press is the platform's own gesture: Playwright has none, so the finger lands, then the selection appears
@@ -682,10 +702,12 @@ describe('web: annotations', () => {
               ['retry loop', 'Which loop?', '1 annotation'],
               ['three times', 'Make the count configurable', '2 annotations'],
             ] as const) {
-              yield* selectPassage(page, viewport, words)
+              // On a desktop the second passage is already selected: a selection begun while the first one saves stays.
+              if (viewport.touch === true || words === 'retry loop') yield* selectPassage(page, viewport, words)
               yield* seeVisible(page, '[data-annotations="annotate"]', 30_000)
               yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
               yield* fill(page, '[data-annotations="comment-field"]', comment)
+              if (viewport.touch !== true && words === 'retry loop') yield* selectAsBoxCloses(page, 'three times')
               yield* press(page, '[data-annotations="comment-field"]', 'Enter')
               yield* seeText(page, '[data-annotations="open"]', count)
             }

@@ -80,7 +80,9 @@ export class WriteDraft extends Command.Service<WriteDraft>()('annotations/Write
         Match.valueTags(write, {
           Add: write =>
             Effect.suspend(() => {
-              window.getSelection()?.removeAllRanges()
+              // This runs a moment after the comment box closed: a passage the person began to select since then stays.
+              const selection = window.getSelection()
+              if (selection?.toString().trim() === write.text) selection.removeAllRanges()
               return LocalDrafts.save(client, { key: Intent.fresh(), threadId, text: write.text, comment: write.comment, messageId: write.messageId })
             }),
           Retry: write => LocalDrafts.retry(client, write.id),
