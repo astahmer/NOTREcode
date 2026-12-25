@@ -1077,6 +1077,62 @@ export default defineConfig({
   )
 
   // A build beside the tests writes while they run, so this one needs the real clock too.
+  it.effect(
+    'keep a pass beside an earlier file of the worker that loaded its own scratch module, unless they load one too',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const behind = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-made-' }))
+          // Named through a link, as `/var` leads to `/private/var` on macOS.
+          const outside = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-link-' }), 'link')
+          yield* fs.symlink(behind, outside)
+          // One worker runs the largest file first: `made` and `left` before the rest.
+          const larger = `// ${'larger '.repeat(600)}\n`
+          const loads = (loader: string, name: string, ends: string) => `${imports}import { load } from './src/${loader}.ts'
+test('loads a module it wrote', async () => {
+  const made = '${outside}/${name}/made.ts'
+  await run(Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.makeDirectory('${outside}/${name}', { recursive: true })
+    yield* fs.writeFileString(made, 'export const made = 1\\n')
+  }))
+  expect((await load(made)).made).toBe(1)
+  ${ends}
+})\n`
+          const removed = (name: string) => `await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.remove('${outside}/${name}', { recursive: true })))`
+          const uses = (loader: string) => `import { expect, test } from 'vitest'
+import { load } from './src/${loader}.ts'
+test('has the loader and loads nothing', () => expect(load).toBeTypeOf('function'))\n`
+          const loader = 'export const load = path => import(path)\n'
+          const repo = yield* fixture({
+            'src/gone.ts': loader,
+            'src/kept.ts': loader,
+            'made.test.ts': `${loads('gone', 'gone', removed('gone'))}${larger}${larger}`,
+            'left.test.ts': `${loads('kept', 'kept', '')}${larger}`,
+            // It writes, loads and removes the very file `made` did.
+            'again.test.ts': loads('gone', 'gone', removed('gone')),
+            'uses-gone.test.ts': uses('gone'),
+            // The module `left` loaded is still there: whose it is nobody can say.
+            'uses-kept.test.ts': uses('kept'),
+          })
+          const at = (name: string) => path.relative(repo.root, path.join(behind, name, 'made.ts'))
+          const outcome = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([...outcome.failed], [])
+          assert.deepStrictEqual([...outcome.notes].sort(), [
+            `again.test.ts: ${at('gone')} changed while it ran, not stored`,
+            `left.test.ts: ${at('kept')} leads out of the checkout, not stored`,
+            `made.test.ts: ${at('gone')} changed while it ran, not stored`,
+            `uses-kept.test.ts: ${at('kept')} leads out of the checkout, not stored`,
+          ])
+          assert.strictEqual(outcome.stored, 1)
+          assert.deepStrictEqual([...(yield* missing(repo.context))].sort(), ['again.test.ts', 'left.test.ts', 'made.test.ts', 'uses-kept.test.ts'])
+        }),
+      ).pipe(Effect.provide(layer)),
+    60_000,
+  )
+
   it.live(
     'say which input changed while they ran',
     () =>

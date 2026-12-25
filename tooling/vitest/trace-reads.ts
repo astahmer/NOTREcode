@@ -41,7 +41,8 @@ declare global {
         readonly filepath?: string | undefined
         readonly config?: { readonly setupFiles?: ReadonlyArray<string> } | undefined
         readonly evaluatedModules?: {
-          readonly fileToModulesMap: Map<string, Set<{ readonly id: string; readonly imports: Set<string> }>>
+          /** `promise` is set while a module is loaded: `vi.resetModules()` clears it. */
+          readonly fileToModulesMap: Map<string, Set<{ readonly id: string; readonly imports: Set<string>; readonly promise?: Promise<object> | undefined }>>
           getModuleById(id: string): { readonly file: string | null } | undefined
         }
       }
@@ -168,6 +169,40 @@ const forget = () => {
   globalThis.__notrecodeProcessState = undefined
   forgetElements()
   vi.resetModules()
+}
+
+/** Whether nothing is at a path. One that cannot be asked about counts as there. */
+const gone = (path: string) => {
+  try {
+    return native.statSync(path, { throwIfNoEntry: false }) === undefined
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Takes an earlier test file's own scratch modules out of the module graph Vitest records a file's inputs from.
+ * `vi.resetModules()` drops what a module gave and keeps whom it imported, so a loader that did `import(path)` for one test
+ * file names that path for every later file that uses the loader, and none of them keeps a pass. Only a link between two
+ * dropped modules goes, and only to a file outside the checkout that is no longer there: a file that loads it itself links
+ * it again, and one still there may be anybody's.
+ */
+const forgetScratch = () => {
+  const graph = globalThis.__vitest_worker__?.evaluatedModules
+  if (graph === undefined) return
+  const scratch = new Set<string>()
+  for (const [file, nodes] of graph.fileToModulesMap)
+    if (
+      file.startsWith('/') &&
+      !file.startsWith(`${root}/`) &&
+      !file.includes('/node_modules/') &&
+      [...nodes].every(node => node.promise === undefined) &&
+      gone(file)
+    )
+      for (const node of nodes) scratch.add(node.id)
+  if (scratch.size === 0) return
+  for (const nodes of graph.fileToModulesMap.values())
+    for (const node of nodes) if (node.promise === undefined) for (const id of scratch) node.imports.delete(id)
 }
 
 /** The checkout files a test file loaded, its setup files included; `undefined` when Vitest's module graph is not there. */
@@ -479,6 +514,9 @@ const before = addons()
 const directory = `${root}/node_modules/.vitest/reads`
 
 globalThis.__notrecode_trace_written__ = undefined
+
+// Before this file loads anything, and not in `forget`: Vitest reads the graph for the last file after its last hook.
+forgetScratch()
 
 // A worker loads this file once per test file: the wrap happens the first time only.
 if (globalThis.__notrecode_trace_reads_wrapped__ !== true) {
