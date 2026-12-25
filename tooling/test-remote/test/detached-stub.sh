@@ -309,37 +309,11 @@ check "on a disk short of room only the folder in use stays, and what the queue 
 rm -rf "$kept"; ln -s "$T/outside" "$kept"; linked=$(folder first); rm "$kept"; : >"$kept"; with first
 check "a folder that is a link or cannot be made: the run goes on as if there were none" '[ -z "$linked" ] && [ "$compiled$rc" = -0 ] && [ "$(ls "$T/outside")" = file ]'
 fi
-# `order` and `places` are one subject in two parts: as one it was the longest of all and the first to be cut on a loaded host.
-if want order || want places; then
-# Each run is submitted with no process to serve it, so all three wait when the order is asked for.
-hosts a=a; mkdir -p "$T/a/d"
-# Said again before each case: a run writes the few milliseconds it really took.
-times() { printf 't/one.test.ts\t500000\nt/two.test.ts\t2000\nt/three.test.ts\t700000\n' >>"$T/a/d/durations.tsv"; }
-fi
 if want order; then
-# How often the choice of the next run goes through the runs that go on: that is every run the host keeps, once a second.
-looks() {
-  { cat "$HERE/tooling/test-remote/disk.sh"; sed '/^verb=/,$d' "$HERE/tooling/test-remote/host.sh"; } >"$T/functions.sh"; : >"$T/looks"
-  HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d LOOKS=$T/looks bash -c '. "$1"; eval "all_$(declare -f ids)"; ids() { echo "$1" >>"$LOOKS"; all_ids "$1"; }; next_run >/dev/null' _ "$T/functions.sh"
-  grep -c running "$T/looks"
-}
-times; long=$(queue unit t/one.test.ts); one=$(looks); short=$(queue unit t/two.test.ts); two=$(looks); serve
-check "a second run that waits costs no second look at the ones that go on" '[ "$one" -gt 0 ] && [ "$two" = "$one" ]'
+# Each run is submitted with no process to serve it, so both wait when the order is asked for. Every other rule of the order is in `turns`.
+hosts a=a; mkdir -p "$T/a/d"; printf 't/one.test.ts\t500000\nt/two.test.ts\t2000\n' >>"$T/a/d/durations.tsv"
+long=$(queue unit t/one.test.ts); short=$(queue unit t/two.test.ts); serve
 check "a run of few recorded seconds overtakes a longer one that came first" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
-times; echo '// again' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
-check "but not one that waited past the bound" '[ "$(at "$long" picked)" -lt "$(at "$short" picked)" ]'
-fi
-if want places; then
-times; first=$(queue unit t/three.test.ts); second=$(queue unit t/one.test.ts); serve
-check "two long ones keep their order" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
-times; echo '// fourth' >t/two.test.ts; long=$(queue unit t/one.test.ts --fresh); echo nightly-main >"$T/a/d/runs/$long/owner"; short=$(queue unit t/two.test.ts); serve NOTRECODE_TEST_DETACHED_OVERTAKE_SECONDS=0
-check "and the nightly run gives way however long it waited" '[ "$(at "$short" picked)" -lt "$(at "$long" picked)" ]'
-times; first=$(queue unit t/three.test.ts --fresh); second=$(NOTRECODE_TEST_DETACHED_OWNER=never-seen queue unit t/one.test.ts --fresh); serve
-check "a name the host never served does not go before a run that was there first" '[ "$(at "$first" picked)" -lt "$(at "$second" picked)" ]'
-# A host keeps thousands of ended runs for days, and every command asks each host for its status before it sends anything.
-for v in "$T"/a/d/host-*.sh; do :; done
-looks=$(env HOME="$T/a" NOTRECODE_TEST_DETACHED_ROOT="$T/a/d" bash -x "$v" status '' '' me none unit </dev/null 2>&1 >/dev/null | grep -c "$first/state")
-check "one question about the host looks at an ended run once, not once per answer ($looks)" '[ "$looks" = 1 ]'
 fi
 
 if want turns; then
@@ -350,6 +324,10 @@ waits() { # ID SECONDS OWNER MINUTES IT HAS WAITED
   local dir=$T/turns/runs/$1; mkdir -p "$dir"; echo waiting >"$dir/state"; echo unit >"$dir/project"; echo "$2" >"$dir/seconds"; echo "$3" >"$dir/owner"; echo $(((now - $4 * 60) * 1000)) >"$dir/order"
 }
 served() { mkdir -p "$T/turns/served"; echo $(((now - $2 * 60) * 1000)) >"$T/turns/served/$1"; } # OWNER MINUTES AGO
+started() { # ID PROJECT SECONDS AGO, for the owner `other`
+  waits "$1" 90 other 5; echo running >"$T/turns/runs/$1/state"; echo "$2" >"$T/turns/runs/$1/project"; echo 1 >"$T/turns/runs/$1/workers"; echo $((now - $3)) >"$T/turns/runs/$1/start"; echo 999999999 >"$T/turns/runs/$1/pid"
+}
+asked_as_is() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/turns bash -c '. "$1"; gate_runs() { return 1; }; shift; "$@"' _ "$T/functions.sh" "$@"; }
 asked() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/turns bash -c '. "$1"; gate_runs() { return 1; }; spare_mb() { echo 99999; }; shift; "$@"' _ "$T/functions.sh" "$@"; }
 next() { [ "$(asked next_run)" = "$1" ]; rc=$?; rm -rf "$T/turns"; return $rc; }
 waits longer 90 one 50; waits short 60 two 1
@@ -362,6 +340,36 @@ waits nightly 90 nightly-main 200; waits short 60 two 1
 check "the nightly run gives way however long it waited" 'next short'
 waits few 200 one 1; waits many 300 one 1
 check "the place beside long runs on a full host is open to a unit run of up to four minutes" 'asked short_seat few && ! asked short_seat many'
+rm -rf "$T/turns"; waits first 700 one 2; waits second 500 one 1; served one 60
+check "two long ones keep their order" 'next first'
+waits first 700 one 2; waits second 500 never-seen 1; served one 60
+check "a name the host never served does not go before a run that was there first" 'next first'
+# How often the choice goes through the runs that go on: that is every run the host keeps, once a second.
+looks() {
+  : >"$T/looks"
+  LOOKS=$T/looks HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/turns bash -c '. "$1"; eval "all_$(declare -f ids)"; ids() { echo "$1" >>"$LOOKS"; all_ids "$1"; }; next_run >/dev/null' _ "$T/functions.sh"
+  grep -c running "$T/looks"
+}
+waits first 700 one 2; one=$(looks); waits second 500 one 1; two=$(looks)
+check "a second run that waits costs no second look at the ones that go on" '[ "$one" -gt 0 ] && [ "$two" = "$one" ]'
+# A host keeps thousands of ended runs for days, and every command asks each host for its status before it sends anything.
+cat "$HERE/tooling/test-remote/disk.sh" "$HERE/tooling/test-remote/host.sh" >"$T/host-turns.sh"
+status_of() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/turns bash "$@" "$T/host-turns.sh" status none-none '' me req "$project" - - </dev/null 2>&1; }
+echo 'done' >"$T/turns/runs/first/state"; project=unit; looks=$(status_of -x | grep -c 'first/state')
+check "one question about the host looks at an ended run once, not once per answer ($looks)" '[ "$looks" = 1 ]'
+rm -rf "$T/turns"; for id in mine asks; do waits $id 60 one 1; echo "of-$id" >"$T/turns/runs/$id/request"; done; waits theirs 60 two 1
+check "the places of a workspace are not taken by another one, nor by the command that asks" '[ "$(asked waiting_of one of-asks)" = "mine of-mine" ]'
+rm -rf "$T/turns"; export NOTRECODE_TEST_DETACHED_FREE_MB=100000; idle() { printf '100\n100\n100\n100\n100\n' >"$T/turns/idle"; }
+started grows unit 20; idle; young=$(NOTRECODE_TEST_DETACHED_WORKER_MB=60000 asked_as_is room); started grows unit 61; idle; grown=$(NOTRECODE_TEST_DETACHED_WORKER_MB=60000 asked_as_is room)
+check "the memory a run has not taken yet is not given to the next one, for a minute" '[ "$young" = 0 ] && [ "$grown" = 1 ]'
+rm -rf "$T/turns"; started page system 90; echo 1 >"$T/turns/heavy-limit"; waits other 60 one 9; echo system >"$T/turns/runs/other/project"; waits types 90 one 2; echo typecheck >"$T/turns/runs/types/project"
+check "a typecheck does not wait for the browser test that runs, nor for the one that waits" '[ "$(asked next_run)" = types ]'
+rm -r "$T/turns/runs/types"; none=$(asked next_run); waits small 90 one 1
+check "a host with a heavy-limit of 1 starts no second browser test beside the first, and unit files still run" '[ -z "$none" ] && [ "$(asked next_run)" = small ]'
+rm -r "$T/turns/runs/small"; before() { project=$1; idle; status_of | awk '$1 == "ahead-short" {print $2}'; }
+check "a run that the heavy-limit holds back is before the next browser test, not before unit files or a typecheck" '[ "$(before unit)" = 0 ] && [ "$(before typecheck)" = 0 ] && [ "$(before system)" -gt 0 ]'
+echo 'done' >"$T/turns/runs/page/state"
+check "and it is the next one when that one has ended, with nothing to hold it" '! asked heavy_waits system && next other'
 fi
 
 if want limit; then
@@ -371,10 +379,8 @@ waiting() { cat "$T/$1"/d/runs/*/state 2>/dev/null | grep -c waiting; }
 check "a third waiting run of one workspace is refused: it names the two and says to make them one run" '[ $rc != 0 ] && [ "$(waiting a)" = 2 ] && grep -q "$first" "$T/err" && grep -q "$second" "$T/err" && grep -q "into one run" "$T/err"'
 again=$(queue unit t/one.test.ts); rc=$?
 check "asking again for one of the two still joins it" '[ $rc = 0 ] && [ "$again" = "$first" ]'
-NOTRECODE_TEST_DETACHED_OWNER=other queue unit t/three.test.ts >/dev/null; rc=$?
-check "another workspace is not held up by it" '[ $rc = 0 ] && [ "$(waiting a)" = 3 ]'
 hosts a=a,b=b; queue unit t/silent.test.ts >/dev/null; rc=$?
-check "a host with a free place takes the third one" '[ $rc = 0 ] && [ "$(waiting a)" = 3 ] && [ "$(waiting b)" = 1 ]'
+check "a host with a free place takes the third one" '[ $rc = 0 ] && [ "$(waiting a)" = 2 ] && [ "$(waiting b)" = 1 ]'
 # 25 system files are three runs of one command. The queue is served once all three wait, so the command ends by itself.
 hosts a=a; names=$(for n in $(seq 10 34); do echo "t/s$n.system.test.ts"; done); for f in $names; do echo '// batch' >"$f"; done
 (NOTRECODE_TEST_DETACHED_OWNER=batch NOTRECODE_TEST_DETACHED_LAUNCHER=: client system $names >"$T/batch") & batch=$!
@@ -518,20 +524,6 @@ if want memory; then
 hosts a=a; mkdir -p "$T/a/d"; export NOTRECODE_TEST_DETACHED_SAMPLE_SECONDS=600 NOTRECODE_TEST_DETACHED_FREE_MB=100000; idle() { printf '100\n100\n100\n100\n100\n' >"$T/a/d/idle"; }
 idle; id=$(NOTRECODE_TEST_DETACHED_HEAVY_MB=99999999 remote submit typecheck); other=$(remote submit unit t/one.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
 check "a typecheck waits until the memory it needs is free, and a small run does not wait for it" '[ $rc = 0 ] && [ "$(state "$id")" = waiting ]'
-remote stop "$id" >/dev/null; drained a
-idle; export NOTRECODE_TEST_DETACHED_WORKER_MB=60000; id=$(remote submit unit t/hold.test.ts); until_file "$T/a/d/runs/$id/pid"
-echo $(( $(date +%s) - 20 )) >"$T/a/d/runs/$id/start"; other=$(remote submit unit t/two.test.ts)
-now=$(HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" started "$other" 3); touch "$T/go"; remote wait "$other" 20 >/dev/null; rc=$?
-check "the memory a run has not taken yet is not given to the next one" '[ "$now" = waiting ] && [ $rc = 0 ]'
-rm "$T/go"; drained a; export NOTRECODE_TEST_DETACHED_WORKER_MB=1; echo 1 >"$T/a/d/heavy-limit"; echo '// HOLD' >t/page.system.test.ts; echo '// other' >t/other.system.test.ts
-idle; id=$(remote submit system t/page.system.test.ts); until_file "$T/a/d/runs/$id/pid"; heavy=$(remote submit system --keep-older t/other.system.test.ts); other=$(remote submit unit t/three.test.ts); remote wait "$other" 20 >/dev/null; rc=$?
-check "a host with a heavy-limit of 1 starts no second browser test beside the first, and unit files still run" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
-before() { HOME=$T/a NOTRECODE_TEST_DETACHED_ROOT=$T/a/d bash "$(ls "$T"/a/d/host-*.sh | head -1)" status none-none "" me req "$1" - - | awk '$1 == "ahead-short" {print $2}'; }
-idle; check "a run that the heavy-limit holds back is before the next browser test, not before unit files or a typecheck" '[ "$(before unit)" = 0 ] && [ "$(before typecheck)" = 0 ] && [ "$(before system)" -gt 0 ]'
-idle; types=$(remote submit typecheck); remote wait "$types" 20 >/dev/null; rc=$?
-check "a typecheck does not wait for the browser test that runs, nor for the one that waits" '[ $rc = 0 ] && [ "$(state "$id")" = running ] && [ "$(state "$heavy")" = waiting ]'
-touch "$T/go"; remote wait "$heavy" 20 >/dev/null; rc=$?
-check "and starts it when that one has ended" '[ $rc = 0 ] && [ "$(at "$heavy" picked)" -ge "$(at "$id" ended)" ]'
 fi
 
 if want heavy; then
