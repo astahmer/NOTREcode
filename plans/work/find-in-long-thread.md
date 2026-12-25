@@ -29,6 +29,9 @@ message questions, 8 of 15 tool output questions), one run on a scratch copy of 
 - [ ] Not now: a mistyped word that happens to be rare leads the list of a search for several words, before the threads that hold the other words together. Look at how often it happens before choosing a cure (from bs548vza) ^fndmstyp
 - [ ] Not now: a very long pasted log is one message and holds many words by chance, so its thread can rank high in a search for several words. Choices the council named: split such a message into pieces, or cap the words one message can bring (from bs548vza) ^fndp4st3
 - [ ] Once the search order is live and the orchestrator has allowed searches on the live server: take three or four searches the owner would really type and look at the first ten results of each (from bs548vza) ^fndreaws
+- [ ] While the index is not ready, `threads.search` says so in its result and the search list shows one quiet line: "Still preparing search; older messages may take a moment". It goes away by itself when the fill ends (from bs548vza) ^fndready
+- [ ] Words from pasted rules, tool output and agents' instructions count less in a search than what a person or an agent wrote in the thread. Measure first, read only: about ten searches the owner really made, and `condition guards with codemode`, which on 2026-12-25 left d7146f22, the thread about guards, out of the first ten (from bs548vza) ^fndpaste
+- [ ] Click a search result on a scratch server, on desktop and phone: it opens at the message found, and the result shows that message, not only the thread (from bs548vza) ^fndckck2
 
 ## Any word or all words
 

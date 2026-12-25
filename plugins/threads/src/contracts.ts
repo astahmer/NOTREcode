@@ -447,6 +447,8 @@ export const threadsSearch = defineOperation({
     hits: Schema.Array(ThreadSearchHit),
     /** What a search inside one thread left out, in words: nothing found there is not proof it never happened. */
     notSearched: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** Why this search was slower than the next ones will be: there only while the server prepares its index. */
+    note: Schema.optionalKey(Schema.String),
   }),
   error: Schema.Union([ThreadNotFound, ThreadsStorageFailure]),
 })

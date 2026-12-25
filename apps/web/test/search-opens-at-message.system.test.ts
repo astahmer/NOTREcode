@@ -10,6 +10,9 @@ import { showThread } from './fixtures/boxes.ts'
  * browser scrolls, so the claim is where the message stands on screen; `NOTRECODE_SCREENSHOTS=1` keeps the pictures.
  */
 
+/** Answers a search for `attic` as the server does while it fills its index. */
+const preparing = new URL('./fixtures/search-preparing.ts', import.meta.url).pathname
+
 const Created = Schema.Struct({ id: Schema.String })
 const wanted = 'The release day is Thursday, never Friday.'
 /** Enough after it that the thread's last line is many screens below the message. */
@@ -61,7 +64,10 @@ const seesWanted = Effect.fn('seesWanted')(function* (page: Page) {
 })
 
 describe('web: a search result opens at the message it found', () => {
-  it.layer(SessionLayer({ script: JSON.stringify([{ text: ['Noted.'] }]) }), { excludeTestServices: true, timeout: '90 seconds' })(it => {
+  it.layer(SessionLayer({ script: JSON.stringify([{ text: ['Noted.'] }]), env: { NOTRECODE_WEB_PLUGINS: preparing } }), {
+    excludeTestServices: true,
+    timeout: '90 seconds',
+  })(it => {
     it.effect(
       'the palette’s Messages rows and the list’s search both land on the message, high up in a long thread',
       () =>
@@ -135,6 +141,30 @@ describe('web: a search result opens at the message it found', () => {
           yield* Effect.promise(() => small.locator('#thread-search').fill('sev'))
           yield* seeText(small, '#threads', 'seventh')
           yield* Effect.promise(() => small.locator('#threads-not-searched').waitFor({ state: 'detached', timeout: 15_000 }))
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: two pages of a real browser, each from its first load.
+      60_000,
+    )
+
+    it.effect(
+      'the list says in one quiet line that search is still being prepared, and drops it with the next search that is not',
+      () =>
+        Effect.gen(function* () {
+          const { open, invoke, paths, pageErrors } = yield* DevSession
+          const { id } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Clear the attic' }))
+          yield* send({ thread: id, text: 'The lamps go to the cellar.' })
+          for (const size of [desktop, phone]) {
+            const page = yield* open(size)
+            yield* showThread(page, id)
+            if (size === phone) yield* openThreads(page, phone)
+            yield* Effect.promise(() => page.locator('#thread-search').fill('attic'))
+            yield* seeText(page, '#threads-search-note', 'Still preparing search; older messages may take a moment')
+            yield* seeText(page, '#threads', 'Clear the attic')
+            yield* paths.shoot(page, `search-preparing-${size === phone ? 'phone' : 'desktop'}.png`)
+            yield* Effect.promise(() => page.locator('#thread-search').fill('lamps'))
+            yield* Effect.promise(() => page.locator('#threads-search-note').waitFor({ state: 'detached', timeout: 15_000 }))
+          }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // Justified: two pages of a real browser, each from its first load.

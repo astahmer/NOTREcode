@@ -126,6 +126,10 @@ const defaultRowReadThreads = 20
 /** Messages a watch reads at once while it catches up with what it missed. */
 const catchUpPage = 500
 const defaultSearchLimit = 20
+
+/** What a search says while the server still prepares its index: the orchestrator's words, 2026-12-25. */
+const preparingSearch = 'Still preparing search; older messages may take a moment'
+
 const defaultPurgeDays = 30
 const defaultPurgeLimit = 200
 /** Archived threads per `threads.archiveMessages` pass: each one is read whole and written as its own segment. */
@@ -433,17 +437,20 @@ export const makePortableThreadsPlugin = (
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations: [...migrations, ...projectsMigrations] })
       const wordsReady = yield* Ref.make(options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql))
+      const wordsComing = yield* Ref.make(false)
       // Search takes the index the moment it is whole; until then it reads the entries' text.
       const fillWords = Effect.gen(function* () {
         if (options.search === 'like' || (yield* Ref.get(wordsReady))) return
         yield* Ref.set(wordsReady, yield* ThreadSearchIndex.fill(sql, { freeDiskBytes: Option.fromUndefinedOr(options.freeDiskBytes) }))
-      })
+      }).pipe(Effect.ensuring(Ref.set(wordsComing, false)))
       // Looking for messages without an entry is a server's work, once, a while after it answers. A one-shot command and a
       // process beside the live server look for none. `KernelHandle.ready` never resumes during generation 1.
       const lifetime = yield* HostLifetime
       const handle = yield* KernelHandle
       const serves = lifetime.submitOnly !== true && lifetime.recoverRuns !== false
-      if (serves)
+      if (serves) {
+        // Said only while an index is on its way: without room for one, or without FTS5, the line would never go.
+        yield* Ref.set(wordsComing, options.search !== 'like' && !(yield* Ref.get(wordsReady)))
         yield* Effect.forkScoped(
           Effect.andThen(handle.ready, Effect.sleep(options.searchCheckAfter ?? Duration.minutes(1))).pipe(
             Effect.andThen(fillWords),
@@ -452,6 +459,7 @@ export const makePortableThreadsPlugin = (
             Effect.catchCause(cause => Effect.logWarning('threads: the search index check stopped; the next server start runs it again', cause)),
           ),
         )
+      }
       const messageArchive = options.messageArchive === undefined ? Option.none<MessageArchive>() : yield* options.messageArchive
       // Every page and unarchive goes through this: an archived thread whose messages moved to a segment gets them back first.
       const store = Option.match(messageArchive, {
@@ -525,6 +533,53 @@ export const makePortableThreadsPlugin = (
         detectImages: options.detectProjectImages !== false,
         detected: new Map<string, Effect.Effect<string | null>>(),
       }
+      const searchFor = (input: typeof threadsSearch.input.Type) =>
+        Effect.gen(function* () {
+          if (input.thread !== undefined)
+            return yield* MessageSearch.run({
+              store,
+              indexed: yield* Ref.get(wordsReady),
+              thread: yield* store.resolveThread(input.thread),
+              query: input.query,
+              limit: input.limit,
+            })
+          const limit = input.limit ?? defaultSearchLimit
+          // A pasted id or link names one thread, archived or not: it leads, ahead of the text matches.
+          const candidate = ThreadSearch.namedThread(input.query)
+          const named =
+            candidate === undefined ? null : yield* store.resolveThread(candidate).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
+          const idHits =
+            named === null || (input.project !== undefined && (named.project ?? '') !== input.project) || !StartedBy.keeps(named.createdBy, input.startedBy)
+              ? []
+              : [{ thread: named, snippet: named.title, matches: 1 }]
+          const withNamed = (hits: ReadonlyArray<ThreadSearchHit>) => ({
+            hits: [...idHits, ...hits.filter(hit => hit.thread.id !== named?.id)].slice(0, limit),
+          })
+          const terms = ThreadSearch.queryTerms(input.query)
+          if (terms.length === 0) return withNamed([])
+          const words = ThreadSearch.words(terms)
+          const found = yield* store.searchThreads({
+            terms,
+            words,
+            indexed: yield* Ref.get(wordsReady),
+            limit,
+            project: input.project,
+            includeArchived: input.includeArchived,
+            // The creators narrow in the query, before `limit` ranks the hits, as `threads.list` pages (multiplayer M77).
+            startedBy: storedStartedBy(input.startedBy),
+          })
+          const threads = new Map((yield* store.threadsOf(found.map(hit => hit.thread))).map(thread => [thread.id, thread]))
+          const answer = withNamed(
+            found.flatMap(({ thread: id, text, ...hit }) => {
+              const thread = threads.get(id)
+              return thread === undefined ? [] : [{ thread, snippet: ThreadSearch.snippet({ text, words: terms }), ...hit }]
+            }),
+          )
+          const notSearched = ThreadSearch.leftOut(words)
+
+          return notSearched.length === 0 ? answer : { ...answer, notSearched }
+        })
+
       return [
         ...projectContributions(projects),
         // The thread list and its phone landing, `@t:` mentions and DSH's `/archive` in the composer's menus.
@@ -1036,49 +1091,10 @@ export const makePortableThreadsPlugin = (
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              if (input.thread !== undefined)
-                return yield* MessageSearch.run({
-                  store,
-                  indexed: yield* Ref.get(wordsReady),
-                  thread: yield* store.resolveThread(input.thread),
-                  query: input.query,
-                  limit: input.limit,
-                })
-              const limit = input.limit ?? defaultSearchLimit
-              // A pasted id or link names one thread, archived or not: it leads, ahead of the text matches.
-              const candidate = ThreadSearch.namedThread(input.query)
-              const named =
-                candidate === undefined ? null : yield* store.resolveThread(candidate).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
-              const idHits =
-                named === null || (input.project !== undefined && (named.project ?? '') !== input.project) || !StartedBy.keeps(named.createdBy, input.startedBy)
-                  ? []
-                  : [{ thread: named, snippet: named.title, matches: 1 }]
-              const withNamed = (hits: ReadonlyArray<ThreadSearchHit>) => ({
-                hits: [...idHits, ...hits.filter(hit => hit.thread.id !== named?.id)].slice(0, limit),
-              })
-              const terms = ThreadSearch.queryTerms(input.query)
-              if (terms.length === 0) return withNamed([])
-              const words = ThreadSearch.words(terms)
-              const found = yield* store.searchThreads({
-                terms,
-                words,
-                indexed: yield* Ref.get(wordsReady),
-                limit,
-                project: input.project,
-                includeArchived: input.includeArchived,
-                // The creators narrow in the query, before `limit` ranks the hits, as `threads.list` pages (multiplayer M77).
-                startedBy: storedStartedBy(input.startedBy),
-              })
-              const threads = new Map((yield* store.threadsOf(found.map(hit => hit.thread))).map(thread => [thread.id, thread]))
-              const answer = withNamed(
-                found.flatMap(({ thread: id, text, ...hit }) => {
-                  const thread = threads.get(id)
-                  return thread === undefined ? [] : [{ thread, snippet: ThreadSearch.snippet({ text, words: terms }), ...hit }]
-                }),
-              )
-              const notSearched = ThreadSearch.leftOut(words)
+              const coming = yield* Ref.get(wordsComing)
+              const answer = yield* searchFor(input)
 
-              return notSearched.length === 0 ? answer : { ...answer, notSearched }
+              return coming ? { ...answer, note: preparingSearch } : answer
             }),
         }),
         contribute(threadsWatch).impl({

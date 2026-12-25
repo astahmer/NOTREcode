@@ -475,7 +475,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   CommittedViewName: {},
   CancelledViewName: {},
   LeftViewName: {},
-  FoundHits: { hits: Schema.Array(ThreadSearchHit), notSearched: Schema.optionalKey(Schema.Array(Schema.String)) },
+  FoundHits: {
+    hits: Schema.Array(ThreadSearchHit),
+    notSearched: Schema.optionalKey(Schema.Array(Schema.String)),
+    note: Schema.optionalKey(Schema.String),
+  },
   SearchFailed: { message: Schema.String },
   ReachedEnd: {},
   Ticked: { now: Schema.Number },
@@ -1063,7 +1067,9 @@ export class SearchThreads extends Command.Service<SearchThreads>()('thread-list
         const startedBy = ListScope.startedBy(by ?? '', viewer.installation)
         return Effect.sleep(Duration.millis(150)).pipe(
           Effect.andThen(client.invoke(threadsSearch, { query, limit: 20, ...(startedBy === undefined ? {} : { startedBy }) })),
-          Effect.map(({ hits, notSearched }) => ThreadListMessage.FoundHits({ hits, ...(notSearched === undefined ? {} : { notSearched }) })),
+          Effect.map(({ hits, notSearched, note }) =>
+            ThreadListMessage.FoundHits({ hits, ...(notSearched === undefined ? {} : { notSearched }), ...(note === undefined ? {} : { note }) }),
+          ),
           Effect.catch(error => Effect.succeed(ThreadListMessage.SearchFailed({ message: describeError(error) }))),
         )
       }
@@ -3310,6 +3316,8 @@ const ThreadListDef = Html.component({
     hits: Schema.Array(ThreadSearchHit),
     /** What the last search left out, in words: said under its hits. */
     notSearched: Schema.Array(Schema.String),
+    /** Why the last search was slow, kept while the next one runs: it is what explains that wait. */
+    searchNote: Schema.String,
     searching: Schema.Boolean,
     loadingMore: Schema.Boolean,
     /** The next page has loaded for longer than `slowLoadMillis`: the end marker says "Loading…". */
@@ -3452,6 +3460,7 @@ const makeThreadList = (compact: boolean) =>
           lastSections: readLastSections(),
           hits: [],
           notSearched: [],
+          searchNote: '',
           searching: ListUrl.read().q !== '',
           loadingMore: false,
           slowMore: false,
@@ -4316,9 +4325,10 @@ const makeThreadList = (compact: boolean) =>
           : next
       },
       // `threads.search` takes one project at most: on All under a bubble list, the hits of other projects are left out here.
-      FoundHits: ($, { hits, notSearched = [] }) =>
+      FoundHits: ($, { hits, notSearched = [], note = '' }) =>
         $.evolve({
           notSearched,
+          searchNote: note,
           // Started by is the server's: `threads.search` searched the picked creators' threads only.
           hits: $.model.project === '' ? hits.filter(hit => inListProject(hit.thread, '', $.model.layoutProjects)) : hits,
           searching: false,
@@ -7023,6 +7033,9 @@ const makeThreadList = (compact: boolean) =>
                   .class(styles.empty)
                   .children(`Not searched: ${model.notSearched.join(', ')}`),
               ]
+            : []),
+          ...(searchActive && model.searchNote !== ''
+            ? [h.p.attr('id', 'threads-search-note').class(styles.empty).attr('role', 'status').children(model.searchNote)]
             : []),
           ...listSlot('threads.list-foot'),
           rowMenu(),

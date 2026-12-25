@@ -407,7 +407,13 @@ export type Msg =
   | { readonly _tag: 'Connected'; readonly me: string }
   | { readonly _tag: 'ConnectFailed'; readonly message: string }
   | { readonly _tag: 'Threads'; readonly event: ThreadsEvent }
-  | { readonly _tag: 'SearchHits'; readonly query: string; readonly hits: ReadonlyArray<ThreadSearchHit>; readonly notSearched?: ReadonlyArray<string> }
+  | {
+      readonly _tag: 'SearchHits'
+      readonly query: string
+      readonly hits: ReadonlyArray<ThreadSearchHit>
+      readonly notSearched?: ReadonlyArray<string>
+      readonly note?: string
+    }
   | { readonly _tag: 'Messages'; readonly thread: string; readonly event: MessagesEvent }
   /** A page of messages older than the snapshot's, read through `messages.list`. */
   | { readonly _tag: 'MessagesOlder'; readonly thread: string; readonly messages: ReadonlyArray<Message>; readonly earlier: number | null }

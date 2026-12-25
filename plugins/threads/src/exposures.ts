@@ -52,6 +52,7 @@ export const entries: ReadonlyArray<Exposure> = [
           empty: 'nothing matched.',
         },
         { each: 'notSearched', lines: ['not searched: {.}'] },
+        { when: '{note}', lines: ['{note}'] },
       ],
     },
   },

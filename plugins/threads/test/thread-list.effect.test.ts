@@ -417,6 +417,24 @@ describe('the thread list says what a search left out', () => {
   )
 })
 
+describe('the thread list says that search is still being prepared', () => {
+  it.effect('scene: one line under the hits, kept while the next query runs, gone with the first answer that no longer says it', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      const line = Locator.attr('id', 'threads-search-note')
+      const note = 'Still preparing search; older messages may take a moment'
+      s.type(Locator.attr('id', 'thread-search'), 'sea')
+      s.expect(line).toBeAbsent()
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [], note }))
+      s.expect(line).toHaveText(note)
+      s.type(Locator.attr('id', 'thread-search'), 'sear')
+      s.expect(line).toHaveText(note)
+      s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [] }))
+      s.expect(line).toBeAbsent()
+    }),
+  )
+})
+
 describe('the thread list tells the shell what was picked', () => {
   it.effect("a phone's summary card unfolds its section and scrolls the list to it", () =>
     Effect.gen(function* () {

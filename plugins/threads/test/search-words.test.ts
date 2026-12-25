@@ -152,6 +152,29 @@ describe('the words of the search entries', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect.each([
+    { ends: 'with the index', free: 100 * gibibyte },
+    { ends: 'without room for one', free: gibibyte },
+  ])('a search says that the index is on its way, over all threads and in one, until the fill ends $ends', ({ free }) =>
+    Effect.gen(function* () {
+      yield* earlier
+      const kernel = yield* makeKernelWithBus([makeThreadsPlugin({ freeDiskBytes: () => Effect.succeed(free) })])
+      const note = (thread?: string) =>
+        Effect.map(
+          kernel.invoke(threadsSearch, { query: 'word1200', ...(thread === undefined ? {} : { thread }) }).pipe(withInvocation(alice)),
+          answer => answer.note,
+        )
+      const preparing = 'Still preparing search; older messages may take a moment'
+      assert.deepStrictEqual([yield* note(), yield* note('t')], [preparing, preparing])
+
+      yield* passing(
+        Effect.map(note(), said => said === undefined),
+        600,
+      )
+      assert.deepStrictEqual([yield* note(), yield* note('t')], [undefined, undefined])
+    }).pipe(Effect.provide(database)),
+  )
+
   const earlierBuilds = [
     { build: 'before the turns', missing: ['022-thread-turns', '024-thread-turn-work'] },
     { build: 'with the turns, before their work', missing: ['024-thread-turn-work'] },

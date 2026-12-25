@@ -25,4 +25,11 @@ describe('the sidebar search', () => {
     assert.strictEqual(typed(model, keyInput('escape')).notice, '')
     assert.strictEqual(step({ ...searching, sidebar: { ...searching.sidebar, query: { text: 'sea', caret: 3 } } }, said, []).model.notice, '')
   })
+
+  it('says that search is still being prepared, until an answer no longer does', () => {
+    const note = 'Still preparing search; older messages may take a moment'
+    const { model } = step(searching, { _tag: 'SearchHits', query: 'se', hits: [], note }, [])
+    assert.strictEqual(model.notice, note)
+    assert.strictEqual(step(model, { _tag: 'SearchHits', query: 'se', hits: [] }, []).model.notice, '')
+  })
 })

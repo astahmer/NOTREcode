@@ -1762,7 +1762,10 @@ const update = (model: Model, msg: Msg): Next => {
         ? stay({
             ...model,
             sidebar: { ...model.sidebar, hits: msg.hits },
-            notice: (msg.notSearched ?? []).length === 0 ? '' : `not searched: ${(msg.notSearched ?? []).join(', ')}`,
+            notice: [
+              ...((msg.notSearched ?? []).length === 0 ? [] : [`not searched: ${(msg.notSearched ?? []).join(', ')}`]),
+              ...((msg.note ?? '') === '' ? [] : [msg.note]),
+            ].join(' · '),
           })
         : stay(model),
     Messages: (msg): Next => {
