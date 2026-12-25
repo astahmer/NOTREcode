@@ -93,6 +93,9 @@ ended and its passes are stored.
    2026-12-23). A gate reuses its worktree between runs, so that nobody edits its `node_modules` and no test writes there is
    an assumption. The one thing checked is that a run refuses a pass when a path the test named under a package's
    `node_modules` was written since the run started; a changed package that is only imported is not seen.
+   What git does not track is compared the same way: a pass is served only where the disk holds the same there. The
+   platform is in every key, so a Mac and a Linux host never share a pass. The planted cases
+   (`test/untracked-passes.system.test.ts`) therefore use two checkouts on one host; no case crosses two platforms.
 8. `--unsigned` (a run of code no gate has checked, a gate's shard on another host) never reads the signing key and writes beside the
    store, in `<dir>-unsigned`: those passes serve later runs without `--trust signed`, never a gate.
 
