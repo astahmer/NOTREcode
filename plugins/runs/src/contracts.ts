@@ -271,7 +271,7 @@ export const runsStart = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Starts a durable run of a registered kind (runs.kinds), driven until it completes, fails or parks; fork the call and follow it with runs.watch. Idempotent on `runId`. `exclusiveKey` allows one driven run per key. `timeoutMillis` cancels the run when it runs out; its saga follows the kind’s compensateOn. Runs only when the user asked.',
+    'Starts a durable run of a registered kind (runs.kinds), driven until it completes, fails or parks; fork the call and follow it with runs.watch. Idempotent on `runId`. Runs only when the user asked.',
   input: Schema.Struct({
     kind: Schema.String,
     input: Schema.Json,
@@ -292,7 +292,7 @@ export const runsStart = defineOperation({
       }),
     ),
     timeoutMillis: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 * 24 * 3_600_000 }))).annotate({
-      description: 'Cancels the run once this long passed since it started (default: its kind’s timeout).',
+      description: 'Cancels the run once this long passed since it started (default: its kind’s timeout); its saga follows the kind’s compensateOn.',
     }),
     /**
      * Journal the run row and answer before the first drive, so a caller that starts it from its own fiber forks only the
@@ -301,7 +301,7 @@ export const runsStart = defineOperation({
      * Nothing else may leave a run `queued` with no driver; `runs.recover` drives one a crash stranded.
      */
     deferDrive: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Answers after journaling the run instead of driving it; the internal fan-out path drives it from its own fiber.',
+      description: 'Answers after journaling the run instead of driving it.',
     }),
   }),
   output: RunSummary,

@@ -270,7 +270,7 @@ export const threadsCreate = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Create a thread, recorded as created by the calling participant. An absolute project path is checked on the machine that records the thread; a relative one is stored as a label. `parent` nests it under the thread it was made from: a lead agent driving threads from outside passes its own, or the new one is a root. Runs only when the user asked.',
+    'Create a thread, recorded as created by the calling participant. Runs only when the user asked.',
   input: Schema.Struct({
     title: Title,
     /**
@@ -302,7 +302,7 @@ export const threadsCreate = defineOperation({
     parent: Schema.optionalKey(
       Schema.NonEmptyString.annotate({
         description:
-          'The parent thread (id or unique prefix; `threads.link`, kind `subagent`): lists and `threads.tree` nest this one there. It must exist and be readable by the caller. Omitted: an agent caller’s own thread, a person’s new thread stays a root.',
+          'The parent thread (id or unique prefix; `threads.link`, kind `subagent`): lists and `threads.tree` nest this one there. It must exist and be readable by the caller. Omitted: an agent caller’s own thread, a person’s new thread, or one a lead agent makes from outside, stays a root.',
       }),
     ),
   }),
@@ -365,7 +365,7 @@ export const threadsList = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'One page of threads, most recently updated first (ties by id). Archived ones need `includeArchived`. `next` is the `cursor` of the next page, null on the last. `empty` names the threads on the page nothing was ever sent in.',
+    'One page of threads, most recently updated first (ties by id). `next` is the `cursor` of the next page, null on the last. `empty` names the threads on the page nothing was ever sent in.',
   input: Schema.Struct({
     project: Schema.optionalKey(Schema.String).annotate({
       description: "Only this project’s threads; `''` for the threads with no project; omit for every project.",
@@ -446,7 +446,7 @@ export const threadsSearch = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    'Full-text search over thread titles and message text, best match first; a thread id, its unique prefix or a link with `thread=<id>` lists that thread first, archived or not. Each hit carries the thread, a snippet, the id of its `message` and the number of matches. Archived threads need `includeArchived`. With `thread`, the hit lists the matching messages of that thread, also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. When no message holds every word, its tool calls and their output are read too, newest first, and listed as `outputs`: { thread, around: <id>, limit: 1 } opens one whole. `notSearched` says what was left out; nothing found there is not proof it never happened.',
+    'Full-text search over thread titles and message text, best match first; a thread id, its unique prefix or a link with `thread=<id>` lists that thread first, archived or not. Each hit carries the thread, a snippet, the id of its `message` and the number of matches. Archived threads need `includeArchived`. With `thread`, the hit lists the matching messages of that thread, also those a summary replaced: use a few distinctive words, then open one with `messages.list` { thread, around: <id>, limit: 4, view: "text" }. When no message holds every word, its tool calls and their output are searched too, newest first (`outputs`; { thread, around: <id>, limit: 1 } opens one whole). `notSearched` names what was left out: nothing found is not proof it never happened.',
   input: Schema.Struct({
     query: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
     project: Schema.optionalKey(Schema.String),
@@ -457,7 +457,7 @@ export const threadsSearch = defineOperation({
       description: 'Search this one thread, archived or not, without the thread filters. `limit` then counts messages (default 12).',
     }),
     toolOutput: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'With `thread`: read its tool calls and their output even when a message holds every word. Takes up to two seconds in a very long thread.',
+      description: 'With `thread`: search its tool calls and output even when a message holds every word. Up to two seconds in a very long thread.',
     }),
   }),
   output: Schema.Struct({
@@ -940,7 +940,7 @@ export const messagesList = defineOperation({
   kind: 'query',
   exposure: ['default', 'guest'],
   description:
-    'One page of a thread. `order: "desc"` (default "asc") reads newest first; `cursor` is the last `seq` of the previous page. `next` is the cursor of the following page, null on the last one. `correlationId` keeps only the messages posted under that id.',
+    'One page of a thread. `order: "desc"` (default "asc") reads newest first; `next` is the `cursor` of the following page, null on the last one.',
   input: Schema.Struct({
     thread: Schema.String,
     cursor: Schema.optionalKey(Seq),
@@ -955,7 +955,7 @@ export const messagesList = defineOperation({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
     maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5_000_000 }))).annotate({
       description:
-        'The page stops once it reaches this many JSON bytes, keeping at least one message; `next` continues from the last one it kept. Default: as many messages as `limit` asks for.',
+        'The page stops once it reaches this many JSON bytes, keeping at least one message; `next` continues from the last one it kept. Default: no byte limit.',
     }),
     correlationId: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the messages posted under this correlation id (an idempotency key).',
@@ -977,7 +977,7 @@ export const messagesList = defineOperation({
     }),
     view: Schema.optionalKey(Schema.Literals(['full', 'text', 'page', 'brief'])).annotate({
       description:
-        '`text`: text, quotes and attachments whole, tool inputs and results cut to one line, for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: author and time of each message, the start of its text, its tool names and run, for counting what happened. Default `full`.',
+        '`text`: text, quotes and attachments whole, tool inputs and results cut to one line, for reading a long thread back. `page`: everything the timeline draws, with a tool payload body over `pageBodyBytes` cut and counted (`dropped`): read that message again for all of it. `brief`: author and time of each message, the start of its text, its tool names and run. Default `full`.',
     }),
   }),
   output: Schema.Struct({

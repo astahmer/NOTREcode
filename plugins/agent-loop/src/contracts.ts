@@ -211,7 +211,7 @@ export const agentRun = defineOperation({
   kind: 'mutation',
   exposure: ['ui', 'guest'],
   description:
-    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. An active turn returns its own run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked. `freshSession: true` starts a new external CLI session. `retry: true` resumes a turn that stopped or failed (a spend limit, a crash).",
+    "Runs the native agent loop on a thread's pending messages as a durable `agent.turn` run and returns its run id; follow it with agent.events or runs.watch. An active turn returns its own run (new messages join it at its next model call). `wait: true` returns once the run completes or parks. Spends model tokens: runs only when the user asked.",
   input: Schema.Struct({
     threadId: Schema.String,
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -259,11 +259,11 @@ export const agentRun = defineOperation({
     /** A Boolean with its own flag, not `true`-only: a generated command read that as the confirm `--yes` sets (M72, D171). */
     freshSession: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'An external CLI starts a new session for this turn; the next run resumes it. The native loop ignores it. Ignored when the call joins an active turn.',
+        'An external CLI starts a new session for this turn; the next run resumes it. The native loop, and a call that joins an active turn, ignore it.',
     }),
     retry: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        'Run the last turn again when nothing is pending; an external CLI resumes its session with the latest input. A thread with no input is refused.',
+        'Run the last turn again (it stopped or failed: a spend limit, a crash) when nothing is pending; an external CLI resumes its session with the latest input. A thread with no input is refused.',
     }),
     message: Schema.optionalKey(
       Schema.Struct({
@@ -603,7 +603,7 @@ export const agentEvents = defineOperation({
   kind: 'subscription',
   exposure: ['ui', 'guest'],
   description:
-    'Progress of agent turns (deltas, tool calls, approvals, compaction), filtered by run or thread. Pass a delivery’s `cursor` as `after` to resume there. `Lagged`: the watcher fell behind; with `restarted`, the event log began again: read the thread again.',
+    'Progress of agent turns (deltas, tool calls, approvals, compaction) by run or thread. A delivery’s `cursor` as `after` resumes there. `Lagged`: the watcher fell behind; with `restarted`, read the thread again.',
   input: Schema.Struct({
     runId: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),
