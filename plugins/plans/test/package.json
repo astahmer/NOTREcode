@@ -9,13 +9,17 @@
     "@notrecode/config": "workspace:*",
     "@notrecode/guards": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
     "@notrecode/plans": "workspace:*",
     "@notrecode/project-checks": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
-    "effect": "catalog:"
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

@@ -7,12 +7,13 @@ import { RunState } from '@notrecode/runs/contracts'
 import { threadsList } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
-import { KernelClient } from '@notrecode/web-plugin/client'
+import { Connection, KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Clock, Effect, Match, Schema, Stream } from 'effect'
+import { Clock, Effect, Match, Schedule, Schema, Stream } from 'effect'
 import {
   type ApprovalReason,
   type Condition,
@@ -44,7 +45,7 @@ import {
  * A step parked on its round cap, a stall or a rejected gate offers Give more rounds (`plans.extend`, a justification
  * required, as on the CLI); the plan itself can be paused, resumed or cancelled, a cancel asking once more. An empty
  * panel starts a plan from a thread's todo list (`plans.fromTodos`, then `plans.start`), showing the steps first. The
- * open plan follows `plans.watch` and reads itself again on each run event.
+ * open plan follows `plans.watch`: it is read again as its run moves, and a read that fails leaves the last one on screen.
  */
 
 const listLimit = 50
@@ -66,9 +67,9 @@ export const PlansMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   ClickedOpen: { id: Schema.String },
   Opened: { detail: PlanDetail },
+  /** The open plan could not be read: what it showed stays, and the next change or a press on its row reads it again. */
+  ReadFailed: { message: Schema.String },
   Closed: {},
-  /** A run event of the open plan's thread: the plan is read again. */
-  Moved: {},
   Ticked: { now: Schema.Number },
   ChoseForm: { form: PlanForm },
   TypedText: { value: Schema.String },
@@ -108,21 +109,36 @@ export class LoadPlans extends Command.Service<LoadPlans>()('plans-island/LoadPl
   )
 }
 
-export class OpenPlan extends Command.Service<OpenPlan>()('plans-island/OpenPlan', { args: { id: Schema.String }, success: PlansMessage, mode: 'switch' }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
+/** A watch that failed is followed again after this wait. */
+const retryAfter = Schedule.spaced('30 seconds')
 
-      return ({ id }: { readonly id: string }) =>
-        client.invoke(plansGet, { id }).pipe(
-          answer(
-            read => (read.plan === null ? PlansMessage.Failed({ message: `no plan ${id} any more` }) : PlansMessage.Opened({ detail: read.plan })),
-            message => PlansMessage.Failed({ message }),
-          ),
-        )
-    }),
-  )
-}
+/** Each event of the run behind the thread's plan, or the connection is back after a drop. */
+const planChanges = (threadId: string) =>
+  Stream.unwrap(
+    KernelClient.use(client =>
+      Effect.succeed(Stream.merge(client.stream(plansWatch, { threadId }).pipe(Stream.retry(retryAfter)), Connection.returns(client))),
+    ),
+  ).pipe(Stream.catchCause(() => Stream.empty))
+
+/** The open plan, read again as its run moves. */
+const planRead = (options: { readonly id: string; readonly threadId: string }) =>
+  LiveRead.follow({
+    changes: planChanges(options.threadId),
+    read: KernelClient.use(client => client.invoke(plansGet, { id: options.id })).pipe(
+      Effect.map(read =>
+        read.plan === null ? PlansMessage.ReadFailed({ message: `no plan ${options.id} any more` }) : PlansMessage.Opened({ detail: read.plan }),
+      ),
+    ),
+    failed: error => PlansMessage.ReadFailed({ message: describeError(error) }),
+  })
+
+/** The list's row of a plan that was read in full, so its state never lags behind the steps below it. */
+const rowOf = (detail: PlanDetail): PlanSummary => ({
+  ...detail.plan,
+  state: detail.run.state,
+  currentStep: detail.steps.find(step => step.state === 'running' || step.state === 'waiting')?.key ?? null,
+  steps: detail.steps.length,
+})
 
 /** One plan action through its operation; the answer is the plan's new summary, and the panel reads the plan again. */
 export class ActOnPlan extends Command.Service<ActOnPlan>()('plans-island/ActOnPlan', {
@@ -365,6 +381,8 @@ const PlansModel = Schema.Struct({
   loaded: Schema.Boolean,
   now: Schema.Number,
   openId: Schema.String,
+  /** How often the person's own press (a row, an action) asked for the open plan at once. */
+  asked: Schema.Int,
   detail: Schema.NullOr(PlanDetail),
   error: Schema.String,
   form: PlanForm,
@@ -714,6 +732,7 @@ export const PlansNoDeps = PlansDef.make({
       loaded: false,
       now: 0,
       openId: '',
+      asked: 0,
       detail: null,
       error: '',
       ...closedForm,
@@ -732,10 +751,11 @@ export const PlansNoDeps = PlansDef.make({
     Loaded: ($, { rows }) => $.evolve({ rows, loaded: true, error: '' }),
     Failed: ($, { message }) => $.evolve({ loaded: true, openId: '', detail: null, error: message }),
     Ticked: ($, { now }) => $.evolve({ now }),
-    ClickedOpen: ($, { id }) => $.evolve({ openId: id, ...closedForm }).run(OpenPlan.make({ id })),
-    Opened: ($, { detail }) => $.evolve({ openId: detail.plan.id, detail, error: '' }),
+    ClickedOpen: ($, { id }) => $.evolve({ openId: id, detail: $.model.openId === id ? $.model.detail : null, asked: $.model.asked + 1, ...closedForm }),
+    Opened: ($, { detail }) =>
+      detail.plan.id === $.model.openId ? $.evolve({ detail, rows: $.model.rows.map(row => (row.id === detail.plan.id ? rowOf(detail) : row)), error: '' }) : $,
+    ReadFailed: ($, { message }) => $.evolve({ error: message }),
     Closed: $ => $.evolve({ openId: '', detail: null, ...closedForm }),
-    Moved: $ => ($.model.openId === '' ? $ : $.run(OpenPlan.make({ id: $.model.openId }))),
     ChoseForm: ($, { form }) => $.evolve({ form, text: '', actError: '' }),
     TypedText: ($, { value }) => $.evolve({ text: value }),
     PickedRounds: ($, { value }) => $.evolve({ rounds: Number(value) }),
@@ -748,7 +768,12 @@ export const PlansNoDeps = PlansDef.make({
       return $.evolve({ busy: true, actError: '' }).run(ActOnPlan.make({ id: detail.plan.id, action, key, text: $.model.text.trim(), rounds: $.model.rounds }))
     },
     Acted: ($, { summary }) =>
-      $.evolve({ busy: false, ...closedForm, rows: $.model.rows.map(row => (row.id === summary.id ? summary : row)) }).run(OpenPlan.make({ id: summary.id })),
+      $.evolve({
+        busy: false,
+        ...closedForm,
+        rows: $.model.rows.map(row => (row.id === summary.id ? summary : row)),
+        asked: $.model.asked + 1,
+      }),
     ActRefused: ($, { message }) => $.evolve({ busy: false, actError: message }),
     ClickedNew: $ => $.evolve({ composing: true, threads: [], threadsLoaded: false, threadId: '', draft: null, draftError: '' }).run(LoadThreads.make()),
     ThreadsLoaded: ($, { threads }) => {
@@ -765,20 +790,13 @@ export const PlansNoDeps = PlansDef.make({
       $.model.busy || $.model.draft === null || $.model.threadId === ''
         ? $
         : $.evolve({ busy: true, draftError: '' }).run(StartPlan.make({ threadId: $.model.threadId })),
-    Started: ($, { summary }) =>
-      $.evolve({ rows: [summary, ...$.model.rows], composing: false, busy: false, draft: null, openId: summary.id }).run(OpenPlan.make({ id: summary.id })),
+    Started: ($, { summary }) => $.evolve({ rows: [summary, ...$.model.rows], composing: false, busy: false, draft: null, openId: summary.id, detail: null }),
     Cancelled: $ => $.evolve({ composing: false, busy: false, draft: null, draftError: '' }),
   },
-  subscriptions: ({ model }) => [
-    model.detail === null
-      ? false
-      : Subscription.make('plan', model.detail.plan.threadId, threadId =>
-          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(plansWatch, { threadId })))).pipe(
-            Stream.map(() => PlansMessage.Moved()),
-            Stream.catchCause(() => Stream.make(PlansMessage.Failed({ message: 'plans.watch stopped: reopen the plan to read it again.' }))),
-          ),
-        ),
-  ],
+  subscriptions: ({ model }) => {
+    const open = model.rows.find(row => row.id === model.openId)
+    return [open === undefined ? false : Subscription.make('plan', [open.id, open.threadId, model.asked], ([id, threadId]) => planRead({ id, threadId }))]
+  },
   view: (h, model) =>
     h.section
       .attr('id', 'plans-panel')
@@ -823,7 +841,7 @@ export const PlansNoDeps = PlansDef.make({
 export const PlansEvents = IslandEvents
 
 export const Plans = PlansNoDeps.pipe(
-  Component.provide([LoadPlans.layer, OpenPlan.layer, ActOnPlan.layer, LoadThreads.layer, DraftPlan.layer, StartPlan.layer, ReadClock.layer]),
+  Component.provide([LoadPlans.layer, ActOnPlan.layer, LoadThreads.layer, DraftPlan.layer, StartPlan.layer, ReadClock.layer]),
 )
 
 export default { component: Plans, events: PlansEvents } satisfies IslandModule

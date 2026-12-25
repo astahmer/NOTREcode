@@ -1,4 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -6,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { Effect, FileSystem, Path } from 'effect'
 import type { PlanDefinition, PlanDetail, PlanStepView, PlanSummary } from '../src/contracts.ts'
-import { ActOnPlan, DraftPlan, LoadPlans, LoadThreads, OpenPlan, PlansMessage, PlansNoDeps, ReadClock, StartPlan } from '../src/ui/plans.ts'
+import { ActOnPlan, DraftPlan, LoadPlans, LoadThreads, PlansMessage, PlansNoDeps, ReadClock, StartPlan } from '../src/ui/plans.ts'
 import { session } from './harness.ts'
 
 /**
@@ -108,6 +109,9 @@ const parked = detail(
   [step('port', { state: 'done', rounds: 2 }), step('tests', { state: 'waiting', rounds: 20 }), step('ship', { condition: { _tag: 'Approval' } })],
 )
 
+/** The read of the plan opened by the nth press or action. */
+const readOf = (id: string, asked: number) => Subscription.keyOf('plan', [id, 't1', asked])
+
 const opened = (plan: PlanDetail) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(PlansNoDeps, {})
@@ -116,7 +120,7 @@ const opened = (plan: PlanDetail) =>
       .resolve(LoadPlans, PlansMessage.Loaded({ rows: [summary(plan.plan.id, { state: plan.run.state })] }))
       .resolve(ReadClock, PlansMessage.Ticked({ now: 1_700_000_400_000 }))
       .click(Locator.attr('data-plan-open', plan.plan.id))
-      .resolve(OpenPlan, PlansMessage.Opened({ detail: plan }))
+      .subscription(readOf(plan.plan.id, 1), PlansMessage.Opened({ detail: plan }))
   })
 
 describe('Plans on Effect UI', () => {
@@ -152,8 +156,7 @@ describe('Plans on Effect UI', () => {
         .expectExact(ActOnPlan.make({ id: 'p-gate', action: 'approve', key: 'ship', text: '', rounds: 5 }))
         // The answer is the plan's new summary: the row takes it and the plan is read again.
         .resolve(ActOnPlan, PlansMessage.Acted({ summary: summary('p-gate', { state: 'completed', currentStep: null }) }))
-        .expectExact(OpenPlan.make({ id: 'p-gate' }))
-        .resolve(OpenPlan, PlansMessage.Opened({ detail: { ...atGate, run: { ...atGate.run, state: 'completed', pendingApproval: null } } }))
+        .subscription(readOf('p-gate', 2), PlansMessage.Opened({ detail: { ...atGate, run: { ...atGate.run, state: 'completed', pendingApproval: null } } }))
         .expect(Locator.attr('data-plan-gate', 'ship'))
         .toBeAbsent()
     }),
@@ -232,9 +235,35 @@ describe('Plans on Effect UI', () => {
         .expectExact(StartPlan.make({ threadId: 't1' }))
         // The started plan is the list's newest row, opened at once.
         .resolve(StartPlan, PlansMessage.Started({ summary: summary('p-new') }))
-        .expectExact(OpenPlan.make({ id: 'p-new' }))
-        .resolve(OpenPlan, PlansMessage.Opened({ detail: detail('p-new', {}, [step('port', { state: 'running' })]) }))
+        .subscription(readOf('p-new', 0), PlansMessage.Opened({ detail: detail('p-new', {}, [step('port', { state: 'running' })]) }))
         .expect(Locator.attr('data-plan', 'p-new'))
+        .toExist()
+    }),
+  )
+
+  it.effect('scene: a read that fails keeps the open plan and what the person typed, and the next read takes the reason away', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(atGate)
+      s.click(Locator.attr('data-action', 'reject-plan-step'))
+        .type(Locator.attr('id', 'plan-reject-reason'), 'The migration is')
+        .subscription(readOf('p-gate', 1), PlansMessage.ReadFailed({ message: 'the server did not answer within 15 seconds' }))
+        .expect(Locator.attr('data-plan-detail', 'p-gate'))
+        .toExist()
+        .expect(Locator.attr('id', 'plans-error'))
+        .toExist()
+        .subscription(readOf('p-gate', 1), PlansMessage.Opened({ detail: atGate }))
+        .expect(Locator.attr('id', 'plans-error'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'plan-reject-reason'))
+        .toHaveValue('The migration is')
+    }),
+  )
+
+  it.effect('scene: the row of the open plan takes the state its steps were read with', () =>
+    Effect.gen(function* () {
+      const s = yield* opened(atGate)
+      s.subscription(readOf('p-gate', 1), PlansMessage.Opened({ detail: { ...atGate, run: { ...atGate.run, state: 'completed', pendingApproval: null } } }))
+        .expect(Locator.attr('data-plan-state', 'completed'))
         .toExist()
     }),
   )

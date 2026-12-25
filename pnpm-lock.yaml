@@ -7872,6 +7872,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
       '@notrecode/plans':
         specifier: workspace:*
         version: link:..
@@ -7890,12 +7893,21 @@ importers:
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../../tools-core
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../../packages/ui-scenes
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/plugin-manager:
     dependencies:
