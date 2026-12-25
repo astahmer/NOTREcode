@@ -176,10 +176,8 @@ describe('web: the Deliverables panel', () => {
             yield* openRow(page, 'plan.html')
             yield* seeAttached(page, '[data-deliverables-frame]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-deliverables-frame]').getAttribute('sandbox')), 'allow-scripts')
-            // The source is the frame's document, never a node of the page.
-            yield* Effect.promise(() =>
-              page.locator('[data-deliverables-frame]').contentFrame().locator('body', { hasText: 'Release plan' }).waitFor({ timeout: 15_000 }),
-            )
+            // The page is the frame's own document, never a node of this one; what it draws is served-page-scripts.system.test.ts's claim.
+            yield* seeAttached(page, '[data-deliverables-frame][src="/ui/frame/page"]')
             yield* shot(page, `deliverables-${viewport.name}-02-page.png`)
             yield* closeLightbox(page)
 
