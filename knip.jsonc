@@ -334,6 +334,7 @@
     "plugins/*/src/builtin.ts": ["exports"],
     "docs/guide/*/ui/*.js": ["exports"],
     "apps/web/test/fixtures/*.ts": ["exports"],
+    "apps/web/test/fixtures/*/ui/*.js": ["exports"],
     // A Worker entry's declarations are its API: `wrangler.cache.jsonc` bundles `src/cache-worker.ts` by path, so nothing
     // imports its handler or its binding types (knip's `includeEntryExports` reports every entry's own exports).
     "deploy/src/cache-worker.ts": ["exports", "types"],
