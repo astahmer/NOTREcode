@@ -426,6 +426,9 @@ export const InboxBellNoDeps = Def.make({
       // A thread that lost its model opens on its picker, as the row's Pick a model does in the panel.
       const picker = row.item.answers?.find(answer => answer.primary && answer.command === 'page.thread.open' && answer.input['picker'] === true)
       if (picker !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'thread.open', input: picker.input }))
+      // A notice whose one step is in Settings opens that section, as the row's Open Settings does in the panel.
+      const settings = row.item.answers?.find(answer => answer.primary && answer.command === 'page.settings.section')
+      if (settings !== undefined) return read.emit(IslandEvents.RunCommand({ command: 'settings.section', input: settings.input }))
       if (row.item.thread === null) return read.emit(IslandEvents.OpenPanel({ kind: 'notification-inbox', params: {} }))
       // A comment's row opens at its discussion: the message or tool call it hangs on comes into view.
       return read.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.item.thread } }), ...revealOf(row.item.anchor))

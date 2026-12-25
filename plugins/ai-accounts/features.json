@@ -403,6 +403,45 @@
       ]
     },
     {
+      "id": "sign-in-end-notice",
+      "title": "A notice before an account's sign-in ends",
+      "summary": "Seven and four days before the date a CLI names for the end of an account's sign-in, and once when it has ended, the installation owner gets one notice per account, updated in place. It names the days in the owner's time zone as a span, because a CLI may end a sign-in up to three days early, and the one step to take: its button opens Settings › Accounts, where the card offers Sign in from a week before the date. An account no turn used for 14 days gets no first notice. It closes once the account is signed in again; a check that failed neither sends nor closes one. It reads stored status checks and starts no CLI.",
+      "surfaces": ["server", "web"],
+      "settings": ["ai-accounts.signInEndNotice", "ai-accounts.signInEndCheckMs", "ai-accounts.timeZone"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/sign-in-end-notice.test.ts",
+          "test": "comes seven and four days before and once it ended, in one row, and closes when the account is signed in again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/sign-in-end-notice.test.ts",
+          "test": "a check that failed neither raises nor closes it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/sign-in-end-notice.test.ts",
+          "test": "an account idle for two weeks gets the second notice only, and one with no date or never used gets none"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/sign-in-end-notice.test.ts",
+          "test": "writes the days in the time zone it is given, and the setting refuses a name that is none"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/sign-in-end-notice.system.test.ts",
+          "test": "one row per account says when to sign in again or that it is signed out, and its button opens Settings › Accounts"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/ai-accounts/artifacts/sign-in-end-notice/page-desktop.webp",
+          "phone": "plugins/ai-accounts/artifacts/sign-in-end-notice/page-phone.webp"
+        }
+      ]
+    },
+    {
       "id": "account-provisioning",
       "title": "Put one account on another machine, with one approval",
       "summary": "accounts.provision.plan/approve/send/receive/revoke/list move one account to another enrolled machine under a credential policy that is data and denies by default: a pasted API key is copied into the target secret store, while a subscription CLI login is never copied (golden rule 7) and the target signs in with its own CLI instead. A plan answers a digest, the owner approves exactly that digest, an agent never approves, and the receipt records the account, the machine, the destination and who approved it — never a credential. Sending seals the credential to the key the machine registered (X25519, HKDF-SHA-256, AES-256-GCM over a header used as additional data, so an envelope cannot move to another receipt, machine, alias or lifetime) and hands the envelope to a provisioning transport; the receiving machine opens it with its own key and writes it to its own secret store as secret:ALIAS, answering a receipt and never a value. Nothing leaves without a transport, a machine revoked after the approval is refused before anything is sealed, and an envelope sealed for another machine is refused there with nothing written. `notre accounts provision plan|approve|send|list|revoke` are the same five steps from a shell: a plan spelled `--to <machine> --as <ALIAS> [--transfer sealed|relay]` answers the digest an approval names, an agent's approval is refused with the command the person runs instead, and `list` prints the receipts as a table or `--json`.",

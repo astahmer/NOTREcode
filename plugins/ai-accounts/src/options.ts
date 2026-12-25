@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { DateTime, Option, Schema } from 'effect'
 
 const CliOverride = Schema.Struct({
   /** The CLI to run; absent, the kind's own (`claude`, `codex`, …), so a model list can be set alone. */
@@ -18,6 +18,9 @@ const CliOverride = Schema.Struct({
   extraModels: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
 })
 const Millis = Schema.Int.check(Schema.isGreaterThan(0))
+const isZone = Schema.makeFilter<string>(zone =>
+  Option.isSome(DateTime.zoneMakeNamed(zone)) ? undefined : `"${zone}" is not a time zone; use a name like Europe/Paris`,
+)
 
 export const AiAccountsOptions = Schema.Struct({
   /** Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`. */
@@ -169,6 +172,16 @@ export const AiAccountsOptions = Schema.Struct({
   updateCheckIntervalMs: Schema.optionalKey(Millis).annotate({
     description:
       'Look for harness CLI releases in the background every this many milliseconds and notify the installation owner of each new one, with an Update action that plans and runs only after the person confirms. Off by default, and off in tests: no interval, no schedule. Registry metadata is untrusted and cached for `versionCacheTtlMs`.',
+  }),
+  signInEndNotice: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Notify the installation owner seven and four days before the date a CLI names for the end of an account sign-in, and once when it has ended. On by default: it reads stored status checks and starts no CLI.',
+  }),
+  signInEndCheckMs: Schema.optionalKey(Millis).annotate({
+    description: 'How often the stored sign-in dates are looked at for a notice to send or close. Default: 10 minutes.',
+  }),
+  timeZone: Schema.optionalKey(Schema.String.check(isZone)).annotate({
+    description: 'The time zone the days in a sign-in notice are written in, for example `Europe/Paris`. Default: the time zone of the machine that serves.',
   }),
   /** Override a CLI binary (and leading args) per kind. */
   cli: Schema.optionalKey(

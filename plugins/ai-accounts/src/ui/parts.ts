@@ -78,11 +78,11 @@ const providerMark = <M>(
 const momentText = (millis: number): string =>
   new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-type AccountHealth = 'healthy' | 'limited' | 'down' | 'unchecked' | 'checking'
+type AccountHealth = 'healthy' | 'ending' | 'limited' | 'down' | 'unchecked' | 'checking'
 
 interface AccountStatus {
   readonly health: AccountHealth
-  /** `Connected`, `Limit reached`, `Sign-in expired`, `Unconfirmed`, `No local profile`, `Not checked`, `Checking…`. */
+  /** `Connected`, `Sign-in ending`, `Limit reached`, `Sign-in expired`, `Unconfirmed`, `No local profile`, `Not checked`, `Checking…`. */
   readonly label: string
   /** What the card's second line says after the plan: the login method, else what the last check knows. */
   readonly identity: string
@@ -131,8 +131,10 @@ const laneNote = (input: { readonly quota: AccountView['quota']; readonly now: n
   return `Quota spent for ${labels.join(', ')}, so routing skips ${labels.length === 1 ? 'that lane' : 'those lanes'}${until}. Wait for the reset, top up, or add another account.`
 }
 
-/** From how long before its end a sign-in shows on the closed card; the CLI may end one up to three days early. */
+/** From how long before its end a sign-in shows on the closed card. */
 const signInSoon = 7 * 24 * 60 * 60_000
+/** A CLI may end a sign-in up to this long before the date it names. */
+const signInEarly = 3 * 24 * 60 * 60_000
 
 interface SignInEnd {
   /** `soon` and `passed` show on the closed card; `later` and `unknown` only in the account's details. */
@@ -151,7 +153,18 @@ const signInEnd = (input: { readonly view: AccountView; readonly now: number }):
   if (endsAt === undefined) return { when: 'unknown', text: 'When this sign-in ends: unknown. Check again asks its CLI.' }
   if (endsAt === null) return { when: 'unknown', text: 'When this sign-in ends: unknown. Its CLI names no date.' }
   if (endsAt <= input.now) return { when: 'passed', text: `This sign-in was due to end ${momentText(endsAt)}. Check again.` }
-  return { when: endsAt - input.now <= signInSoon ? 'soon' : 'later', text: `Sign in again before ${momentText(endsAt)}` }
+  if (endsAt - input.now > signInSoon) return { when: 'later', text: `Sign in again before ${momentText(endsAt)}` }
+  const earliest = endsAt - signInEarly
+  const from = earliest <= input.now ? 'any time now' : `from ${momentText(earliest)}`
+  return { when: 'soon', text: `This sign-in may end ${from}, at the latest ${momentText(endsAt)}` }
+}
+
+/** A working account whose sign-in is near its end, or past it, is not simply fine: its dot says so, in words. */
+const endingStatus = (input: { readonly view: AccountView; readonly status: AccountStatus; readonly now: number }): AccountStatus => {
+  const when = signInEnd(input)?.when
+  return input.status.health === 'healthy' && (when === 'soon' || when === 'passed')
+    ? { ...input.status, health: 'ending', label: 'Sign-in ending' }
+    : input.status
 }
 
 /** The status while a check runs: shown at once, so the press is never seconds of nothing. */
@@ -166,6 +179,7 @@ const dotStyles = {
     borderRadius: 'full',
     backgroundColor: 'fg-subtle',
     '&[data-health="healthy"]': { backgroundColor: 'success' },
+    '&[data-health="ending"]': { backgroundColor: 'warning' },
     // Limit reached reads the same red on every surface (the status bar's badge, the list, this dot).
     '&[data-health="limited"]': { backgroundColor: 'danger' },
     '&[data-health="down"]': { backgroundColor: 'danger' },
@@ -178,6 +192,7 @@ const dotStyles = {
     gap: 0.75,
     fontSize: '2xs',
     color: 'fg-muted',
+    '&[data-health="ending"]': { color: 'warning-ink' },
     '&[data-health="limited"]': { color: 'danger-ink' },
     '&[data-health="down"]': { color: 'danger-ink' },
   }),
@@ -262,10 +277,13 @@ const accountCard = <M>(
     readonly expanded?: boolean
     /** A line across the card under its name: the panel's window that limits the account (`QuotaWindowView.compact`). */
     readonly quota?: View.Children<M, never>
+    /** The page's clock: given, a sign-in near its end shows in the status. */
+    readonly now?: number
   },
 ) => {
   const account = input.view.account
-  const status = accountStatus(input.view)
+  const read = accountStatus(input.view)
+  const status = input.now === undefined ? read : endingStatus({ view: input.view, status: read, now: input.now })
   const plan = input.view.quota?.plan ?? input.view.auth?.plan
   const identity = plan === undefined ? status.identity : `${planLabel(plan)} · ${status.identity}`
   const meta = input.meta ?? (input.detail === 'provider' ? `${AccountNames.product(account)} · ${status.identity}` : identity)

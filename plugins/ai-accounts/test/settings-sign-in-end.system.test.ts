@@ -43,7 +43,7 @@ describe('Settings › Accounts: when a sign-in ends', () => {
             // The first look reads each account's usage; the card is drawn whole once its bars are there.
             for (const account of ['claude-home', 'claude-work']) yield* seeText(page, `#accounts [data-account-card="${account}"]`, '100% left')
             yield* paths.shoot(page, `sign-in-end/closed-${viewport.name}.png`)
-            yield* seeText(page, '#accounts [data-account-card="claude-home"]', 'Sign in again before')
+            yield* seeText(page, '#accounts [data-account-card="claude-home"]', 'This sign-in may end any time now')
             const notes = yield* Effect.promise(() => page.locator('#accounts [data-sign-in-ends]').count())
             assert.strictEqual(notes, 1, 'a far or an unknown end stays off the closed cards')
             yield* Effect.promise(() => page.locator('#accounts-details-claude-work').click())

@@ -197,7 +197,7 @@ describe('Accounts on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a sign-in that ends soon is on the closed card; a far one and an unknown one only in the details', () =>
+  it.effect('scene: a sign-in that ends soon is on the closed card, with Sign in; a far one and an unknown one only in the details', () =>
     Effect.gen(function* () {
       const day = 86_400_000
       const signedIn = (id: string, kind: 'claude' | 'codex' | 'api', patch: { readonly signInEndsAt?: number | null }) =>
@@ -210,15 +210,27 @@ describe('Accounts on Effect UI', () => {
           logins: [],
           accounts: [
             signedIn('soon', 'claude', { signInEndsAt: readAt + 2 * day }),
+            signedIn('week', 'claude', { signInEndsAt: readAt + 6 * day }),
             signedIn('later', 'claude', { signInEndsAt: readAt + 30 * day }),
             signedIn('undated', 'codex', { signInEndsAt: null }),
             signedIn('key', 'api', {}),
           ],
-          instructions: [],
+          instructions: [{ ...instructions, account: 'soon' }],
         }),
       )
-        .expect(Locator.attr('data-sign-in-ends', 'soon'))
-        .toHaveText(/^Sign in again before /)
+        .expect(Locator.inside(Locator.attr('data-account-card', 'soon'), Locator.attr('data-sign-in-ends', 'soon')))
+        .toHaveText(/^This sign-in may end any time now, at the latest /)
+        .expect(Locator.inside(Locator.attr('data-account-card', 'soon'), Locator.attr('data-health', 'ending')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-account-card', 'later'), Locator.attr('data-health', 'healthy')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-account-card', 'week'), Locator.attr('data-sign-in-ends', 'soon')))
+        .toHaveText(/^This sign-in may end from .+, at the latest /)
+        .expect(Locator.attr('id', 'accounts-details-later'))
+        .toHaveText('Details')
+        .click(byRole('button', 'Sign in'))
+        .expect(Locator.text(instructions.shell))
+        .toExist()
         .expect(Locator.attr('data-sign-in-ends', 'later'))
         .toBeAbsent()
         .expect(Locator.attr('data-sign-in-ends', 'unknown'))

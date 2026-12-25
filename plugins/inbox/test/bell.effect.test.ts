@@ -192,6 +192,19 @@ describe('the inbox bell', () => {
     }),
   )
 
+  it.effect('a notice of no thread that names a Settings section opens that section', () =>
+    Effect.gen(function* () {
+      const s = yield* mounted(true)
+      const input = { section: 'plugin:ai-accounts.accounts' }
+      const answers = [{ label: 'Open Settings', command: 'page.settings.section', input, primary: true, quiet: false }]
+      const notices = [{ item: item({ id: 's1', kind: 'notification', thread: null, title: 'Claude Home is signed out', answers }), threadTitle: null }]
+      s.childEmit(Menu, 'inbox-menu', opened).subscription(listKey('for-you'), BellMessage.Listed({ rows: notices, now }))
+      s.childEmit(Menu, 'inbox-menu', MenuEvents.Picked({ value: 's1' }))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input }))
+        .resolve(Write, BellMessage.Done())
+    }),
+  )
+
   it.effect('a reply’s row opens its thread at the discussion: the message or tool call it hangs on comes into view', () =>
     Effect.gen(function* () {
       const s = yield* mounted(true)

@@ -412,6 +412,8 @@ export interface NotificationKindDefinition<P> {
   readonly payload: Schema.Codec<P, Schema.Json>
   readonly severity: NotificationSeverity
   readonly producer: string
+  /** What the button says that opens the Settings section a notice's `url` names; absent, `Open Settings`. */
+  readonly settingsLabel?: string
   readonly actions?: ReadonlyArray<ActionDefinition>
 }
 

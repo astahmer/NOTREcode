@@ -470,7 +470,7 @@
     {
       "id": "inbox-popover",
       "title": "The notification center from the rail's bell",
-      "summary": "The rail foot's bell opens the inbox in place, like Linear's and Notion's, in three tabs with their unread counts: For you (mentions, replies in your discussions and mail to you), Needs action (only approvals, questions and decide asks waiting on your decision) and Agents (finished and failed runs plus agent notices); its pill counts their unread rows. Rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it (a reply’s at the message or tool call its discussion hangs on), hover actions mark it read or archive it, Mark all read on the Notifications page clears only the open tab, and Open in a tab opens the full Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
+      "summary": "The rail foot's bell opens the inbox in place, like Linear's and Notion's, in three tabs with their unread counts: For you (mentions, replies in your discussions and mail to you), Needs action (only approvals, questions and decide asks waiting on your decision) and Agents (finished and failed runs plus agent notices); its pill counts their unread rows. Rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it (a reply’s at the message or tool call its discussion hangs on), a notice of no thread that names a Settings section opens that section, hover actions mark it read or archive it, Mark all read on the Notifications page clears only the open tab, and Open in a tab opens the full Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
       "surfaces": ["web"],
       "operations": ["inbox.list", "inbox.watch", "inbox.counts", "inbox.markRead", "inbox.markAllRead", "inbox.archive"],
       "proof": [
@@ -503,6 +503,16 @@
           "kind": "unit",
           "file": "plugins/inbox/test/bell.effect.test.ts",
           "test": "a row opens its thread and reads it; Open in a tab opens the Notifications panel"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/bell.effect.test.ts",
+          "test": "a notice of no thread that names a Settings section opens that section"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/center-state.test.ts",
+          "test": "a notice of no thread offers the Settings section its address names, in its kind’s words, and any other address offers nothing"
         },
         {
           "kind": "unit",

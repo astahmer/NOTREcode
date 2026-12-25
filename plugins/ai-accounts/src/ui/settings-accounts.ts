@@ -181,7 +181,13 @@ const failed = (error: unknown) => Effect.succeed(AccountsMessage.Failed({ messa
 
 type Kernel = Context.Service.Shape<typeof KernelClient>
 
-/** The logins on this machine, the stored accounts, and the sign-in line of every account not signed in yet. */
+/** Whether a signed-in account's sign-in is near its end, or past it: its card then offers the sign-in, as a signed-out one's does. */
+const endsNear = (view: AccountView, now: number): boolean => {
+  const when = AccountParts.signInEnd({ view, now })?.when
+  return when === 'soon' || when === 'passed'
+}
+
+/** The logins on this machine, the stored accounts, and the sign-in line of every account that is not signed in or soon will not be. */
 const readAccounts = Effect.fn('accounts read')(function* (client: Kernel) {
   // The DSH preview reads one bounded metadata file and is refused to anyone but the owner: no store, no banner.
   const [detection, accounts, dsh] = yield* Effect.all([
@@ -189,13 +195,14 @@ const readAccounts = Effect.fn('accounts read')(function* (client: Kernel) {
     client.invoke(accountsList, {}),
     client.invoke(accountsImportFrom, { source: 'dsh' }).pipe(Effect.orElseSucceed(() => null)),
   ])
+  const now = yield* Clock.currentTimeMillis
   const instructions = yield* Effect.forEach(
-    accounts.filter(view => view.auth?.state !== 'authenticated' && view.auth?.state !== 'unverified'),
+    accounts.filter(view => (view.auth?.state !== 'authenticated' && view.auth?.state !== 'unverified') || endsNear(view, now)),
     view => client.invoke(accountsLogin, { account: view.account.id }),
     { concurrency: 'unbounded' },
   )
 
-  return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh, now: yield* Clock.currentTimeMillis })
+  return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh, now })
 })
 
 /** Every account written anywhere, unsettled (`LiveRead` paces it), and a connection that is back after a drop. */
@@ -416,7 +423,7 @@ export const AccountsNoDeps = AccountsDef.make({
     const signInNote = (view: AccountView) => {
       const end = AccountParts.signInEnd({ view, now: model.now })
       if (end === null) return null
-      return { near: end.when === 'soon' || end.when === 'passed', line: h.p.class(styles.note).attr('data-sign-in-ends', end.when).children(end.text) }
+      return { near: endsNear(view, model.now), line: h.p.class(styles.note).attr('data-sign-in-ends', end.when).children(end.text) }
     }
     /** What opens under a card: usage, the last check's words, the sign-in line with Copy, and Check again. */
     const detailsPane = (view: AccountView) => {
@@ -477,7 +484,7 @@ export const AccountsNoDeps = AccountsDef.make({
     const accountCard = (view: AccountView) => {
       const account = view.account
       const open = model.opened.includes(account.id)
-      const signIn = loginLine(account, model.instructions[account.id]) !== '' && view.auth?.state !== 'authenticated'
+      const signIn = loginLine(account, model.instructions[account.id]) !== '' && (view.auth?.state !== 'authenticated' || endsNear(view, model.now))
       const quota = QuotaWindowView.compact(h, { windows: view.quota?.windows ?? [], now: model.now })
       const signInEnds = signInNote(view)
       const near = signInEnds?.near === true ? signInEnds.line : null
@@ -487,9 +494,10 @@ export const AccountsNoDeps = AccountsDef.make({
           selected: open,
           onSelect: AccountsMessage.ToggledDetails({ account: account.id }),
           detail: 'plan',
+          now: model.now,
           expanded: open,
           // Open, its details carry every window in full: the card's own lines step aside so each window shows once.
-          quota: open ? [] : near === null ? (quota === null ? [] : [quota]) : [h.div.class(styles.below).children(quota, near)],
+          quota: open ? [] : near === null ? (quota === null ? [] : [quota]) : [h.div.class(styles.below).children(near, quota)],
           actions: [
             h.button
               .attr('type', 'button')

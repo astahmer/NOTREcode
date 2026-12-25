@@ -37,7 +37,20 @@ const event = {
   dedupeKey: 'ask',
 } satisfies typeof notifyPublish.input.Type
 
-const boot = () => makeKernelWithBus([threadsPlugin, runsPlugin(), makeInboxPlugin({ notificationKinds: [{ kind, owner: aliceRef }] })])
+/** A kind that says what the button to its Settings section reads. */
+const worded = NotificationKinds.define({ ...kind.definition, id: 'fixture.worded', settingsLabel: 'Sign in…' })
+
+const boot = () =>
+  makeKernelWithBus([
+    threadsPlugin,
+    runsPlugin(),
+    makeInboxPlugin({
+      notificationKinds: [
+        { kind, owner: aliceRef },
+        { kind: worded, owner: aliceRef },
+      ],
+    }),
+  ])
 
 describe('notification center state', () => {
   it.effect('enforces kind ownership, payload validation, and installation-scoped recipient state', () =>
@@ -67,6 +80,26 @@ describe('notification center state', () => {
       assert.strictEqual(seen.status, 'unread')
       yield* kernel.invoke(inboxMarkRead, { ids: [own.id] }).pipe(withInvocation(alice))
       assert.strictEqual((yield* listInbox(kernel, {}, bob)).items[0]?.status, 'unread')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a notice of no thread offers the Settings section its address names, in its kind’s words, and any other address offers nothing', () =>
+    Effect.gen(function* () {
+      const kernel = yield* boot()
+      const publish = (id: string, url: string, of = kind.id) =>
+        kernel.invoke(notifyPublish, { ...event, kind: of, eventId: id, dedupeKey: id, title: id, url }).pipe(withInvocation(alice))
+      yield* publish('settings', '/?settings=plugin:ai-accounts.accounts')
+      yield* publish('worded', '/?settings=plugin:ai-accounts.accounts', worded.id)
+      yield* publish('elsewhere', '/?panel=runs')
+      yield* publish('misspelled', '/?settings=Not%20A%20Section')
+      const answers = new Map((yield* listInbox(kernel)).items.map(item => [item.title, item.answers]))
+      assert.deepStrictEqual(answers.get('settings'), [
+        { label: 'Open Settings', command: 'page.settings.section', input: { section: 'plugin:ai-accounts.accounts' }, primary: true, quiet: false },
+      ])
+      assert.strictEqual(answers.get('worded')?.[0]?.label, 'Sign in…')
+      assert.isTrue(answers.has('elsewhere') && answers.has('misspelled'))
+      assert.isUndefined(answers.get('elsewhere'))
+      assert.isUndefined(answers.get('misspelled'))
     }).pipe(Effect.provide(database)),
   )
 

@@ -15,6 +15,7 @@ import { entries as catalogRows } from './exposures.ts'
 import { threadFactsContribution } from './thread-facts.ts'
 import { emailSettingsSection, needsYouStatus, notificationsLauncher, notificationsPanel, rowBadge, unreadStatus } from './ui-metadata.ts'
 import { migrate } from '@notrecode/storage'
+import { decodePageSettingsUrl } from '@notrecode/web-plugin/page-settings-url'
 import {
   type NotificationEvent,
   type NotificationKind,
@@ -1004,6 +1005,21 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             }
 
       /**
+       * A notice of no thread whose address names a Settings section has one press that opens it, here and from the bell,
+       * in the words its kind declares.
+       */
+      const withSettings = (item: InboxItem): InboxItem => {
+        if (item.thread !== null || item.url === null || !item.url.startsWith('/?')) return item
+        const section = decodePageSettingsUrl(item.url.slice(1)).settings
+        if (section === '') return item
+        const notice = item.notification
+        const kind = notice === null ? undefined : kinds.get(kindKey(notice.producer, notice.kind, notice.kindVersion))?.kind
+        const label = kind?.definition.settingsLabel ?? 'Open Settings'
+        const open: InboxAnswer = { label, command: 'page.settings.section', input: { section }, primary: true, quiet: false }
+        return { ...item, answers: [open, ...(item.answers ?? [])] }
+      }
+
+      /**
        * The rows waiting on a tool whose plugin declares how it is answered (`ApprovalView`) carry those answers, filled
        * from the row's run: a run row from its own run, an open notice about a subject of that tool's name (the question
        * a run asks, the one row for that ask) from the run of its thread waiting on that tool, with the reason that run
@@ -1540,7 +1556,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const limit = input.limit ?? 50
               const candidates = yield* store.list({ ...filter, cursor: input.cursor, limit: limit + 1 })
               const nextCursor = candidates.length > limit ? candidates[limit - 1]?.id : undefined
-              const items = (yield* Effect.flatMap(visible(candidates.slice(0, limit)), withAnswers)).map(withPicker)
+              const items = (yield* Effect.flatMap(visible(candidates.slice(0, limit)), withAnswers)).map(item => withSettings(withPicker(item)))
 
               const page = nextCursor === undefined ? { items } : { items, nextCursor }
               if (input.group !== true) return page

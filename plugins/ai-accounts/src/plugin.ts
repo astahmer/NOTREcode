@@ -123,6 +123,7 @@ import { catalogMigrations, makeCatalogStore } from './catalog-store.ts'
 import { makeUpdatePlans, updatePlanMigrations } from './update-plans.ts'
 import { agentNames, answersVia, healthyAlternative, subscriptionRoute } from './subscription-route.ts'
 import { adoptRuntimes } from './adopt-runtimes.ts'
+import { signInEndNotices } from './sign-in-end-notice.ts'
 import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
 import { makeProbeStore, probeMigrations } from './version-probe-store.ts'
@@ -373,6 +374,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         const look = Effect.flatMap(handle.ready, kernel => Effect.provideService(scheduledHarnessUpdateCheck, Kernel, kernel))
         // Sleep first, like the account sweep: a boot never pays for registry requests and version probes.
         yield* Effect.forkScoped(look.pipe(repeatWhileCurrent(handle, every, { waitFirst: true })))
+      }
+      if (decoded.signInEndNotice !== false) {
+        const handle = yield* KernelHandle
+        const timeZone = decoded.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+        const notices = signInEndNotices({ store, timeZone })
+        const look = Effect.flatMap(handle.ready, kernel => Effect.provideService(notices, Kernel, kernel))
+        // Sleep first: a command that ends at once never looks.
+        yield* Effect.forkScoped(look.pipe(repeatWhileCurrent(handle, decoded.signInEndCheckMs ?? 10 * minute, { waitFirst: true })))
       }
       const agents: Readonly<Record<string, CliKind>> = decoded.agents ?? defaultAgents
       // One comparison for every open page; it stops with the last one.
