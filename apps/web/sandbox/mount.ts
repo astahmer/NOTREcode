@@ -1,5 +1,6 @@
 import { BrowserHost } from '@effect/ui/html'
 import { Effect, Exit, Scope } from 'effect'
+import { WaitingLine } from '@notrecode/web-plugin/waiting-line'
 import type { SceneReply } from '@notrecode/web-testing/scenes/contracts'
 import type { SceneIndexEntry } from '@notrecode/web-testing/scenes/discovery'
 import { SceneKernel } from '@notrecode/web-testing/scenes/kernel'
@@ -60,6 +61,9 @@ export const mountScene = async (options: MountSceneOptions): Promise<MountedSce
       park: operation => state === 'loading' && replyOf(options.fixtures, operation) === undefined,
     }),
   )
+  // The viewer opens no thread, so it says so as the shell does. Otherwise a chip's read waits for one until a time limit
+  // that never passes under a capture's stopped clock.
+  await Effect.runPromise(WaitingLine.of(kernel.client).noThread)
   const scope = await Effect.runPromise(Scope.make())
   options.element.setAttribute('data-scene-mount', 'mounting')
   try {

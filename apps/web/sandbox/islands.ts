@@ -887,6 +887,8 @@ const drawn = {
           ])
           const island = chip.statusItemIsland(declared.watchtowerStatus)
           yield* mountIsland({ component: island.component, events: island.events, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
+          // An item without its answer is an empty span, which would pass for a drawn scene.
+          yield* whenDrawn(element, '[data-status-item]', 'show')
           return
         }
         const module = yield* loading(() => import('@notrecode/watchtower/ui/watchtower'))
