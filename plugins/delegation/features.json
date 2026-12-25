@@ -159,6 +159,21 @@
           "kind": "screenshot",
           "desktop": "plugins/delegation/artifacts/turn-subagents/claude-nested-desktop-finished.webp",
           "phone": "plugins/delegation/artifacts/turn-subagents/claude-nested-phone-finished.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/delegation/test/turn-subagents-sticky.system.test.ts",
+          "test": "$name: a group's title stays in view while its rows scroll, under a turn and in Status"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/delegation/artifacts/turn-subagents/groups-turn-desktop.webp",
+          "phone": "plugins/delegation/artifacts/turn-subagents/groups-turn-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/delegation/artifacts/turn-subagents/groups-status-desktop.webp",
+          "phone": "plugins/delegation/artifacts/turn-subagents/groups-status-phone.webp"
         }
       ]
     },

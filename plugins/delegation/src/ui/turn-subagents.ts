@@ -474,6 +474,8 @@ const styles = {
     '& > [data-state="failed"]': { color: 'danger-ink' },
     '& > *::before': { content: '"·"', marginRight: 1, color: 'fg-subtle' },
   }),
+  // Its ring is drawn inside: the first group's heading, opaque, stands right under it.
+  dockedToggle: css.class({ _focusVisible: { outlineOffset: '-2px' } }),
   dockedCounts: css.class({ minWidth: 0, color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
   // The list's whole time on the header's right edge, on the rows' duration column.
   // A phone has no room beside the counts, and a status word is never cut for it: each row keeps its own time there.
@@ -487,15 +489,29 @@ const styles = {
   }),
   // Its rows lay out by the width it has, not the page's: a thread in a side panel is as narrow as a phone.
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none', minWidth: 0, containerType: 'inline-size' }),
-  // A group's quiet heading (Claude Code's agents list): the state in words, over the rows in it.
+  // Under a turn an open list scrolls in its own box, so a long one never fills the thread. In Status the Status box is
+  // what scrolls (`status-place.ts`): a second box in it would be a scroll inside a scroll.
+  scroller: css.class({ maxHeight: 'min(40dvh, 400px)', overflowY: 'auto' }),
+  // Its headings stand over its own rows only: Status's title stays over them.
+  groups: css.class({ isolation: 'isolate' }),
+  // A group's quiet heading (Claude Code's agents list): the state in words, over the rows in it. It stays at the top of
+  // what scrolls while its rows pass under it (Linear's grouped view), so it is opaque and draws its own line below.
   groupHeading: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    backgroundColor: 'bg',
     margin: 0,
     paddingInline: 1.5,
-    paddingTop: 1,
-    paddingBottom: 0.5,
+    paddingBlock: 0.5,
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    // A phone's Status is a raised sheet whose own 44 px title stays at its top.
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) &': { top: '44px', backgroundColor: 'bg-raised' },
     color: 'fg-subtle',
     fontSize: 'xs',
     fontWeight: 'medium',
@@ -503,8 +519,12 @@ const styles = {
   }),
   // How many rows stand under the heading (Buildkite's build sidebar): beside the word, lighter than it.
   groupCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
-  // Under its heading, a group's first row needs no rule of its own.
-  groupRows: css.class({ '& > li:first-child > [data-part="line"]': { borderTopWidth: 0 } }),
+  // The heading's line stands for the first row's own, and a row reached from the keyboard stops under the heading.
+  groupRows: css.class({
+    '& > li:first-child > div:first-child': { borderTopWidth: 0 },
+    '& button': { scrollMarginTop: '30px' },
+    '[data-phone] [data-part="thread-status"][data-open]:not(:has([data-dock-approval])) & button': { scrollMarginTop: '74px' },
+  }),
   // dshfiles' Live work row (subagent-preview-dock.tsx), one 32 px line per subagent: the row's press target, then its own ↗.
   line: css.class({
     display: 'flex',
@@ -1177,7 +1197,7 @@ const dockedHead = Def.fragment((h, model: Model, listId: string) =>
   h.div.class(stackRow.line).children(
     h.button
       .attr('type', 'button')
-      .class(stackRow.toggle)
+      .class(classes(stackRow.toggle, styles.dockedToggle))
       .attr('data-part', 'summary')
       .attr('aria-expanded', model.folded ? 'false' : 'true')
       .attr('aria-controls', listId)
@@ -1200,14 +1220,15 @@ const dockedHead = Def.fragment((h, model: Model, listId: string) =>
 /** One state is already named by the header's counts: the rows alone. Several: a heading over each group. */
 const listView = Def.fragment((h, model: Model, listId: string) => {
   const groups = groupsOf(model.rows)
+  const list = model.docked ? styles.list : classes(styles.list, styles.scroller)
   if (groups.length < 2)
     return h.ul
       .attr('id', listId)
-      .class(styles.list)
+      .class(list)
       .children(...turnOwn(model.rows).map(row => rowView(h, model, row, 'alone')))
   return h.ul
     .attr('id', listId)
-    .class(styles.list)
+    .class(classes(list, styles.groups))
     .children(
       ...groups.map(group =>
         h.li
