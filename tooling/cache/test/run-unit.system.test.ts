@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Console, Effect, FileSystem, Layer, Path, Schema, Stream, Struct } from 'effect'
+import { Clock, Console, Effect, FileSystem, Layer, Path, Schedule, Schema, Stream, Struct } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -980,6 +980,102 @@ export default defineConfig({
           assert.deepStrictEqual([...audit.failed], ['load.test.ts'])
           yield* fs.writeFileString(outside, '')
           assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'load.test.ts'].sort())
+        }),
+      ).pipe(Effect.provide(layer)),
+    120_000,
+  )
+
+  // Another process puts older folders in place while the tests run, so this one needs the real clock too.
+  it.live(
+    'count the way to a file git ignores, and the names git ignores in a folder it tracks',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // The two sides meet outside the checkout, where no trace counts a path.
+          const meet = yield* fs.makeTempDirectoryScoped()
+          const reading = (name: string) => `${imports}test('${name}', async () => {
+  await read('ignored/${name}/now/one.txt')
+  await run(Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.writeFileString('${meet}/${name}-read', '')
+    while (!(yield* fs.exists('${meet}/${name}-swapped'))) yield* Effect.sleep(5)
+  }))
+})
+`
+          const repo = yield* fixture({
+            '.gitignore': 'node_modules\nignored\n*.made\n.runtime\n',
+            'docs/deep/one.md': 'one',
+            'still.test.ts': `${imports}test('still', async () => { await read('ignored/still/now/one.txt') })\n`,
+            'swapped.test.ts': reading('swapped'),
+            'retargeted.test.ts': reading('retargeted'),
+            'behind.test.ts': reading('behind'),
+            // Neither file was ever there. The test makes a folder of its own beside them, in a folder git tracks.
+            'asked.test.ts': `${imports}test('asked', async () => {
+  await read('pkg/none.json').catch(() => 'none')
+  await run(Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    yield* fs.makeDirectory('pkg/.runtime/own', { recursive: true })
+    yield* fs.writeFileString('pkg/.runtime/own/one.txt', 'one')
+    yield* fs.remove('pkg/.runtime/own', { recursive: true })
+  }))
+  await read('pkg/.runtime/own/one.txt').catch(() => 'none')
+})\n`,
+            // The build left it, and it goes while the test runs.
+            'went.test.ts': reading('went').replace('ignored/went/now/one.txt', 'pkg/went.made'),
+            // Nothing is there when it asks; another process puts it there while the test runs, and it stays.
+            'came.test.ts': reading('came').replace("await read('ignored/came/now/one.txt')", "await read('pkg/came.made').catch(() => 'none')"),
+            'pkg/one.md': 'one',
+            'scratch.test.ts': `${imports}test('scratch', async () => { await list('lists/.runtime') })\n`,
+            'lists/one.md': 'one',
+            'names.test.ts': `${imports}test('names', async () => { await list('docs') })\n`,
+            'walk.test.ts': `${imports}test('walk', async () => { await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('docs', { recursive: true }))) })\n`,
+          })
+          const at = (name: string) => path.join(repo.root, 'ignored', name)
+          for (const name of ['still/first', 'swapped/now', 'retargeted/first', 'behind/real/first']) yield* repo.write(`ignored/${name}/one.txt`, 'one')
+          for (const name of ['swapped', 'retargeted', 'behind/real']) yield* repo.write(`ignored/${name}/next/one.txt`, 'two')
+          yield* fs.symlink('first', at('still/now'))
+          yield* fs.symlink('first', at('retargeted/now'))
+          yield* fs.symlink('real/first', at('behind/now'))
+          const swap = (name: string, change: Effect.Effect<void, unknown>) =>
+            fs
+              .exists(path.join(meet, `${name}-read`))
+              .pipe(
+                Effect.repeat({ schedule: Schedule.spaced('5 millis'), until: there => there }),
+                Effect.andThen(change),
+                Effect.andThen(fs.writeFileString(path.join(meet, `${name}-swapped`), '')),
+                Effect.forkScoped,
+              )
+          yield* repo.write('pkg/went.made', 'one')
+          yield* repo.write('lists/.runtime/one.txt', 'one')
+          yield* swap('came', repo.write('pkg/came.made', 'one'))
+          yield* swap('went', fs.remove(path.join(repo.root, 'pkg/went.made')))
+          yield* swap('swapped', Effect.andThen(fs.rename(at('swapped/now'), at('swapped/before')), fs.rename(at('swapped/next'), at('swapped/now'))))
+          yield* swap('retargeted', Effect.andThen(fs.remove(at('retargeted/now')), fs.symlink('next', at('retargeted/now'))))
+          yield* swap(
+            'behind',
+            Effect.andThen(fs.rename(at('behind/real/first'), at('behind/real/before')), fs.rename(at('behind/real/next'), at('behind/real/first'))),
+          )
+          const first = yield* runVitest({ context: repo.context, filters: [] })
+          assert.deepStrictEqual([...first.failed], [])
+          const unkept = ['behind.test.ts', 'came.test.ts', 'retargeted.test.ts', 'swapped.test.ts', 'went.test.ts']
+          assert.deepStrictEqual(yield* missing(repo.context), unkept, first.notes.join(' | '))
+
+          yield* repo.write('docs/.runtime/one.txt', 'one')
+          assert.deepStrictEqual(yield* missing(repo.context), unkept, 'the scratch folder of another test')
+          yield* repo.write('lists/.runtime/two.txt', 'one')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'scratch.test.ts'].sort(), 'a scratch folder the test lists itself')
+          yield* fs.remove(path.join(repo.root, 'lists/.runtime/two.txt'))
+          yield* repo.write('docs/one.made', 'one')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'names.test.ts', 'walk.test.ts'].sort(), 'an ignored file in a tracked folder')
+          yield* fs.remove(path.join(repo.root, 'docs/one.made'))
+          yield* repo.write('docs/deep/ignored/one.txt', 'one')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'walk.test.ts'].sort(), 'only a walk sees the folders below')
+          const walk = yield* runVitest({ context: repo.context, filters: ['walk.test.ts'] })
+          assert.deepStrictEqual(yield* missing(repo.context), unkept, walk.notes.join(' | '))
+          yield* repo.write('docs/deep/ignored/two.txt', 'one')
+          assert.deepStrictEqual(yield* missing(repo.context), [...unkept, 'walk.test.ts'].sort(), 'a name more in the ignored folder')
         }),
       ).pipe(Effect.provide(layer)),
     120_000,
