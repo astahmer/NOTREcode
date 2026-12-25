@@ -4,7 +4,7 @@ import { annotationsAdd, annotationsWatch, type Annotation } from '@notrecode/an
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { DraftAnnotations, draftAnnotations } from '@notrecode/web-plugin/draft-annotations'
-import { Effect, Fiber, Queue, Schema, Stream } from 'effect'
+import { Deferred, Effect, Exit, Fiber, Queue, Schema, Scope, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { CallDrafts, DraftsMessage } from '../src/ui/drafts-view.ts'
 import { LayerMessage, WriteDraft } from '../src/ui/layer.ts'
@@ -87,7 +87,7 @@ const following = (client: KernelClient['Service'], page: DraftAnnotations) =>
     const until = (wanted: string): Effect.Effect<string> =>
       Effect.flatMap(Queue.take(seen), found => (found === wanted ? Effect.succeed(found) : until(wanted)))
 
-    return { until }
+    return { until, rest: Queue.clear(seen) }
   })
 
 describe('the drafts a view follows', () => {
@@ -117,6 +117,54 @@ describe('the drafts a view follows', () => {
       yield* until('')
       yield* Fiber.interrupt(sending)
       yield* until('passage a:kept, passage b:kept')
+    }),
+  )
+
+  it.effect('a draft the server just saved stays in every view, also in one the server tells later', () =>
+    Effect.gen(function* () {
+      const page = new DraftAnnotations()
+      const saved = yield* Deferred.make<void>()
+      const listsIt = Stream.fromEffect(Effect.as(Deferred.await(saved), drafts(annotation('key-1', 1))))
+      const { client } = server({
+        // The second view's own feed, if it had one, would still say the thread has none.
+        watches: [Stream.concat(Stream.concat(Stream.make(drafts()), listsIt), Stream.never), open(drafts())],
+        adds: [Effect.succeed({ threadId: 't1', annotations: [annotation('key-1', 1)] })],
+      })
+      const layer = yield* following(client, page)
+      const chip = yield* following(client, page)
+      yield* layer.until('')
+      yield* chip.until('')
+      yield* LocalDrafts.save(client, { key: 'key-1', threadId: 't1', text: 'passage key-1', comment: '', messageId: 'm1' }, page)
+      yield* chip.until('passage key-1:kept')
+      yield* Deferred.succeed(saved, undefined)
+      yield* layer.until('passage key-1:kept')
+      while (page.current().local.length > 0) yield* Effect.yieldNow
+      yield* TestClock.adjust('1 second')
+      assert.notInclude(yield* chip.rest, '', 'the chip never drew the thread without it')
+    }),
+  )
+
+  it.effect('a view that closes leaves the feed to the others, and the last one ends it', () =>
+    Effect.gen(function* () {
+      const page = new DraftAnnotations()
+      let ended = 0
+      const feed = Stream.ensuring(
+        open(drafts(annotation('a', 1))),
+        Effect.sync(() => (ended += 1)),
+      )
+      const { client, watched } = server({ watches: [feed] })
+      const first = yield* Scope.make()
+      const second = yield* Scope.make()
+      yield* (yield* Scope.provide(following(client, page), first)).until('passage a:kept')
+      const other = yield* Scope.provide(following(client, page), second)
+      yield* other.until('passage a:kept')
+      assert.strictEqual(watched(), 1, 'one feed for the page')
+      yield* Scope.close(first, Exit.void)
+      assert.strictEqual(ended, 0)
+      yield* Scope.close(second, Exit.void)
+      assert.strictEqual(ended, 1)
+      yield* (yield* following(client, page)).until('passage a:kept')
+      assert.strictEqual(watched(), 2, 'a view opened later reads the drafts again')
     }),
   )
 

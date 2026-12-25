@@ -1,7 +1,7 @@
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { DraftAnnotations, draftAnnotations, type DraftAnnotationsState, type LocalDraft, type NewLocalDraft } from '@notrecode/web-plugin/draft-annotations'
 import { describeError } from '@notrecode/web-plugin/errors'
-import { Cause, Deferred, Duration, Effect, Predicate, Schema, Stream } from 'effect'
+import { Cause, Deferred, Duration, Effect, Fiber, Predicate, Queue, Schema, Stream } from 'effect'
 import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsUpdate, annotationsWatch } from '../contracts.ts'
 import { stepDraft } from './draft-machine.ts'
 import { type Heir, KeptDrafts } from './kept-drafts.ts'
@@ -84,12 +84,10 @@ const refused = (error: unknown): boolean =>
 const firstRetry = Duration.millis(500)
 const lastRetry = Duration.seconds(15)
 
-/** The server's drafts for as long as the view is up: a feed that failed is asked for again, slower each time. */
-const served = (
-  client: KernelClient['Service'],
-  threadId: string,
-  wait: Duration.Duration = firstRetry,
-): Stream.Stream<AnnotationEvent | Extract<DraftsFeed, { readonly _tag: 'Unread' }>> =>
+type Unread = Extract<DraftsFeed, { readonly _tag: 'Unread' }>
+
+/** The server's drafts for as long as it is read: a feed that failed is asked for again, slower each time. */
+const served = (client: KernelClient['Service'], threadId: string, wait: Duration.Duration = firstRetry): Stream.Stream<AnnotationEvent | Unread> =>
   Stream.suspend(() => {
     // An answer means the feed works again: the next failure starts from the short wait.
     let next = wait
@@ -130,12 +128,21 @@ const goneElsewhere = () =>
     hint: 'select the passage again to write a new one',
   })
 
+/** The one feed of a thread's drafts on this page, for as long as a view reads it. */
+interface ThreadFeed {
+  readonly views: Set<Queue.Enqueue<AnnotationEvent | Unread>>
+  /** Why the server's drafts cannot be read now: a view that opens later is told too. */
+  unread: Unread | null
+  reading: Fiber.Fiber<void> | null
+}
+
 /** What one page is doing with drafts, beside what it shows. */
 interface PageWork {
   /** What is being sent, by draft: one sender each, so two writes of one draft never land in the wrong order. */
   readonly sending: Map<string, Deferred.Deferred<void, unknown>>
-  /** Each thread's drafts as the server listed them last. */
+  /** Each thread's drafts as the server listed them last, while a view reads them. */
   readonly listed: Map<string, ReadonlyArray<Annotation>>
+  readonly feeds: Map<string, ThreadFeed>
   /** Whether this page looks after the drafts that ended pages left. */
   resuming: boolean
 }
@@ -143,7 +150,7 @@ interface PageWork {
 const works = new WeakMap<DraftAnnotations, PageWork>()
 
 const workOf = (drafts: DraftAnnotations): PageWork => {
-  const work = works.get(drafts) ?? { sending: new Map(), listed: new Map(), resuming: false }
+  const work = works.get(drafts) ?? { sending: new Map(), listed: new Map(), feeds: new Map(), resuming: false }
   works.set(drafts, work)
   return work
 }
@@ -268,26 +275,71 @@ const resume = (client: KernelClient['Service'], drafts: DraftAnnotations) =>
     return Effect.forkDetach(kept.takeOver(heir), { startImmediately: true })
   })
 
+/**
+ * What the server says about a thread's drafts, read once for every view of the page. Each view reading its own had the
+ * list at its own moment: the first to hear of a saved draft let go of the page's copy, and the others drew their older
+ * list without it until theirs arrived, so the chip left and came back and the conversation jumped.
+ */
+const shared = (client: KernelClient['Service'], drafts: DraftAnnotations, threadId: string): Stream.Stream<AnnotationEvent | Unread> =>
+  Stream.callback(queue => {
+    const work = workOf(drafts)
+    const join = Effect.suspend(() => {
+      const running = work.feeds.get(threadId)
+      if (running !== undefined) {
+        running.views.add(queue)
+        if (running.unread !== null) Queue.offerUnsafe(queue, running.unread)
+        return Effect.succeed(running)
+      }
+      const views: ThreadFeed['views'] = new Set([queue])
+      const tell = (event: AnnotationEvent | Unread) =>
+        Effect.sync(() => {
+          for (const view of views) Queue.offerUnsafe(view, event)
+        })
+      const read = served(client, threadId).pipe(
+        Stream.runForEach(event => {
+          feed.unread = event._tag === 'Unread' ? event : null
+          if (event._tag !== 'Drafts') return tell(event)
+          work.listed.set(threadId, event.annotations)
+          return Effect.andThen(drafts.seen(threadId, event.annotations), tell(event))
+        }),
+      )
+      const feed: ThreadFeed = { views, unread: null, reading: null }
+      work.feeds.set(threadId, feed)
+      // The page's, not the first view's: it goes on for the others when that one closes.
+      return Effect.map(Effect.forkDetach(read, { startImmediately: true }), fiber => {
+        feed.reading = fiber
+        return feed
+      })
+    })
+    const leave = (feed: ThreadFeed) =>
+      Effect.suspend(() => {
+        feed.views.delete(queue)
+        if (feed.views.size > 0) return Effect.void
+        work.feeds.delete(threadId)
+        work.listed.delete(threadId)
+        return feed.reading === null ? Effect.void : Fiber.interrupt(feed.reading)
+      })
+    return Effect.acquireRelease(join, leave)
+  })
+
 /** What the layer, the chip and the panel do with a thread's drafts. */
 export class LocalDrafts {
   /** A thread's drafts as every view of this page shows them, then each change, the server's or this page's. */
   static readonly follow = (client: KernelClient['Service'], threadId: string, drafts: DraftAnnotations = draftAnnotations): Stream.Stream<DraftsFeed> =>
     Stream.suspend(() => {
-      let listed: ReadonlyArray<Annotation> | null = null
+      const work = workOf(drafts)
       const draw = (state: DraftAnnotationsState): ReadonlyArray<DraftsFeed> => {
+        const listed = work.listed.get(threadId)
         const annotations = shown(threadId, listed ?? [], state)
         // Before the server's first answer, no drafts is not known yet: only one written here is worth showing.
-        return listed === null && annotations.length === 0 ? [] : [{ _tag: 'Event', event: { _tag: 'Drafts', annotations } }]
+        return listed === undefined && annotations.length === 0 ? [] : [{ _tag: 'Event', event: { _tag: 'Drafts', annotations } }]
       }
-      const server = served(client, threadId).pipe(
-        Stream.mapEffect((event): Effect.Effect<ReadonlyArray<DraftsFeed>> => {
-          if (event._tag === 'Unread') return Effect.succeed([event])
-          if (event._tag === 'Reveal') return Effect.succeed([{ _tag: 'Event', event }])
-          listed = event.annotations
-          workOf(drafts).listed.set(threadId, event.annotations)
-          return drafts.seen(threadId, event.annotations).pipe(Effect.map(() => draw(drafts.current())))
+      const server = shared(client, drafts, threadId).pipe(
+        Stream.flatMap((event): Stream.Stream<DraftsFeed> => {
+          if (event._tag === 'Unread') return Stream.make(event)
+          if (event._tag === 'Reveal') return Stream.make({ _tag: 'Event', event })
+          return Stream.fromIterable(draw(drafts.current()))
         }),
-        Stream.flatMap(Stream.fromIterable),
       )
       const page = drafts.changes.pipe(Stream.flatMap(state => Stream.fromIterable(draw(state))))
       return Stream.unwrap(Effect.as(resume(client, drafts), Stream.merge(server, page)))
