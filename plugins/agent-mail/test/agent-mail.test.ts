@@ -291,7 +291,7 @@ const backgroundRuns = (input: { readonly thread: string; readonly name: string;
         last_activity_at: input.at,
       }
     })
-    yield* sql`INSERT INTO runs ${sql.insert(rows)}`
+    yield* sql.withTransaction(Effect.forEach(rows, row => sql`INSERT INTO runs ${sql.insert(row)}`, { discard: true }))
   })
 
 const session = <A, E>(
