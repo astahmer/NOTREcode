@@ -2,6 +2,7 @@
 // message posting, usage and resume path are tested without the real CLIs (they spend the user's subscription).
 // Mode comes from argv (`--fake-codex`, `--fake-hang`); the protocol's own flags are still passed through.
 import { forget, recordTurn, turnsIn } from './codex-rollout.mjs'
+import { promptOf } from './prompt-file.mjs'
 
 const argv = process.argv.slice(2)
 const mode = argv.includes('--fake-codex') ? 'codex' : argv.includes('--fake-hang') ? 'hang' : 'claude'
@@ -257,7 +258,7 @@ const claude = prompt => {
 
 const codex = () => {
   const resumed = flag('resume') ?? 'thr-1'
-  const prompt = argv.at(-1)
+  const prompt = promptOf(argv.at(-1) ?? '')
   write({ type: 'thread.started', thread_id: resumed })
   write({ type: 'turn.started' })
   write({ type: 'item.started', item: { id: 'item-1', type: 'command_execution', command: 'ls', status: 'in_progress' } })
@@ -267,10 +268,10 @@ const codex = () => {
   })
   write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}${echoes()}` } })
   // A prompt asking for it exits cleanly before its `turn.completed` line, as a CLI whose answer never came does.
-  if (prompt?.includes('stop-early') === true) return
+  if (prompt.includes('stop-early')) return
   // A turn that spent and then failed (recorded, codex-cli 0.179 at its usage limit): `turn.failed` carries no usage, the
   // session's rollout in `$CODEX_HOME/sessions` holds its running total.
-  if (prompt?.includes('fails-after-spending') === true) {
+  if (prompt.includes('fails-after-spending')) {
     const fs = process.getBuiltinModule('fs')
     const day = `${process.env.CODEX_HOME}/sessions/2026/12/19`
     fs.mkdirSync(day, { recursive: true })

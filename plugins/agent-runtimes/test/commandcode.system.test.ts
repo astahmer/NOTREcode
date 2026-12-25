@@ -124,7 +124,7 @@ if (mode === 'text') {
     usage: {},
     durationMs: 12,
     finalText: [
-      'prompt:' + (flag('-p') ?? ''),
+      'prompt:' + promptOf(flag('-p') ?? ''),
       'model:' + (flag('--model') ?? 'none'),
       'resume:' + (flag('--resume') ?? 'none'),
       'format:' + (flag('--output-format') ?? 'none'),
@@ -235,9 +235,10 @@ const writeFake = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
+    const promptFile = new URL('./fixtures/prompt-file.mjs', import.meta.url).href
     yield* fs.makeDirectory(dirs.home, { recursive: true })
     const file = path.join(dirs.home, 'fake-cmd.mjs')
-    yield* fs.writeFileString(file, fakeCmd)
+    yield* fs.writeFileString(file, `import { promptOf } from ${JSON.stringify(promptFile)}\n${fakeCmd}`)
 
     return { binary: process.execPath, args: [file] }
   })
@@ -251,6 +252,31 @@ const messagesOf = (threadId: string) =>
 const reasonOf = (runId: string) => Effect.map(detailOf(runId), run => run.reason ?? '')
 
 describe('Command Code (`cmd -p --output-format json`)', () => {
+  live(
+    'a message longer than a command line reaches the CLI whole, in a file that is removed after the turn',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const runtime = withServices(commandcodeRuntime(yield* writeFake(dirs)), NodeServices.layer)
+        yield* writeKey(dirs)
+        yield* boot(
+          { dirs, runtime, accounts: [apiAccount({})] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const fs = yield* FileSystem.FileSystem
+            const path = yield* Path.Path
+            const text = `${'x'.repeat(2_000_000)}<the end>`
+            const threadId = yield* threadWith(text)
+            const run = yield* kernel.invoke(agentRun, { threadId, agent: commandcodeAgentId, wait: true })
+            assert.strictEqual(run.state, 'completed')
+            assert.include(textOf((yield* messagesOf(threadId)).slice(1)), `prompt:[from file, ${text.length} characters, ends with xxx<the end>]`)
+            assert.isFalse(yield* fs.exists(path.join(dirs.workspace, '.tmp', 'notrecode-prompt', run.runId)))
+          }),
+        )
+      }),
+    spawns(1),
+  )
+
   live(
     'runs with an isolated home, exact model and no leaked key',
     () =>

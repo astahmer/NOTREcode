@@ -98,6 +98,30 @@ const joinWorker = (home: string) =>
 
 describe.concurrent('turns on the worker that holds the account', () => {
   live(
+    'a message too long for the command line of a CLI there is refused before the turn starts, and says what to do',
+    () =>
+      withWorker('vibe', dirs =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const fs = yield* FileSystem.FileSystem
+          const worker = yield* joinWorker(dirs.home)
+          yield* fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')
+          yield* Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'remote turn' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'x'.repeat(200_000) }] })
+            const started = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'vibe', wait: true })
+            assert.strictEqual(started.state, 'failed')
+            const reason = (yield* kernel.invoke(runsGet, { runId: started.runId })).reason ?? ''
+            assert.include(reason, 'this message is 200000 characters, more than vibe takes on a worker, so the turn was not started')
+            assert.include(reason, 'Send it to Claude Code or OpenCode')
+            assert.deepStrictEqual(yield* fs.readDirectory(`${worker.workerHome}/runs`), [], 'nothing was sent to the worker')
+          }).pipe(Effect.ensuring(Fiber.interrupt(worker.fiber)))
+        }),
+      ),
+    deadline,
+  )
+
+  live(
     'the CLI runs in the worker snapshot with the leased profile, and the run records where it ran',
     () =>
       withWorker('claude', dirs =>

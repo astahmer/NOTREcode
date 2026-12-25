@@ -4,13 +4,14 @@
 // the protocol's own flags are still passed through, so `--dangerously-skip-permissions` and `--conversation` are observable.
 /* oxlint-disable-next-line no-restricted-imports -- a child script leaves a command running, with no Effect runtime */
 import { spawn } from 'node:child_process'
+import { promptOf } from './prompt-file.mjs'
 
 const argv = process.argv.slice(2)
 const flag = name => {
   const index = argv.indexOf(name)
   return index >= 0 ? argv[index + 1] : null
 }
-const prompt = argv.includes('--print') ? argv[argv.indexOf('--print') + 1] : ''
+const prompt = promptOf(argv.includes('--print') ? argv[argv.indexOf('--print') + 1] : '')
 const resumed = flag('--conversation')
 const conversation = resumed ?? 'conv-1'
 const skips = argv.includes('--dangerously-skip-permissions')

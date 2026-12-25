@@ -6,13 +6,14 @@
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as Effect from 'effect/Effect'
 import * as FileSystem from 'effect/FileSystem'
+import { promptOf } from './prompt-file.mjs'
 
 const argv = process.argv.slice(2)
 const flag = name => {
   const index = argv.indexOf(name)
   return index >= 0 ? argv[index + 1] : null
 }
-const prompt = flag('-p') ?? ''
+const prompt = promptOf(flag('-p') ?? '')
 const entry = (type, fields) => process.stdout.write(`${JSON.stringify({ type, id: `${type}-1`, generationStatus: 'completed', ...fields })}\n`)
 const text = value => entry('message', { role: 'assistant', content: [{ type: 'text', text: value }] })
 

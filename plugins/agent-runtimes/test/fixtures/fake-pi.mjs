@@ -1,5 +1,4 @@
-// oxlint-disable-next-line no-restricted-imports -- a stand-in for a CLI is a plain Node script: it reads the file its prompt names.
-import { readFileSync } from 'node:fs'
+import { promptOf } from './prompt-file.mjs'
 
 // A stand-in for `pi --mode json`: it prints recorded event lines (the shapes in pi's `docs/json.md`) so the runtime,
 // its parsing, message posting, usage, session resume, cancel and failure path are tested without the real CLI, which
@@ -11,11 +10,7 @@ const flag = name => {
 }
 const write = line => process.stdout.write(`${JSON.stringify(line)}\n`)
 const separator = argv.indexOf('--')
-const asked = separator >= 0 ? argv.slice(separator + 1).join(' ') : ''
-// A message too long for the command line waits in a file the prompt names; the agent reads it, and says so.
-const file = /whole in the file (\S+message\.md)/u.exec(asked)?.[1]
-const read = file === undefined ? '' : readFileSync(file, 'utf8')
-const prompt = file === undefined ? asked : `[from file, ${read.length} characters, ends with ${read.slice(-12)}]`
+const prompt = promptOf(separator >= 0 ? argv.slice(separator + 1).join(' ') : '')
 const id = flag('--session') ?? 'pi-sess-1'
 const directory = process.env.PWD ?? process.cwd()
 const usage = {

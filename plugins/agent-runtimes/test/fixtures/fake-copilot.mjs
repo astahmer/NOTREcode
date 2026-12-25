@@ -2,12 +2,14 @@
 // message posting, usage, session resume, cancel and refusal paths are tested without the real CLI (it spends the
 // user's Copilot subscription and needs an interactive login). Mode comes from argv (`--fake-hang`); the protocol's own
 // flags are still passed through, so `--allow-all-tools` and `--resume` are observable.
+import { promptOf } from './prompt-file.mjs'
+
 const argv = process.argv.slice(2)
 const flag = name => {
   const index = argv.indexOf(name)
   return index >= 0 ? argv[index + 1] : null
 }
-const prompt = flag('-p') ?? ''
+const prompt = promptOf(flag('-p') ?? '')
 const time = '2026-11-26T00:00:00.000Z'
 const write = (type, data) => process.stdout.write(`${JSON.stringify({ type, data, id: `evt-${type}`, timestamp: time })}\n`)
 

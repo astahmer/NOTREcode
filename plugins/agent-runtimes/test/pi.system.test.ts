@@ -5,31 +5,10 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { runsWatch } from '@notrecode/runs'
 import { messagesSend, messagesWatch, type Message } from '@notrecode/threads/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
-import { Deferred, Effect, Fiber, FileSystem, Path, Stream } from 'effect'
+import { Deferred, Effect, Fiber, Stream } from 'effect'
 import { detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 describe.concurrent('pi --mode json', () => {
-  // Owner 2026-12-24: "allow any size". Linux refuses one argument of 128 KiB and macOS a command line of 1 MiB.
-  live(
-    'a message longer than a command line reaches pi whole, in a file that is removed after the turn',
-    () =>
-      withSession('pi', dirs =>
-        Effect.gen(function* () {
-          const kernel = yield* Kernel
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const text = `${'x'.repeat(2_000_000)}<the end>`
-          const threadId = yield* threadWith(text)
-          const run = yield* kernel.invoke(agentRun, { threadId, agent: 'pi', wait: true })
-          assert.strictEqual(run.state, 'completed')
-          const answer = (yield* messagesOf(threadId)).slice(1)
-          assert.include(textOf(answer), `prompt:[from file, ${text.length} characters, ends with xxx<the end>]`)
-          assert.isFalse(yield* fs.exists(path.join(dirs.workspace, '.tmp', 'notrecode-prompt', run.runId)))
-        }),
-      ),
-    spawns(1),
-  )
-
   live(
     'runs in the thread workspace with read-only tools, posts text, reasoning and tool messages, records usage and the session',
     () =>
