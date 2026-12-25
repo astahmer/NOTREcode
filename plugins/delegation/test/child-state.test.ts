@@ -73,6 +73,14 @@ describe('what a live subagent says of itself', () => {
     )
   })
 
+  it('one that waits on a watched command carries it beside the words, and only while that is its wait', () => {
+    const wake = { on: '“The dialog is on main”', at: null, detail: 'poll landq.sh status every 60s' }
+    const of = (over: Partial<PlacementFacts>) => ChildState.of({ run: run(), placed: placed({ state: 'waiting', wake, ...over }), now })
+    assert.deepStrictEqual([of({}).waitingOn, of({}).waitDetail], ['“The dialog is on main”', 'poll landq.sh status every 60s'])
+    assert.isUndefined(of({ waitingOn: 'an approval' }).waitDetail, 'it waits for a person')
+    assert.isUndefined(of({ state: 'working' }).waitDetail)
+  })
+
   it('one whose wake will never come waits for a message, and names the wait that came to nothing', () => {
     const lost = { on: 'a message', at: null, dead: 'its timer was due and did not wake it' }
     const reading = ChildState.of({ run: run(), placed: placed({ state: 'waiting', endedAt: now - hour, wake: lost }), now })

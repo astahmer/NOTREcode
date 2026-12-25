@@ -12,6 +12,8 @@ interface Reading {
   readonly state: TurnChild['state']
   /** What it waits for while it is live but nothing of it works; absent while it works or once it ended. */
   readonly waitingOn?: string
+  /** The command it watches, when that is the wait its words name. */
+  readonly waitDetail?: string
   /** Its wait ends without anyone doing something: a timer, its place in line, its quota or a background job. */
   readonly resumesItself?: boolean
   /** Since when it works, or waits; absent once it ended, and when nothing says: never its whole age instead. */
@@ -83,10 +85,14 @@ const childState = (input: { readonly run: Option.Option<ChildRun>; readonly pla
   if (runLive || threadLive) {
     const waits = threadLive ? placed.state === 'waiting' : run?.state === 'waiting'
     const since = sinceOf({ waits, run, placed })
+    const waitingOn = waitWords({ run, placed, now: input.now })
+    // Only beside the wake's own words: a wait on anything else is not what that command watches.
+    const detail = waits && placed?.wake?.on === waitingOn ? placed.wake.detail : undefined
 
     return {
       state: 'running',
-      ...(waits ? { waitingOn: waitWords({ run, placed, now: input.now }), resumesItself: resumesItself({ run, placed }) } : {}),
+      ...(waits ? { waitingOn, resumesItself: resumesItself({ run, placed }) } : {}),
+      ...(detail === undefined ? {} : { waitDetail: detail }),
       ...(since === undefined ? {} : { since }),
       finishedAt: null,
       laterFailed: false,

@@ -266,6 +266,13 @@ describe('the subagents under a turn', () => {
       s.expect(part('run-w', 'outcome')).toHaveText('Waiting · Run the unit tests')
       s.expect(part('run-w', 'glyph')).toHaveAttribute('class', new RegExp(iconMasks.clock, 'u'))
       s.expect(row('run-w')).toHaveAttribute('data-state', 'waiting')
+      // The command a wait watches is a detail: only the opened row has it.
+      const polls = yield* loaded([{ ...parked, waitingOn: '“The dialog is on main”', waitDetail: 'poll landq.sh status every 60s' }])
+      polls.expect(part('run-w', 'outcome')).toHaveText('Waiting for: “The dialog is on main”')
+      polls.click(row('run-w'))
+      polls
+        .expect(Locator.inside(Locator.attr('id', 'turn-subagent-body-run-w'), Locator.attr('data-part', 'detail')))
+        .toHaveText(/poll landq\.sh status every 60s/u)
     }),
   )
 

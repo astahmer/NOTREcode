@@ -64,6 +64,23 @@ describe('the thread row hover card lines', () => {
     assert.strictEqual(parts(lines)['state'], 'Not checked yet')
   })
 
+  it('keeps the command a wait watches out of the line and gives it on hover', () => {
+    const wake = { on: '“The dialog is on main”', at: null, detail: 'poll landq.sh status every 60s' }
+    const [state] = rowCardLines({
+      thread: thread(),
+      facts: fact({ state: 'waiting', wake }),
+      machine: '',
+      offline: false,
+      usage: undefined,
+      workingBelow: 0,
+      remote: false,
+      now,
+    })
+    assert.isTrue(state?.value.startsWith('Waiting for: “The dialog is on main”'), state?.value)
+    assert.notInclude(state?.value, 'landq.sh')
+    assert.isTrue(state?.tip?.endsWith('\npoll landq.sh status every 60s'), 'under the time its turn ended')
+  })
+
   it('leads with the running turn in its tone, then what runs under it, the model and account, where, and one usage footer', () => {
     const lines = rowCardLines({
       thread: thread(),

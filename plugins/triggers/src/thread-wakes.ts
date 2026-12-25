@@ -2,9 +2,11 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type RunSummary, RunStates, runsList } from '@notrecode/runs/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { type ThreadFacts, type ThreadWake, threadsCountsChanges, threadsFacts, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { Clock, Effect, Stream } from 'effect'
 import { type Trigger, wakeThreadOf } from './contracts.ts'
+import { Durations } from './duration.ts'
 import type { StoredTrigger } from './store.ts'
 import { Template } from './template.ts'
 import { TimeSchedule } from './time-schedule.ts'
@@ -20,11 +22,40 @@ const targetsOf = (trigger: Trigger): ReadonlyArray<string> => {
   return Array.isArray(runIds) ? runIds.filter(id => typeof id === 'string') : []
 }
 
+/** A source that runs a command line: its summary is that line, which says nothing to a person. */
+const watchesCommand = (trigger: Trigger): boolean => trigger.source.type === 'poll' || trigger.source.type === 'script'
+
+const shortest = 24
+const longest = 90
+
+/** The start of a note up to the first sentence that says something: "Fallback:" alone does not. */
+const opening = (note: string): string => {
+  const text = note.replaceAll(/\s+/g, ' ').trim()
+  const ends = [...text.matchAll(/[.!?:;](?= |$)/g)].map(end => end.index)
+  const end = ends.find(at => at >= shortest) ?? text.length
+
+  return TextKit.clip({ text: text.slice(0, end), max: longest })
+}
+
+/** What kind of watch it is, where nobody gave it a name or a note. */
+const kindOf = (trigger: Trigger): string => {
+  if (trigger.source.type === 'script') return 'a line a script prints'
+  const every = Template.fieldOf(trigger.source.config, 'every')
+  return `a repeated check, every ${Durations.describe(Durations.parse(typeof every === 'string' ? every : '1m') ?? 60_000)}`
+}
+
+/** A watched command in words: the name someone gave the trigger, else the start of the note it wakes with, quoted because that note speaks of later. */
+const commandWords = (trigger: Trigger): string => {
+  if (trigger.action._tag !== 'Wake' || !trigger.name.startsWith(`wake ${trigger.action.threadId} on `)) return trigger.name
+  const note = opening(trigger.action.message ?? '')
+  return note === '' ? kindOf(trigger) : `“${note}”`
+}
+
 /** What the wake waits for, in a row's words: run ids say nothing to a person, so named runs are counted. */
 const wordsOf = (trigger: Trigger): string => {
   const targets = targetsOf(trigger).length
   if (targets > 0) return targets === 1 ? 'a run to finish' : `${targets} runs to finish`
-  return trigger.summary
+  return watchesCommand(trigger) ? commandWords(trigger) : trigger.summary
 }
 
 /**
@@ -77,7 +108,7 @@ const armedWakes = (input: { readonly stored: ReadonlyArray<StoredTrigger>; read
     if (targets.length > 0 ? !targets.some(goes) : !trigger.once) continue
     const at = TimeSchedule.nextFireAt({ ...trigger, cursor, now: input.now })
     if (known === undefined || known.dead !== undefined || (at !== null && (known.at === null || at < known.at)))
-      wakes.set(thread, { on: wordsOf(trigger), at })
+      wakes.set(thread, { on: wordsOf(trigger), at, ...(watchesCommand(trigger) ? { detail: trigger.summary } : {}) })
   }
   return wakes
 }

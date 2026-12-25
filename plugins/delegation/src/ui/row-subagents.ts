@@ -4,7 +4,7 @@ import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
-import { HoveredRow } from '@notrecode/web-plugin/hovered-row'
+import { HoveredRow, waitingWords } from '@notrecode/web-plugin/hovered-row'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { TurnChild } from '../contracts.ts'
@@ -125,7 +125,7 @@ const Model = Schema.Struct({
   pointed: Schema.NullOr(HoveredRow),
 })
 
-const waitOf = (row: TurnChild) => (row.waitingOn === undefined ? '' : `Waiting · ${row.waitingOn}`)
+const waitOf = (row: TurnChild) => (row.waitingOn === undefined ? '' : waitingWords({ on: row.waitingOn, detail: row.waitDetail }))
 
 /** The id the list knows the line by: its thread's, else its own. */
 const rowId = (row: TurnChild) => row.threadId ?? row.id
@@ -138,6 +138,7 @@ const hovered = (row: TurnChild): HoveredRow => ({
   task: row.task === row.name ? '' : row.task,
   doing: row.current ?? '',
   waitsFor: row.waitingOn ?? '',
+  ...(row.waitDetail === undefined ? {} : { waitDetail: row.waitDetail }),
   model: row.model ?? '',
   account: row.account ?? '',
   startedAt: row.startedAt,

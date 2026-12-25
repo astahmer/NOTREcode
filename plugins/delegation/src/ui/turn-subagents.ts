@@ -10,6 +10,7 @@ import { pageBatch, perConnection } from '@notrecode/web-plugin/page-batch'
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { waitingWords } from '@notrecode/web-plugin/hovered-row'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { toasts } from '@notrecode/web-plugin/toast'
@@ -873,7 +874,7 @@ const glyphOf = Def.fragment((h, row: TurnChild) => {
  * stuck): a live turn works on its latest call (`Running · Run sleep 30`), a parked one names what it waits on.
  */
 const outcomeOf = (row: TurnChild): string => {
-  if (row.waitingOn !== undefined) return `Waiting · ${row.waitingOn}`
+  if (row.waitingOn !== undefined) return waitingWords({ on: row.waitingOn, detail: row.waitDetail })
   if (row.state === 'running') return ['Running', row.current].filter(part => part !== null).join(' · ')
   if (shownOf(row) === 'redone') return 'Redone'
   return row.result ?? (row.state === 'failed' ? 'Failed' : 'done')
@@ -883,7 +884,11 @@ const outcomeOf = (row: TurnChild): string => {
 const closingOf = (row: TurnChild): string =>
   row.detail ??
   row.result ??
-  (row.waitingOn !== undefined ? outcomeOf(row) : row.state === 'running' ? 'Its answer shows here once it reports.' : 'It ended without a closing message.')
+  (row.waitingOn !== undefined
+    ? [outcomeOf(row), row.waitDetail].filter(part => part !== undefined).join('\n\n')
+    : row.state === 'running'
+      ? 'Its answer shows here once it reports.'
+      : 'It ended without a closing message.')
 
 /**
  * A failed row's next step, only one that works (owner 2026-12-12: a disabled Retry with a note was a dead end): Retry
@@ -1063,8 +1068,8 @@ type RowItem = Html.Element<typeof TurnSubagentsMessage.Type, never, Html.Events
 
 const rowView = Def.fragment((h, model: Model, row: TurnChild, place: 'alone' | 'under-heading'): RowItem => {
   const outcome = outcomeOf(row)
-  // Its group's heading already says Waiting.
-  const words = place === 'under-heading' ? (row.waitingOn ?? outcome) : outcome
+  // Its group's heading already says Waiting; a watched command keeps its "Waiting for:", its note alone reads as done.
+  const words = place === 'under-heading' && row.waitDetail === undefined ? (row.waitingOn ?? outcome) : outcome
   const duration = SubagentLabels.elapsed(row, model.now)
   const key = childKey(row)
   const open = model.open.includes(key)

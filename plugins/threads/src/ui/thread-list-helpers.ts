@@ -1,4 +1,5 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { waitingWords } from '@notrecode/web-plugin/hovered-row'
 import type { Thread } from '../contracts.ts'
 import { Option } from 'effect'
 import { type CreatorRef, ListScope, type ThreadFilter, type ThreadSort } from './list-url.ts'
@@ -295,8 +296,8 @@ const backgroundWords = (wait: { readonly backgroundJobs: number; readonly waitR
   `Waiting · ${wait.waitReason || TextKit.plural({ count: wait.backgroundJobs, one: 'background job' })}`
 
 /** A row whose thread sleeps until an armed wake: when a timer rings, else what it waits for. */
-const wakeWords = (wake: { readonly on: string; readonly at: number | null }, now: number): string =>
-  `Waiting · ${wake.at === null ? wake.on : `wakes ${TextKit.until({ now, at: wake.at })}`}`
+const wakeWords = (wake: { readonly on: string; readonly at: number | null; readonly detail?: string | undefined }, now: number): string =>
+  wake.at === null ? waitingWords(wake) : `Waiting · wakes ${TextKit.until({ now, at: wake.at })}`
 
 export class ThreadRow {
   static readonly wakeWords = wakeWords
