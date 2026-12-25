@@ -196,7 +196,13 @@ describe('web: the Deliverables panel', () => {
             yield* closeLightbox(page)
             yield* Effect.promise(() => page.close())
           }
-          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          // This session draws the page without a browser and loads no frame: it says so for each one, and that is not the page's error.
+          const frameNotLoaded = 'Iframe page loading is disabled'
+          assert.deepStrictEqual(
+            pageErrors.filter(error => !error.includes(frameNotLoaded)),
+            [],
+            'no page errors',
+          )
         }).pipe(Effect.scoped),
       liveTimeout,
     )
