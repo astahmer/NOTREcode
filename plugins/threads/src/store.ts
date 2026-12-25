@@ -21,7 +21,7 @@ import {
 } from './contracts.ts'
 import { maxSearchEntries, type SearchRow, ThreadSearch } from './search.ts'
 import { briefText } from './message-view.ts'
-import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration } from './thread-turns.ts'
+import { makeThreadTurns, threadTurnsMigration, threadTurnWorkMigration, turnAuthorsMigration } from './thread-turns.ts'
 
 /** The title of a thread lives in its own search entry, so renaming updates one row and the fork keeps the title. */
 const titleEntryId = (thread: string): string => `title:${thread}`
@@ -282,6 +282,7 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
   }),
   threadTurnWorkMigration,
+  turnAuthorsMigration,
   // The number of a thread's newest message, on the thread's own row, which each message writes anyway. Counting the
   // threads asked `messages` for it, one page of the index per thread, more than the whole page cache holds (2026-12-25:
   // 754 pages at every count). A trigger keeps it for every writer, a serve of the version before included, and a message

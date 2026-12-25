@@ -129,6 +129,24 @@ describe('threads.turns', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  // 2026-12-25: naming who sent each of 264 turns read 941 pages of message text, and the live server stood still for 0.6 s.
+  it.live('names who sent each turn without reading its message again', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* createThread(kernel)
+      yield* send(kernel, thread.id, 'One')
+      yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [text('Answer one')] }).pipe(withInvocation(agent))
+      yield* turns(kernel, thread.id)
+      const sql = yield* SqlClient.SqlClient
+      const nameInMessage = (id: string) => sql`UPDATE messages SET author = json_set(author, '$.id', ${id}) WHERE thread_id = ${thread.id} AND seq = 1`
+      yield* nameInMessage('read-again')
+      assert.strictEqual((yield* turns(kernel, thread.id)).turns[0]?.by, 'alice', 'the kept turn says it')
+      // A turn written by the version before has no author kept: its message still names it.
+      yield* sql`UPDATE thread_turns SET author_id = NULL WHERE thread_id = ${thread.id}`
+      assert.strictEqual((yield* turns(kernel, thread.id)).turns[0]?.by, 'read-again')
+    }).pipe(Effect.provide(database)),
+  )
+
   // 2026-12-23: every message of a running agent makes an open page ask, and one read of the 62k-message orchestrator
   // thread copied its 98 MB of bodies into a temporary table and a sort: 317 MB written, the server silent meanwhile.
   it.live('never carries a message body through a temporary table or a sort of the whole thread', () =>

@@ -45,6 +45,21 @@ export const threadTurnWorkMigration: Migration = {
   ),
 }
 
+/**
+ * Who sent the message that opens each turn. Read from the message itself, one row meant three or four pages of its text:
+ * 264 turns of the longest thread took 941 pages, and a server whose file was not in memory stood still for 0.6 s (2026-12-25).
+ * One statement: a home keeps few such rows (298 on the longest-running one), and `rowsOf` reads any it leaves without.
+ */
+export const turnAuthorsMigration: Migration = {
+  id: '027-turn-authors',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.gen(function* () {
+      yield* sql`ALTER TABLE thread_turns ADD COLUMN author_id TEXT`
+      yield* sql`UPDATE thread_turns SET author_id = (SELECT json_extract(author, '$.id') FROM messages WHERE messages.id = thread_turns.id)`
+    }),
+  ),
+}
+
 /** Messages one statement folds: a few milliseconds of bodies, then the server answers whoever else asked. */
 const foldedAtOnce = 256
 
@@ -53,7 +68,7 @@ const Tools = Schema.fromJsonString(Schema.Array(Schema.String))
 const Work = Schema.NullOr(Schema.fromJsonString(TurnWork.mapFields(Struct.omit(['failures']))))
 
 const TurnRow = Schema.Struct({
-  /** Read from the message itself, so the kept rows need no column for it; null for one they fold or the archive holds. */
+  /** Null for a turn kept before its author was, once its message is in the archive. */
   by: Schema.NullOr(Schema.String),
   id: Schema.String,
   seq: Schema.Number,
@@ -73,6 +88,7 @@ const FoldedRow = Schema.Struct({
   seq: Schema.Number,
   at: Schema.Number,
   asked: Schema.Number,
+  by: Schema.String,
   words: Schema.NullOr(Schema.String),
   first: Schema.NullOr(Schema.String),
   last: Schema.NullOr(Schema.String),
@@ -142,7 +158,7 @@ const fold = (open: TurnRow | undefined, rows: ReadonlyArray<typeof FoldedRow.Ty
   for (const row of rows) {
     if (row.asked === 1) {
       turns.push({
-        by: null,
+        by: row.by,
         id: row.id,
         seq: row.seq,
         at: row.at,
@@ -187,7 +203,7 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
   /** The next messages after `after`, each read once. The `LIKE`s skip parsing the ones that hold no words or name no tool. */
   const foldable = (thread: string, after: number) =>
     Effect.flatMap(
-      sql`SELECT id, seq, at, json_extract(author, '$.kind') = 'human' AS asked,
+      sql`SELECT id, seq, at, json_extract(author, '$.kind') = 'human' AS asked, json_extract(author, '$.id') AS by,
           CASE WHEN json_extract(author, '$.kind') = 'human' THEN
             (SELECT group_concat(json_extract(part.value, '$.text'), ' ') FROM json_each(parts) part WHERE json_extract(part.value, '$._tag') = 'Text')
           END AS words,
@@ -208,10 +224,11 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
       decodeFolded,
     )
 
+  // A server of the version before writes turns without their author while this one starts: only those read the message.
   const rowsOf = (thread: string, from: number, last: number) =>
     Effect.flatMap(
       sql`SELECT id, seq, at, label, preview, tools, failed, work,
-          (SELECT json_extract(author, '$.id') FROM messages WHERE messages.id = thread_turns.id) AS by FROM thread_turns
+          COALESCE(author_id, (SELECT json_extract(author, '$.id') FROM messages WHERE messages.id = thread_turns.id)) AS by FROM thread_turns
         WHERE thread_id = ${thread} AND seq >= ${from} ORDER BY seq DESC LIMIT ${last}`,
       decodeTurns,
     )
@@ -228,8 +245,8 @@ export const makeThreadTurns = (sql: SqlClient.SqlClient) => {
         turn =>
           Effect.flatMap(
             Effect.all([encodeTools(turn.tools), encodeWork(turn.work)]),
-            ([tools, work]) => sql`INSERT OR REPLACE INTO thread_turns (thread_id, seq, id, at, label, preview, tools, failed, work)
-              VALUES (${thread}, ${turn.seq}, ${turn.id}, ${turn.at}, ${turn.label}, ${turn.preview}, ${tools}, ${turn.failed}, ${work})`,
+            ([tools, work]) => sql`INSERT OR REPLACE INTO thread_turns (thread_id, seq, id, at, label, preview, tools, failed, work, author_id)
+              VALUES (${thread}, ${turn.seq}, ${turn.id}, ${turn.at}, ${turn.label}, ${turn.preview}, ${tools}, ${turn.failed}, ${work}, ${turn.by})`,
           ),
         { discard: true },
       )

@@ -82,6 +82,7 @@ describe('threads migrations', () => {
           '022-thread-turns',
           '023-card-and-subagent-marks',
           '024-thread-turn-work',
+          '027-turn-authors',
           '028-thread-newest-seq',
         ],
       )
