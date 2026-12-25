@@ -114,10 +114,14 @@ const decodeFrame = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknow
 const isJoined = Schema.is(Schema.Struct({ calls: Schema.Array(Schema.Unknown) }))
 const isAnswer = Schema.is(Schema.Struct({ id: Schema.String }))
 
-/** Records when the page asks for each file of the workspace and when it gets it; `holds` keeps an answer back until `release`. */
+/**
+ * Records when the page asks for each file of the workspace and when it gets it; `holds` keeps an answer back until
+ * `release`. `inLine` names the reads that left with other calls, so behind the page's side reads.
+ */
 const watchReads = (page: Page, holds: (read: string) => boolean) =>
   Effect.promise(async () => {
     const events: Array<string> = []
+    const inLine: Array<string> = []
     const names = new Map<string, string>()
     const held = new Map<string, () => void>()
     const waiting = new Set<() => void>()
@@ -132,10 +136,12 @@ const watchReads = (page: Page, holds: (read: string) => boolean) =>
       const server = socket.connectToServer()
       socket.onMessage(message => {
         const frame = decodeFrame(String(message))
-        for (const call of isJoined(frame) ? frame.calls : [frame])
+        const calls = isJoined(frame) ? frame.calls : [frame]
+        for (const call of calls)
           if (isImageRead(call)) {
             const read = `${call.input.size ?? 'whole'} ${call.input.path}`
             names.set(call.id, read)
+            if (calls.length > 1) inLine.push(read)
             add(`asked ${read}`)
           }
         server.send(message)
@@ -154,6 +160,7 @@ const watchReads = (page: Page, holds: (read: string) => boolean) =>
     })
     return {
       events,
+      inLine,
       release: (read: string) => held.get(read)?.(),
       seen: (wanted: (events: ReadonlyArray<string>) => boolean) =>
         Effect.promise(
@@ -480,6 +487,7 @@ describe('web: the image gallery', () => {
               [...order, `asked whole ${name}`],
               reads.events.join('\n'),
             )
+          assert.deepStrictEqual(reads.inLine, [], 'no picture waits for the page to finish its side reads')
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [])
         }),
