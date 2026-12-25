@@ -2,7 +2,6 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { HeavyRuns, Host, testOwnerLoss, titleProcess } from '@notrecode/host'
 import {
   ConfigStores,
@@ -21,6 +20,7 @@ import { webLogin, webOrigins, webRequestAccess } from '@notrecode/web-auth/cont
 import { Array, Config, ConfigProvider, Deferred, Effect, Exit, Option, Path, PubSub, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { browserOpen, type BrowserOpener } from '../browser-open.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
+import { checkoutCommit } from '../checkout-commit.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { clockOf, loginLinkFor, loginLinkLine, type LoginLink } from '../login-link.ts'
 import { Output, type OutputShape } from '../output.ts'
@@ -32,7 +32,7 @@ import { ServeExit, type ServeExitArm } from '../serve-exit.ts'
 import { type ServedSocket, serveHandoff } from '../serve-handoff.ts'
 import { servingDecision } from '../serve-decision.ts'
 import { servePriority } from '../serve-priority.ts'
-import { dropTurn, takeHotSince, takeServeSocket } from '../serve-successor.ts'
+import { dropTurn, holdStarter, takeHotSince, takeServeSocket, unattended } from '../serve-successor.ts'
 import { serviceUnit } from '../serve-unit.ts'
 import { buildKey, relationOf, type BuildRelation } from '../shared-server/build-id.ts'
 import { setupLink } from '../setup-link.ts'
@@ -203,8 +203,8 @@ const announce = Effect.fn('cli announce')(function* (options: {
     if (!servedUi) yield* options.out.status(uiExposureHint)
     return
   }
-  // A service unit and a takeover's successor write stdout into serve.log: a file is no terminal, loopback or not.
-  const intoLog = options.logged || (yield* serviceUnit.current) !== undefined
+  // A service unit, the guard and a takeover's successor write stdout into serve.log: a file is no terminal, loopback or not.
+  const intoLog = options.logged || (yield* unattended)
   if (!settings.json && !terminal && (intoLog || !loopbackUrl(options.url)) && !options.open) {
     yield* options.out.line(`web UI: ${shown} — sign in with: notre web login`)
     if (!servedUi) yield* options.out.status(uiExposureHint)
@@ -352,22 +352,6 @@ const ownerPipeLoss: Effect.Effect<Option.Option<Effect.Effect<void>>, CliFailur
   )
 })
 
-/**
- * This source checkout's HEAD, which the running server recorded at boot as `<version> (source <sha>)`: one checkout keeps
- * one build id across commits, so the commit is what says a source server runs older or newer code. `undefined` where git
- * cannot read it (a jj workspace with no git HEAD), which then compares as the same build.
- */
-const checkoutCommit = Effect.gen(function* () {
-  const stamped = globalThis.NOTRE_SOURCE_COMMIT
-  if (stamped !== undefined) return stamped
-  const path = yield* Path.Path
-  const root = yield* path.fromFileUrl(new URL('../../../..', import.meta.url))
-  const run = yield* captureProcess({ command: 'git', args: ['-C', root, 'rev-parse', 'HEAD'], timeout: '5 seconds', maxBytes: 4096 })
-
-  const commit = run.stdout.trim()
-  return run.exitCode === 0 && /^[\da-f]{40,64}$/u.test(commit) ? commit : undefined
-}).pipe(Effect.orElseSucceed(() => undefined))
-
 /** `--port`/`--host` a second `notre serve` was given while one serves: one server per home, so they took no effect. */
 const ignoredFlags = (options: { readonly live: LiveServer; readonly port: number | undefined; readonly host: string | undefined }) => {
   const address = new URL(options.live.url)
@@ -493,6 +477,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     })
   }
   const takeover = options.successor === true
+  yield* holdStarter
   yield* servePriority.check({ home, allowed: options.allowLowPriority === true, successor: takeover })
   // Taken by every serve, used by a successor alone: one started from a shell that inherited it missed no save.
   const startedAt = yield* takeHotSince
@@ -512,6 +497,8 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
     // takeover claims it from the live holder instead, and binds that server's port once its own kernel is up.
     const notreCommand = yield* notreCommandFor({ home: prepared.home })
     const previous = yield* served.claim({ home: prepared.home, notreCommand, takeover })
+    yield* served.noteInterrupt(prepared.home)
+    const start = { project: cwd, profile: profile === '' ? undefined : profile, pinned }
     const previousRecord = Option.isSome(previous) ? yield* served.recorded(prepared.home) : Option.none<ServedAddress>()
     const port =
       options.port ??
@@ -638,6 +625,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
             version: servedVersion,
             explicitHost: prepared.explicitHost,
             password: runtime.homePassword,
+            start,
           })
           // A server that serves answers any restart that failed before it.
           yield* RestartFailures.clear(runtime.config.home).pipe(Effect.ignore)
@@ -675,6 +663,7 @@ const runServeWith = Effect.fn('serve run')(function* (options: ServeOptions) {
                 hot,
                 version: servedVersion,
                 explicitHost: prepared.explicitHost,
+                start,
               }),
             ),
           ).pipe(

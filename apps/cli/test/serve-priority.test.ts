@@ -8,7 +8,7 @@ import { servePriority } from '../src/serve-priority.ts'
  * themselves are in `serve-priority.system.test.ts`.
  */
 const at = (niceness: number | undefined) => ({ niceness, idleClass: false })
-const typed = { standing: at(10), allowed: false, successor: false, unit: false, ownHome: true }
+const typed = { standing: at(10), allowed: false, successor: false, unattended: false, ownHome: true }
 
 describe('a serve typed in a lowered shell', () => {
   it('is refused on the person\u2019s own home', () => {
@@ -19,7 +19,7 @@ describe('a serve typed in a lowered shell', () => {
   it('starts with a warning when it is asked for, or when refusing would leave the home without a server', () => {
     assert.strictEqual(servePriority.decide({ ...typed, allowed: true }), 'warn')
     assert.strictEqual(servePriority.decide({ ...typed, successor: true }), 'warn')
-    assert.strictEqual(servePriority.decide({ ...typed, unit: true }), 'warn')
+    assert.strictEqual(servePriority.decide({ ...typed, unattended: true }), 'warn')
     assert.strictEqual(servePriority.decide({ ...typed, ownHome: false }), 'warn')
   })
 

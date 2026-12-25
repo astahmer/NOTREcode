@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, FileSystem, Option, Path, PlatformError, Schedule, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { serveUnit, type ServiceFlavor } from '../src/commands/serve-install.ts'
+import { serveUnit } from '../src/commands/serve-install.ts'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -41,13 +41,8 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
     }),
   )
 
-/** The command a unit or a launchd agent runs, for a command whose words need no quotes. */
-const serviceArguments = (text: string, flavor: ServiceFlavor): ReadonlyArray<string> => {
-  if (flavor === 'systemd') return /^ExecStart=(.*)$/mu.exec(text)?.[1]?.split(' ') ?? []
-  const listed = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/u.exec(text)?.[1] ?? ''
-
-  return [...listed.matchAll(/<string>([^<]*)<\/string>/gu)].map(match => match[1] ?? '')
-}
+/** The command a unit runs, when its words need no quotes. */
+const serviceArguments = (text: string): ReadonlyArray<string> => /^ExecStart=(.*)$/mu.exec(text)?.[1]?.split(' ') ?? []
 
 /** One row of `plugins list --json`: `status` and `diagnostics` are how an excluded built-in reports itself. */
 const BuiltinRow = Schema.Struct({
@@ -188,19 +183,19 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           // A build made outside a Git checkout has no commit to name, so the stamp is optional here.
           assert.match(version.stdout, /^notre \d+\.\d+\.\d+(?: \(source [0-9a-f]{12}\))?\n$/u)
 
-          // `serve install` from the binary: its argv[1] is a `$bunfs` entry, and the unit must run the binary alone.
-          const units = path.join(path.dirname(dist), 'units')
-          const installed = yield* run(path.join(dist, asset), ['serve', 'install', '--dir', units, '--host', '127.0.0.1', '--port', '7340'], {
-            cwd: path.dirname(dist),
-            env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, HOME: home, NO_COLOR: '1' },
-          })
-          assert.strictEqual(installed.exitCode, 0, installed.stderr)
-          const flavor = serveUnit.flavorOf(globalThis.process.platform)
-          if (flavor === undefined) return assert.fail('a release target has a service manager')
-          const argv = serviceArguments(yield* fs.readFileString(path.join(units, serveUnit.fileNameOf(flavor))), flavor)
-          // `realPath` absorbs macOS's `/var` → `/private/var` alias, which `process.execPath` already resolved.
-          assert.strictEqual(yield* fs.realPath(argv[0] ?? ''), yield* fs.realPath(path.join(dist, asset)))
-          assert.deepStrictEqual(argv.slice(1), ['serve', '--host', '127.0.0.1', '--port', '7340'])
+          // `serve install` from the binary: its argv[1] is a `$bunfs` entry, and the unit must run the binary alone. A Mac gets the guard instead.
+          if (globalThis.process.platform === 'linux') {
+            const units = path.join(path.dirname(dist), 'units')
+            const installed = yield* run(path.join(dist, asset), ['serve', 'install', '--dir', units, '--host', '127.0.0.1', '--port', '7340'], {
+              cwd: path.dirname(dist),
+              env: { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, HOME: home, NO_COLOR: '1' },
+            })
+            assert.strictEqual(installed.exitCode, 0, installed.stderr)
+            const argv = serviceArguments(yield* fs.readFileString(path.join(units, serveUnit.unitName)))
+            // `realPath` absorbs macOS's `/var` → `/private/var` alias, which `process.execPath` already resolved.
+            assert.strictEqual(yield* fs.realPath(argv[0] ?? ''), yield* fs.realPath(path.join(dist, asset)))
+            assert.deepStrictEqual(argv.slice(1), ['serve', '--host', '127.0.0.1', '--port', '7340'])
+          }
 
           // `--remote` boots the core profile, which must open SQLite through this platform's driver: a Bun binary that
           // used the Node driver died with `Failed to open database` (Bun's `node:sqlite` refuses `allowExtension`), so

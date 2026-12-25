@@ -85,9 +85,9 @@ scp dist/notre-linux-x64 alice@my-vps.example.com:~/bin/notre     # any PATH dir
 ssh alice@my-vps.example.com 'chmod +x ~/bin/notre && notre serve install --now'
 ```
 
-`notre serve install` writes a systemd user unit to `~/.config/systemd/user/notrecode-serve.service` (a launchd agent to
-`~/Library/LaunchAgents/com.notrecode.serve.plist` on macOS) that runs this binary's `serve` on the installation's current
-host and port. What it guarantees, and why:
+`notre serve install` writes a systemd user unit to `~/.config/systemd/user/notrecode-serve.service` that runs this
+binary's `serve` on the installation's current host and port (on a Mac it installs a guard instead:
+[apps/cli/README.md](../apps/cli/README.md)). What it guarantees, and why:
 
 1. `Restart=on-failure` plus `KillMode=process`: a restart of `notre serve` no longer kills the detached process
    supervisor or the dev servers it runs, because they share the unit's cgroup and systemd's default

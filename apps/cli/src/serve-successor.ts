@@ -1,19 +1,24 @@
-import { Host, type HostShape } from '@notrecode/host'
+import { Host } from '@notrecode/host'
 import { SourcePin } from '@notrecode/host/source-revision'
 import type { ServerSocket } from '@notrecode/runtime'
 import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Effect, FileSystem, Option, Path, Record, Result, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
-import { heapFlags } from './node-flags.ts'
+import { programWords } from './node-flags.ts'
 import { successorHotFlags } from './serve-hot.ts'
 import { serviceUnit } from './serve-unit.ts'
 
-/** Node launches the source or bundle entry; a compiled binary launches itself. A serve that runs out of heap writes
- * snapshots of it first, so the next out-of-memory crash names its retainer instead of only its size. */
-export const entryWords = (host: HostShape, diagnostics: string) =>
-  host.script === undefined || host.script.includes('/$bunfs/') || host.script.includes('/snapshot/')
-    ? [host.execPath]
-    : [host.execPath, ...heapFlags, '--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${diagnostics}`, host.script]
+/**
+ * The command line that starts this program as a server, quoted for a shell. A serve that runs out of heap writes
+ * snapshots of it first, so the next out-of-memory crash names its retainer instead of only its size.
+ */
+export const serveProgram = Effect.fn('serve program')(function* (home: string) {
+  const host = yield* Host
+  const path = yield* Path.Path
+  const words = programWords(host, ['--heapsnapshot-near-heap-limit=2', `--diagnostic-dir=${path.join(home, 'diagnostics')}`])
+
+  return Result.getOrThrow(CommandLine.join([...words], { format: 'posix' }))
+})
 
 /**
  * The successor keeps the port, and the `--host` only when one was given: a bind the config chose is chosen again, so the
@@ -71,6 +76,68 @@ export const takeServeSocket = Effect.sync((): ServerSocket | undefined =>
   ),
 )
 
+const starterVariable = 'NOTRECODE_SERVE_STARTED_BY'
+let starter: string | undefined
+
+/**
+ * What started this server when no person did (`guard`), taken out of the environment and kept in memory: macOS judges a
+ * server by what started it, so the record says it (`./served.ts`). Only this server's own successor is told.
+ */
+export const holdStarter = Effect.sync(() => {
+  const by = takeVariable(starterVariable)
+  if (by !== undefined && by !== '') starter = by
+})
+export const startedBy = Effect.sync(() => starter)
+/** No person typed this start: a service unit or the guard did, and its output goes to a log file. */
+export const unattended = Effect.map(serviceUnit.current, unit => unit !== undefined || starter !== undefined)
+
+/** Starts `program serve …` as a process of its own that writes to this home's `serve.log`, and answers its pid. */
+export const spawnServe = Effect.fn('serve spawn')(function* (options: {
+  readonly home: string
+  /** Quoted for a shell (`serveProgram`). */
+  readonly program: string
+  readonly args: ReadonlyArray<string>
+  readonly cwd: string
+  readonly env: Readonly<Record<string, string>>
+  /** What starts it, when no person does. */
+  readonly startedBy: string | undefined
+  readonly ownerPipe?: boolean
+  readonly socket?: ServerSocket | undefined
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const log = path.join(options.home, 'logs', 'serve.log')
+  yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
+  yield* fs.makeDirectory(path.join(options.home, 'diagnostics'), { recursive: true, mode: 0o700 })
+  const args = Result.getOrThrow(CommandLine.join([...options.args], { format: 'posix' }))
+  const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
+  const { socket } = options
+  const pid = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(`exec ${options.program} ${args} >>${quotedLog} 2>&1`, {
+          shell: '/bin/sh',
+          cwd: options.cwd,
+          env: { ...options.env, ...(options.startedBy === undefined ? {} : { [starterVariable]: options.startedBy }) },
+          extendEnv: false,
+          detached: true,
+          stdin: options.ownerPipe === true ? 'inherit' : 'ignore',
+          stdout: 'ignore',
+          stderr: 'ignore',
+          windowsHide: true,
+          ...(socket === undefined ? {} : { additionalFds: { [`fd${socketDescriptor}`]: socket.descriptor } }),
+        }),
+      )
+      yield* child.unref
+
+      return Number(child.pid)
+    }),
+  )
+
+  return { pid, log }
+})
+
 /** A local process starts its own entry, never executable words supplied over the operation wire. */
 export const startSuccessor = Effect.fn('serve restart start')(
   function* (options: {
@@ -84,22 +151,11 @@ export const startSuccessor = Effect.fn('serve restart start')(
     readonly profile?: string | undefined
     /** This server's listening socket, for the successor to inherit. */
     readonly socket?: ServerSocket | undefined
+    /** What this one was started by, for a command inside its process tree; the server itself knows (`holdStarter`). */
+    readonly startedBy?: string | undefined
   }) {
     const host = yield* Host
-    const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const address = new URL(options.url)
-    const log = path.join(options.home, 'logs', 'serve.log')
-    const diagnostics = path.join(options.home, 'diagnostics')
-    yield* fs.makeDirectory(path.dirname(log), { recursive: true, mode: 0o700 })
-    yield* fs.makeDirectory(diagnostics, { recursive: true, mode: 0o700 })
-    const words = [
-      ...entryWords(host, diagnostics),
-      ...successorArguments({ port: address.port, host: options.host, hot: options.hot, pinned: SourcePin.revision() !== undefined }),
-    ]
-    const command = Result.getOrThrow(CommandLine.join(words, { format: 'posix' }))
-    const quotedLog = Result.getOrThrow(CommandLine.quote(log, { format: 'posix' }))
     const env = Record.filter(yield* host.env, (value): value is string => value !== undefined)
     env['NOTRECODE_HOME'] = options.home
     if (options.profile !== undefined) env['NOTRECODE_PROFILE'] = options.profile
@@ -112,27 +168,21 @@ export const startSuccessor = Effect.fn('serve restart start')(
     if (options.hot) env[hotSinceVariable] = String(yield* Clock.currentTimeMillis)
     const { socket } = options
     if (socket !== undefined) env[socketVariable] = Schema.encodeSync(SocketAddress)({ host: socket.host, port: socket.port })
-    const pid = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(
-          ChildProcess.make(`exec ${command} >>${quotedLog} 2>&1`, {
-            shell: '/bin/sh',
-            cwd: path.resolve('.'),
-            env,
-            extendEnv: false,
-            detached: true,
-            stdin: options.ownerPipe ? 'inherit' : 'ignore',
-            stdout: 'ignore',
-            stderr: 'ignore',
-            windowsHide: true,
-            ...(socket === undefined ? {} : { additionalFds: { [`fd${socketDescriptor}`]: socket.descriptor } }),
-          }),
-        )
-        yield* child.unref
-
-        return Number(child.pid)
+    const { pid, log } = yield* spawnServe({
+      home: options.home,
+      program: yield* serveProgram(options.home),
+      args: successorArguments({
+        port: new URL(options.url).port,
+        host: options.host,
+        hot: options.hot,
+        pinned: SourcePin.revision() !== undefined,
       }),
-    )
+      cwd: path.resolve('.'),
+      env,
+      startedBy: options.startedBy ?? (yield* startedBy),
+      ownerPipe: options.ownerPipe,
+      socket,
+    })
 
     return { previousPid: options.previousPid, nextPid: pid, url: options.url, log }
   },

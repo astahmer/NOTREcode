@@ -23,7 +23,8 @@ export const coreCommands = {
   'plugin-history.ts': 'keep: `plugins revert` and `plugins forget` call the hot-plugin host, which is the boot a plugin cannot reach',
   'repl.ts': 'keep: the REPL entry',
   'serve-control.ts': 'keep: `notre serve status` and `notre serve stop` read and signal the serving process without booting a kernel',
-  'serve-install.ts': 'keep: `notre serve install` writes the service unit',
+  'serve-guard.ts': 'keep: the guard on a Mac must look and start a server without booting a kernel',
+  'serve-install.ts': 'keep: `notre serve install` writes the service unit, or installs the guard on a Mac',
   'serve-replace.ts': 'keep: `notre serve` meeting another build starts a local takeover from the invoking entry before booting a kernel',
   'serve-restart.ts':
     'keep: the managed-service restart an update owes is a module the update path calls, not a command (`notre serve install` keeps its own beside it)',

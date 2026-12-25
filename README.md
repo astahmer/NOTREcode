@@ -119,8 +119,8 @@ hosted public plugin directory.
 1. **Light.** One embedded SQLite database and no services to run. On an Apple M1 Pro the compiled binary starts in
    about 36 ms, an idle session uses about 62 MB and `notre serve` idles at about 77 MB
    ([budgets and measurements](plans/03-harness.md#performance-budgets)).
-2. **Laptop or VPS.** `notre serve install --now` installs a systemd user service on Linux or a launchd agent on macOS,
-   without root. A thread can move from a laptop to a VPS and keep its identity.
+2. **Laptop or VPS.** `notre serve install --now` installs a systemd user service on Linux; on a Mac `notre serve install`
+   installs a guard that starts the server again after a crash or a restart. Neither needs root. A thread can move from a laptop to a VPS and keep its identity.
 3. **Phone.** Pair a phone by scanning a QR code; it connects through an end-to-end encrypted relay, so the server
    needs no public address. The whole web UI works at 390 px.
 4. **Other machines.** Send an agent's turn to another Mac, a VPS or a Pi over SSH or Tailscale while the thread

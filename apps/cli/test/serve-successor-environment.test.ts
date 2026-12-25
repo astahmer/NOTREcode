@@ -5,7 +5,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { hotSinceVariable } from '@notrecode/runtime-contracts/serve-restart'
 import { makeNodeListener } from '@notrecode/transport/node-server'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
-import { dropTurn, startSuccessor, takeHotSince, takeServeSocket } from '../src/serve-successor.ts'
+import { dropTurn, holdStarter, startedBy, startSuccessor, takeHotSince, takeServeSocket, unattended } from '../src/serve-successor.ts'
 
 /** The variable set to `value` for one test, and put back as it was. */
 const withVariable = (name: string, value: string) =>
@@ -60,6 +60,19 @@ describe('a server started from an agent turn', () => {
       const child = yield* captureProcess({ command: 'env', timeout: '10 seconds', maxBytes: 1 << 20 })
       assert.notInclude(child.stdout, 'from-the-turn')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('a server the guard started', () => {
+  it.effect('knows that no person did, so it prints no login link into its log, and tells nothing it starts', () =>
+    Effect.gen(function* () {
+      assert.isFalse(yield* unattended)
+      yield* withVariable('NOTRECODE_SERVE_STARTED_BY', 'guard')
+      yield* holdStarter
+      assert.isTrue(yield* unattended)
+      assert.strictEqual(yield* startedBy, 'guard')
+      assert.isUndefined(globalThis.process.env['NOTRECODE_SERVE_STARTED_BY'])
+    }).pipe(Effect.scoped),
   )
 })
 

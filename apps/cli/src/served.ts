@@ -1,8 +1,9 @@
 import { Host, LockHolder } from '@notrecode/host'
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
-import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
+import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema, Stream } from 'effect'
 import { diskConfig } from './disk-config.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
+import { lastServe } from './last-serve.ts'
 import { projectPath } from './project.ts'
 import { reach } from './reach.ts'
 import { serviceUnit } from './serve-unit.ts'
@@ -53,6 +54,8 @@ export const ServedAddress = Schema.Struct({
    * hook and its MCP address send it instead of the owner token. A secret, like `secrets/SERVER_OWNER`: never printed.
    */
   password: Schema.optionalKey(Schema.String),
+  /** What started it when no person did: `guard` (`./serve-guard.ts`). macOS may give it other permissions than one started in Terminal. */
+  startedBy: Schema.optionalKey(Schema.String),
 })
 export type ServedAddress = typeof ServedAddress.Type
 
@@ -96,6 +99,13 @@ const versionOf = <A, E, R>(read: Effect.Effect<A, E, R>) =>
     Effect.map(Option.flatten),
   )
 
+/** What a server cannot read back from its address: the directory it serves from, its profile, and whether it is pinned. */
+export interface ServeStart {
+  readonly project: string
+  readonly profile: string | undefined
+  readonly pinned: boolean
+}
+
 /**
  * Records the bound address of this `notre serve`: a temporary neighbour named for this pid (two servers recording at once never
  * share one) renamed over the path, mode 0600, like the slot files.
@@ -107,6 +117,8 @@ const record = (options: {
   readonly version?: string | undefined
   readonly explicitHost?: string | undefined
   readonly password?: string | undefined
+  /** How this server was started, for whoever has to start it again (`./last-serve.ts`). */
+  readonly start?: ServeStart | undefined
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -117,6 +129,8 @@ const record = (options: {
     yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 })
     // Imported here: a command that only reads the record never loads the digest `buildKey` needs.
     const build = yield* Effect.promise(() => import('./shared-server/build-id.ts')).pipe(Effect.flatMap(module => module.buildKey))
+    const successor = yield* Effect.promise(() => import('./serve-successor.ts'))
+    const startedBy = yield* successor.startedBy
     const address: ServedAddress = {
       schema: 3,
       pid: host.pid,
@@ -129,10 +143,22 @@ const record = (options: {
       version: options.version ?? versionLabel,
       ...(options.explicitHost === undefined ? {} : { explicitHost: options.explicitHost }),
       ...(options.password === undefined ? {} : { password: options.password }),
+      ...(startedBy === undefined ? {} : { startedBy }),
       ...Option.match(Option.fromNullishOr(yield* serviceUnit.current), { onNone: () => ({}), onSome: unit => ({ unit }) }),
     }
     yield* fs.writeFileString(`${file}.${String(host.pid)}.tmp`, JSON.stringify(address), { mode: 0o600 })
     yield* fs.rename(`${file}.${String(host.pid)}.tmp`, file)
+    if (options.start !== undefined)
+      yield* lastServe.write(options.home, {
+        schema: 1,
+        program: yield* successor.serveProgram(options.home),
+        project: options.start.project,
+        port: Number(new URL(address.url).port),
+        pinned: options.start.pinned,
+        safe,
+        ...(options.explicitHost === undefined ? {} : { host: options.explicitHost }),
+        ...(options.start.profile === undefined ? {} : { profile: options.start.profile }),
+      })
   }).pipe(
     // The record is how another command finds this server (`notre web login`, `notre serve --restart`): a boot that cannot
     // write it still serves, but says so instead of leaving those commands waiting on a file that never appears.
@@ -200,6 +226,7 @@ export interface LiveServer {
   /** The service unit that runs it, `undefined` when none does. */
   readonly unit: string | undefined
   readonly explicitHost: string | undefined
+  readonly startedBy: string | undefined
   /** False while it accepts connections but left `/health` unanswered for a second: busy, or still booting. */
   readonly answered: boolean
 }
@@ -229,6 +256,7 @@ const liveAddress = (home: string): Effect.Effect<Option.Option<LiveServer>, nev
       version: address.value.version,
       unit: address.value.unit,
       explicitHost: address.value.explicitHost,
+      startedBy: address.value.startedBy,
       answered: state !== 'busy',
     })
   }).pipe(Effect.catchCause(() => Effect.succeed(Option.none<LiveServer>())))
@@ -382,7 +410,7 @@ const heldBy = Effect.fn('held by')(function* (options: { readonly home: string;
   if (Option.isSome(live))
     return cliErrors.failure(
       `\`notre serve\` (pid ${String(options.pid)}) already serves ${options.home} at ${live.value}; two servers on one home would run its triggers and schedules twice`,
-      `Open it with \`${options.notreCommand} web login\`, stop it with \`kill ${String(options.pid)}\`, ${elsewhere}.`,
+      `Open it with \`${options.notreCommand} web login\`, stop it with \`${options.notreCommand} serve stop\`, ${elsewhere}.`,
     )
   return cliErrors.failure(
     `\`notre serve\` (pid ${String(options.pid)}) already holds ${options.home}, and has not recorded an address yet`,
@@ -453,6 +481,23 @@ const claim = (options: { readonly home: string; readonly notreCommand: string; 
   )
 
 /**
+ * Ctrl-C is a stop somebody asked for, from the first second of a boot on: noted for the guard on a Mac
+ * (`./serve-guard.ts`), which otherwise starts a server again. SIGTERM is not, because a Mac that shuts down sends it
+ * too; `notre serve stop` leaves its own note. A server that handed the home over notes nothing: the next one serves.
+ */
+const noteInterrupt = Effect.fn('serve interrupt note')(function* (home: string) {
+  const host = yield* Host
+  const noted = Effect.uninterruptibleMask(restore =>
+    Effect.gen(function* () {
+      yield* restore(host.onSignal('SIGINT').pipe(Stream.runHead))
+      if (Option.contains(yield* holder(home), host.pid)) yield* lastServe.markStopped({ home, by: 'Ctrl-C' })
+    }),
+  ).pipe(Effect.catchCause(cause => Effect.logWarning('serve: could not note that this server was stopped on purpose', cause)))
+  // In the server's scope, not its fiber: the note is written before the lock is given back.
+  yield* Effect.forkScoped(noted, { startImmediately: true })
+})
+
+/**
  * Names this process in the lock again, renamed over whatever it holds: a successor that died after its takeover renamed
  * the lock left a dead pid in it, and the server that keeps the home is this one.
  */
@@ -518,6 +563,7 @@ export const served = {
   otherServers,
   whereRequestsWait,
   claim,
+  noteInterrupt,
   holder,
   heldLive,
   returnLock,

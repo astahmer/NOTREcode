@@ -7,9 +7,8 @@ import { scratch } from '@notrecode/cli-testing/scratch'
 
 /**
  * plans/17 SEC3, the Linux half: `notre serve install` writes a systemd user unit, and nothing ever handed one to systemd
- * itself. The unit's shape was asserted as text (`serve-install.test.ts`), and the macOS half generates the agent for an
- * argv whose paths hold spaces and `&` for Apple's own parser (`serve-install-launchd.system.test.ts`). Here that argv
- * goes to `systemd-analyze --user verify`: the generator's `ExecStart` quoting must be accepted, and the unquoted form —
+ * itself. The unit's shape was asserted as text (`serve-install.test.ts`); a Mac gets a guard instead
+ * (`serve-guard-launchd.system.test.ts`). Here an argv whose paths hold spaces and `&` goes to `systemd-analyze --user verify`: the generator's `ExecStart` quoting must be accepted, and the unquoted form —
  * the mutation, applied in memory and never installed — must be refused. A parser that accepted both would prove nothing.
  *
  * A user unit is what this writes, so the test writes only into a scratch directory: it never touches
@@ -78,7 +77,7 @@ describe.skipIf(analyze === undefined)(`notre serve install: the systemd user un
           })
           assert.include(text, `ExecStart="${executable}"`, 'an argument with a space and `&` is quoted')
 
-          const file = path.join(dirs.root, serveUnit.fileNameOf('systemd'))
+          const file = path.join(dirs.root, serveUnit.unitName)
           yield* fs.writeFileString(file, text)
           const verified = yield* run(binary, ['--user', 'verify', file], dirs.root)
           assert.strictEqual(verified.exitCode, 0, `systemd would refuse this unit: ${verified.stderr}${verified.stdout}`)
@@ -86,7 +85,7 @@ describe.skipIf(analyze === undefined)(`notre serve install: the systemd user un
           // The mutation, in memory and never installed: the shape a generator that forgot to quote would write.
           const unquoted = text.replace(`ExecStart="${executable}"`, `ExecStart=${executable}`)
           assert.notStrictEqual(unquoted, text, 'the fixture carries a space and `&`, so there is a quote to mutate')
-          const mutated = path.join(dirs.root, `${serveUnit.fileNameOf('systemd')}.mutated.service`)
+          const mutated = path.join(dirs.root, `${serveUnit.unitName}.mutated.service`)
           yield* fs.writeFileString(mutated, unquoted)
           const refused = yield* run(binary, ['--user', 'verify', mutated], dirs.root)
           assert.notStrictEqual(refused.exitCode, 0, `systemd accepted an unquoted ExecStart, so the verify above proves nothing:\n${unquoted}`)

@@ -908,8 +908,7 @@ itself in `NOTRECODE_SERVE_UNIT`, which the server records. The server takes tha
 socket out of its environment and hands them only to its own successor, so nothing else it starts (an agent's shell, a
 container, a scratch `notre serve`) can record the unit or name its main pid. Under systemd, `notre serve` asks the running server to start
 its successor inside the unit, and once the successor passed its probation the old server hands it the unit's main pid
-(`systemd-notify MAINPID=`, allowed by the unit's `NotifyAccess=all`). A launchd agent cannot hand its process over, so
-`notre serve` restarts the agent (`launchctl kickstart -k`) instead. A unit runs the build it was installed with; `notre
+(`systemd-notify MAINPID=`, allowed by the unit's `NotifyAccess=all`). A unit runs the build it was installed with; `notre
 serve install --now --drain` from another CLI moves it to that one. `install --now` starts a server, so it refuses while one
 already serves the home, whether a terminal or the unit runs it; with `--drain` it writes the unit with that server's
 `--host`, port and `--hot`/`--no-hot`, stops it as `serve stop --drain` does, and starts the unit's. It says the service runs only once
@@ -919,8 +918,23 @@ because a service manager starts it on a short one of its own: install from a sh
 three settings. The unit names an address only when `install` got `--host`; without one the server listens where
 `server.host` and `server.lan` say at each start. It always names `--hot` or `--no-hot`. Besides `PATH` it carries the
 language, the `XDG_*` and pnpm folders and the launcher's update command, by name and never the whole environment; the
-project is the installation home unless `install` got `--project`. The launchd agent is `Interactive`: without that
-macOS throttles its CPU and disk use, which a server in a terminal does not meet.
+project is the installation home unless `install` got `--project`.
+
+On a Mac `notre serve install` installs a guard instead (`src/serve-guard.ts`); the server itself stays an ordinary one, so
+an update hands over without cutting a turn. launchd runs the guard's small shell script at login and every 30 seconds.
+While the server answers, that costs one request and starts no Node.
+
+- It starts a server only when none has lived for a minute over three checks, and never ends or replaces one. A server
+  that lives and does not answer is named in `serve.log` and in `notre serve status`, and left alone.
+- `notre serve stop` and Ctrl-C hold until somebody starts a server again, also over a login. A crash, a restart of the
+  Mac, a closed terminal window and a plain `kill` do not count as a stop.
+- The server it starts has the program, project, profile, port and address of the last one, with hot reload off. The last
+  one noted them in `servers/last-serve.json`, so the guard needs one start on a build that writes that file.
+- After three starts that did not stay it pauses and shows a notification. A new build, `notre serve install` or a server
+  that runs ends the pause.
+- `notre serve status` says whether it is installed, when it last looked, when and why it last started a server, and
+  whether the running server came from it: macOS may ask again for permissions you gave to your terminal.
+- `notre serve install --remove` takes it away and leaves the server running. An update never installs it.
 
 A lock left by a server that went down with the whole machine does not keep the next one out: a process that started after
 `serve.lock` was written, and is no `notre serve`, only got the old number (`@notrecode/host`, `LockHolder`).

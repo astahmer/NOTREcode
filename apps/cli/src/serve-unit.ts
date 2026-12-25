@@ -9,7 +9,7 @@ import { Config, Effect, Option } from 'effect'
  * systemd: the successor starts inside the unit (the running server starts it, so it shares the unit's cgroup), and once
  * the successor passed its probation the old server, still the unit's main process, hands it the main pid
  * (`MAINPID=` through `systemd-notify`, which `NotifyAccess=all` lets a member of the cgroup send). launchd has no such
- * handover: the agent is restarted (`launchctl kickstart -k`), so the old server drains and launchd starts the new one.
+ * handover, so on a Mac no service runs the server: a guard starts one after a crash (`./serve-guard.ts`).
  *
  * Two ways the unit lost its server on 2026-12-14 (owner's machine, `inactive (dead)` while the server kept serving):
  * 1. Every process the server starts runs in the unit's cgroup and inherited `NOTIFY_SOCKET`. An agent's `podman run`
@@ -25,7 +25,7 @@ import { Config, Effect, Option } from 'effect'
  * its successor is handed them (`successorEnvironment`).
  */
 
-/** The variable the unit sets: its label (`notrecode-serve.service`, `com.notrecode.serve`). */
+/** The variable the unit sets: its label (`notrecode-serve.service`). */
 const variable = 'NOTRECODE_SERVE_UNIT'
 
 const optionalVariable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
@@ -105,10 +105,4 @@ const adoptServer = Effect.fn('serve unit adopt')(function* (options: { readonly
   yield* handMainPid(options.pid)
 })
 
-/** launchd only: restart the agent, which drains this home's server and starts the one the agent names. */
-const kickstart = Effect.fn('serve unit kickstart')(function* (label: string) {
-  const uid = (yield* captureProcess({ command: 'id', args: ['-u'], timeout: '5 seconds', maxBytes: 64 })).stdout.trim()
-  return yield* captureProcess({ command: 'launchctl', args: ['kickstart', '-k', `gui/${uid}/${label}`], timeout: '60 seconds', maxBytes: 16 * 1024 })
-})
-
-export const serviceUnit = { variable, current, holdUnitEnvironment, successorEnvironment, handMainPid, adoptServer, kickstart } as const
+export const serviceUnit = { variable, current, holdUnitEnvironment, successorEnvironment, handMainPid, adoptServer } as const

@@ -8,7 +8,7 @@ import { scratch } from '@notrecode/cli-testing/scratch'
 import { heapFlags } from '../src/node-flags.ts'
 
 /**
- * `notre serve install` writes the no-root VPS path: a systemd **user** unit (a launchd agent on macOS) that runs this
+ * `notre serve install` writes the no-root VPS path: a systemd **user** unit that runs this
  * binary's `serve` on the installation's host/port. The VPS trial hand-wrote that unit and found two defects only the
  * unit can carry: systemd's default `KillMode=control-group` kills the detached process supervisor on restart (F2), and a
  * unit without linger stops at logout and never starts at boot (F10). `SuccessExitStatus=130` was the workaround for F4
@@ -19,8 +19,9 @@ import { heapFlags } from '../src/node-flags.ts'
  * itself in `build-targets.system.test.ts`, which compiles one anyway.
  */
 
-const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
-  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+/** The command itself writes this unit on Linux only: a Mac gets the guard (`serve-guard.test.ts`). */
+const onLinux = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
+  it.live.skipIf(globalThis.process.platform !== 'linux')(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 const command: ServiceCommand = { executable: '/usr/bin/node', args: ['/opt/notre/notre.mjs', 'serve', '--host', '100.64.12.34', '--port', '7340'] }
 
@@ -52,28 +53,6 @@ describe('notre serve install', () => {
     assert.include(text, 'NotifyAccess=all')
   })
 
-  it('launchd: runs the same command, restarts on failure and starts at login', () => {
-    const text = serveUnit.launchdAgent({
-      command,
-      home: '/Users/alice/.notrecode',
-      workingDirectory: '/Users/alice/.notrecode',
-      host: '127.0.0.1',
-      port: 7340,
-    })
-    assert.include(text, '<key>Label</key>')
-    assert.include(text, '<string>com.notrecode.serve</string>')
-    assert.include(text, '<string>/opt/notre/notre.mjs</string>')
-    assert.include(text, '<string>serve</string>')
-    assert.include(text, '<string>--port</string>')
-    assert.include(text, '<key>WorkingDirectory</key>')
-    assert.include(text, '<key>NOTRECODE_PROJECT</key>')
-    assert.include(text, '<key>RunAtLoad</key>')
-    assert.include(text, '<key>SuccessfulExit</key>')
-    assert.notInclude(text, 'KillMode', 'that is a systemd-only setting')
-    // The server records the agent it runs under, so `notre serve` restarts the agent instead of leaving it.
-    assert.include(text, '<key>NOTRECODE_SERVE_UNIT</key>\n    <string>com.notrecode.serve</string>')
-  })
-
   it('PATH: the unit carries the one it was installed with, so the server finds the agent CLIs, jj and git', () => {
     // A service manager starts a unit on its own short PATH, which has no Nix, Homebrew or version-manager folder.
     const options = {
@@ -85,7 +64,6 @@ describe('notre serve install', () => {
       searchPath: '/nix/profile/bin:/opt/my tools/bin:/opt/50%/a"b&c:/usr/bin',
     }
     assert.include(serveUnit.systemdUnit(options), 'Environment="PATH=/nix/profile/bin:/opt/my tools/bin:/opt/50%%/a\\"b&c:/usr/bin"\n')
-    assert.include(serveUnit.launchdAgent(options), '<key>PATH</key>\n    <string>/nix/profile/bin:/opt/my tools/bin:/opt/50%/a&quot;b&amp;c:/usr/bin</string>')
   })
 
   it('PATH: leaves out the folders of an agent session, which are gone when the unit starts', () => {
@@ -123,14 +101,6 @@ describe('notre serve install', () => {
     ])
     const options = { command, home, workingDirectory: home, host: '127.0.0.1', port: 7340, environment }
     assert.include(serveUnit.systemdUnit(options), 'Environment="LANG=fr_FR.UTF-8"\n')
-    assert.include(serveUnit.launchdAgent(options), '<key>LANG</key>\n    <string>fr_FR.UTF-8</string>')
-  })
-
-  it('launchd: the server gets the limits of an app, as from a terminal', () => {
-    assert.include(
-      serveUnit.launchdAgent({ command, home: '/Users/alice/.notrecode', workingDirectory: '/Users/alice', host: '127.0.0.1', port: 7340 }),
-      '<key>ProcessType</key>\n  <string>Interactive</string>',
-    )
   })
 
   it('quotes an argument that systemd would otherwise split', () => {
@@ -147,12 +117,8 @@ describe('notre serve install', () => {
   it('units: writes where the service manager reads, never under NOTRECODE_HOME', () => {
     // The installation home moves with NOTRECODE_HOME; the service manager only reads the *OS user's* config directory. The
     // VPS trial wrote `$NOTRECODE_HOME/.config/systemd/user` and `systemctl --user enable` answered "Unit does not exist".
-    assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'systemd', userHome: '/home/alice', xdgConfigHome: undefined }), '/home/alice/.config/systemd/user')
-    assert.strictEqual(serveUnit.unitsDirectory({ flavor: 'systemd', userHome: '/home/alice', xdgConfigHome: '/srv/xdg' }), '/srv/xdg/systemd/user')
-    assert.strictEqual(
-      serveUnit.unitsDirectory({ flavor: 'launchd', userHome: '/Users/alice', xdgConfigHome: '/Users/alice/.config' }),
-      '/Users/alice/Library/LaunchAgents',
-    )
+    assert.strictEqual(serveUnit.unitsDirectory({ userHome: '/home/alice', xdgConfigHome: undefined }), '/home/alice/.config/systemd/user')
+    assert.strictEqual(serveUnit.unitsDirectory({ userHome: '/home/alice', xdgConfigHome: '/srv/xdg' }), '/srv/xdg/systemd/user')
   })
 
   it('command: a compiled binary runs as its own executable, with no $bunfs script argument', () => {
@@ -173,32 +139,11 @@ describe('notre serve install', () => {
   })
 
   it('started: a unit that is not active fails with the journal command, not "started"', () => {
-    const inactive = serveUnit.notStartedFailure({
-      flavor: 'systemd',
-      url: 'http://127.0.0.1:7340/health',
-      logFile: '/home/alice/.notrecode/logs/serve.log',
-      problem: 'it is not active',
-    })
+    const inactive = serveUnit.notStartedFailure('it is not active')
     assert.strictEqual(inactive.code, 'not_applied')
     assert.include(inactive.message, 'not active')
     assert.include(inactive.hint, 'journalctl --user -u notrecode-serve.service -n 50')
     assert.include(inactive.hint, 'systemctl --user status notrecode-serve.service')
-    const silent = serveUnit.notStartedFailure({
-      flavor: 'systemd',
-      url: 'http://127.0.0.1:7340/health',
-      logFile: '/home/alice/.notrecode/logs/serve.log',
-      problem: 'http://127.0.0.1:7340/health did not answer 200',
-    })
-    assert.strictEqual(silent.code, 'not_applied')
-    assert.include(silent.message, 'did not answer 200')
-    const agent = serveUnit.notStartedFailure({
-      flavor: 'launchd',
-      url: 'http://127.0.0.1:7340/health',
-      logFile: '/Users/alice/.notrecode/logs/serve.log',
-      problem: 'it is not loaded',
-    })
-    assert.include(agent.hint, 'launchctl print gui/$(id -u)/com.notrecode.serve')
-    assert.include(agent.hint, '/Users/alice/.notrecode/logs/serve.log')
   })
 
   it('remove: a supervisor that survives is a failure, not a status line', () => {
@@ -213,7 +158,7 @@ describe('notre serve install', () => {
     assert.include(survived.hint, 'notre ps')
   })
 
-  live(
+  onLinux(
     'credentials: only a bind nobody can reach warns about empty server.tokens',
     () =>
       Effect.gen(function* () {
@@ -231,7 +176,7 @@ describe('notre serve install', () => {
         const tailnet = yield* installed('100.64.0.5')
         assert.isTrue(tailnet.success, tailnet.output)
         assert.notInclude(tailnet.stderr, 'server.tokens is empty')
-        assert.match(tailnet.stdout, /(?:unit|agent): wrote/u)
+        assert.match(tailnet.stdout, /unit: wrote/u)
         const publicBind = yield* installed('203.0.113.5')
         assert.isTrue(publicBind.success, publicBind.output)
         assert.include(publicBind.stderr, 'server.tokens is empty')
@@ -240,7 +185,7 @@ describe('notre serve install', () => {
     60_000,
   )
 
-  live(
+  onLinux(
     'address: the unit leaves it to the config unless a person names one, so a server on the local network stays there',
     () =>
       Effect.gen(function* () {
@@ -261,7 +206,7 @@ describe('notre serve install', () => {
     60_000,
   )
 
-  live(
+  onLinux(
     'now: refuses while another server holds the home, before it writes anything, and names the command that stops it',
     () =>
       Effect.gen(function* () {
@@ -288,7 +233,7 @@ describe('notre serve install', () => {
     60_000,
   )
 
-  live(
+  onLinux(
     'running server: the unit starts it the way it runs now, whatever the defaults say',
     () =>
       Effect.gen(function* () {
@@ -319,7 +264,7 @@ describe('notre serve install', () => {
     60_000,
   )
 
-  live(
+  onLinux(
     'drain: stops the running server once the unit that takes its place is written, and not when it cannot be',
     () =>
       Effect.gen(function* () {
@@ -353,7 +298,7 @@ describe('notre serve install', () => {
     60_000,
   )
 
-  live(
+  onLinux(
     'PATH: install writes the PATH of the shell it runs in',
     () =>
       Effect.gen(function* () {
@@ -373,13 +318,13 @@ describe('notre serve install', () => {
         const kept = serveUnit.searchPathFor({ path: globalThis.process.env['PATH'], home: dirs.home })
         const [first = ''] = (kept ?? '').split(':')
         assert.isNotEmpty(first)
-        assert.match(text, /PATH(?:=|<\/key>)/u)
+        assert.match(text, /PATH=/u)
         assert.include(text, `${first}:`)
       }),
     60_000,
   )
 
-  live(
+  onLinux(
     'working directory: a fresh installation home exists before the unit starts in it',
     () =>
       Effect.gen(function* () {
@@ -400,18 +345,15 @@ describe('notre serve install', () => {
     60_000,
   )
 
-  live(
+  onLinux(
     'working directory: the installation home, or the project the user named, never the whole home',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const flavor = serveUnit.flavorOf(globalThis.process.platform ?? 'unknown')
-        assert.isTrue(flavor !== undefined, 'this platform has a service flavor')
-        if (flavor === undefined) return
         const directory = path.join(dirs.root, 'units')
-        const file = path.join(directory, serveUnit.fileNameOf(flavor))
+        const file = path.join(directory, serveUnit.unitName)
         const read = () => fs.readFileString(file)
         const install = (...args: ReadonlyArray<string>) =>
           runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--host', '127.0.0.1', '--port', '9000', ...args] })
@@ -422,67 +364,46 @@ describe('notre serve install', () => {
         assert.isTrue(fallback.success, fallback.output)
         const fallbackText = yield* read()
         assert.notInclude(fallbackText, 'WorkingDirectory=%h')
-        if (flavor === 'systemd') {
-          assert.include(fallbackText, `WorkingDirectory=${dirs.home}`)
-          assert.include(fallbackText, `Environment=NOTRECODE_PROJECT=${dirs.home}`)
-        } else {
-          assert.strictEqual(workingDirectoryOf(fallbackText), dirs.home)
-          assert.include(fallbackText, `<key>NOTRECODE_PROJECT</key>\n    <string>${dirs.home}</string>`)
-        }
+        assert.include(fallbackText, `WorkingDirectory=${dirs.home}`)
+        assert.include(fallbackText, `Environment=NOTRECODE_PROJECT=${dirs.home}`)
 
         const chosen = yield* install('--project', dirs.project)
         assert.isTrue(chosen.success, chosen.output)
         const text = yield* read()
-        if (flavor === 'systemd') {
-          assert.include(text, `WorkingDirectory=${dirs.project}`)
-          assert.include(text, `Environment=NOTRECODE_PROJECT=${dirs.project}`)
-        } else {
-          assert.strictEqual(workingDirectoryOf(text), dirs.project)
-          assert.include(text, `<key>NOTRECODE_PROJECT</key>\n    <string>${dirs.project}</string>`)
-        }
+        assert.include(text, `WorkingDirectory=${dirs.project}`)
+        assert.include(text, `Environment=NOTRECODE_PROJECT=${dirs.project}`)
       }),
     60_000,
   )
 
-  live(
+  onLinux(
     'writes the unit to a directory and removes it, and --now is what touches the service manager',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const flavor = serveUnit.flavorOf(globalThis.process?.platform ?? 'unknown')
-        assert.isTrue(flavor !== undefined, 'this platform has a service flavor')
-        if (flavor === undefined) return
         const directory = path.join(dirs.root, 'units')
         const notre = (...args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
         const written = yield* notre('serve', 'install', '--dir', directory, '--host', '100.64.12.34', '--port', '9000')
         assert.isTrue(written.success, written.output)
-        assert.include(written.stdout, `wrote ${path.join(directory, serveUnit.fileNameOf(flavor))}`)
+        assert.include(written.stdout, `wrote ${path.join(directory, serveUnit.unitName)}`)
         // No service manager ran: `--dir` is the inspection path, and `--now` was not passed.
         assert.notInclude(written.stdout, 'enabled and started')
-        assert.notInclude(written.stdout, 'loaded com.notrecode.serve')
-        const text = yield* fs.readFileString(path.join(directory, serveUnit.fileNameOf(flavor)))
-        if (flavor === 'systemd') {
-          assert.include(text, 'ExecStart=')
-          assert.include(text, 'serve --host 100.64.12.34 --port 9000')
-          assert.include(text, `Environment=NOTRECODE_HOME=${dirs.home}`)
-          assert.include(text, 'KillMode=process')
-          assert.notInclude(text, 'SuccessExitStatus')
-        } else {
-          assert.include(text, '<key>ProgramArguments</key>')
-          assert.include(text, '<string>100.64.12.34</string>')
-          assert.include(text, `<string>${dirs.home}</string>`, 'the agent pins the installation home it was installed from')
-        }
+        const text = yield* fs.readFileString(path.join(directory, serveUnit.unitName))
+        assert.include(text, 'ExecStart=')
+        assert.include(text, 'serve --host 100.64.12.34 --port 9000')
+        assert.include(text, `Environment=NOTRECODE_HOME=${dirs.home}`)
+        assert.include(text, 'KillMode=process')
+        assert.notInclude(text, 'SuccessExitStatus')
         // Linger is Linux-only knowledge and is always reported: on, off with the exact command, or not applicable.
-        if (flavor === 'systemd') assert.match(written.stderr, /linger: (?:on|off)/u)
-        else assert.include(written.stderr, 'linger: not applicable')
+        assert.match(written.stderr, /linger: (?:on|off)/u)
 
         const removed = yield* notre('serve', 'install', '--remove', '--dir', directory)
         assert.isTrue(removed.success, removed.output)
-        assert.include(removed.stdout, `removed ${path.join(directory, serveUnit.fileNameOf(flavor))}`)
-        assert.isFalse(yield* fs.exists(path.join(directory, serveUnit.fileNameOf(flavor))), 'the unit file is gone')
+        assert.include(removed.stdout, `removed ${path.join(directory, serveUnit.unitName)}`)
+        assert.isFalse(yield* fs.exists(path.join(directory, serveUnit.unitName)), 'the unit file is gone')
         // `--dir --remove` never reaches the supervisor: nothing it could stop belongs to this scratch home.
         assert.notInclude(removed.stdout, 'supervisor: stopped')
       }),
@@ -490,18 +411,15 @@ describe('notre serve install', () => {
     60_000,
   )
 
-  live(
+  onLinux(
     'profile: --profile writes the name into the unit, and an unknown one is refused before the unit is touched',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const flavor = serveUnit.flavorOf(globalThis.process?.platform ?? 'unknown')
-        assert.isTrue(flavor !== undefined, 'this platform has a service flavor')
-        if (flavor === undefined) return
         const directory = path.join(dirs.root, 'units')
-        const file = path.join(directory, serveUnit.fileNameOf(flavor))
+        const file = path.join(directory, serveUnit.unitName)
         const install = (...args: ReadonlyArray<string>) =>
           runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--host', '127.0.0.1', '--port', '9000', ...args] })
 
@@ -516,22 +434,20 @@ describe('notre serve install', () => {
         assert.isTrue(written.success, written.output)
         assert.include(written.stdout, 'profile: serve starts with --profile mine')
         const text = yield* fs.readFileString(file)
-        if (flavor === 'systemd') assert.match(text, /ExecStart=.*serve --host 127\.0\.0\.1 --port 9000 --profile mine/u)
-        else assert.include(text, '<string>--profile</string>\n    <string>mine</string>')
+        assert.match(text, /ExecStart=.*serve --host 127\.0\.0\.1 --port 9000 --profile mine/u)
 
         // A built-in name needs no file: the unit starts on the defaults-to-full switch the installation ships.
         const builtin = yield* install('--profile', 'full')
         assert.isTrue(builtin.success, builtin.output)
         const rebuilt = yield* fs.readFileString(file)
-        if (flavor === 'systemd') assert.include(rebuilt, '--port 9000 --profile full')
-        else assert.include(rebuilt, '<string>full</string>')
+        assert.include(rebuilt, '--port 9000 --profile full')
 
         // An unknown name would make every start fail: refuse it here, and leave the unit as it was.
         const unknown = yield* install('--profile', 'nope')
         assert.isFalse(unknown.success)
         assert.include(unknown.failure?.message, 'no profile is named nope')
         assert.include(unknown.failure?.hint, 'notre profile list')
-        if (flavor === 'systemd') assert.include(yield* fs.readFileString(file), '--profile full')
+        assert.include(yield* fs.readFileString(file), '--profile full')
       }),
     60_000,
   )
@@ -579,6 +495,3 @@ describe('linger', () => {
     assert.strictEqual(serveUnit.lingerCommand, 'sudo loginctl enable-linger $USER')
   })
 })
-
-/** The `WorkingDirectory` a launchd agent names, which is the project the server acts on. */
-const workingDirectoryOf = (text: string): string | undefined => /<key>WorkingDirectory<\/key>\s*<string>([^<]*)<\/string>/u.exec(text)?.[1]

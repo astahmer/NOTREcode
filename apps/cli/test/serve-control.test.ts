@@ -63,7 +63,7 @@ describe('serve status', () => {
     Effect.gen(function* () {
       const { home, writeRecord, writeLock } = yield* scratch
       const host = yield* Host
-      yield* writeRecord({ pid: host.pid, unit: 'com.notrecode.serve' })
+      yield* writeRecord({ pid: host.pid, unit: 'notrecode-serve.service' })
       yield* writeLock(host.pid)
       const state = yield* serveControl.inspect(home)
       assert.deepStrictEqual(state, {
@@ -73,7 +73,8 @@ describe('serve status', () => {
         url: 'http://127.0.0.1:9',
         build: 'b1',
         version: '0.0.0-test',
-        unit: 'com.notrecode.serve',
+        unit: 'notrecode-serve.service',
+        startedBy: undefined,
         answers: false,
       })
     }),
@@ -101,29 +102,30 @@ describe('serve stop', () => {
     build: 'b1',
     version: 'v',
     unit: undefined,
+    startedBy: undefined,
     answers: true,
   } as const
 
   it('stops a terminal server at once with SIGTERM, as Ctrl-C does', () => {
-    assert.deepStrictEqual(serveControl.planStop({ state: serving, drain: false, uid: '501' }), { _tag: 'Signal', pid: 42, signal: 'SIGTERM', unit: undefined })
+    assert.deepStrictEqual(serveControl.planStop({ state: serving, drain: false }), { _tag: 'Signal', pid: 42, signal: 'SIGTERM', unit: undefined })
   })
 
   it('drains with SIGUSR2: runs finish their step before the server exits', () => {
-    assert.deepStrictEqual(serveControl.planStop({ state: serving, drain: true, uid: '501' }), { _tag: 'Signal', pid: 42, signal: 'SIGUSR2', unit: undefined })
+    assert.deepStrictEqual(serveControl.planStop({ state: serving, drain: true }), { _tag: 'Signal', pid: 42, signal: 'SIGUSR2', unit: undefined })
   })
 
-  it('stops a launchd agent through launchctl, so launchd does not start it again', () => {
-    const plan = serveControl.planStop({ state: { ...serving, unit: 'com.notrecode.serve' }, drain: false, uid: '501' })
-    assert.deepStrictEqual(plan, { _tag: 'Unit', pid: 42, argv: ['launchctl', 'bootout', 'gui/501/com.notrecode.serve'] })
+  it('stops a service through systemd, so it does not start the server again', () => {
+    const plan = serveControl.planStop({ state: { ...serving, unit: 'notrecode-serve.service' }, drain: false })
+    assert.deepStrictEqual(plan, { _tag: 'Unit', pid: 42, argv: ['systemctl', '--user', 'stop', 'notrecode-serve.service'] })
   })
 
   it('drains a systemd unit first, then stops the unit', () => {
-    const plan = serveControl.planStop({ state: { ...serving, unit: 'notrecode-serve.service' }, drain: true, uid: '1000' })
+    const plan = serveControl.planStop({ state: { ...serving, unit: 'notrecode-serve.service' }, drain: true })
     assert.deepStrictEqual(plan, { _tag: 'Signal', pid: 42, signal: 'SIGUSR2', unit: ['systemctl', '--user', 'stop', 'notrecode-serve.service'] })
   })
 
   it('signals nothing when no server runs or the pid is not verified', () => {
-    assert.strictEqual(serveControl.planStop({ state: { _tag: 'Stopped' }, drain: false, uid: '501' })._tag, 'Nothing')
-    assert.strictEqual(serveControl.planStop({ state: { _tag: 'Unverified', pid: 42, lockPid: undefined }, drain: false, uid: '501' })._tag, 'Refused')
+    assert.strictEqual(serveControl.planStop({ state: { _tag: 'Stopped' }, drain: false })._tag, 'Nothing')
+    assert.strictEqual(serveControl.planStop({ state: { _tag: 'Unverified', pid: 42, lockPid: undefined }, drain: false })._tag, 'Refused')
   })
 })

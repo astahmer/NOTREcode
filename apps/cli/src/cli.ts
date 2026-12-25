@@ -190,34 +190,40 @@ const serveInstall = Command.make(
   {
     now: Flag.Boolean('now').pipe(
       Flag.withDefault(false),
-      Flag.withDescription('Enable and start the unit now (`systemctl --user enable --now`, or `launchctl bootstrap`).'),
+      Flag.withDescription('Linux: enable and start the unit now (`systemctl --user enable --now`). On a Mac the guard is always turned on at once.'),
     ),
     drain: Flag.Boolean('drain').pipe(
       Flag.withDefault(false),
       Flag.withDescription(
-        'With --now, when a server already runs: write the unit with its address and options, let its runs finish their current step, stop it, then start the unit.',
+        'Linux: with --now, when a server already runs: write the unit with its address and options, let its runs finish their current step, stop it, then start the unit.',
       ),
     ),
     remove: Flag.Boolean('remove').pipe(
       Flag.withDefault(false),
-      Flag.withDescription('Disable and delete the unit, then stop the process supervisor it left running (`notre processes shutdown --yes`).'),
+      Flag.withDescription(
+        'Linux: disable and delete the unit, then stop the process supervisor it left running (`notre processes shutdown --yes`). On a Mac: take the guard away; a running server goes on.',
+      ),
     ),
     dir: Flag.optional(Flag.String('dir')).pipe(
-      Flag.withDescription('Write (or with --remove, delete) the unit here instead of the user service directory; never touches systemctl or launchctl.'),
+      Flag.withDescription(
+        'Write (or with --remove, delete) the unit or the guard here instead of the user service directory; never touches systemctl or launchctl.',
+      ),
     ),
-    host: Flag.optional(Flag.String('host')).pipe(Flag.withDescription('Address the unit serves instead of server.host from config.')),
-    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Port the unit serves instead of server.port from config.')),
+    host: Flag.optional(Flag.String('host')).pipe(Flag.withDescription('Linux: address the unit serves instead of server.host from config.')),
+    port: Flag.optional(Flag.Int('port')).pipe(Flag.withDescription('Linux: port the unit serves instead of server.port from config.')),
     hot: Flag.optional(Flag.Boolean('hot')).pipe(
       Flag.withDescription(
-        "Whether the unit's server reloads built-in plugins on save (--no-hot turns it off); the running server's choice, or `notre serve`'s own, when left out.",
+        "Linux: whether the unit's server reloads built-in plugins on save (--no-hot turns it off); the running server's choice, or `notre serve`'s own, when left out.",
       ),
     ),
     project: Flag.optional(Flag.String('project')).pipe(
-      Flag.withDescription("Directory the server treats as its project instead of the installation home (the unit's WorkingDirectory and NOTRECODE_PROJECT)."),
+      Flag.withDescription(
+        "Linux: directory the server treats as its project instead of the installation home (the unit's WorkingDirectory and NOTRECODE_PROJECT).",
+      ),
     ),
     profile: Flag.optional(Flag.String('profile')).pipe(
       Flag.withDescription(
-        "User profile the unit starts on (`--profile <name>` in its ExecStart) instead of the installation's own choice; refused when nothing declares that name. `notre profile list` shows them.",
+        "Linux: user profile the unit starts on (`--profile <name>` in its ExecStart) instead of the installation's own choice; refused when nothing declares that name. `notre profile list` shows them.",
       ),
     ),
   },
@@ -238,6 +244,14 @@ const serveInstall = Command.make(
         }),
     ),
 ).pipe(described('serve install'))
+
+/** What the guard's launchd job runs when no server answers (`./serve-guard.ts`); not something a person types. */
+const serveGuard = Command.make('guard', {}, () =>
+  run(
+    () => import('./commands/serve-guard.ts'),
+    module => module.serveGuardJob.run,
+  ),
+).pipe(described('serve guard'))
 
 const serveStatus = Command.make('status', {}, () =>
   run(
@@ -323,7 +337,7 @@ const serve = Command.make(
           profile: Option.getOrUndefined(config.profile),
         }),
     ),
-).pipe(described('serve'), Command.withSubcommands([serveInstall, serveStatus, serveStop]))
+).pipe(described('serve'), Command.withSubcommands([serveInstall, serveStatus, serveStop, serveGuard]))
 
 /**
  * The shared terminal server's hidden entry point: one daemon per home, build and secret set, spawned on demand by the

@@ -27,21 +27,22 @@ export const readyWithin = Effect.gen(function* () {
   return Duration.millis(disk.config.server.restartReadyMs)
 }).pipe(Effect.catchCause(() => Effect.succeed(Duration.minutes(2))))
 
-/**
- * Where the next server is: serving (the home's record names its pid and answers `/health`), gone, or still booting. A
- * launchd agent's restart names no pid beforehand: any server but the previous one is the next.
- */
-const nextServer = Effect.fn('serve replace ready')(function* (options: {
-  readonly home: string
-  readonly previousPid: number
-  readonly nextPid: number | undefined
-}) {
+/** Where the next server is: serving (the home's record names its pid and answers `/health`), gone, or still booting. */
+const nextServer = Effect.fn('serve replace ready')(function* (options: { readonly home: string; readonly nextPid: number }) {
   const live = yield* served.servingServer(options.home)
 
-  const next = options.nextPid
-  if (Option.isSome(live) && (next === undefined ? live.value.pid !== options.previousPid : live.value.pid === next)) return live.value
-  if (next === undefined) return 'booting' as const
-  return (yield* (yield* Host).isAlive(next)) ? ('booting' as const) : ('gone' as const)
+  if (Option.isSome(live) && live.value.pid === options.nextPid) return live.value
+  return (yield* (yield* Host).isAlive(options.nextPid)) ? ('booting' as const) : ('gone' as const)
+})
+
+/**
+ * What the next server counts as started by. An agent's shell runs inside the old server, so macOS judges the next one as
+ * it judged that one; from a person's terminal it starts afresh.
+ */
+const inheritedStarter = Effect.fn('serve replace starter')(function* (live: LiveServer) {
+  const env = yield* (yield* Host).env
+
+  return env['NOTRE_THREAD_ID'] === undefined ? undefined : live.startedBy
 })
 
 const recordAsk = (options: { readonly home: string; readonly ask: RestartAsk; readonly live: LiveServer }) =>
@@ -49,27 +50,9 @@ const recordAsk = (options: { readonly home: string; readonly ask: RestartAsk; r
 
 /**
  * The next server of a home a service unit serves, started so the unit keeps supervising it (`../serve-unit.ts`):
- * systemd's by the running server itself (`serve.restart`, inside the unit's cgroup, with the unit's own entry), launchd's
- * by restarting the agent.
+ * by the running server itself (`serve.restart`, inside the unit's cgroup, with the unit's own entry).
  */
-const startUnderUnit = Effect.fn('serve replace unit')(function* (options: {
-  readonly live: LiveServer
-  readonly unit: string
-  readonly home: string
-  readonly ask: RestartAsk
-}) {
-  const host = yield* Host
-  const path = yield* Path.Path
-  if (host.platform === 'darwin') {
-    yield* recordAsk({ home: options.home, ask: options.ask, live: options.live })
-    const run = yield* serviceUnit.kickstart(options.unit).pipe(Effect.mapError(cliErrors.renderError))
-    if (run.exitCode !== 0)
-      return yield* cliErrors.failure(
-        `launchctl kickstart -k answered ${String(run.exitCode)} for ${options.unit}: ${run.stderr.trim()}`,
-        `Read why with \`launchctl print gui/$(id -u)/${options.unit}\`, fix what it reports, then run \`notre serve --restart\`.`,
-      )
-    return { previousPid: options.live.pid, nextPid: undefined, url: options.live.url, log: path.join(options.home, 'logs', 'serve.log') }
-  }
+const startUnderUnit = Effect.fn('serve replace unit')(function* (options: { readonly live: LiveServer; readonly unit: string; readonly ask: RestartAsk }) {
   const target = yield* thinServerTarget({ url: options.live.url })
   if (Option.isNone(target))
     return yield* cliErrors.failure(
@@ -131,12 +114,12 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
           hot: options.hot,
           profile: options.profile,
           ownerPipe: options.ownerPipe,
+          startedBy: yield* inheritedStarter(options.live),
         }).pipe(Effect.mapError(cliErrors.renderError))
-      : yield* startUnderUnit({ live: options.live, unit, home, ask })
-  const nextLabel =
-    started.nextPid === undefined ? `the next \`notre serve\` ${unit ?? ''}`.trim() : `the next \`notre serve\` (pid ${String(started.nextPid)})`
+      : yield* startUnderUnit({ live: options.live, unit, ask })
+  const nextLabel = `the next \`notre serve\` (pid ${String(started.nextPid)})`
   const within = yield* readyWithin
-  const ready = yield* nextServer({ home, previousPid: started.previousPid, nextPid: started.nextPid }).pipe(
+  const ready = yield* nextServer({ home, nextPid: started.nextPid }).pipe(
     Effect.repeat({ schedule: Schedule.spaced('250 millis'), while: state => state === 'booting' }),
     Effect.timeoutOption(within),
     Effect.map(Option.getOrUndefined),
@@ -153,7 +136,7 @@ export const replaceServe = Effect.fn('serve replace command')(function* (option
       log: started.log,
       retry: 'run `notre serve --restart`',
     })
-    yield* RestartFailures.write(home, { at: yield* Clock.currentTimeMillis, nextPid: started.nextPid ?? null, target: null, ...said, log: started.log }).pipe(
+    yield* RestartFailures.write(home, { at: yield* Clock.currentTimeMillis, nextPid: started.nextPid, target: null, ...said, log: started.log }).pipe(
       Effect.ignore,
     )
     return yield* cliErrors.failure(

@@ -41,16 +41,17 @@ Restarting on a clean exit would undo a decision a person made, so both units be
 
 ## Name the units yourself
 
-`notre serve install` writes one fixed name — `notrecode-serve.service` on Linux, `com.notrecode.serve` on macOS — because it
-installs _the_ server of _this_ home. A fleet host names its units for the machine and the role instead, so two
-installations cannot fight over one name and a worker is never confused with a coordinator:
+`notre serve install` writes one fixed name, `notrecode-serve.service` on Linux, because it installs _the_
+server of _this_ home. A fleet host names its units for the machine and the role instead, so two installations cannot
+fight over one name and a worker is never confused with a coordinator:
 
 | Role        | Unit                               | launchd label                    |
 | ----------- | ---------------------------------- | -------------------------------- |
 | coordinator | `notrecode-serve-cachyos.service`  | `com.notrecode.serve.m1persona`  |
 | worker      | `notrecode-worker-cachyos.service` | `com.notrecode.worker.m1persona` |
 
-Get the content from the generator rather than by hand, then keep the name you chose:
+On Linux, get the content from the generator rather than by hand, then keep the name you chose. On a Mac the command
+installs a guard, not a service, so write the agent below yourself:
 
 ```bash
 notre serve install --dir ~/fleet/units --project /srv/notrecode/project
@@ -58,7 +59,7 @@ notre serve install --dir ~/fleet/units --project /srv/notrecode/project
 mv ~/fleet/units/notrecode-serve.service ~/.config/systemd/user/notrecode-serve-cachyos.service
 ```
 
-`--dir` writes the file and never touches `systemctl`/`launchctl`; `--now` is what enables and starts it. Never install a
+`--dir` writes the file and never touches `systemctl`; `--now` is what enables and starts it. Never install a
 second default `notrecode-serve` unit: the first one wins the name, and the second home's unit is silently not what runs.
 
 ## cachyos: Nix-managed user units
@@ -190,8 +191,8 @@ launchctl print gui/$(id -u)/com.notrecode.serve.m1persona
 </plist>
 ```
 
-Two things differ from the generator on purpose: the label, and `ThrottleInterval` (launchd's restart delay, the
-`RestartSec` of the pair). Do not restart a cleanly drained worker — `KeepAlive`/`SuccessfulExit` false is exactly that
+`ThrottleInterval` is launchd's restart delay, the `RestartSec` of the pair. launchd cannot take over a server's successor,
+so stop and start this agent to update it. Do not restart a cleanly drained worker — `KeepAlive`/`SuccessfulExit` false is exactly that
 rule, and a `launchctl kickstart -k` on a drained agent fights the person who drained it.
 
 ## Secrets stay references

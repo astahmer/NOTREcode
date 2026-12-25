@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem } from 'effect'
 import { heapFlags } from '../src/node-flags.ts'
-import { entryWords } from '../src/serve-successor.ts'
+import { serveProgram } from '../src/serve-successor.ts'
 import { shimScript } from '../src/lkg/shim.ts'
 
 /** 2026-12-19: a serve restarted through `serve restart` ran `node notre.mjs` without the shebang, so without its heap caps. */
@@ -37,9 +37,10 @@ describe('every node launch of the CLI carries the heap flags', () => {
   it.effect('a serve successor passes them before its script', () =>
     Effect.gen(function* () {
       const host = yield* bundled
-      const words = entryWords(host, '/tmp/diagnostics')
+      const words = (yield* serveProgram('/tmp/home').pipe(Effect.provideService(Host, host))).replaceAll("'", '').split(' ')
       assert.deepStrictEqual(words.slice(1, 1 + heapFlags.length), [...heapFlags])
+      assert.include(words, '--diagnostic-dir=/tmp/home/diagnostics')
       assert.strictEqual(words.at(-1), host.script)
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -221,12 +221,12 @@ setup).
 
 ### Switching, in each channel
 
-| Channel | Where                                                                                                                                                                                         |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI     | `notre profile use <name>` (installation default, `--this-project` for this project only), `notre profile use --clear`, `notre profile list` (the active one and where every row comes from). |
-| Web     | Settings › Profiles: the same list, one button per profile, applied through `profiles.use`.                                                                                                   |
-| TUI     | The palette's **Open Profiles** row and `/profiles` (`src/tui/profiles.ts`): rows from `profiles.list`, `u` switches the selected one, `d` returns to the defaults.                           |
-| Service | `notre serve install --profile <name>` writes `--profile <name>` into the unit's `ExecStart` (or the launchd `ProgramArguments`), so an installed server starts on it.                        |
+| Channel | Where                                                                                                                                                                                          |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI     | `notre profile use <name>` (installation default, `--this-project` for this project only), `notre profile use --clear`, `notre profile list` (the active one and where every row comes from).  |
+| Web     | Settings › Profiles: the same list, one button per profile, applied through `profiles.use`.                                                                                                    |
+| TUI     | The palette's **Open Profiles** row and `/profiles` (`src/tui/profiles.ts`): rows from `profiles.list`, `u` switches the selected one, `d` returns to the defaults.                            |
+| Service | `notre serve install --profile <name>` writes `--profile <name>` into the systemd unit's `ExecStart`, so an installed server starts on it. On a Mac the guard keeps the last server's profile. |
 
 Every switch applies **live** in the running process: `profiles.use` writes `profile.default` and applies the next
 plugin generation make-before-break, so enabled and disabled plugins, their settings and the server's routes change

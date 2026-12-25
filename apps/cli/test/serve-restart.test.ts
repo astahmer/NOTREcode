@@ -10,8 +10,8 @@ import { bufferedOutput } from '../src/output.ts'
 const { managedUnit, receiptLines, restartCommand, restartManagedService } = serveRestart
 
 /**
- * An update must not leave the build it installed unserved: a machine that runs `notre serve` under a launchd agent or a
- * systemd user unit drains, then restarts that unit, and the receipt says so (VISION 34: "an updated machine's managed
+ * An update must not leave the build it installed unserved: a machine that runs `notre serve` under a systemd user
+ * unit drains, then restarts that unit, and the receipt says so (VISION 34: "an updated machine's managed
  * service is not restarted"). No unit means the receipt names the command instead, never a silent success.
  *
  * The unit file is a fixture in a temp directory, so this runs on any machine and never touches a live service manager;
@@ -68,7 +68,6 @@ const home = { platform: 'linux', userHome: '/home/alice', xdgConfigHome: undefi
 describe('serve restart after an update', () => {
   it('names the unit the service manager reads, or nothing where notrecode ships no unit', () => {
     assert.deepStrictEqual(managedUnit(home), {
-      flavor: 'systemd',
       label: 'notrecode-serve.service',
       file: '/home/alice/.config/systemd/user/notrecode-serve.service',
     })
@@ -76,17 +75,12 @@ describe('serve restart after an update', () => {
       managedUnit({ platform: 'linux', userHome: '/home/alice', xdgConfigHome: '/srv/xdg' })?.file,
       '/srv/xdg/systemd/user/notrecode-serve.service',
     )
-    assert.deepStrictEqual(managedUnit({ platform: 'darwin', userHome: '/Users/alice', xdgConfigHome: undefined }), {
-      flavor: 'launchd',
-      label: 'com.notrecode.serve',
-      file: '/Users/alice/Library/LaunchAgents/com.notrecode.serve.plist',
-    })
+    assert.isNull(managedUnit({ platform: 'darwin', userHome: '/Users/alice', xdgConfigHome: undefined }), 'a Mac has a guard, which an update leaves alone')
     assert.isNull(managedUnit({ platform: 'win32', userHome: 'C:\\Users\\alice', xdgConfigHome: undefined }), 'no unit ships for it, so nothing is claimed')
   })
 
   it('restarts the unit through its own service manager', () => {
-    assert.deepStrictEqual(restartCommand({ flavor: 'systemd', uid: '1000' }), ['systemctl', '--user', 'restart', 'notrecode-serve.service'])
-    assert.deepStrictEqual(restartCommand({ flavor: 'launchd', uid: '501' }), ['launchctl', 'kickstart', '-k', 'gui/501/com.notrecode.serve'])
+    assert.deepStrictEqual(restartCommand, ['systemctl', '--user', 'restart', 'notrecode-serve.service'])
   })
 
   live('drains, then restarts the unit, and the receipt says so', () =>
@@ -100,7 +94,6 @@ describe('serve restart after an update', () => {
       const receipt = yield* restartManagedService({
         ...home,
         file,
-        uid: '1000',
         drain: Ref.update(order, seen => [...seen, 'drain']),
         run: argv => Ref.updateAndGet(order, seen => [...seen, `run:${argv.join(' ')}`]).pipe(Effect.as({ code: 0, output: '' })),
       })
@@ -128,7 +121,6 @@ describe('serve restart after an update', () => {
       const receipt = yield* restartManagedService({
         ...home,
         file: path.join(root, 'notrecode-serve.service'),
-        uid: '1000',
         drain: Ref.update(order, seen => [...seen, 'drain']),
         run: argv => Ref.updateAndGet(order, seen => [...seen, `run:${argv.join(' ')}`]).pipe(Effect.as({ code: 0, output: '' })),
       })
@@ -149,23 +141,20 @@ describe('serve restart after an update', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-restart-' })
-      const file = path.join(root, 'com.notrecode.serve.plist')
-      yield* fs.writeFileString(file, '<plist version="1.0"></plist>\n')
+      const file = path.join(root, 'notrecode-serve.service')
+      yield* fs.writeFileString(file, '[Unit]\nDescription=NOTREcode server\n')
       const receipt = yield* restartManagedService({
-        platform: 'darwin',
-        userHome: '/Users/alice',
-        xdgConfigHome: undefined,
+        ...home,
         file,
-        uid: '501',
         drain: Effect.void,
-        run: () => Effect.succeed({ code: 3, output: 'Bootstrap failed: 5: Input/output error' }),
+        run: () => Effect.succeed({ code: 3, output: 'Job for notrecode-serve.service failed' }),
       })
       assert.strictEqual(receipt._tag, 'NotRestarted')
       if (receipt._tag !== 'NotRestarted') return
-      assert.strictEqual(receipt.unit?.label, 'com.notrecode.serve')
-      assert.include(receipt.problem, '`launchctl kickstart -k gui/501/com.notrecode.serve` answered 3')
-      assert.include(receipt.problem, 'Bootstrap failed')
-      assert.include(receipt.hint, 'launchctl print gui/$(id -u)/com.notrecode.serve')
+      assert.strictEqual(receipt.unit?.label, 'notrecode-serve.service')
+      assert.include(receipt.problem, '`systemctl --user restart notrecode-serve.service` answered 3')
+      assert.include(receipt.problem, 'Job for notrecode-serve.service failed')
+      assert.include(receipt.hint, 'journalctl --user -u notrecode-serve.service')
       assert.include(receiptLines(receipt)[0], 'not restarted')
     }),
   )

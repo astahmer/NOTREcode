@@ -300,15 +300,15 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve status',
     summary:
-      "Show this home's `notre serve` without starting anything: its address, pid, priority when it is lowered, build and whether a terminal, an agent or a service unit runs it. A pid the record names but the lock does not is reported, never trusted.",
+      "Show this home's `notre serve` without starting anything: its address, pid, priority when it is lowered, build and whether a terminal, an agent, a service unit or the guard started it. On a Mac also the guard: installed or not, its last check, its last start and why. A pid the record names but the lock does not is reported, never trusted.",
     target: local('reads <home>/servers/served.json and serve.lock'),
-    json: '{home, _tag: "Stopped"} | {home, _tag: "Serving", pid, niceness, idleClass, url, build, version, unit, answers} | {home, _tag: "Unverified", pid, lockPid}',
+    json: '{home, guard, _tag: "Stopped"} | {home, guard, _tag: "Serving", pid, niceness, idleClass, url, build, version, unit, startedBy, answers} | {home, guard, _tag: "Unverified", pid, lockPid}; guard is null outside macOS, else {installed, lastCheckAt, stale, broken, lastStart, unanswered, paused, unknown}',
     repl: false,
   },
   {
     path: 'serve stop',
     summary:
-      "Stop this home's `notre serve`, as Ctrl-C does: at once, warm CLI turns stay with their keepers. --drain stops starting work and exits once every run finished its current step. Under a service unit it stops through systemctl or launchctl so the unit does not start it again until the next login or boot. Signals only a pid both the record and the lock name.",
+      "Stop this home's `notre serve`, as Ctrl-C does: at once, warm CLI turns stay with their keepers. --drain stops starting work and exits once every run finished its current step. Under a service unit it stops through systemctl, so the unit does not start it again until the next boot. The guard on a Mac leaves it stopped, also after a new login, until somebody starts a server. Signals only a pid both the record and the lock name.",
     target: local('signals the serving process of this home, or stops its service unit'),
     json: '{home, stopped: true, pid, drained, unit} | {home, stopped: false, running: false}',
     repl: false,
@@ -316,9 +316,17 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   {
     path: 'serve install',
     summary:
-      'Install `notre serve` as a systemd user unit (a launchd agent on macOS) that runs this binary on the current host and port. --now enables and starts it, --drain with it takes over from a server that already runs, with its address and options, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on.',
-    target: local('writes and (with --now) enables a user-level service unit on this machine'),
+      'On Linux: install `notre serve` as a systemd user unit that runs this binary on the current host and port. --now enables and starts it, --drain with it takes over from a server that already runs, with its address and options, --remove disables and deletes it and stops the process supervisor, --dir writes the unit beside you instead of into the service directory. Prints whether linger is on and the one command to turn it on. On a Mac: install a guard that starts a server again after a crash or a restart of the Mac, the way the last one was started; it never ends a server or starts one you stopped. --remove takes it away.',
+    target: local('writes and (with --now) enables a user-level service unit on this machine; on a Mac, writes and loads the guard'),
     json: 'not applicable (prints the unit path, the ExecStart line, linger and what it enabled or removed)',
+    repl: false,
+  },
+  {
+    path: 'serve guard',
+    summary: 'One check of the guard on a Mac, run by its launchd job when no server answers: starts one after a crash, never after a stop.',
+    target: local("reads this home's lock and records, and may start `notre serve`"),
+    json: 'not applicable (writes one line when it did something)',
+    hidden: true,
     repl: false,
   },
   {

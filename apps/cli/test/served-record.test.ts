@@ -7,6 +7,7 @@ import { makeNodeHttpServer } from '@notrecode/transport'
 import { ConfigProvider, Deferred, Effect, Fiber, FileSystem, Layer, Logger, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { thinServerTarget } from '../src/remote.ts'
+import { lastServe } from '../src/last-serve.ts'
 import { ServedAddress, served } from '../src/served.ts'
 
 /**
@@ -116,6 +117,35 @@ describe('the address file a `notre serve` records', () => {
           ),
           'the stop leaves no `served.json.<pid>.stopping` behind',
         )
+      }),
+    10_000,
+  )
+
+  live(
+    'a server that serves notes how to start it again, which a stop keeps and marks and the next server clears',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const start = { project: '/work/my project', profile: 'mine', pinned: true }
+        const url = 'http://127.0.0.1:7340'
+        const noted = Effect.map(lastServe.read(dirs.home), Option.getOrThrow)
+        yield* served.record({ home: dirs.home, url, password: 'server-password', explicitHost: '127.0.0.1', start })
+        const { program, ...first } = yield* noted
+        assert.deepStrictEqual(first, { schema: 1, project: '/work/my project', host: '127.0.0.1', port: 7340, profile: 'mine', pinned: true, safe: false })
+        assert.include(program, (yield* Host).execPath)
+        const file = yield* lastServe.fileOf(dirs.home)
+        assert.strictEqual((yield* dirs.fs.stat(file)).mode & 0o777, 0o600)
+        assert.notInclude(yield* dirs.fs.readFileString(file), 'server-password')
+
+        yield* served.forget(dirs.home)
+        yield* lastServe.markStopped({ home: dirs.home, by: 'notre serve stop' })
+        assert.strictEqual((yield* noted).stopped?.by, 'notre serve stop')
+
+        yield* served.record({ home: dirs.home, url, start: { ...start, profile: undefined } })
+        const next = yield* noted
+        assert.isUndefined(next.stopped, 'a server that serves ends the stop')
+        assert.isUndefined(next.profile)
+        assert.isUndefined(next.host, 'no --host was given, so the config names the address again')
       }),
     10_000,
   )

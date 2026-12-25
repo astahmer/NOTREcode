@@ -21,7 +21,7 @@ import { Clock, Config, Deferred, Duration, Effect, Fiber, FileSystem, Option, P
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
 import { restartRecord } from './restart-record.ts'
-import { served } from './served.ts'
+import { served, type ServeStart } from './served.ts'
 import { startSuccessor } from './serve-successor.ts'
 import { serviceUnit } from './serve-unit.ts'
 
@@ -291,6 +291,7 @@ const rollBack = (options: {
   readonly hot: boolean
   readonly version: string | undefined
   readonly explicitHost: string | undefined
+  readonly start: ServeStart
 }) =>
   Effect.gen(function* () {
     const home = options.runtime.config.home
@@ -303,6 +304,7 @@ const rollBack = (options: {
       version: options.version,
       explicitHost: options.explicitHost,
       password: options.runtime.homePassword,
+      start: options.start,
     })
     yield* Ref.set(options.draining, false)
     yield* Ref.set(options.handedOver, false)
@@ -337,6 +339,7 @@ const whenHandedOff = (options: {
   readonly hot: boolean
   readonly version: string | undefined
   readonly explicitHost: string | undefined
+  readonly start: ServeStart
 }) =>
   Effect.gen(function* () {
     const host = yield* Host
@@ -496,7 +499,6 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
     )
     yield* PubSub.publish(options.servingAgain, undefined)
   })
-  const unit = yield* serviceUnit.current
   const booting = yield* Ref.make(Option.none<{ readonly started: ServeRestarted; readonly build: string }>())
   const oneAtATime = yield* Semaphore.make(1)
   /** The file this server's command runs from, as it is now: a new build of the command replaces it. */
@@ -538,12 +540,6 @@ const restartWith = Effect.fn('serve restart prepare')(function* (options: {
       pid: host.pid,
       build: restartRecord.shortVersion(Option.getOrUndefined(mine)?.version),
     })
-    // launchd cannot hand an agent's process over: a successor started here would leave the agent unsupervised.
-    if (unit !== undefined && host.platform === 'darwin')
-      return yield* new ServeRestartFailed({
-        message: `this server runs under the launchd agent ${unit}, which a successor started from inside it would leave`,
-        hint: 'Run `notre serve --restart` in a terminal: it restarts the agent, which drains this server and starts the next one.',
-      })
     const { url, socket } = yield* Deferred.await(options.address)
     const build = yield* installedBuild
     const underWay = yield* stillBooting(build)

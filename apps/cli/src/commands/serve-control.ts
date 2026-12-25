@@ -5,7 +5,9 @@ import { ServerPriority } from '@notrecode/runtime-contracts/server-priority'
 import { Duration, Effect, Option, Schedule } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { cliErrors } from '../errors.ts'
+import { lastServe } from '../last-serve.ts'
 import { Output, render } from '../output.ts'
+import { serveGuard } from '../serve-guard.ts'
 import { served } from '../served.ts'
 
 /**
@@ -26,8 +28,10 @@ type ServeState =
       readonly url: string
       readonly build: string | undefined
       readonly version: string | undefined
-      /** The launchd agent or systemd unit that runs it, `undefined` when a terminal or an agent started it. */
+      /** The systemd unit that runs it, `undefined` when none does. */
       readonly unit: string | undefined
+      /** `guard` when the guard on a Mac started it, `undefined` when a person or an agent did. */
+      readonly startedBy: string | undefined
       /** Whether `GET /health` answers: a wedged server is still this home's server. */
       readonly answers: boolean
     }
@@ -62,6 +66,7 @@ const inspect = Effect.fn('serve inspect')(function* (home: string) {
     build: record.value.build,
     version: record.value.version,
     unit: record.value.unit,
+    startedBy: record.value.startedBy,
     answers: reachable,
   }
 
@@ -76,34 +81,45 @@ type StopPlan =
   | { readonly _tag: 'Unit'; readonly pid: number; readonly argv: ReadonlyArray<string> }
 
 /** The command that stops the unit and keeps its manager from starting it again until the next login or boot. */
-const unitStop = (input: { readonly unit: string; readonly uid: string }): ReadonlyArray<string> =>
-  input.unit.endsWith('.service') ? ['systemctl', '--user', 'stop', input.unit] : ['launchctl', 'bootout', `gui/${input.uid}/${input.unit}`]
+const unitStop = (unit: string): ReadonlyArray<string> => ['systemctl', '--user', 'stop', unit]
 
 /**
  * SIGTERM is Ctrl-C: the server stops at once and warm CLI turns stay with their keepers. SIGUSR2 is the takeover drain
  * with no successor: it stops starting work, lets the port go and exits once its runs finished their step. A unit is
  * stopped through its manager, after the drain when one was asked, so it does not start the server again.
  */
-const planStop = (input: { readonly state: ServeState; readonly drain: boolean; readonly uid: string }): StopPlan => {
+const planStop = (input: { readonly state: ServeState; readonly drain: boolean }): StopPlan => {
   if (input.state._tag === 'Stopped') return { _tag: 'Nothing' }
   if (input.state._tag === 'Unverified') return { _tag: 'Refused', pid: input.state.pid, lockPid: input.state.lockPid }
-  const unit = input.state.unit === undefined ? undefined : unitStop({ unit: input.state.unit, uid: input.uid })
+  const unit = input.state.unit === undefined ? undefined : unitStop(input.state.unit)
   if (input.drain) return { _tag: 'Signal', pid: input.state.pid, signal: 'SIGUSR2', unit }
   if (unit !== undefined) return { _tag: 'Unit', pid: input.state.pid, argv: unit }
   return { _tag: 'Signal', pid: input.state.pid, signal: 'SIGTERM', unit: undefined }
 }
 
-const howItRuns = (unit: string | undefined) => (unit === undefined ? 'terminal or agent (no service unit)' : `service unit ${unit}`)
+const howItRuns = (state: { readonly unit: string | undefined; readonly startedBy: string | undefined }) => {
+  if (state.unit !== undefined) return `service unit ${state.unit}`
+  if (state.startedBy === undefined) return 'terminal or agent (no service unit)'
+  return `started by the ${state.startedBy}. macOS may give it other permissions (files, screen, microphone) than a server started in Terminal; if something is refused, run \`notre serve --restart\` in Terminal`
+}
 
 const status = Effect.fn('serve status')(function* () {
   const out = yield* Output
   const home = yield* served.home
   const state = yield* inspect(home)
   const command = yield* notreCommandFor({ home })
+  const guard = yield* serveGuard.inspect(home)
   yield* render(
-    { home, ...state },
+    { home, ...state, guard: guard ?? null },
     Effect.gen(function* () {
-      if (state._tag === 'Stopped') return yield* out.line(`no notre serve runs for ${home}; \`notre serve\` starts one`)
+      const guardLines = guard === undefined ? [] : serveGuard.lines(guard)
+      if (state._tag === 'Stopped') {
+        const stopped = Option.getOrUndefined(yield* lastServe.read(home))?.stopped
+        yield* out.line(
+          `no notre serve runs for ${home}${stopped === undefined ? '' : `, stopped on purpose at ${serveGuard.when(stopped.at)} (${stopped.by})`}; \`notre serve\` starts one`,
+        )
+        return yield* Effect.forEach(guardLines, out.line, { discard: true })
+      }
       if (state._tag === 'Unverified')
         return yield* out.line(
           `pid ${String(state.pid)} is recorded as this home's notre serve, but the lock names ${state.lockPid === undefined ? 'no live pid' : `pid ${String(state.lockPid)}`}: a takeover in progress, or a recycled pid. Run \`notre serve status\` again in a few seconds.`,
@@ -112,8 +128,9 @@ const status = Effect.fn('serve status')(function* () {
       yield* out.line(`pid: ${String(state.pid)}`)
       if (ServerPriority.lowered(state)) yield* out.line(`priority: ${ServerPriority.summary(state)}. ${ServerPriority.hint(state, command)}`)
       yield* out.line(`build: ${state.build ?? 'unknown'}${state.version === undefined ? '' : ` (${state.version})`}`)
-      yield* out.line(`runs as: ${howItRuns(state.unit)}`)
+      yield* out.line(`runs as: ${howItRuns(state)}`)
       yield* out.line(`home: ${home}`)
+      yield* Effect.forEach(guardLines, out.line, { discard: true })
     }),
   )
 })
@@ -144,9 +161,21 @@ const stop = Effect.fn('serve stop')(function* (options: { readonly drain: boole
   const out = yield* Output
   const host = yield* Host
   const home = yield* served.home
-  // Only a launchd unit needs the uid; Windows has no `id`, and no unit either.
-  const uid = host.platform === 'win32' ? '' : (yield* captureProcess({ command: 'id', args: ['-u'], timeout: '5 seconds', maxBytes: 64 })).stdout.trim()
-  const plan = planStop({ state: yield* inspect(home), drain: options.drain, uid })
+  const plan = planStop({ state: yield* inspect(home), drain: options.drain })
+  // Before the signal: once the server is gone, the guard on a Mac may look at any moment (`../serve-guard.ts`). Also with
+  // none running, or a guard that is about to start one after a crash would go on.
+  if (plan._tag !== 'Refused')
+    yield* lastServe
+      .markStopped({ home, by: 'notre serve stop' })
+      .pipe(
+        Effect.mapError(error =>
+          cliErrors.failure(
+            `could not note that the server is stopped on purpose: ${error.message}; nothing was stopped`,
+            `Check that ${home} can be written and has free space, then run it again.`,
+            'not_applied',
+          ),
+        ),
+      )
   if (plan._tag === 'Nothing') return yield* render({ home, stopped: false, running: false }, out.line(`no notre serve runs for ${home}; nothing to stop`))
   if (plan._tag === 'Refused')
     return yield* Effect.fail(

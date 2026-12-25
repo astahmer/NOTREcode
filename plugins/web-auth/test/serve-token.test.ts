@@ -259,7 +259,7 @@ describe('notre serve with an empty server.tokens', () => {
           project: dirs.project,
           args: ['serve', '--port', '0'],
           terminal: false,
-          env: { NOTRECODE_SERVE_UNIT: 'com.notrecode.serve' },
+          env: { NOTRECODE_SERVE_UNIT: 'notrecode-serve.service' },
         })
         const line = yield* untilLine(cli, 'web UI: ')
         assert.match(line, /^web UI: http:\/\/127\.0\.0\.1:\d+ — sign in with: notre web login$/u)
