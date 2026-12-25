@@ -10,6 +10,7 @@ import { linksOf, manifestsIn, resolutionParts, untrackedIn } from './closure.ts
 import { listedBy, type Listing, listingOf } from './listing.ts'
 import { ignoredFolders, ignoredIn, neverThere, withIgnored } from './ignored.ts'
 import { changedSince, installedIn, replacedSince } from './installed.ts'
+import { outsideIn } from './outside.ts'
 import { digest, readTree, type Tree } from './inputs.ts'
 import { movedInput } from './moved.ts'
 import { type Closure, Passes, type Scopes } from './passes.ts'
@@ -46,6 +47,9 @@ const OwnTrace = Schema.Struct({
   listed: Schema.Array(Schema.String),
   walked: Schema.Array(Schema.String),
   probed: Schema.Array(Schema.String),
+  /** What it read or listed outside the checkout, and what it only asked about there, with the answer. */
+  outside: Schema.Array(Schema.String),
+  asked: Schema.Record(Schema.String, Schema.String),
   unseen: Schema.Boolean,
   addons: Schema.Boolean,
 })
@@ -209,25 +213,28 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
       })
       /** The checkout as every key sees it, read once before the run and once after it. A tree that did not move keeps its listings. */
       const look = Effect.fn('cache unit look')(function* (earlier?: { readonly tree: Tree; readonly tracked: Listing }) {
-        const [tree, releases, installed, ignored] = yield* Effect.all([readTree(cwd), releasedIn(cwd), installedIn(cwd), ignoredIn(cwd)], {
-          concurrency: 'unbounded',
-        })
+        const [tree, releases, installed, ignored, outside] = yield* Effect.all(
+          [readTree(cwd), releasedIn(cwd), installedIn(cwd), ignoredIn(cwd), outsideIn()],
+          {
+            concurrency: 'unbounded',
+          },
+        )
         const [scopes, links, manifests] = yield* Effect.all([scopesOf(tree, releases), linksOf({ cwd, tree }), manifestsIn({ cwd, tree })], {
           concurrency: 'unbounded',
         })
 
         const tracked = earlier !== undefined && sameTree(earlier.tree, tree) ? earlier.tracked : listingOf(tree)
 
-        return { tree, scopes, links, installed, ignored, manifests, tracked, listing: withIgnored({ tree, listing: tracked, ignored, installed }) }
+        return { tree, scopes, links, installed, ignored, manifests, outside, tracked, listing: withIgnored({ tree, listing: tracked, ignored, installed }) }
       })
       const before = yield* look()
-      const { ignored, installed, links, listing, manifests, scopes, tracked, tree } = before
+      const { ignored, installed, links, listing, manifests, outside, scopes, tracked, tree } = before
       const { files, left } = yield* filesOf({ cwd, filters: input.filters, tracked: new Set(tree.keys()) })
       const looked = yield* Effect.forEach(
         files,
         file =>
           (input.context.read
-            ? Effect.flatMap(scopes(file), projects => Passes.find({ shelf, file, projects, tree, links, listing, installed, manifests }))
+            ? Effect.flatMap(scopes(file), projects => Passes.find({ shelf, file, projects, tree, links, listing, installed, manifests, outside }))
             : Effect.succeedNone
           ).pipe(Effect.map(pass => ({ file, pass }))),
         { concurrency: 16 },
@@ -345,6 +352,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           listed: [...ownFolders.listed, ...earlierFolders.listed],
           walked: [...ownFolders.walked, ...earlierFolders.walked, ...(readers.globs([file, ...modules]) ? ['.'] : [])],
           probed: [...trace.probed, ...(earlier?.probed ?? [])],
+          outside: Object.keys(trace.asked),
         }
         // A red is kept all the same: it can only end passes.
         if (verdict.state === 'passed' && (trace.unseen || readers.unseen([file, ...modules], trace.addons))) {
@@ -352,7 +360,7 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           return 0
         }
         const projects = yield* scopes(file)
-        const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed, manifests })
+        const [key] = yield* Passes.passKeysOf({ file, projects, closure, tree, links, listing, installed, manifests, outside })
         const [afterKey] = yield* Passes.passKeysOf({
           file,
           projects: yield* after.scopes(file),
@@ -362,15 +370,21 @@ export const runVitest = Effect.fn('cache vitest run')(function* (input: {
           listing: after.listing,
           installed: after.installed,
           manifests: after.manifests,
+          outside: after.outside,
         })
         if (key !== afterKey) return yield* refuse(`an input changed while it ran (${yield* movedInput({ file, closure, before, after })})`)
-        const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed, manifests }
+        const base = { shelf, signer, file, projects, tree, closure, millis: verdict.millis, links, listing, installed, manifests, outside }
         if (verdict.state === 'failed') return yield* Passes.keep({ ...base, passed: false }).pipe(Effect.as(0))
         if (otherPool) return 0
         if (verdict.flaky) return yield* refuse('passed after a retry')
         if (verdict.passed === 0) return yield* refuse('no test in it passed')
         // A skipped test proves nothing, and why it was skipped (a tool this host lacks, a run cut short) is in no key.
         if (verdict.passed !== verdict.tests) return yield* refuse(`only ${verdict.passed} of its ${verdict.tests} tests ran and passed`)
+        // What a file outside the checkout holds is in no key: a pass outlived an edit of one (2026-12-25).
+        const [foreign] = trace.outside
+        if (foreign !== undefined) return yield* refuse(`it used ${foreign}, outside the checkout`)
+        for (const [asked, answer] of Object.entries(trace.asked))
+          if ((yield* after.outside(asked)) !== answer) return yield* refuse(`${asked}, outside the checkout, changed while it ran`)
         const opened = TrackedLinks.behind(links, [...closure.read, ...closure.probed])
         const folders = TrackedLinks.behind(links, [...closure.listed, ...closure.walked])
         const walked = TrackedLinks.behind(links, closure.walked)

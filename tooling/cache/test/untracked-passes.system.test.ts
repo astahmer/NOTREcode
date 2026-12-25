@@ -168,12 +168,77 @@ const never = {
   'link-out-folder': wait('link out, a folder', `  await list('ignored/link-out-folder/away')`),
 } as const
 
+/** Outside the checkout and only asked about: the key holds the answer, so the pass ends when it is another one. */
+const asked = (out: string) => ({
+  'asked-edited': wait('outside, asked for', `  expect(${exists(`${out}/edited.txt`)}).toBe(true)`),
+  'asked-gone': wait('outside, asked for and later gone', `  expect(${exists(`${out}/gone.txt`)}).toBe(true)`),
+  'asked-came': wait('outside, not there yet', `  expect(${exists(`${out}/came.txt`)}).toBe(false)`),
+  'asked-folder': wait('outside, a folder', `  expect(${exists(`${out}/folder`)}).toBe(true)`),
+  'asked-link': wait('outside, a link', `  expect(${exists(`${out}/link`)}).toBe(true)`),
+  'read-came': wait('outside, read and not there yet', `  expect(await read('${out}/read-came.txt').catch(() => 'none')).toBe('none')`),
+})
+
+/** What lies outside the checkout and is not the test's own: no key says what it holds, so nothing is stored. */
+const foreign = (out: string) => ({
+  'outside-read': wait('outside, read', `  expect(await read('${out}/a.txt')).toBe('one')`),
+  // The two answers cannot both be in a key.
+  'outside-turned': wait(
+    'outside, another answer',
+    `  ${exists(`${out}/turned.txt`)}\n${edit(`    yield* fs.remove('${out}/turned.txt')`)}\n  ${exists(`${out}/turned.txt`)}`,
+  ),
+  'outside-listed': wait('outside, listed', `  await list('${out}')`),
+  // The scratch is the test's own, what it holds came from elsewhere.
+  'outside-copied': wait(
+    'outside, copied',
+    edit(`    const own = yield* fs.makeTempDirectory()
+    yield* fs.copyFile('${out}/a.txt', own + '/a.txt')
+    expect(yield* fs.readFileString(own + '/a.txt')).toBe('one')`),
+  ),
+  'outside-linked': wait(
+    'outside, linked',
+    edit(`    const own = yield* fs.makeTempDirectory()
+    yield* fs.symlink('${out}/a.txt', own + '/a.txt')
+    expect(yield* fs.readFileString(own + '/a.txt')).toBe('one')`),
+  ),
+  // The file is its own, its neighbours are not.
+  'outside-added': wait(
+    'outside, a file added to a folder that was there',
+    edit(`    yield* fs.writeFileString('${out}/added.txt', 'one')
+    yield* fs.readDirectory('${out}')`),
+  ),
+})
+
+/** Outside the checkout too, and only what the test put there: its pass is kept. */
+const scratch = (out: string) => ({
+  'scratch-named': wait(
+    'scratch, a name the system chose',
+    edit(`    const own = yield* fs.makeTempDirectory()
+    yield* fs.makeDirectory(own + '/deep')
+    yield* fs.writeFileString(own + '/deep/a.txt', 'one')
+    expect(yield* fs.readFileString(own + '/deep/a.txt')).toBe('one')
+    expect(yield* fs.readFileString((yield* fs.realPath(own)) + '/deep/a.txt')).toBe('one')
+    expect(yield* fs.exists(own + '/none.txt')).toBe(false)
+    yield* fs.readDirectory(own, { recursive: true })
+    yield* fs.remove(own, { recursive: true })
+    expect(yield* fs.exists(own)).toBe(false)`),
+  ),
+  'scratch-chosen': wait(
+    'scratch, a name of its own',
+    edit(`    yield* fs.makeDirectory('${out}/chosen/deep', { recursive: true })
+    yield* fs.writeFileString('${out}/chosen/deep/a.txt', 'one')
+    expect(yield* fs.readFileString('${out}/chosen/deep/a.txt')).toBe('one')
+    yield* fs.readDirectory('${out}/chosen')`),
+  ),
+})
+
+const meet = 'node_modules/.meet'
+
 /**
  * Another process changes what a test saw while it still runs: it puts an older folder in the place of the one read, by
  * name or through a link, or it removes or makes an ignored file in a folder git tracks. The two sides meet through files
- * outside the checkout, which no trace counts.
+ * in `node_modules`, which no trace counts.
  */
-const meeting = (name: string, meet: string, saw: string) =>
+const meeting = (name: string, saw: string) =>
   wait(
     name,
     `  ${saw}
@@ -192,16 +257,21 @@ describe('a pass that counts what git does not track', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const meet = yield* fs.makeTempDirectoryScoped()
+          const out = yield* fs.makeTempDirectoryScoped()
           const during = {
             ...never,
+            ...foreign(out),
             ...unseen,
-            swapped: meeting('swapped', meet, `await read('ignored/swapped/now/a.txt')`),
-            retargeted: meeting('retargeted', meet, `await read('ignored/retargeted/now/a.txt')`),
-            held: meeting('held', meet, `await read('notes/held.made')`),
-            came: meeting('came', meet, exists('notes/came.made')),
+            swapped: meeting('swapped', `await read('ignored/swapped/now/a.txt')`),
+            retargeted: meeting('retargeted', `await read('ignored/retargeted/now/a.txt')`),
+            held: meeting('held', `await read('notes/held.made')`),
+            came: meeting('came', exists('notes/came.made')),
           }
-          const cases = { ...between, ...during }
+          // The checkout by another name: the file it leads to is this checkout's.
+          const respelled = wait('respelled', `  expect((await read('${out}/back/ignored/respelled/a.txt')).length).toBe(3)`)
+          const kept = { ...between, ...asked(out), respelled }
+          const own = scratch(out)
+          const cases = { ...kept, ...own, ...during }
           const repo = yield* fixture({
             ...Record.mapKeys(cases, name => `${name}.test.ts`),
             'docs/a.md': 'a',
@@ -210,8 +280,15 @@ describe('a pass that counts what git does not track', () => {
             'helper.ts': `${imports.replace('expect, test', 'expect')}export const cat = () => ${cat}\n`,
             'late.ts': `import { afterAll } from 'vitest'\nafterAll(async () => {\n  const late = globalThis.late\n  globalThis.late = undefined\n  await late?.()\n})\n`,
           })
-          const outside = yield* fs.makeTempDirectoryScoped()
-          yield* fs.writeFileString(path.join(outside, 'a.txt'), 'one')
+          yield* fs.writeFileString(path.join(out, 'a.txt'), 'one')
+          for (const name of ['edited', 'gone', 'turned']) yield* fs.writeFileString(path.join(out, `${name}.txt`), 'one')
+          // Nine tenths into a millisecond: the recorder and the cache must cut that time the same way.
+          yield* fs.utimes(path.join(out, 'gone.txt'), 1_700_000_000.0009, 1_700_000_000.0009)
+          yield* fs.makeDirectory(path.join(out, 'folder'))
+          yield* fs.symlink('a.txt', path.join(out, 'link'))
+          yield* fs.symlink(repo.root, path.join(out, 'back'))
+          const meets = path.join(repo.root, meet)
+          yield* fs.makeDirectory(meets)
           /** What a build leaves in a checkout: the same bytes in both. */
           const build = Effect.fn('build')(function* (at: { readonly root: string; readonly write: typeof repo.write }) {
             for (const name of [
@@ -223,6 +300,7 @@ describe('a pass that counts what git does not track', () => {
               'later-folder',
               'listed',
               'walked',
+              'respelled',
               'child',
               'deleted',
               'put-back',
@@ -245,7 +323,7 @@ describe('a pass that counts what git does not track', () => {
             yield* fs.symlink('first', path.join(at.root, 'ignored/retargeted/now'))
             for (const name of ['link-out', 'link-out-folder']) {
               yield* fs.makeDirectory(path.join(at.root, 'ignored', name), { recursive: true })
-              yield* fs.symlink(outside, path.join(at.root, 'ignored', name, 'away'))
+              yield* fs.symlink(out, path.join(at.root, 'ignored', name, 'away'))
             }
           })
           yield* build(repo)
@@ -256,12 +334,12 @@ describe('a pass that counts what git does not track', () => {
 
           const at = (name: string) => path.join(repo.root, 'ignored', name)
           const swap = Effect.fn('swap')(function* (name: string, change: Effect.Effect<void, unknown>) {
-            yield* fs.watch(meet).pipe(
-              Stream.filterEffect(() => fs.exists(path.join(meet, `${name}-read`))),
+            yield* fs.watch(meets).pipe(
+              Stream.filterEffect(() => fs.exists(path.join(meets, `${name}-read`))),
               Stream.runHead,
             )
             yield* change
-            yield* fs.writeFileString(path.join(meet, `${name}-swapped`), '')
+            yield* fs.writeFileString(path.join(meets, `${name}-swapped`), '')
           })
           yield* Effect.forkScoped(
             swap('swapped', Effect.andThen(fs.rename(at('swapped/now'), at('swapped/before')), fs.rename(at('swapped/next'), at('swapped/now')))),
@@ -281,7 +359,11 @@ describe('a pass that counts what git does not track', () => {
           const wrong: Array<string> = []
           const held = yield* missing(repo.context)
           for (const name of Object.keys(during)) if (!held.has(`${name}.test.ts`)) wrong.push(`${name}: stored`)
-          for (const name of Object.keys(between)) if (held.has(`${name}.test.ts`)) wrong.push(`${name}: not served before the change`)
+          for (const name of Object.keys({ ...kept, ...own })) if (held.has(`${name}.test.ts`)) wrong.push(`${name}: not served before the change`)
+          const refusedFor = (name: string) => first.notes.find(note => note.startsWith(`${name}.test.ts: `)) ?? 'nothing'
+          for (const name of Object.keys(during))
+            if (refusedFor(name).endsWith(', outside the checkout, not stored') !== name.startsWith('outside-'))
+              wrong.push(`${name}: refused for ${refusedFor(name)}`)
 
           // The other host's checkout: without the build, with the same build, with one file of it different.
           const without = yield* missing(there)
@@ -289,7 +371,8 @@ describe('a pass that counts what git does not track', () => {
             if (!without.has(`${name}.test.ts`)) wrong.push(`${name}: served to a checkout without the file`)
           yield* build(other)
           const same = yield* missing(there)
-          for (const name of Object.keys(between)) if (same.has(`${name}.test.ts`)) wrong.push(`${name}: not served to a checkout with the same files`)
+          for (const name of Object.keys({ ...kept, ...own }))
+            if (same.has(`${name}.test.ts`)) wrong.push(`${name}: not served to a checkout with the same files`)
           yield* other.write('ignored/content/a.txt', 'two')
           if (!(yield* missing(there)).has('content.test.ts')) wrong.push('content: served to a checkout with another file')
 
@@ -307,10 +390,17 @@ describe('a pass that counts what git does not track', () => {
             walked: repo.write('ignored/walked/deep/b.txt', 'one'),
             'tracked-folder': repo.write('docs/b.made', 'one'),
             'behind-link': repo.write('lib/ignored/a.txt', 'two'),
-          } satisfies { readonly [Name in keyof typeof between]: Effect.Effect<void, unknown> }
+            'asked-edited': fs.writeFileString(path.join(out, 'edited.txt'), 'three'),
+            'asked-gone': fs.remove(path.join(out, 'gone.txt')),
+            'asked-came': fs.writeFileString(path.join(out, 'came.txt'), 'one'),
+            'asked-folder': fs.remove(path.join(out, 'folder')),
+            'asked-link': Effect.andThen(fs.remove(path.join(out, 'link')), fs.symlink('added.txt', path.join(out, 'link'))),
+            'read-came': fs.writeFileString(path.join(out, 'read-came.txt'), 'one'),
+            respelled: repo.write('ignored/respelled/a.txt', 'two'),
+          } satisfies { readonly [Name in keyof typeof kept]: Effect.Effect<void, unknown> }
           for (const change of Object.values(changes)) yield* change
           const again = yield* missing(repo.context)
-          for (const name of Object.keys(between)) if (!again.has(`${name}.test.ts`)) wrong.push(`${name}: served after the change`)
+          for (const name of Object.keys(kept)) if (!again.has(`${name}.test.ts`)) wrong.push(`${name}: served after the change`)
           assert.strictEqual(wrong.join('\n'), '')
         }),
       ).pipe(Effect.provide(layer)),

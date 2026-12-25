@@ -9,6 +9,7 @@ import { linksOf, manifestsIn } from '../closure.ts'
 import { installedIn } from '../installed.ts'
 import { readTree } from '../inputs.ts'
 import { listedBy, listingOf } from '../listing.ts'
+import { outsideIn } from '../outside.ts'
 import { unitKey, unitsOf } from '../packages.ts'
 import { Passes } from '../passes.ts'
 
@@ -105,6 +106,7 @@ const testKey = (
       listed: [...folders.listed, ...(more.listed ?? [])],
       walked: [...folders.walked, ...(more.walked ?? [])],
       probed: [...(trace?.probed ?? []), ...(more.probed ?? [])],
+      outside: [],
     }
     const [key] = yield* Passes.passKeysOf({
       file,
@@ -115,6 +117,7 @@ const testKey = (
       listing: listingOf(tree),
       installed: yield* installedIn(root),
       manifests: yield* manifestsIn({ cwd: root, tree }),
+      outside: yield* outsideIn(),
     })
 
     return key

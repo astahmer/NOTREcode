@@ -71,6 +71,12 @@ interface Trace {
   /** The listed folders a call walked to the bottom (`recursive: true`): it saw every name below, not only the folder's own. */
   readonly walked: Set<string>
   readonly probed: Set<string>
+  /** `<kind> <absolute path>` for what it read or listed outside the checkout and did not make itself: nothing in a pass's key speaks for it. */
+  readonly outside: Set<string>
+  /** What it only asked about there, with the answer it got: that much a key can hold. */
+  readonly asked: Map<string, string>
+  /** What it made outside the checkout: such a folder, and all below it, is the file's own. */
+  readonly made: Set<string>
   /** A child process or a worker thread that names this checkout, or a native addon that may read files: nothing here sees what it reads. */
   spawned: boolean
   /**
@@ -100,21 +106,43 @@ const normalize = (path: string) => {
   return `/${parts.join('/')}`
 }
 
+const absoluteOf = (target: Target) => {
+  const text = FsCalls.spelled(target)
+  return text === undefined ? undefined : normalize(text.startsWith('/') ? text : `${root}/${text}`)
+}
+const inCheckout = (absolute: string) => absolute === root || absolute.startsWith(`${root}/`)
+
 /** The checkout-relative path a call named, or `undefined` for a descriptor or a path outside the checkout. */
 const relative = (target: Target) => {
-  const text = FsCalls.spelled(target)
-  if (text === undefined) return undefined
-  const absolute = normalize(text.startsWith('/') ? text : `${root}/${text}`)
-  if (absolute !== root && !absolute.startsWith(`${root}/`)) return undefined
+  const absolute = absoluteOf(target)
+  if (absolute === undefined || !inCheckout(absolute)) return undefined
   if (ignored.some(prefix => absolute.startsWith(prefix) || `${absolute}/` === prefix)) return undefined
   return absolute === root ? '.' : absolute.slice(root.length + 1)
 }
 
-const empty = (): Trace => ({ read: new Set(), listed: new Set(), walked: new Set(), probed: new Set(), spawned: false, started: false, told: false })
+const empty = (): Trace => ({
+  read: new Set(),
+  listed: new Set(),
+  walked: new Set(),
+  probed: new Set(),
+  outside: new Set(),
+  asked: new Map(),
+  made: new Set(),
+  spawned: false,
+  started: false,
+  told: false,
+})
+
+/** Two answers about one path are no answer a key can hold. */
+const ask = (trace: Trace, path: string, state: string) => {
+  if ((trace.asked.get(path) ?? state) !== state) trace.outside.add(`asked twice about ${path}`)
+  trace.asked.set(path, state)
+}
 
 /** What `from` saw, `into` depends on too. */
 const inherit = (into: Trace, from: Trace) => {
-  for (const kind of ['read', 'listed', 'walked', 'probed'] as const) for (const path of from[kind]) into[kind].add(path)
+  for (const kind of ['read', 'listed', 'walked', 'probed', 'outside', 'made'] as const) for (const path of from[kind]) into[kind].add(path)
+  for (const [path, state] of from.asked) ask(into, path, state)
   for (const flag of ['spawned', 'started', 'told'] as const) into[flag] ||= from[flag]
 }
 
@@ -239,11 +267,88 @@ const mark = (flag: 'spawned' | 'started' | 'told') => {
   if (!packages[flag] && fromPackage()) packages[flag] = true
 }
 
+const above = (path: string) => path.slice(0, Math.max(1, path.lastIndexOf('/')))
+
+const isOwn = (trace: Trace, path: string) => {
+  for (let at = path; at !== '/'; at = above(at)) if (trace.made.has(at)) return true
+  return false
+}
+
+/** Notes a path outside the checkout as the running file's own, under the name it was given and its real one. */
+const own = (trace: Trace, path: string) => {
+  const folder = realOf(above(path))
+  const names = [path, ...(folder === undefined ? [] : [`${folder === '/' ? '' : folder}${path.slice(path.lastIndexOf('/'))}`])]
+  for (const name of names) trace.made.add(name)
+  if (fromPackage()) for (const name of names) packages.made.add(name)
+}
+
+/** The trace of the running test file, if a call counts for one. */
+const running = () => {
+  const file = globalThis.__vitest_worker__?.filepath
+  return file === undefined || globalThis.__notrecode_trace_reads_paused__ === true ? undefined : traceFor(keyOf(file))
+}
+
+/** A call is about to make something at a path outside the checkout: the file's own from the first missing folder on, unless it is there already. */
+const makes = (target: Target) => {
+  const trace = running()
+  const path = absoluteOf(target)
+  if (trace === undefined || path === undefined || inCheckout(path) || isOwn(trace, path) || !gone(path)) return
+  let first = path
+  while (above(first) !== '/' && gone(above(first))) first = above(first)
+  own(trace, first)
+}
+
+/** The real path of one whose last names may not be there. */
+const realBelow = (path: string): string => realOf(path) ?? (path === '/' ? path : normalize(`${realBelow(above(path))}${path.slice(path.lastIndexOf('/'))}`))
+
+/** What a call that only asks learns at a path. The cache spells it the same way (`tooling/cache/outside.ts`). */
+const stateOutside = (path: string) => {
+  const answer = <A>(give: () => A) => {
+    try {
+      return give()
+    } catch {
+      return undefined
+    }
+  }
+  // As whole numbers, like the cache's own look: without `bigint` Node rounds the milliseconds up where that one cuts them off.
+  const found = answer(() => native.statSync(path, { bigint: true }))
+  const there = found === undefined ? 'absent' : found.isDirectory() ? 'folder' : `file ${found.mode} ${found.size} ${found.mtime.getTime()}`
+  const link = answer(() => native.readlinkSync(path))
+  return link === undefined ? there : `-> ${link} ${there}`
+}
+
+/** Whether a path is the worker's temporary folder or on the way to it: each run gets one, under a name of its own. */
+const leadsToTemporary = (path: string) => {
+  const given = normalize(startedWith.TMPDIR || startedWith.TMP || startedWith.TEMP || '/tmp')
+  return [given, realOf(given) ?? given].some(folder => path === '/' || `${folder}/`.startsWith(`${path}/`))
+}
+
+/** A path outside the checkout by its text: another spelling of a checkout path counts as that one, the file's own scratch and an installed package not at all. */
+const chargeOutside = (kind: ReadKind | 'walked', target: Target) => {
+  const trace = running()
+  const path = absoluteOf(target)
+  if (trace === undefined || path === undefined || inCheckout(path) || isOwn(trace, path)) return
+  const real = realBelow(path)
+  if (inCheckout(real)) return charge(kind, real)
+  if (isOwn(trace, real) || isInstalled(real)) return
+  const state = stateOutside(path)
+  if (kind === 'probed' || state === 'absent') {
+    if (leadsToTemporary(path) && state.endsWith('folder')) return
+    ask(trace, path, state)
+    if (packages.asked.get(path) !== state && fromPackage()) ask(packages, path, state)
+    return
+  }
+  const seen = `${kind} ${path}`
+  trace.outside.add(seen)
+  if (!packages.outside.has(seen) && fromPackage()) packages.outside.add(seen)
+}
+
 const charge = (kind: ReadKind | 'walked', target: Target) => {
   if (globalThis.__notrecode_trace_reads_paused__ === true) return
   const file = globalThis.__vitest_worker__?.filepath
   const path = relative(target)
-  if (file === undefined || path === undefined) return
+  if (path === undefined) return chargeOutside(kind, target)
+  if (file === undefined) return
   traceFor(keyOf(file))[kind].add(path)
   if (!packages[kind].has(path) && fromPackage()) packages[kind].add(path)
 }
@@ -414,7 +519,12 @@ const realOf = (path: string) => {
   }
 }
 
-const installed = realOf(`${root}/node_modules/.pnpm`)
+/** Where this checkout's packages lie: its own folder, and the one its links lead to when another checkout installed them. */
+const installed = [realOf(`${root}/node_modules/.pnpm`), realOf(`${root}/node_modules/vitest`)?.replace(/(?<=\/node_modules\/\.pnpm)\/.*$/u, '')].filter(
+  folder => folder?.endsWith('/node_modules/.pnpm') === true,
+)
+/** An installed package never changes under one lockfile, which is in every key. */
+const isInstalled = (real: string) => installed.some(folder => `${real}/`.startsWith(`${folder}/`))
 
 /** Charges a copied, linked or moved path: its content, or that of every file below it, can be read elsewhere from now on. */
 const take = (name: string, args: ReadonlyArray<Target>) => {
@@ -422,12 +532,12 @@ const take = (name: string, args: ReadonlyArray<Target>) => {
   if (source === undefined || globalThis.__notrecode_trace_reads_paused__ === true) return
   const real = realOf(source)
   if (real === undefined) return charge('probed', source)
-  // An installed package never changes under one lockfile, which is in every key.
-  if (installed !== undefined && real.startsWith(`${installed}/`)) return
+  if (isInstalled(real)) return
   if (real === root || real === '/' || root.startsWith(`${real}/`)) return mark('spawned')
   const path = [normalize(source), real].find(candidate => relative(candidate) !== undefined)
   if (path === undefined) {
     if (`${real}/`.startsWith(`${root}/`)) mark('spawned')
+    else chargeOutside('read', source)
     return
   }
   // A program started through a link finds its neighbours by their real path.
@@ -454,14 +564,22 @@ const reads = (kind: string | number | undefined) =>
 /** What one call of `fs` (or of `fs.promises`, whose `open` hands out writes no wrap here sees) means for the running file. */
 const noting = (name: string, kind: CallKind, promised: boolean) => (args: ReadonlyArray<Target>) => {
   const [first, second] = args
-  if (kind === 'quiet') return
-  if (kind === 'taken') return take(name, args)
+  if (kind === 'quiet') {
+    if (/^(?:mkdir|createWriteStream)(?:Sync)?$/u.test(name)) makes(first)
+    return
+  }
+  if (kind === 'taken') {
+    take(name, args)
+    return makes(second)
+  }
   if (kind === 'written') {
+    makes(first)
     if (namesRoot([second].flat())) mark('told')
     return
   }
   if (kind === 'unknown') {
     if (relative(first) !== undefined || namesRoot(args)) mark('spawned')
+    else chargeOutside('read', first)
     return
   }
   if (kind === 'matched') {
@@ -476,9 +594,46 @@ const noting = (name: string, kind: CallKind, promised: boolean) => (args: Reado
     return
   }
   if (promised && name === 'open' && !(second instanceof URL) && !(second instanceof Uint8Array) && !reads(second)) mark('told')
+  if (name.startsWith('open') && (Predicate.isString(second) || Predicate.isNumber(second)) && !reads(second)) makes(first)
   charge(kind, first)
   // `readdir` and `opendir` both take `recursive`: such a call saw everything below the folder.
   if (kind === 'listed' && Predicate.hasProperty(second, 'recursive') && Boolean(second.recursive)) charge('walked', first)
+}
+
+type Made = string | Uint8Array | { readonly path: string } | undefined
+
+/** `mkdtemp` in its three forms: the name of the folder is only known once it is made. */
+const namingFolder = <F extends object>(original: F): F => {
+  const keep = (trace: Trace | undefined, made: Made) => {
+    const path = absoluteOf(Predicate.isObject(made) && 'path' in made ? made.path : made)
+    if (trace !== undefined && path !== undefined) own(trace, path)
+  }
+  return new Proxy(original, {
+    // SAFETY: the arguments go to the function they were meant for.
+    apply: (target, self, args: Array<never>) => {
+      const trace = running()
+      const last: ((error: Error | null, made: Made) => void) | undefined = args.at(-1)
+      const handed = Predicate.isFunction(last)
+        ? [
+            ...args.slice(0, -1),
+            (error: Error | null, made: Made) => {
+              keep(trace, made)
+              last(error, made)
+            },
+          ]
+        : args
+      // oxlint-disable-next-line antislop/no-reflect-apply -- a Proxy's apply trap forwards a call it cannot type
+      const result: Made | Promise<Made> = Reflect.apply(target as never, self, handed)
+      if (!(result instanceof Promise)) {
+        keep(trace, result)
+        return result
+      }
+      return result.then(made => {
+        keep(trace, made)
+        return made
+      })
+    },
+  })
 }
 
 /** Wraps every function of `fs` or `fs.promises` in place, and the `native` form two of them carry. */
@@ -488,7 +643,7 @@ const wrap = <M extends object>(module: M, promised: boolean) => {
     const original = module[name as keyof M]
     if (!Predicate.isFunction(original)) continue
     const before = noting(name, kind, promised)
-    const wrapped = watched(original, before)
+    const wrapped = name.startsWith('mkdtemp') ? namingFolder(original) : watched(original, before)
     const inner = Predicate.hasProperty(original, 'native') && Predicate.isFunction(original.native) ? watched(original.native, before) : undefined
     // SAFETY: the trap is asked for keys of its target, and one it lacks reads as undefined.
     const outer = inner === undefined ? wrapped : new Proxy(wrapped, { get: (target, key) => (key === 'native' ? inner : target[key as keyof typeof target]) })
@@ -558,7 +713,7 @@ afterAll(() => {
   const target = `${directory}/${key.replaceAll('/', '__')}.json`
   native.writeFileSync(
     target,
-    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), walked: sorted(trace.walked), probed: sorted(trace.probed), spawned: trace.spawned, unseen: trace.spawned || trace.started, addons: held.bundlers > 0, ran })}\n`,
+    `${JSON.stringify({ file: key, read: sorted(trace.read), listed: sorted(trace.listed), walked: sorted(trace.walked), probed: sorted(trace.probed), outside: sorted(trace.outside), asked: Object.fromEntries([...trace.asked].sort(([one], [other]) => (one < other ? -1 : 1))), spawned: trace.spawned, unseen: trace.spawned || trace.started, addons: held.bundlers > 0, ran })}\n`,
   )
   globalThis.__notrecode_trace_written__ = { key, target }
   forget()

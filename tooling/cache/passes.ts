@@ -4,6 +4,7 @@ import { closureParts, type Manifests } from './closure.ts'
 import type { Installed } from './installed.ts'
 import { digest, type Tree } from './inputs.ts'
 import type { Listing } from './listing.ts'
+import type { Outside } from './outside.ts'
 import { type Entry, type Signer, type Store, Stores, type Trust, type TrustedKeys } from './store.ts'
 import { Voids } from './voids.ts'
 
@@ -21,6 +22,8 @@ export interface Closure {
   readonly listed: ReadonlyArray<string>
   readonly walked: ReadonlyArray<string>
   readonly probed: ReadonlyArray<string>
+  /** Absolute paths outside the checkout it only asked about. One that read or listed there has no closure. */
+  readonly outside: ReadonlyArray<string>
 }
 
 interface Shelf {
@@ -40,11 +43,12 @@ const linesOf = (closure: Closure) => [
   ...[...new Set(closure.walked)].sort().map(path => `l ${path}`),
   ...[...new Set(closure.listed)].sort().map(path => `n ${path}`),
   ...[...new Set(closure.probed)].sort().map(path => `p ${path}`),
+  ...[...new Set(closure.outside)].sort().map(path => `o ${path}`),
 ]
 
 const closureOf = (lines: ReadonlyArray<string>): Closure => {
   const under = (kind: string) => lines.filter(line => line.startsWith(kind)).map(line => line.slice(2))
-  return { read: under('r '), listed: under('n '), walked: under('l '), probed: under('p ') }
+  return { read: under('r '), listed: under('n '), walked: under('l '), probed: under('p '), outside: under('o ') }
 }
 
 /** The closures an index entry's flat `deps` holds, newest first. */
@@ -97,6 +101,7 @@ export interface KeyView {
   readonly listing: Listing
   readonly installed: Installed
   readonly manifests: Manifests
+  readonly outside: Outside
 }
 
 /** One line per input of a file's pass under one closure, as the key hashes them. */
@@ -114,8 +119,9 @@ const inputsOf = Effect.fn('cache pass inputs')(function* (input: KeyView & { re
   })) ??
     // No pass is ever stored for such a file, so this key finds none.
     ['a link leaves the checkout']
+  const outside = yield* Effect.forEach([...new Set(closure.outside)].sort(), path => Effect.map(input.outside(path), state => `outside ${path} ${state}`))
 
-  return [`${file} ${tree.get(file) ?? 'missing'}`, ...recorder.map(path => `recorder ${path} ${tree.get(path) ?? 'missing'}`), ...parts]
+  return [`${file} ${tree.get(file) ?? 'missing'}`, ...recorder.map(path => `recorder ${path} ${tree.get(path) ?? 'missing'}`), ...parts, ...outside]
 })
 
 /** The keys of one file's pass under one closure, against one tree: one per scope, in their order. */
@@ -149,6 +155,7 @@ const find = Effect.fn('cache pass find')(function* (input: {
   readonly listing: Listing
   readonly installed: Installed
   readonly manifests: Manifests
+  readonly outside: Outside
 }) {
   const servable = yield* Voids.servable({ stores: input.shelf.stores, file: input.file })
   for (const lines of yield* closuresOf(input)) {
@@ -178,6 +185,7 @@ const keep = Effect.fn('cache pass keep')(function* (input: {
   readonly listing: Listing
   readonly installed: Installed
   readonly manifests: Manifests
+  readonly outside: Outside
 }) {
   const put = Effect.fn('cache pass put')(function* (fields: { readonly key: string; readonly task: string; readonly deps?: ReadonlyArray<string> }) {
     const entry: Entry = { version: 1, ok: true, millis: input.millis, at: new Date().toISOString(), log: '', ...fields }

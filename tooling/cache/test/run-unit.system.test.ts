@@ -34,6 +34,16 @@ const sh = (cwd: string, command: string, args: ReadonlyArray<string>) =>
     assert.strictEqual(code, 0, `${command} ${args.join(' ')}`)
   })
 
+/** A switch outside the checkout that ends no pass: Node looks for the file itself, out of the recorder's sight. */
+const isThere = `const isThere = path => {
+  try {
+    process.loadEnvFile(path)
+    return true
+  } catch {
+    return false
+  }
+}
+`
 const imports = `import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -644,6 +654,9 @@ export default defineConfig({
           const elsewhere = Layer.succeed(Host, { ...host, platform: host.platform === 'linux' ? 'darwin' : 'linux' })
           assert.deepStrictEqual(yield* missing(repo.context).pipe(Effect.provide(elsewhere)), all, 'a macOS pass is not a Linux pass')
           assert.deepStrictEqual(yield* missing({ ...repo.context, environment: { TZ: 'Asia/Tokyo' } }), all)
+          // `toLocaleString` answers "1,234.5" under one of these and "1.234,5" under another (served wrongly, 2026-12-25).
+          for (const name of ['LANG', 'LANGUAGE', 'LC_ALL', 'LC_NUMERIC'])
+            assert.deepStrictEqual(yield* missing({ ...repo.context, environment: { [name]: 'de_DE.UTF-8' } }), all, name)
           const stranger = yield* Stores.generateSigner()
           assert.deepStrictEqual(yield* missing({ ...repo.context, trusted: { keys: [{ name: 'ci', publicKey: stranger.publicKey }] } }), all)
           yield* repo.write('tooling/vitest/trace-reads.ts', 'export {}\n')
@@ -814,11 +827,11 @@ export default defineConfig({
           const path = yield* Path.Path
           const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-void-' })
           const file = 'machine.test.ts'
-          // The wrong pass: what decides this test lies outside the checkout, where no trace looks.
+          // The wrong pass: this test loads what decides it with a call of Node's own that no trace sees.
           const machine = path.join(home, 'machine.txt')
-          yield* fs.writeFileString(machine, 'good')
+          yield* fs.writeFileString(machine, 'MACHINE_STATE=good')
           const repo = yield* fixture({
-            [file]: `${imports}test('the machine is good', async () => expect(await read(${JSON.stringify(machine)})).toBe('good'))\n`,
+            [file]: `import { expect, test } from 'vitest'\ntest('the machine is good', () => {\n  process.loadEnvFile(${JSON.stringify(machine)})\n  expect(process.env.MACHINE_STATE).toBe('good')\n})\n`,
             'fine.test.ts': `import { expect, test } from 'vitest'\ntest('fine', () => expect(1).toBe(1))\n`,
           })
           const local = (name: string) => Stores.localStore(path.join(home, name))
@@ -826,7 +839,7 @@ export default defineConfig({
           const copier: CacheContext = { ...repo.context, stores: [local('copier'), { ...local('earner'), local: false, put: () => Effect.succeed(false) }] }
           const first = yield* runVitest({ context: earner, filters: [] })
           assert.deepStrictEqual([first.failed, first.stored], [[], 2], first.notes.join(' | '))
-          yield* fs.writeFileString(machine, 'bad')
+          yield* fs.writeFileString(machine, 'MACHINE_STATE=bad')
           assert.deepStrictEqual(yield* missing(earner), [], 'the wrong pass is served')
           assert.deepStrictEqual(yield* missing(copier), [], 'and copied by the other host')
 
@@ -896,7 +909,7 @@ export default defineConfig({
             'skipped.test.ts': `import { test } from 'vitest'\ntest.skip('later', () => {})\n`,
             'moves.test.ts': `${imports}test('edits its input', async () => {\n  await read('data/moves.txt')\n  await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString('data/moves.txt', 'two')))\n})\n`,
             'signer.test.ts': `import { expect, test } from 'vitest'\ntest('sees no signing key', () => expect(Object.keys(process.env).filter(name => name.startsWith('NOTRECODE_CACHE_') && name !== 'NOTRECODE_CACHE_VERDICTS')).toEqual([]))\n`,
-            'load.test.ts': `${imports}test('depends on the machine', async () => expect(await read(${JSON.stringify(outside)})).toBe(''))\n`,
+            'load.test.ts': `import { expect, test } from 'vitest'\n// Node reads this file itself, out of the recorder's sight.\ntest('depends on the machine', () => {\n  process.loadEnvFile(${JSON.stringify(outside)})\n  expect(process.env.MACHINE_LOAD).toBe(undefined)\n})\n`,
           })
           yield* repo.write('ignored/state.txt', 'x')
           yield* repo.write('ignored/moves.txt', 'one')
@@ -970,7 +983,7 @@ export default defineConfig({
           assert.deepStrictEqual(yield* missing(repo.context), unkept, 'the installation as it was')
 
           // The same inputs go red once: the pass stops counting, here and for everyone who shares the store.
-          yield* fs.writeFileString(outside, 'busy')
+          yield* fs.writeFileString(outside, 'MACHINE_LOAD=busy')
           const audit = yield* runVitest({ context: { ...repo.context, read: false }, filters: ['load.test.ts'] })
           assert.deepStrictEqual([...audit.failed], ['load.test.ts'])
           yield* fs.writeFileString(outside, '')
@@ -988,8 +1001,8 @@ export default defineConfig({
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // The two sides meet outside the checkout, where no trace counts a path.
-          const meet = yield* fs.makeTempDirectoryScoped()
+          // The two sides meet in a folder no trace counts.
+          const meet = 'node_modules/.meet'
           const reading = (name: string) => `${imports}test('${name}', async () => {
   await read('ignored/${name}/now/one.txt')
   await run(Effect.gen(function* () {
@@ -1027,6 +1040,8 @@ export default defineConfig({
             'names.test.ts': `${imports}test('names', async () => { await list('docs') })\n`,
             'walk.test.ts': `${imports}test('walk', async () => { await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.readDirectory('docs', { recursive: true }))) })\n`,
           })
+          const meets = path.join(repo.root, meet)
+          yield* fs.makeDirectory(meets)
           const at = (name: string) => path.join(repo.root, 'ignored', name)
           for (const name of ['still/first', 'swapped/now', 'retargeted/first', 'behind/real/first']) yield* repo.write(`ignored/${name}/one.txt`, 'one')
           for (const name of ['swapped', 'retargeted', 'behind/real']) yield* repo.write(`ignored/${name}/next/one.txt`, 'two')
@@ -1035,11 +1050,11 @@ export default defineConfig({
           yield* fs.symlink('real/first', at('behind/now'))
           const swap = (name: string, change: Effect.Effect<void, unknown>) =>
             fs
-              .exists(path.join(meet, `${name}-read`))
+              .exists(path.join(meets, `${name}-read`))
               .pipe(
                 Effect.repeat({ schedule: Schedule.spaced('5 millis'), until: there => there }),
                 Effect.andThen(change),
-                Effect.andThen(fs.writeFileString(path.join(meet, `${name}-swapped`), '')),
+                Effect.andThen(fs.writeFileString(path.join(meets, `${name}-swapped`), '')),
                 Effect.forkScoped,
               )
           yield* repo.write('pkg/went.made', 'one')
@@ -1140,7 +1155,7 @@ test('has the loader and loads nothing', () => expect(load).toBeTypeOf('function
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const meet = yield* fs.makeTempDirectoryScoped()
+          const meet = 'node_modules/.meet'
           const tests = {
             // Only the second run finds the file that makes it wait for the build.
             'waits.test.ts': `${imports}test('waits', async () => {
@@ -1162,20 +1177,22 @@ test('has the loader and loads nothing', () => expect(load).toBeTypeOf('function
             'docs/one.md': 'one',
             'data/notes.txt': 'one',
           })
+          const meets = path.join(repo.root, meet)
+          yield* fs.makeDirectory(meets)
           yield* repo.write('apps/web/dist/chunk-one.js', 'one')
           const first = yield* runVitest({ context: repo.context, filters: [] })
           assert.deepStrictEqual(first.notes, [])
           // The edit makes each of them run again, now with an earlier pass whose inputs were looked at before the run.
           for (const [file, text] of Object.entries(tests)) yield* repo.write(file, `${text}// again\n`)
-          yield* fs.writeFileString(path.join(meet, 'wait'), '')
+          yield* fs.writeFileString(path.join(meets, 'wait'), '')
           yield* fs
-            .exists(path.join(meet, 'started'))
+            .exists(path.join(meets, 'started'))
             .pipe(
               Effect.repeat({ schedule: Schedule.spaced('5 millis'), until: there => there }),
               Effect.andThen(fs.rename(path.join(repo.root, 'apps/web/dist/chunk-one.js'), path.join(repo.root, 'apps/web/dist/chunk-two.js'))),
               Effect.andThen(repo.write('docs/new.made', 'one')),
               Effect.andThen(repo.write('data/notes.txt', 'two')),
-              Effect.andThen(fs.writeFileString(path.join(meet, 'built'), '')),
+              Effect.andThen(fs.writeFileString(path.join(meets, 'built'), '')),
               Effect.forkScoped,
             )
           const second = yield* runVitest({ context: repo.context, filters: [] })
@@ -1235,10 +1252,10 @@ test('has the loader and loads nothing', () => expect(load).toBeTypeOf('function
             'ends.test.ts': lanes['imports.test.ts'],
             // Without `go` its second test waits on a child that only a signal ends, and is red once that child is gone.
             // The error itself is not printed: the landing gate reads a signal in its log as a host out of memory.
-            'held.test.ts': `${imports}import { value } from './src/value.ts'
+            'held.test.ts': `${imports}${isThere}import { value } from './src/value.ts'
 test('ends', () => expect(value).toBeGreaterThan(0))
 test('needs its child to end well', async () => {
-  if (await run(Effect.flatMap(FileSystem.FileSystem, fs => fs.exists('${outside}/go')))) return
+  if (isThere('${outside}/go')) return
   const child = ChildProcess.make('sh', ['-c', 'echo $$ >began; exec cat never'], { cwd: '${outside}', stdin: 'ignore' })
   expect(Number(await run(Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, spawner => spawner.exitCode(child)).pipe(Effect.orElseSucceed(() => -1))))).toBe(0)
 }, 60_000)
@@ -1330,14 +1347,13 @@ wait $p; echo "ended $?"`)
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const outside = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unit-cut-' }))
-          const waitFor = `import { Schedule } from 'effect'
-const exists = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.exists('${outside}/' + file)))
+          const waitFor = `${isThere}import { Schedule } from 'effect'
 const write = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.writeFileString('${outside}/' + file, '')))
 const appears = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.access('${outside}/' + file)).pipe(Effect.retry(Schedule.spaced('20 millis')), Effect.provide(NodeServices.layer)))
 `
           const repo = yield* fixture({
             'red.test.ts': `${imports}${waitFor}test('red unless calm', async () => {
-  if (await exists('calm')) return
+  if (isThere('${outside}/calm')) return
   await appears('began')
   expect(1).toBe(2)
 }, 20_000)
@@ -1345,7 +1361,7 @@ const appears = file => run(Effect.flatMap(FileSystem.FileSystem, fs => fs.acces
             // Stopped by the other file's red in its second test, so its third never runs.
             'stopped.test.ts': `${imports}${waitFor}test('ends', () => expect(1).toBe(1))
 test('is told to stop', async ({ signal }) => {
-  if (await exists('calm')) return
+  if (isThere('${outside}/calm')) return
   const stopped = new Promise(resolve => signal.addEventListener('abort', resolve))
   await write('began')
   await stopped
