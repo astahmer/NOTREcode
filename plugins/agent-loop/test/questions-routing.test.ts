@@ -10,7 +10,7 @@ import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { makeHttpApp, mcpPlugin } from '@notrecode/mcp'
 import { inboxList } from '@notrecode/inbox/contracts'
-import { runsPlugin } from '@notrecode/runs'
+import { runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
 import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
@@ -75,6 +75,37 @@ const wakesPlugin = (wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; r
     ]),
   })
 
+const cliAgent = 'fixture-cli'
+const cliTurn = `agent.external.${cliAgent}`
+
+/** Threads served by one agent program: a turn starts only when its agent is named, as in a thread that never picked one. */
+const cliPlugin = (wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>) =>
+  definePlugin({
+    id: 'fixture-cli',
+    version: '1.0.0',
+    operations: [agentRun],
+    setup: Effect.succeed([
+      ...runKind({
+        kind: cliTurn,
+        description: 'A turn of the fixture agent program.',
+        input: Schema.Struct({}),
+        output: Schema.Struct({}),
+        startOperation: agentRun.id,
+        run: () => Effect.succeed({}),
+      }),
+      contribute(agentRun).impl({
+        name: cliAgent,
+        strength: 'normal',
+        match: { keys: [cliAgent] },
+        run: input =>
+          Ref.update(wakes, seen => [
+            ...seen,
+            { threadId: input.threadId, text: (input.message?.parts ?? []).map(part => (part._tag === 'Text' ? part.text : '')).join('') },
+          ]).pipe(Effect.as({ runId: `wake-${input.threadId}`, started: true, state: 'queued' as const })),
+      }),
+    ]),
+  })
+
 /** A judge that reads every question as moot and records the evidence it was given. */
 const mootJudge = (asked: Ref.Ref<ReadonlyArray<string>>) =>
   definePlugin({
@@ -103,7 +134,7 @@ const agentIn = (thread: string, runId: string, id = 'agent:coder'): Invocation 
   agent(id, { onBehalfOf: alice.participant, scope: { thread }, correlationId: runId })
 
 const withQuestions = <A, E>(
-  options: QuestionsOptions & { readonly wake?: boolean; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
+  options: QuestionsOptions & { readonly wake?: boolean | 'cli'; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
   body: (
     kernel: KernelShape,
     wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
@@ -116,7 +147,7 @@ const withQuestions = <A, E>(
   }).pipe(Effect.provide(database), Effect.scoped, Effect.provide(NodeServices.layer))
 
 const questionsKernel = (
-  options: QuestionsOptions & { readonly wake?: boolean; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
+  options: QuestionsOptions & { readonly wake?: boolean | 'cli'; readonly mcp?: boolean; readonly judge?: Ref.Ref<ReadonlyArray<string>> },
   wakes: Ref.Ref<ReadonlyArray<{ readonly threadId: string; readonly text: string }>>,
 ) => {
   const { wake, mcp, judge, ...settings } = options
@@ -129,7 +160,7 @@ const questionsKernel = (
     runsPlugin(),
     makeInboxPlugin({ notificationKinds: [...questionNotificationKinds] }),
     definePlugin({ id: 'agent-loop', version: '0.0.0', operations: questionOperations, setup: questionContributions(settings) }),
-    ...(wake === false ? [] : [wakesPlugin(wakes)]),
+    ...(wake === false ? [] : [wake === 'cli' ? cliPlugin(wakes) : wakesPlugin(wakes)]),
     ...(judge === undefined ? [] : [mootJudge(judge)]),
   ]).pipe(Effect.provide(layerEnvSecrets()))
 }
@@ -351,6 +382,28 @@ describe.concurrent("a subagent's question goes to its parent agent first", () =
         assert.strictEqual(outcome.answers[0]?.via, 'parent')
         assert.include(outcome.note, 'Your parent agent answered')
         assert.deepStrictEqual(yield* questionRows(kernel), [], 'no inbox row: the person was never asked')
+      }),
+    ),
+  )
+
+  it.live('a parent thread that never picked an agent is woken on the program that served it last', () =>
+    withQuestions({ pollMillis: 10, wake: 'cli' }, (kernel, wakes) =>
+      Effect.gen(function* () {
+        const top = yield* createThread(kernel, 'Plan')
+        yield* kernel.invoke(runsStart, { kind: cliTurn, input: {}, threadId: top.id }).pipe(withInvocation(alice))
+        const child = yield* delegated(kernel, top.id, 'Write the docs')
+
+        yield* kernel
+          .invoke(questionsAsk, { questions: [{ question: 'Which tone?', options: [{ label: 'Formal' }, { label: 'Casual' }] }], wait: false })
+          .pipe(withInvocation(agentIn(child.id, 'run-child', 'agent:writer')))
+
+        assert.deepStrictEqual(
+          (yield* Ref.get(wakes)).map(wake => wake.threadId),
+          [top.id],
+        )
+        const [question] = yield* storedQuestions(kernel, 1)
+        assert.strictEqual(question?.heldBy?.threadId, top.id, 'the parent agent holds it')
+        assert.deepStrictEqual(yield* questionRows(kernel), [], 'the person is not asked')
       }),
     ),
   )

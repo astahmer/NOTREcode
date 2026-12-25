@@ -1005,7 +1005,9 @@ export const questionContributions = Effect.fn('question contributions')(functio
 
   /**
    * Wakes the agent that delegated the asking thread with the questions, in its own thread: it answers them from its
-   * context (`questions.answerSubagent`) or passes them up (`questions.escalate`). False when no turn could start there.
+   * context (`questions.answerSubagent`) or passes them up (`questions.escalate`). The turn runs on the
+   * agent program that served that thread last: named by nobody, it is refused where no agent was picked. False when no turn
+   * could start there.
    */
   const tellParent = (questions: ReadonlyArray<Question>) =>
     Effect.gen(function* () {
@@ -1028,7 +1030,8 @@ export const questionContributions = Effect.fn('question contributions')(functio
         ]),
         `Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in ${Math.max(0, Math.round((held.until - (yield* Clock.currentTimeMillis)) / 1_000))} s.`,
       ].join('\n')
-      yield* kernel.invoke(agentRun, { threadId: held.threadId, message: { parts: [{ _tag: 'Text', text }] } })
+      const last = yield* lastTurn(held.threadId)
+      yield* kernel.invoke(agentRun, { ...nextTurnOf(held.threadId, Option.getOrUndefined(last)), message: { parts: [{ _tag: 'Text', text }] } })
 
       return true
     }).pipe(
