@@ -88,9 +88,11 @@ macfence() { local want have=; while kill -0 "$1" 2>/dev/null; do want=-B; [ -z 
 slots() { if [ -n "$(gates)" ]; then echo 1; elif firstalive; then seq 1 $((many-1)); else seq 1 $many; fi; }
 case "${1:-ls}" in
 run) shift; alone=0; max=600; said=; unset FJ_PG # a job that starts another one does not take it along when it is cut
-  while :; do case "$1" in --alone) alone=1; shift;; --first) alone=first; shift;; --max) max=$2; shift 2;; --workers) said=$2; shift 2;; *) break;; esac; done
+  while :; do case "${1:-}" in --alone) alone=1; shift;; --first) alone=first; shift;; --max) max=$2; shift 2;; --workers) said=$2; shift 2;; *) break;; esac; done
   case $said in 0* | *[!0-9]*) say "--workers takes a whole number from 1"; exit 2;; esac
-  name=$1; shift; [ "${1:-}" = -- ] && shift
+  # Else `run --help` would be a job of that name.
+  case "${1:--}" in -*) ;; *) [ "${2:-}" != -- ] || [ $# -lt 3 ];; esac && { say "usage: $0 run [--alone|--first] [--max SECONDS] [--workers N] NAME -- COMMAND..."; exit 2; }
+  name=$1; shift 2
   room >&2 || exit 75
   id=$(date +%H%M%S)-$name-$RANDOM; d=$J/$id; mkdir -p "$d"; pwd > "$d/cwd"; printf '%s\n' "$*" > "$d/cmd"; echo waiting > "$d/state"
   perl -MPOSIX -e 'fork and exit; POSIX::setsid(); open STDIN,"</dev/null"; open STDOUT,">>",$ARGV[0]; open STDERR,">&STDOUT"; shift; exec @ARGV' "$d/log" "$0" _job "$d" "$alone" "$max" "$said" "$@"

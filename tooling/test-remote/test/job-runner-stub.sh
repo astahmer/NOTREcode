@@ -48,6 +48,8 @@ wait)
   check "a wait that ends first says so: 75" '[ $rc = 75 ] && grep -q "Still going" "$T/err"'
   fj wait "$id" 5 | true; rc=${PIPESTATUS[0]}
   check "one whose caller is gone ends at once, not at its limit" '[ $rc = 3 ]'
+  before=$(ls "$S/fj" | wc -l); answers=; for words in --help "--soon x -- true" "x true" "x --" ""; do fj run $words >"$T/out"; answers="$answers$?:$(grep -c "usage: .*NAME -- COMMAND" "$T/err") "; done
+  check "an unknown option, no name or no command is answered with the usage, and queues nothing" '[ "$answers" = "2:1 2:1 2:1 2:1 2:1 " ] && [ "$(ls "$S/fj" | wc -l)" = "$before" ]'
   touch "$T/go"; fj wait "$id" >"$T/out"; rc=$?
   check "one without a limit ends with the job, and gives its exit code in words" '[ $rc = 0 ] && grep -q "done rc=3" "$T/out" && grep -q "^over" "$T/out"'
   fj wait 000000-none-1 >"$T/out"; rc=$?
