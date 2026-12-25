@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentBackgroundCommands, agentInterrupt, agentRun, agentSteer, agentStopBackgroundCommand } from '@notrecode/agent-loop'
+import { questionsList } from '@notrecode/agent-loop/questions'
 import { agentQueueAdd, agentQueueList } from '@notrecode/agent-loop/queue'
 import { Host } from '@notrecode/host'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -179,6 +180,29 @@ describe('the commands of a claude-code turn', () => {
       assert.deepStrictEqual(yield* on.alive([turn.cli, ...turn.background]), [true, true, true])
     }),
   )
+
+  for (const { name, force } of [
+    { name: 'Stop', force: false },
+    { name: 'Force stop', force: true },
+  ])
+    live(`${name} ends a turn whose CLI waits for an answer, and leaves its question open`, '', on =>
+      Effect.gen(function* () {
+        const turn = yield* started(on, 'BACKGROUND2 QUESTIONS please')
+        yield* turn.settles(turn.runId, 'waitingApproval')
+        const openIds = Effect.map(turn.kernel.invoke(questionsList, { threadId: turn.threadId }), open => open.map(question => question.id))
+        const asked = yield* openIds
+        assert.isNotEmpty(asked)
+        yield* turn.kernel.invoke(agentInterrupt, { runId: turn.runId, force })
+        yield* turn.settles(turn.runId, 'cancelled')
+        // Force stop ends the CLI and what it runs; the question is still the person's to answer.
+        const left = [turn.cli, ...turn.background]
+        assert.deepStrictEqual(
+          yield* force ? on.ended(left) : on.alive(left),
+          left.map(() => !force),
+        )
+        assert.deepStrictEqual(yield* openIds, asked)
+      }),
+    )
 
   live("Stop ends the turn Claude starts by itself after a background command's report", '', on =>
     Effect.gen(function* () {
