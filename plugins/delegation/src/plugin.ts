@@ -1325,6 +1325,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         }).pipe(Effect.withSpan('delegation activity', { attributes: { thread: input.threadId ?? null } }))
 
       const cliSubagents = CliSubagentCheck.make()
+      const backgroundJobs = BackgroundJobs.make()
       /**
        * The turn's messages, newest first in pages, until the pages reach back before the turn started. A turn's start
        * is usually a few dozen messages back on a long thread, so the pages start small and grow: the facts poll reads
@@ -2471,8 +2472,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           run: input =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
-              // The newest page is enough: a command older than it either ended long ago or its thread moved on.
-              const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 300 })
+              const rowsAt = yield* backgroundJobs.read(input.threadId)
               const now = yield* Clock.currentTimeMillis
 
               // A warm session's `*.background` run waits in `waiting` while it follows tasks, so any run still active
@@ -2481,7 +2481,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               const active = yield* kernel
                 .invoke(runsList, { threadId: input.threadId, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 20 })
                 .pipe(Effect.orElseSucceed(() => []))
-              const rows = BackgroundJobs.of(page.messages.toReversed(), now, active.length > 0)
+              const rows = rowsAt(now, active.length > 0)
               const runningCount = rows.filter(row => row.mark === 'running').length
 
               return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }

@@ -7,8 +7,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { local } from '@notrecode/runtime'
 import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { ConfigProvider, Effect, FileSystem, Layer, Ref } from 'effect'
-import { delegationPageTurnChildren, delegationThreadSubagents } from '../src/contracts.ts'
+import { ConfigProvider, Effect, FileSystem, Layer, Ref, type Schema } from 'effect'
+import { delegationPageTurnChildren, delegationThreadBackgroundJobs, delegationThreadSubagents } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 /** Counts the messages every `messages.list` hands out. */
@@ -112,6 +112,38 @@ describe("a page of turns' subagents", () => {
           yield* kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text: 'after' }] })
           assert.deepStrictEqual((yield* page).names, ['Count the apples'])
           assert.deepStrictEqual((yield* page).names, ['Count the apples'], 'and keeps listing it')
+        }),
+      ),
+    // Boots the local runtime.
+    15_000,
+  )
+})
+
+describe("a thread's background jobs", () => {
+  // 2026-12-23: an open page asks after every tool call, and each time the newest 300 messages were read whole.
+  it.live(
+    'reads what came since the last look, and still sees a job start and end',
+    () =>
+      withDelegation(read =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* plainThread(40)
+          const jobs = Effect.gen(function* () {
+            yield* Ref.set(read, 0)
+            const { rows } = yield* kernel.invoke(delegationThreadBackgroundJobs, { threadId })
+
+            return { marks: rows.map(row => `${row.name} ${row.mark}`), read: yield* Ref.get(read) }
+          })
+          const send = (...parts: ReadonlyArray<Schema.Json>) => kernel.invokeEncoded(messagesSend.id, { thread: threadId, parts })
+          assert.deepStrictEqual(yield* jobs, { marks: [], read: 40 })
+          assert.deepStrictEqual(yield* jobs, { marks: [], read: 1 }, 'nothing new: only the last message known')
+
+          yield* send({ _tag: 'ToolCall', callId: 'c1', tool: 'Bash', input: { command: 'build', run_in_background: true } })
+          // No run is active here, so nobody can report its end.
+          assert.deepStrictEqual(yield* jobs, { marks: ['build unknown'], read: 2 })
+
+          yield* send({ _tag: 'ToolResult', callId: 'c1', output: { status: 'completed', summary: 'done' }, isError: false })
+          assert.deepStrictEqual(yield* jobs, { marks: ['build passed'], read: 2 })
         }),
       ),
     // Boots the local runtime.
