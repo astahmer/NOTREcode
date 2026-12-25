@@ -143,7 +143,8 @@ export const ToolDescriptor = Schema.Struct({
   destructive: Schema.Boolean,
   /** JSON Schema 2020-12 of the encoded input, the same document `notre ops describe <id>` prints as `input`. */
   inputSchema: Schema.Json,
-  outputSchema: Schema.Json,
+  /** Left out when the list was asked for with `outputs: false`. */
+  outputSchema: Schema.optionalKey(Schema.Json),
   render: Schema.optionalKey(RenderSpec),
   brief: Schema.optionalKey(RenderSpec),
   cli: Schema.optionalKey(CliNaming),
@@ -193,7 +194,11 @@ export const toolsList = defineOperation({
   exposure: ['ui'],
   description:
     'Exposed operations as tools with the JSON Schema of their input and output, and exposed resources. Agents and the MCP server derive their tool lists from it. `limit` and `cursor` page the tools, with `nextCursor` when more follow.',
-  input: ToolsListInput,
+  input: Schema.Struct({
+    ...ToolsListInput.fields,
+    /** `false` leaves out `outputSchema`, more than half of the answer, for a reader that only lists and calls tools. */
+    outputs: Schema.optionalKey(Schema.Boolean).annotate({ description: 'false leaves out the output schemas; omitted sends them.' }),
+  }),
   output: Schema.Struct({ tools: Schema.Array(ToolDescriptor), resources: Schema.Array(ResourceDescriptor), nextCursor: Schema.optionalKey(Schema.String) }),
 })
 

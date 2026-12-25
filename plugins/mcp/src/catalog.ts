@@ -176,6 +176,7 @@ const describeTool = (options: {
   readonly exposure: ToolExposure | undefined
   readonly lists: FieldCompletions
   readonly describes: ToolDescribes['Service'] | undefined
+  readonly outputs: boolean
 }): ToolDescriptor => {
   const operation = options.operation
   const exposure = options.exposure
@@ -201,7 +202,7 @@ const describeTool = (options: {
     readOnly: exposure?.readOnly ?? kind === 'query',
     destructive: exposure?.destructive ?? false,
     inputSchema,
-    outputSchema: jsonSchemaOf(operation.output),
+    ...(options.outputs ? { outputSchema: jsonSchemaOf(operation.output) } : {}),
     ...optional,
   }
 }
@@ -282,7 +283,7 @@ const pageOf = <T>(items: ReadonlyArray<T>, options: { readonly limit?: number |
  * `tools.list`: the marked exposures (plus `include`), resolved against the operations this generation serves. Its JSON
  * Schemas are built here and nowhere earlier: a command that serves no MCP never describes a tool.
  */
-export const listTools = Effect.fn('tools list')(function* (input: ToolsListInput) {
+export const listTools = Effect.fn('tools list')(function* (input: ToolsListInput & { readonly outputs?: boolean }) {
   const describes = Option.getOrUndefined(yield* Effect.serviceOption(ToolDescribes))
   const selected = yield* selectTools(input)
   const page = pageOf(selected.entries, input)
@@ -290,7 +291,7 @@ export const listTools = Effect.fn('tools list')(function* (input: ToolsListInpu
   return {
     // Each tool carries a title: the exposure's, else its description's first sentence, so Settings lists a name.
     tools: page.items.map(entry => {
-      const described = describeTool({ operation: entry.operation, exposure: entry.exposure, lists: selected.lists, describes })
+      const described = describeTool({ operation: entry.operation, exposure: entry.exposure, lists: selected.lists, describes, outputs: input.outputs ?? true })
       return described.title === undefined ? { ...described, title: TextKit.toolName(entry.operation.description ?? entry.operation.id) } : described
     }),
     resources: selected.resources,

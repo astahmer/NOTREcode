@@ -111,7 +111,7 @@ export class LoadOperations extends Command.Service<LoadOperations>()('policies-
       return () =>
         Effect.all({
           registry: client.invokeById('operations.list', {}).pipe(Effect.flatMap(Schema.decodeUnknownEffect(RegistryRows))),
-          titles: client.invoke(toolsList, {}).pipe(
+          titles: client.invoke(toolsList, { outputs: false }).pipe(
             Effect.map(
               answer =>
                 new Map(answer.tools.flatMap((tool): ReadonlyArray<[string, string]> => (tool.title === undefined ? [] : [[tool.operation, tool.title]]))),

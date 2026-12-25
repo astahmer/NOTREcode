@@ -49,7 +49,6 @@ export class LoadTool extends Command.Service<LoadTool>()('operation-form/LoadTo
                 readOnly: contract.kind === 'query',
                 destructive: false,
                 inputSchema: contract.input,
-                outputSchema: contract.output,
               },
             ]),
           ),
