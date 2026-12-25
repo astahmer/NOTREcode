@@ -143,7 +143,10 @@ const capture = (input: { readonly command: string; readonly args: ReadonlyArray
     args: input.args,
     timeout: Duration.seconds(15),
     maxBytes: 8 * 1024 * 1024,
-  }).pipe(Effect.option)
+  }).pipe(
+    Effect.map(Option.some),
+    Effect.catchTag('PlatformError', () => Effect.succeedNone),
+  )
 
 const lsofCwds = Effect.fn('orphan-sweep lsof')(function* (pids: ReadonlyArray<string>) {
   const fs = yield* FileSystem.FileSystem
@@ -319,7 +322,11 @@ export const program = Effect.gen(function* () {
     budgetSeconds: options.budgetSeconds,
     psFile: options.psFile,
     cwdFile,
-  })
+  }).pipe(
+    Effect.catchTag('OutputCut', error =>
+      Effect.succeed({ _tag: 'Failed', message: `orphan-sweep: ${error.message} (a part of the processes would read as all of them)` } satisfies Selection),
+    ),
+  )
   if (selected._tag === 'Failed') {
     process.exitCode = 3
     yield* Console.error(selected.message)

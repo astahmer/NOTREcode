@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem } from 'effect'
-import { captureProcess } from '../src/bounded-output.ts'
+import { captureProcess, captureProcessTail } from '../src/bounded-output.ts'
 
 const node = (script: string) => ({ command: 'node', args: ['-e', script] })
 
@@ -13,13 +13,53 @@ describe('captureProcess, the one process runner', () => {
         timeout: '10 seconds',
         maxBytes: 1024,
       })
-      assert.deepStrictEqual(run, { exitCode: 3, stdout: 'out', stderr: 'err', truncated: false, timedOut: false })
+      assert.deepStrictEqual(run, { exitCode: 3, stdout: 'out', stderr: 'err', truncated: false, stdoutCut: false, timedOut: false })
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('cuts 2 MB of output at maxBytes and says so', () =>
+  it.live('refuses an answer longer than maxBytes, and names the program and the limit but none of the output', () =>
     Effect.gen(function* () {
-      const run = yield* captureProcess({ ...node('process.stdout.write("x".repeat(2 * 1024 * 1024) + "END")'), timeout: '10 seconds', maxBytes: 4096 })
+      const error = yield* Effect.flip(
+        captureProcess({ ...node('process.stdout.write("hush".repeat(512 * 1024) + "END")'), timeout: '10 seconds', maxBytes: 4096 }),
+      )
+      if (error._tag !== 'OutputCut') return assert.fail(`expected OutputCut, got ${error._tag}`)
+      assert.strictEqual(error.subject, 'node')
+      assert.strictEqual(error.maxBytes, 4096)
+      assert.include(error.message, 'node printed more than the 4096 bytes')
+      assert.notMatch(`${error.message} ${JSON.stringify(error)} ${String(error.stack)}`, /hush|END/u)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps the tail of a long stderr beside a whole answer', () =>
+    Effect.gen(function* () {
+      const run = yield* captureProcess({
+        ...node('process.stdout.write("answer"); process.stderr.write("x".repeat(64 * 1024) + "END")'),
+        timeout: '10 seconds',
+        maxBytes: 4096,
+      })
+      assert.strictEqual(run.stdout, 'answer')
+      assert.isTrue(run.stderr.endsWith('END'))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('says a command timed out even when what it had printed was cut', () =>
+    Effect.gen(function* () {
+      const run = yield* captureProcess({
+        ...node('process.stdout.write("x".repeat(64 * 1024)); setInterval(() => {}, 1000)'),
+        timeout: '2 seconds',
+        maxBytes: 4096,
+      })
+      assert.isTrue(run.timedOut)
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('keeps the tail of 2 MB of output for a caller that asks for it, and says so', () =>
+    Effect.gen(function* () {
+      const run = yield* captureProcessTail({
+        ...node('process.stdout.write("x".repeat(2 * 1024 * 1024) + "END")'),
+        timeout: '10 seconds',
+        maxBytes: 4096,
+      })
       assert.isTrue(run.truncated)
       assert.isTrue(run.stdout.startsWith('… ('))
       assert.isTrue(run.stdout.endsWith('END'))
@@ -35,7 +75,7 @@ describe('captureProcess, the one process runner', () => {
         timeout: '2 seconds',
         maxBytes: 1024,
       })
-      assert.deepStrictEqual(run, { exitCode: null, stdout: 'ready', stderr: '', truncated: false, timedOut: true })
+      assert.deepStrictEqual(run, { exitCode: null, stdout: 'ready', stderr: '', truncated: false, stdoutCut: false, timedOut: true })
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

@@ -1,4 +1,4 @@
-import { Duration, Effect, Fiber, Option, Stream } from 'effect'
+import { Duration, Effect, Fiber, Option, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ToCompletion } from './command-to-completion.ts'
 
@@ -84,6 +84,23 @@ export const boundedOutput = (options: { readonly maxBytes: number }): BoundedOu
   }
 }
 
+/**
+ * A command printed more than its caller reads, and the caller needs all of it: the part that was kept would read as a
+ * whole answer. It names the program and the limit, never a word of the output, which may be a secret.
+ */
+// audit-justified error-hint: the message ends with the next step, because most callers pass on the message alone.
+export class OutputCut extends Schema.TaggedError<OutputCut>()('OutputCut', {
+  subject: Schema.String,
+  maxBytes: Schema.Number,
+  message: Schema.String,
+}) {
+  static readonly of = (input: { readonly subject: string; readonly maxBytes: number }) =>
+    new OutputCut({
+      ...input,
+      message: `${input.subject} printed more than the ${input.maxBytes} bytes read from it, so its answer was not used; ask it for less, or run it in a terminal to see all of it`,
+    })
+}
+
 /** One process run: its exit code (`null` when a signal or the timeout ended it), and the bounded tail of each stream. */
 interface CapturedProcess {
   readonly exitCode: number | null
@@ -91,19 +108,15 @@ interface CapturedProcess {
   readonly stderr: string
   /** Either stream passed `maxBytes`, so its text starts with what was dropped. */
   readonly truncated: boolean
+  /** `stdout` passed `maxBytes`. */
+  readonly stdoutCut: boolean
   /** The timeout passed: the process group was killed and the streams hold what it printed until then, or, for a run that `writes`, it goes on and they are empty. */
   readonly timedOut: boolean
 }
 
-const leftRunning: CapturedProcess = { exitCode: null, stdout: '', stderr: '', truncated: false, timedOut: true }
+const leftRunning: CapturedProcess = { exitCode: null, stdout: '', stderr: '', truncated: false, stdoutCut: false, timedOut: true }
 
-/**
- * Runs one program to its end and keeps the tail of both streams, the one runner every plugin that only needs a
- * command's output shares. Never a terminal prompt (`stdin` is closed); past `timeout` the process group gets SIGTERM,
- * then SIGKILL a second later, and the answer says `timedOut` with what it printed until then. A program the platform
- * cannot spawn fails with its `PlatformError`. A command that `writes` a repository is never killed. Long-lived supervised processes do not belong here.
- */
-export const captureProcess = Effect.fn('process run')(function* (input: {
+interface ProcessRun {
   readonly command: string
   readonly args?: ReadonlyArray<string> | undefined
   readonly cwd?: string | undefined
@@ -117,8 +130,19 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
    * `timeout` is only how long the caller waits.
    */
   readonly writes?: boolean | undefined
-}) {
-  yield* Effect.annotateCurrentSpan({ command: input.command.split(/\s/u)[0] ?? input.command })
+}
+
+const programOf = (input: ProcessRun) => input.command.split(/\s/u)[0] ?? input.command
+
+/**
+ * Runs one program to its end and keeps the end of both streams, for a caller that shows a log or the last lines of a
+ * failure and loses nothing by the cut; one that reads a list or a value uses `captureProcess`. Never a terminal prompt
+ * (`stdin` is closed); past `timeout` the process group gets SIGTERM, then SIGKILL a second later, and the answer says
+ * `timedOut` with what it printed until then. A program the platform cannot spawn fails with its `PlatformError`. A command
+ * that `writes` a repository is never killed. Long-lived supervised processes do not belong here.
+ */
+export const captureProcessTail = Effect.fn('process run')(function* (input: ProcessRun) {
+  yield* Effect.annotateCurrentSpan({ command: programOf(input) })
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const stdout = boundedOutput({ maxBytes: input.maxBytes })
   const stderr = boundedOutput({ maxBytes: input.maxBytes })
@@ -149,6 +173,7 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
         stdout: outTail.text,
         stderr: errTail.text,
         truncated: outTail.truncated || errTail.truncated,
+        stdoutCut: outTail.truncated,
         timedOut: Option.isNone(exited),
       } satisfies CapturedProcess
     }),
@@ -158,3 +183,13 @@ export const captureProcess = Effect.fn('process run')(function* (input: {
 
   return captured
 })
+
+/**
+ * Runs one program to its end and answers all it printed: the runner for a caller that reads a list or a value. A stdout
+ * longer than `maxBytes` fails with `OutputCut`; a long stderr keeps its end, which says why a command failed. A run past
+ * its timeout has no answer to cut, so it says `timedOut`. The rest is `captureProcessTail`.
+ */
+export const captureProcess = (input: ProcessRun) =>
+  Effect.flatMap(captureProcessTail(input), captured =>
+    captured.stdoutCut && !captured.timedOut ? Effect.fail(OutputCut.of({ subject: programOf(input), maxBytes: input.maxBytes })) : Effect.succeed(captured),
+  )

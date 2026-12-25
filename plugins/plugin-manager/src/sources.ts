@@ -21,7 +21,9 @@ const runCommand = Effect.fn('plugin source command')(function* (options: {
     cwd: options.cwd,
     timeout: options.timeout ?? '2 minutes',
     maxBytes: maxOutputBytes,
-  }).pipe(Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, options.hint)))
+  }).pipe(
+    Effect.mapError(error => Store.failed(error._tag === 'OutputCut' ? error.message : `${options.command} could not run: ${error.message}`, options.hint)),
+  )
   if (result.timedOut) return yield* Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, options.hint)
   const { exitCode, stdout, stderr } = result
   if (exitCode !== 0)

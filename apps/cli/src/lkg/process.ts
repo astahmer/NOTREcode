@@ -1,4 +1,4 @@
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect } from 'effect'
 
 export interface Captured {
@@ -11,7 +11,7 @@ export interface Captured {
 const maxOutputBytes = 1024 * 1024
 
 /**
- * `captureProcess` as the update gate reads it: a check, never a failure. Past `timeout` the child is killed and the
+ * `captureProcessTail` as the update gate reads it: a check, never a failure. Past `timeout` the child is killed and the
  * result is exit code -1 with the reason on stderr, and a program that cannot start is exit -1 with why, so a hung or
  * missing candidate fails its check instead of failing or hanging the gate.
  */
@@ -23,7 +23,14 @@ export const capture = (options: {
   readonly timeout?: Duration.Input
 }) => {
   const timeout = options.timeout ?? '60 seconds'
-  return captureProcess({ command: options.command, args: options.args, cwd: options.cwd, env: options.env, timeout, maxBytes: maxOutputBytes }).pipe(
+  return captureProcessTail({
+    command: options.command,
+    args: options.args,
+    cwd: options.cwd,
+    env: options.env,
+    timeout,
+    maxBytes: maxOutputBytes,
+  }).pipe(
     Effect.map((run): Captured =>
       run.timedOut
         ? { stdout: run.stdout, stderr: `${run.stderr}\ntimed out after ${Duration.format(Duration.fromInputUnsafe(timeout))}`.trim(), exitCode: -1 }

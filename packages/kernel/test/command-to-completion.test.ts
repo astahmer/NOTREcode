@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Option, type PlatformError, Ref } from 'effect'
-import { captureProcess } from '../src/bounded-output.ts'
+import { captureProcess, type OutputCut } from '../src/bounded-output.ts'
 import { type Slots, ToCompletion } from '../src/command-to-completion.ts'
 
 /**
@@ -98,7 +98,7 @@ describe('a command that writes the repository runs to completion', () => {
       const fs = yield* FileSystem.FileSystem
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'to-completion-shared-' })
       const file = `${dir}/refs`
-      const slots = yield* ToCompletion.slots<void, PlatformError.PlatformError>()
+      const slots = yield* ToCompletion.slots<void, PlatformError.PlatformError | OutputCut>()
       const run = captureProcess(countedRun(file)).pipe(Effect.asVoid)
       const first = yield* ToCompletion.shared(slots, 'repo', run).pipe(Effect.forkChild)
       assert.isTrue(yield* untilClaimed(slots, 'repo'), 'the first caller claimed the key')
@@ -137,7 +137,7 @@ describe('a command that writes the repository runs to completion', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'to-completion-keys-' })
-      const slots = yield* ToCompletion.slots<void, PlatformError.PlatformError>()
+      const slots = yield* ToCompletion.slots<void, PlatformError.PlatformError | OutputCut>()
       const first = yield* ToCompletion.shared(slots, '/one', captureProcess(countedRun(`${dir}/one`)).pipe(Effect.asVoid)).pipe(Effect.forkChild)
       assert.isTrue(yield* untilClaimed(slots, '/one'))
       // A second repository's write starts at once and finishes while the first is still writing.

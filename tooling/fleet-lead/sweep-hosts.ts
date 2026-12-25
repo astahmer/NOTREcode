@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Console, Duration, Effect, Option, Path, Stdio } from 'effect'
 
 /**
@@ -43,7 +43,7 @@ export const remoteCommand = (checkout: string): string => `PATH="$HOME/.nix-pro
 const lastLine = (text: string): string => text.trimEnd().split('\n').at(-1) ?? ''
 
 const sweepHost = Effect.fn('sweep-hosts host')(function* (input: { readonly host: string; readonly checkout: string; readonly cwd: string }) {
-  const captured = yield* captureProcess({
+  const captured = yield* captureProcessTail({
     command: 'ssh',
     args: ['-n', '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes', input.host, remoteCommand(input.checkout)],
     cwd: input.cwd,

@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Config, Console, Duration, Effect, FileSystem, Option, Path, Stdio } from 'effect'
 
 /**
@@ -35,7 +35,7 @@ interface ParsedHosts {
 }
 
 const capture = (input: { readonly command: string; readonly args: ReadonlyArray<string>; readonly timeout: Duration.Input }) =>
-  captureProcess({
+  captureProcessTail({
     command: input.command,
     args: input.args,
     timeout: input.timeout,

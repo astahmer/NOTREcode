@@ -110,10 +110,10 @@ export class Command {
         maxBytes: maxOutputBytes,
       }),
     )
-    if (Result.isFailure(captured)) return Result.fail(`could not start: ${captured.failure.message}`)
+    if (Result.isFailure(captured))
+      return Result.fail(captured.failure._tag === 'OutputCut' ? `printed more than ${maxOutputBytes} bytes` : `could not start: ${captured.failure.message}`)
     const run = captured.success
     if (run.timedOut) return Result.fail(`timed out after ${read.timeoutSeconds ?? defaultTimeoutSeconds} seconds`)
-    if (run.truncated) return Result.fail(`printed more than ${maxOutputBytes} bytes`)
     if (run.exitCode !== 0) return Result.fail(`exit ${run.exitCode ?? 'by signal'}: ${redactText(run.stderr.trim().slice(-400)).text}`)
 
     return resultOf(read, run.stdout)

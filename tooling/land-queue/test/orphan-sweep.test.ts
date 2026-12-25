@@ -225,6 +225,20 @@ describe('orphan-sweep', () => {
     }),
   )
 
+  it.effect('a process list longer than the sweep reads is refused, never swept in part', () =>
+    Effect.gen(function* () {
+      const rows = `const row = '1 2 00:01 ' + 'x'.repeat(1013) + '\\n'; process.stdout.write(row.repeat(9 * 1024))`
+      const result = yield* run(['--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids'], undefined, {
+        bins: { ps: `#!/bin/sh\nexec "${process.execPath}" -e "${rows}"\n` },
+        path: '{bin}',
+        start: true,
+      })
+      assert.strictEqual(result.code, 3, `a cut process list exits 3, never 0: ${result.stderr}`)
+      assert.match(result.stderr, /printed more than the 8388608 bytes/u)
+      assert.strictEqual(result.stdout, '')
+    }),
+  )
+
   it.effect('a stage missing from PATH is refused by name, before its absence can answer as clean', () =>
     Effect.gen(function* () {
       const result = yield* run(['--root', `${root}/gate-wt`, '--budget-seconds', '0', '--pids'], undefined, {

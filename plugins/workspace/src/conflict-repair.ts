@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { addWorkspace, checksOutWholeTree } from './checkout.ts'
@@ -145,7 +145,7 @@ const runCommand = (options: {
   readonly cwd: string
   readonly timeoutMs: number
 }) =>
-  captureProcess({
+  captureProcessTail({
     command: options.program,
     args: options.args,
     cwd: options.cwd,

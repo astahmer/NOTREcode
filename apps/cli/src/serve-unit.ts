@@ -1,4 +1,4 @@
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Config, Effect, Option } from 'effect'
 
 /**
@@ -82,7 +82,7 @@ const handMainPid = Effect.fn('serve unit main pid')(
   function* (pid: number) {
     const socket = yield* notifySocket
     if (socket === undefined) return
-    const run = yield* captureProcess({
+    const run = yield* captureProcessTail({
       command: 'systemd-notify',
       args: [`MAINPID=${String(pid)}`],
       env: { NOTIFY_SOCKET: socket },

@@ -1,4 +1,4 @@
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcess, captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Effect, FileSystem, Path } from 'effect'
 import { SkillsStorageFailure, type SkillCommit, type SkillSource } from './contracts.ts'
 
@@ -27,9 +27,16 @@ export const remoteReader = (options: { readonly protocols: ReadonlyArray<string
   ]
   const env = { GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'echo', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=15' }
 
-  const git = (args: ReadonlyArray<string>, cwd: string, timeout: '2 minutes' | '30 seconds') =>
-    captureProcess({ command: 'git', args: [...guard, ...args], cwd, env, timeout, maxBytes: 4 * 1024 * 1024 }).pipe(
-      Effect.mapError(error => failed(`git could not run: ${error.message}`)),
+  const git = (args: ReadonlyArray<string>, cwd: string, timeout: '2 minutes' | '30 seconds', whenCut?: 'tail') =>
+    (whenCut === 'tail' ? captureProcessTail : captureProcess)({
+      command: 'git',
+      args: [...guard, ...args],
+      cwd,
+      env,
+      timeout,
+      maxBytes: 4 * 1024 * 1024,
+    }).pipe(
+      Effect.mapError(error => failed(error._tag === 'OutputCut' ? error.message : `git could not run: ${error.message}`)),
       Effect.flatMap(result =>
         result.timedOut
           ? Effect.fail(failed(`git ${args[0] ?? ''} did not finish in time`))
@@ -75,7 +82,7 @@ export const remoteReader = (options: { readonly protocols: ReadonlyArray<string
   const diff = (source: SkillSource, commit: string) =>
     /^[0-9a-f]{7,64}$/u.test(commit)
       ? cloned(source, directory =>
-          git(['show', '--format=', '--patch', '--no-color', commit, '--', source.path], directory, '30 seconds').pipe(
+          git(['show', '--format=', '--patch', '--no-color', commit, '--', source.path], directory, '30 seconds', 'tail').pipe(
             Effect.map(patch => ({ patch: patch.slice(0, maxPatchBytes), truncated: patch.length > maxPatchBytes })),
           ),
         )

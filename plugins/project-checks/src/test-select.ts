@@ -396,6 +396,14 @@ const runCommand = (input: {
 }) =>
   captureProcess({ command: input.command, args: input.args, cwd: input.cwd, env: input.env, timeout: input.timeout, maxBytes: maxOutputBytes }).pipe(
     Effect.map((captured): CommandResult => ({ code: captured.exitCode ?? -1, stdout: captured.stdout, stderr: captured.stderr, timedOut: captured.timedOut })),
+    Effect.catchTag('OutputCut', error =>
+      Effect.fail(
+        new TestSelectFailed({
+          message: error.message,
+          hint: 'A part of the change would be missing from the selection: name a nearer `--base`, or run the unit project whole.',
+        }),
+      ),
+    ),
     Effect.catchTag('PlatformError', error =>
       Effect.fail(
         new TestSelectFailed({

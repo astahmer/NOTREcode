@@ -471,7 +471,13 @@ const nicedCheck = Effect.fn('installation niced check')(function* (options: {
     args: ['-n', '19', options.child.execPath, '--no-warnings', ...options.child.args, options.archive, options.home, options.sqlite],
     timeout: '2 hours',
     maxBytes: 16_384,
-  }).pipe(Effect.mapError(error => failed(`could not start the check of ${options.archive}: ${error.message}`, 'Check that `nice` is on PATH, then retry.')))
+  }).pipe(
+    Effect.catchTags({
+      PlatformError: error =>
+        Effect.fail(failed(`could not start the check of ${options.archive}: ${error.message}`, 'Check that `nice` is on PATH, then retry.')),
+      OutputCut: error => Effect.fail(failed(`the check of ${options.archive} answered unreadably: ${error.message}`, 'Retry.')),
+    }),
+  )
   if (run.exitCode !== 0)
     return yield* new ArchiveInvalid({
       message: `${options.archive} failed its full check: ${run.stderr.trim().split('\n').at(-1) ?? `exit ${String(run.exitCode)}`}`,

@@ -1,4 +1,4 @@
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcess, captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Config, Context, DateTime, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { LandingWriteFailed } from './contracts.ts'
@@ -101,7 +101,7 @@ type Checked =
  */
 const runCheck = Effect.fn('preflight check command')(function* (input: { readonly spawner: Spawner; readonly command: string; readonly bookmark: string }) {
   const [program = '', ...args] = input.command.split(' ').filter(word => word !== '')
-  const ran = yield* captureProcess({ command: program, args: [...args, input.bookmark], timeout: '4 minutes', maxBytes: 1024 * 1024 }).pipe(
+  const ran = yield* captureProcessTail({ command: program, args: [...args, input.bookmark], timeout: '4 minutes', maxBytes: 1024 * 1024 }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
     Effect.option,
   )

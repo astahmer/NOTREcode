@@ -1,6 +1,6 @@
 import { Host, type HostShape } from '@notrecode/host'
 import { ConfigStores, notreCommandFor, OwnerTokens, ProfileName, runtimePaths, ServerBind, UserProfiles } from '@notrecode/runtime'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
@@ -197,7 +197,7 @@ const failure = (message: string, hint: string, code: FailureCode = 'not_applied
 /** One external command (`systemctl`, `launchctl`): its exit code and both streams. A process the platform cannot spawn is a failure with its message. */
 export const runProcess = (argv: ReadonlyArray<string>) => {
   const [binary = '', ...rest] = argv
-  return captureProcess({ command: binary, args: rest, timeout: '60 seconds', maxBytes: 64 * 1024 }).pipe(
+  return captureProcessTail({ command: binary, args: rest, timeout: '60 seconds', maxBytes: 64 * 1024 }).pipe(
     Effect.map(run => ({ code: run.timedOut ? 1 : (run.exitCode ?? 1), output: `${run.stdout}${run.stderr}` })),
     Effect.catchTag('PlatformError', error => Effect.succeed({ code: 1, output: error.message })),
   )

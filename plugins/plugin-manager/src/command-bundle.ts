@@ -1,6 +1,6 @@
 import { LaunchPriority } from '@notrecode/host'
 import type { HeavyMachine } from '@notrecode/host/heavy-runs'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcess, captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { processState } from '@notrecode/kernel/process-state'
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Semaphore } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -70,15 +70,20 @@ const make = Effect.fn('command bundle make')(function* (options: { readonly dir
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const dist = path.join(directory, 'apps', 'cli', 'dist')
 
-  const run = (command: string, args: ReadonlyArray<string>, timeout: Duration.Input = '30 seconds') =>
-    captureProcess({ command, args, cwd: directory, env: { GIT_TERMINAL_PROMPT: '0' }, timeout, maxBytes: 4 * 1024 * 1024 }).pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    )
+  const run = (command: string, args: ReadonlyArray<string>, timeout: Duration.Input = '30 seconds', whenCut?: 'tail') =>
+    (whenCut === 'tail' ? captureProcessTail : captureProcess)({
+      command,
+      args,
+      cwd: directory,
+      env: { GIT_TERMINAL_PROMPT: '0' },
+      timeout,
+      maxBytes: 4 * 1024 * 1024,
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
 
   /** What git prints; none when it failed or printed more than fits, so no caller reads half a list as a whole one. */
   const git = (args: ReadonlyArray<string>) =>
     run('git', args).pipe(
-      Effect.map(result => (result.exitCode === 0 && !result.truncated ? Option.some(result.stdout.trim()) : Option.none<string>())),
+      Effect.map(result => (result.exitCode === 0 ? Option.some(result.stdout.trim()) : Option.none<string>())),
       Effect.orElseSucceed(() => Option.none<string>()),
     )
 
@@ -164,7 +169,7 @@ const make = Effect.fn('command bundle make')(function* (options: { readonly dir
       script,
     })
     const line = build.join(' ')
-    const result = yield* run(command, args, '10 minutes').pipe(Effect.result)
+    const result = yield* run(command, args, '10 minutes', 'tail').pipe(Effect.result)
     if (result._tag === 'Failure') return `${line} could not run: ${result.failure.message}`
     const { exitCode, timedOut, stderr, stdout } = result.success
     if (exitCode === lockHeld) return `another build of the command still runs (${lock})`

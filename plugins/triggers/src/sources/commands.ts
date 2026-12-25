@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -24,7 +24,7 @@ const runCommand = (
     readonly timeoutMs: number
   },
 ) =>
-  captureProcess({ ...input, timeout: Duration.millis(input.timeoutMs), maxBytes: outputLimit }).pipe(
+  captureProcessTail({ ...input, timeout: Duration.millis(input.timeoutMs), maxBytes: outputLimit }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Effect.flatMap(captured => (captured.timedOut ? Effect.fail(`timed out after ${input.timeoutMs} ms`) : Effect.succeed(captured))),
   )

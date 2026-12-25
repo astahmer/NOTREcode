@@ -141,7 +141,10 @@ if (import.meta.main) {
         cwd: root,
         timeout: '30 seconds',
         maxBytes: 16 * 1024 * 1024,
-      }).pipe(Effect.map(ran => (ran.exitCode === 0 && !ran.truncated ? Option.some(ran.stdout) : Option.none())))
+      }).pipe(
+        Effect.map(ran => (ran.exitCode === 0 ? Option.some(ran.stdout) : Option.none())),
+        Effect.catchTag('OutputCut', () => Effect.succeedNone),
+      )
     const texts = Option.all(yield* Effect.all([lockfile(from), lockfile(to)]))
     const uses = yield* consumerPackages(root)
     yield* Console.log(

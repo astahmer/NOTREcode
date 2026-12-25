@@ -1,5 +1,5 @@
 import { Host } from '@notrecode/host'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect } from 'effect'
 import type { TestResult } from './contracts.ts'
 
@@ -18,7 +18,7 @@ const testOutputLimit = 2_000
 export const commandOutputLimit = 10_000
 
 /**
- * Runs one process and keeps the tail of its stdout and stderr (`captureProcess`): a timeout closes the scope, which
+ * Runs one process and keeps the tail of its stdout and stderr (`captureProcessTail`): a timeout closes the scope, which
  * kills the process group. A program the platform cannot spawn reads as exit 127 with the reason on stderr, like a shell.
  */
 export const runProcess = Effect.fn('fleet run-process')(function* (input: {
@@ -31,7 +31,7 @@ export const runProcess = Effect.fn('fleet run-process')(function* (input: {
 }) {
   const startedAt = performance.now()
   const captured = yield* Effect.result(
-    captureProcess({
+    captureProcessTail({
       command: input.command,
       args: input.args,
       cwd: input.directory,

@@ -1,4 +1,4 @@
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Context, Effect } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { LandingQueueUnavailable, LandingWriteFailed } from './contracts.ts'
@@ -15,7 +15,7 @@ export const run = (input: {
   readonly args: ReadonlyArray<string>
   readonly cwd?: string
 }) =>
-  captureProcess({ command: input.command, args: input.args, cwd: input.cwd, timeout: '1 minute', maxBytes: 64 * 1024 }).pipe(
+  captureProcessTail({ command: input.command, args: input.args, cwd: input.cwd, timeout: '1 minute', maxBytes: 64 * 1024 }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, input.spawner),
   )
 

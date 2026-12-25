@@ -1,5 +1,5 @@
 import { Host, ProcessStanding } from '@notrecode/host'
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { notreCommandFor } from '@notrecode/runtime'
 import { ServerPriority } from '@notrecode/runtime-contracts/server-priority'
 import { Duration, Effect, Option, Schedule } from 'effect'
@@ -143,7 +143,7 @@ const exitWait = Effect.fn('serve exit wait')(function* (input: { readonly pid: 
 })
 
 const runUnitStop = (argv: ReadonlyArray<string>) =>
-  captureProcess({ command: argv[0] ?? '', args: argv.slice(1), timeout: '60 seconds', maxBytes: 16 * 1024 }).pipe(
+  captureProcessTail({ command: argv[0] ?? '', args: argv.slice(1), timeout: '60 seconds', maxBytes: 16 * 1024 }).pipe(
     Effect.flatMap(run =>
       run.exitCode === 0
         ? Effect.void

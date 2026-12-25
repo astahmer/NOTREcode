@@ -63,10 +63,10 @@ const run = Effect.fn('delete-landed command')(function* (input: {
     maxBytes: 1024 * 1024,
     writes: input.writes,
   }).pipe(Effect.option)
+  // Also a cut answer: a list read from it would miss branches or changes.
   if (Option.isNone(captured)) return { ok: false, stdout: '', stderr: '' } satisfies Captured
 
-  // Cut output lost its beginning: a list read from it would miss branches or changes.
-  return { ok: captured.value.exitCode === 0 && !captured.value.truncated, stdout: captured.value.stdout, stderr: captured.value.stderr } satisfies Captured
+  return { ok: captured.value.exitCode === 0, stdout: captured.value.stdout, stderr: captured.value.stderr } satisfies Captured
 })
 
 /** Each branch `ls-remote` listed, with the commit it is at. */

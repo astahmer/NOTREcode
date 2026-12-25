@@ -1,4 +1,4 @@
-import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { captureProcessTail } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { PackageManagerName } from './contracts.ts'
@@ -260,7 +260,7 @@ const stepTimeout = Duration.minutes(30)
 /** The output of one argv that ran to its end, as the caller reads it. Never a shell: the words go through as they are. */
 const runCommand = (deps: { readonly spawner: ProcessSpawner; readonly command: ToolCommand }): Effect.Effect<CommandOutcome, PlatformError.PlatformError> => {
   const [executable, ...args] = deps.command
-  return captureProcess({ command: executable, args, timeout: stepTimeout, maxBytes: maxOutputBytes }).pipe(
+  return captureProcessTail({ command: executable, args, timeout: stepTimeout, maxBytes: maxOutputBytes }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner),
     Effect.map(captured => ({
       exitCode: captured.exitCode ?? -1,
