@@ -422,6 +422,49 @@
 | A thread is read a page at a time; a whole read says why | `DECIDED` (reads helper, 2026-12-24; the owner may veto) | Reading a whole conversation kept coming back as the cause of slowness (owner, 2026-12-24); the longest threads hold 60,000 to 70,000 messages. Code reads more than one page only through `MessagePages`: `upTo` names a bound, `each` and `whole` carry a written reason. The tree rule `thread-reads` refuses a loop over `messages.list` written by hand and SQL on the messages table outside the threads plugin, a test reads the query plans, and the server log names a caller that walks more than `threads.longReadRows` (5,000) messages without either. `messages.watch` and `threads tail` without a cursor open on the newest 50, not on the whole thread: 904 to 6 ms on 60,000 messages. Rejected: refusing a long read at run time, which would break a prompt or an export on the one thread that is long. Who reads what: [verification/bench/thread-reads](../verification/bench/thread-reads/README.md). |
 | The database file keeps its 4 KB pages | `DECIDED` (orchestrator, 2026-12-25, measured by the database-space thread; the owner may veto) | Measured on a compacted private copy of real data (3.4 GB, cachyos). With 8 KB pages a page of messages takes 69 file reads instead of 99, but storing 4,000 messages writes 516 MB instead of 345 MB (+49 %), and the file is under 1 % smaller. Cold reads were 17 % faster at the middle, reads from memory 12 % slower; those times come from a shared machine, so only the counts are firm. Not measured: the Mac, and what a rewrite of the live file costs in time, free disk and a way back. The log was copied back once per 1,000 messages, less often than on a live server. Not to be tested again without a new reason. |
 
+## Where the seconds of a green landing gate go
+
+Measured on the 39 green gates from 2026-12-24 19:52 to 2026-12-25 01:00 (m1 25, cachyos 14), from the `phases.tsv` and `steps.tsv` each gate keeps. A gain is measured only where the row says so. The items are in [the open work](work/open-work-2026-12-07.md).
+
+| Part of a gate                             | m1, average | cachyos, average | What would shorten it          | Expected gain                                                 |
+| ------------------------------------------ | ----------- | ---------------- | ------------------------------ | ------------------------------------------------------------- |
+| Guards, from the start of the gate         | 86 s        | 147 s            | `^grd6cs3w`                    | not known                                                     |
+| Other unit tests, after the guards         | 158 s       | 206 s            | the five rows below            |                                                               |
+| – no viewer folder in the lander checkouts |             |                  | `^gd7sb3rf`                    | up to 14 s m1, 27 s cachyos (cause proven)                    |
+| – passes kept through workspace links      |             |                  | `^kvtd5m9c`                    | up to 8 s m1, 12 s cachyos (cause proven)                     |
+| – passes kept from a cut run               |             |                  | `^ct4dwn7k`                    | nothing in a first gate, helps a repeat; not measured         |
+| – longest files first                      |             |                  | `^fw6grst3`                    | not known; `^dtc6stb3` comes first                            |
+| – `detached.test.ts` made short            |             |                  | `^dtc6stb3`                    | about a quarter of its 83 s in the first step (estimate)      |
+| – fewer files per line                     |             |                  | narrower boots and selection   | the largest possible one, nothing proven; must not miss a red |
+| Second run of red tests                    | 17 s        | 4 s              | repair the flaky browser tests | 0 in most gates, 162 s at worst                               |
+| Other steps after the last test            | 5 s         | 2 s              | not worth a change             |                                                               |
+| Final work                                 | 2 s         | 0 s              | not worth a change             |                                                               |
+| Whole gate                                 | 268 s       | 358 s            |                                |                                                               |
+
+Choosing and planning the files takes 48 s on m1 and 65 s on cachyos while the guards run, so it adds nothing today. If the other unit tests get 0 %, 25 % or 50 % shorter, the median gate is 241, 202 or 164 s on m1 (6, 9 or 15 of 25 within 180 s) and 308, 265 or 222 s on cachyos (1, 2 or 2 of 14). A line that selects over 600 files (274–486 s on m1, 608 s on cachyos) gets no promise.
+
+Outside its last gate, a push waited 188 s on average (33 pushes, 6,217 s in all, median about 30 s):
+
+| Why                                                                      | Seconds | Share | Pushes |
+| ------------------------------------------------------------------------ | ------- | ----- | ------ |
+| The other lane pushed first, so the gate ran again                       | 2,571   | 41 %  | 3      |
+| The line stood on a line of the other lane that was refused or withdrawn | 1,791   | 29 %  | 9      |
+| The batch had a red line and was gated again without it                  | 804     | 13 %  | 1      |
+| The rest: seconds before the gate starts and after it ends               | 1,051   | 17 %  | all    |
+
+What the guards spend their time on (cachyos, 24 gates since 2026-12-24 19:52, and one run of 44 guard files):
+
+1. No cachyos gate had the host to itself: in all 58 gates since 2026-12-23 12:00 other test runs or jobs ran beside the guards, 2 to 10 workers in 42 of them.
+2. Those 42 were slower than the other 16 by about a fifth, comparing each guard file with its own median (1.03 against 0.86); counting only runs of the fleet queue it is a tenth (1.03 against 0.94, only 3 gates without one). The link is weak (correlation 0.25 and 0.15), and on m1 there is none (0.04, 112 gates). So the load costs something, and it is not the main cause.
+3. The static steps of the gate itself are not the cause: the 44 files took 157 s without regen, map and typecheck beside them and 129 s with them, on a host that was busy both times (load 23 and 25).
+4. The guards are work, not waiting for one file: the longest file is 0.41 of the wall time, and four workers are busy with tests for 2.8 of it. Six files of `apps/cli/test` take 43 % of all guard seconds, `render-parity-runs` and `render-parity-triggers` alone 20 %.
+
+What `detached.test.ts` spends its time on (cachyos, alone: 129 s, 150 s of CPU for its children, of which 88 s in the system):
+
+1. Starting short shell processes. Its 43 parts run the real client and the real `host.sh`; one question to the host is 150 to 600 shell commands. The same queue process took 0.8 s for 1,189 commands and 9.9 s for 1,392 in one test, so its time follows the load of the host.
+2. Fixed waits are small: 2.3 s in `memory`, one second per look of the queue where a run is held on purpose.
+3. `turns` asks the functions of `host.sh` directly, starts no run and takes 0.5 to 2.7 s. `order`, `places`, `limit` and `memory` test decisions of the same kind through real runs and take 13, 25, 24 and 20 s.
+
 ## Rejected
 
 1. A single global authority, mandatory central cluster or mandatory federation server.
