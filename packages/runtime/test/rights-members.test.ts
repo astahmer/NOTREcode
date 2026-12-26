@@ -147,8 +147,8 @@ describe('what a person allowed, among members', () => {
         assert.strictEqual(yield* refused(alice, idOf(hidden)), unknown, hidden)
       assert.strictEqual(yield* refused(alice, 'an-id-nobody-has'), unknown)
       // bob reads the thread, and may neither answer approvals nor steer there.
-      assert.include(yield* refused(bob, idOf('answer in mine')), 'does not allow runs.approve')
-      assert.include(yield* refused(bob, idOf('mine')), 'does not allow agent.mode')
+      assert.include(yield* refused(bob, idOf('answer in mine')), 'has no approve grant on it')
+      assert.include(yield* refused(bob, idOf('mine')), 'has no steer grant on it')
       for (const id of [idOf('mine'), idOf('answer in mine')]) {
         assert.strictEqual(yield* refused(guest, id), unknown)
         assert.strictEqual(yield* refused(carol, id), unknown)
