@@ -8,7 +8,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
 /**
  * A phone finds its way with a bottom bar, as Slack's, Linear's and GitHub's phone apps do
  * (research/mobile-nav-2026-12-15.md): Threads, Inbox, New, Search and More, with the places plugins declare between
- * them (Usage). The desktop's strip of open panels and its status bar are not drawn on a phone: More opens a sheet with the open
+ * them (PRs, Usage). The desktop's strip of open panels and its status bar are not drawn on a phone: More opens a sheet with the open
  * panels, every view, the app's controls and the status items.
  *
  * Red-first: before the change a phone drew no `#phone-nav`, a strip of tabs (`[data-wb-switcher]`) across its top and
@@ -43,7 +43,7 @@ describe('the phone bottom bar', () => {
           const slots = yield* Effect.promise(() => page.locator('#phone-nav [data-phone-nav-item]').allInnerTexts())
           assert.deepStrictEqual(
             slots.map(label => label.trim()).filter(label => label !== 'Inbox'),
-            ['Threads', 'Usage', 'Search', 'More'],
+            ['Threads', 'PRs', 'Usage', 'Search', 'More'],
           )
           yield* paths.shoot(page, 'phone-nav-00-thread.png')
 
@@ -100,6 +100,14 @@ describe('the phone bottom bar', () => {
           yield* Effect.promise(() => page.locator('#phone-nav-new').click())
           const draft = yield* Effect.promise(() => composerValue(page.locator('#message-draft')))
           assert.strictEqual(draft, '', 'the new-thread page is empty')
+          // New puts the caret in the message box once the page is drawn, and the bar steps aside for the keyboard: it is
+          // back once the keyboard goes (`menu-boxes` holds that it hides).
+          yield* Effect.promise(async () => {
+            await page.waitForFunction(() => document.querySelector('#message-draft')?.contains(document.activeElement) === true, undefined, {
+              timeout: 10_000,
+            })
+            await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+          })
           // Search: the palette, which searches threads, views and commands in one field.
           yield* Effect.promise(async () => {
             await page.locator('#phone-nav-search').click()
