@@ -17,7 +17,8 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /**
  * The places of a phone's bottom bar are items of `shell.phone-bar`: the shell's Threads, Inbox and Search, and what
- * plugins declare between them (Usage). `web.regions` hides, moves and adds them; More is no item, so a bar with
+ * plugins declare between them. Usage and Settings are offered and start out of the bar.
+ * `web.regions` hides, moves and adds them; More is no item, so a bar with
  * everything taken off still leads somewhere.
  */
 const bar = 'shell.phone-bar'
@@ -60,15 +61,18 @@ const bootPhone = (options: { readonly operations: ReadonlyArray<string>; readon
 
 const served = { operations: ['usage.dashboard'] }
 
+const usageAdded = { [bar]: { shown: ['usage'] } }
+
 describe('the phone bar’s places', () => {
-  it.effect('are the shell’s with Usage between them, and Settings only once a person adds it', () =>
+  it.effect('are the shell’s, and Usage and Settings only once a person adds them', () =>
     Effect.gen(function* () {
       const { page, arrange } = yield* bootPhone(served)
-      const today = ['Threads', 'Inbox', 'Usage', 'Search', 'More']
+      const today = ['Threads', 'Inbox', 'Search', 'More']
       assert.deepStrictEqual(labels(page.element), today)
-      yield* arrange({ [bar]: { shown: ['core:settings'] } }, ['Threads', 'Inbox', 'Usage', 'Search', 'Settings', 'More'])
-      yield* arrange({ [bar]: { hidden: ['core:search'] } }, ['Threads', 'Inbox', 'Usage', 'More'])
-      yield* arrange({ [bar]: { order: ['usage', 'core:threads'] } }, ['Usage', 'Threads', 'Inbox', 'Search', 'More'])
+      yield* arrange(usageAdded, ['Threads', 'Inbox', 'Usage', 'Search', 'More'])
+      yield* arrange({ [bar]: { shown: ['usage', 'core:settings'] } }, ['Threads', 'Inbox', 'Usage', 'Search', 'Settings', 'More'])
+      yield* arrange({ [bar]: { hidden: ['core:search'] } }, ['Threads', 'Inbox', 'More'])
+      yield* arrange({ [bar]: { shown: ['usage'], order: ['usage', 'core:threads'] } }, ['Usage', 'Threads', 'Inbox', 'Search', 'More'])
       yield* arrange({}, today)
     }).pipe(Effect.scoped),
   )
@@ -76,7 +80,7 @@ describe('the phone bar’s places', () => {
   it.effect('leave More when every item is taken off, so nothing is out of reach', () =>
     Effect.gen(function* () {
       const { page, arrange } = yield* bootPhone(served)
-      yield* arrange({ [bar]: { hidden: ['core:threads', 'core:inbox', 'usage', 'core:search'] } }, ['More'])
+      yield* arrange({ [bar]: { hidden: ['core:threads', 'core:inbox', 'core:search'] } }, ['More'])
       page.element.querySelector<HTMLElement>('#open-sidebar')?.click()
       yield* until(page.element, () => page.model().sidebarOpen)
     }).pipe(Effect.scoped),
@@ -84,7 +88,8 @@ describe('the phone bar’s places', () => {
 
   it.effect('open a plugin’s panel by its page command', () =>
     Effect.gen(function* () {
-      const { page } = yield* bootPhone(served)
+      const { page, arrange } = yield* bootPhone(served)
+      yield* arrange(usageAdded, ['Threads', 'Inbox', 'Usage', 'Search', 'More'])
       const place = page.element.querySelector<HTMLElement>('#phone-nav-usage')
       assert.isNull(place?.getAttribute('aria-current') ?? null, 'the thread is on screen')
       assert.isNotNull(place?.querySelector(`.${CSS.escape(iconMasks.chart.split(' ')[0] ?? '')}`) ?? null, 'the glyph its plugin names')
@@ -101,8 +106,9 @@ describe('the phone bar’s places', () => {
 
   it.effect('have no Usage where its read is not served: a guest’s page, or the plugin off', () =>
     Effect.gen(function* () {
-      const { page } = yield* bootPhone({ operations: [], participant: 'guest:inv_1:1' })
+      const { page, arrange } = yield* bootPhone({ operations: [], participant: 'guest:inv_1:1' })
       assert.deepStrictEqual(labels(page.element), ['Threads', 'Search', 'More'])
+      yield* arrange({ [bar]: { shown: ['usage', 'core:settings'] } }, ['Threads', 'Search', 'Settings', 'More'])
     }).pipe(Effect.scoped),
   )
 

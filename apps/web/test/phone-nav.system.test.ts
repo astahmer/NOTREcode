@@ -8,7 +8,7 @@ import { openLiveSession } from './fixtures/live-app.ts'
 /**
  * A phone finds its way with a bottom bar, as Slack's, Linear's and GitHub's phone apps do
  * (research/mobile-nav-2026-12-15.md): Threads, Inbox, New, Search and More, with the places plugins declare between
- * them (PRs, Usage). The desktop's strip of open panels and its status bar are not drawn on a phone: More opens a sheet with the open
+ * them (PRs). The desktop's strip of open panels and its status bar are not drawn on a phone: More opens a sheet with the open
  * panels, every view, the app's controls and the status items.
  *
  * Red-first: before the change a phone drew no `#phone-nav`, a strip of tabs (`[data-wb-switcher]`) across its top and
@@ -43,7 +43,7 @@ describe('the phone bottom bar', () => {
           const slots = yield* Effect.promise(() => page.locator('#phone-nav [data-phone-nav-item]').allInnerTexts())
           assert.deepStrictEqual(
             slots.map(label => label.trim()).filter(label => label !== 'Inbox'),
-            ['Threads', 'PRs', 'Usage', 'Search', 'More'],
+            ['Threads', 'PRs', 'Search', 'More'],
           )
           yield* paths.shoot(page, 'phone-nav-00-thread.png')
 
@@ -68,8 +68,10 @@ describe('the phone bottom bar', () => {
           })
           assert.strictEqual(yield* Effect.promise(() => page.locator('#open-sidebar').getAttribute('aria-expanded')), 'true')
           yield* paths.shoot(page, 'phone-nav-02-more.png')
-          const view = page.locator('#sidebar [data-wb-rail-row]:visible').first()
+          // Usage is no place of the bar: it is a row of the sheet.
+          const view = page.locator('#sidebar [data-wb-rail-row]:visible', { hasText: 'Usage' })
           const viewTitle = (yield* Effect.promise(() => view.textContent()))?.trim() ?? ''
+          assert.strictEqual(viewTitle, 'Usage')
           yield* Effect.promise(async () => {
             await view.click()
             await page.locator('[data-sidebar="closed"]').waitFor({ timeout: 5_000 })
