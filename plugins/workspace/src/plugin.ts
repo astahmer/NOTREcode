@@ -2,6 +2,7 @@ import { contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -51,34 +52,6 @@ import {
 const LandingCompletion = Schema.Struct({ id: Schema.String, status: Schema.String })
 const decodeLandingCompletion = Schema.decodeUnknownOption(LandingCompletion)
 
-/**
- * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (the header
- * Land, the newest turn's Land, the timeline's revision chips).
- */
-const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  if (input.slot === undefined)
-    return [
-      ...input.entries,
-      pullRequestPanel,
-      vcsHistoryPanel,
-      workspacesPanel,
-      workspaceChip,
-      turnLand,
-      revisionChip,
-      revisionCodeChip,
-      revisionCommitChip,
-      landCommand,
-      changesCard,
-      threadPrChip,
-      missingWorkspaceNotice,
-    ]
-  return [
-    ...input.entries,
-    ...[workspaceChip, turnLand, revisionChip, revisionCodeChip, revisionCommitChip, threadPrChip, missingWorkspaceNotice].filter(
-      item => item.slot === input.slot,
-    ),
-  ]
-}
 import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
@@ -324,15 +297,23 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
         ...WorkspaceLeftovers.abandon({ jj }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
         ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true, snapshotDirectory: options.snapshotDirectory, landedVerdicts }),
-        // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
-        // keeps this entry and workspace never depends on the layout package.
-        contributeEach({
-          select: operation => operation.id === 'ui.contributions',
-          build: () => ({
-            phase: 'finalize',
-            name: 'ui-pull-request',
-            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) => Effect.succeed(slotEntries({ entries, slot: input.slot })),
-          }),
+        // Its panels, chips and card, added by id: workspace never depends on the layout package.
+        contributeUi({
+          plugin: 'workspace',
+          entries: [
+            pullRequestPanel,
+            vcsHistoryPanel,
+            workspacesPanel,
+            workspaceChip,
+            turnLand,
+            revisionChip,
+            revisionCodeChip,
+            revisionCommitChip,
+            landCommand,
+            changesCard,
+            threadPrChip,
+            missingWorkspaceNotice,
+          ],
         }),
       ]
     }),

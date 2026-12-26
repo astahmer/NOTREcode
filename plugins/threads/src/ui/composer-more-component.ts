@@ -154,7 +154,7 @@ class LoadEntries extends Command.Service<LoadEntries>()('composer-more/Load', {
       const client = yield* KernelClient
 
       return () =>
-        client.invoke(uiContributions, {}).pipe(
+        client.invoke(uiContributions, { evaluated: false }).pipe(
           Effect.map(entries =>
             MoreMessage.Loaded({ entries: entries.flatMap(entry => (entry._tag === 'ComposerCommand' && entry.more === true ? [entryOf(entry)] : [])) }),
           ),

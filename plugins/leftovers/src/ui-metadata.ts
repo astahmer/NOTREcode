@@ -5,8 +5,8 @@
  *
  * Local interfaces rather than values typed by `@notrecode/docklayout/contracts`, because `plugins/leftovers` cannot
  * depend on the layout package: `node --run lint:cycles` reports the cycle docklayout → mcp → tools-core → inbox →
- * observability → runs → leftovers → threads → docklayout. The kernel's `contributeEach` selects `ui.contributions` by id
- * in `plugin.ts` (the same seam `plugins/runs` uses), so a kernel without the layout plugin still loads this one.
+ * observability → runs → leftovers → threads → docklayout. `contributeUi` selects `ui.contributions` by id in
+ * `plugin.ts`, so a kernel without the layout plugin still loads this one.
  * `apps/web/test/ui-metadata-contract.test.ts` pins these entries to the contract, by decoding them and by holding their
  * type where both packages are visible, since this one cannot say `satisfies UiContribution` at home.
  */

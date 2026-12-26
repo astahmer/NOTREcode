@@ -6,7 +6,7 @@ import { ChildState } from './child-state.ts'
 import { entries as catalogRows } from './exposures.ts'
 import { SubagentFacts } from './thread-facts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions, UndoneWorkspace } from '@notrecode/fanout'
-import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -394,16 +394,6 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
   const detail = inner._tag === 'Some' ? `${inner.value._tag}${inner.value.message === undefined ? '' : `: ${inner.value.message}`}` : error._tag
   const hint = inner._tag === 'Some' && inner.value.hint !== undefined ? inner.value.hint : typeof error.hint === 'string' ? error.hint : fallbackHint
   return new DelegationFailure({ message: `${what} failed: ${detail}`, hint })
-}
-
-/**
- * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (a turn's
- * subagent list, the notices of its reports in the timeline).
- */
-const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  const items = [resultsNoticeItem, turnSubagentsItem, threadSubagentsItem, rowSubagentsItem, subagentsCardBody, ...callSubagentItems]
-  if (input.slot === undefined) return [...input.entries, subagentsCard, subagentsBand, backgroundJobsCard, ...items]
-  return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 
 /** The model a run names in its input (an agent turn's `model`). */
@@ -2714,16 +2704,21 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
         ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
         // Its panel: one coordinator thread's children, with Open (that child's thread) and Stop (its run, behind a
-        // confirm); and its rows of the composer stack, the children still working. Selected by id rather than through `@notrecode/docklayout/contracts`, which would close the
-        // docklayout → mcp → tools-core → … → delegation workspace cycle; a kernel without the layout plugin simply
-        // keeps no entry.
-        contributeEach({
-          select: operation => operation.id === 'ui.contributions',
-          build: () => ({
-            phase: 'finalize',
-            name: 'ui-subagents',
-            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) => Effect.succeed(slotEntries({ entries, slot: input.slot })),
-          }),
+        // confirm); its rows of the composer stack, the children still working; its cards and band beside the thread.
+        contributeUi({
+          plugin: 'delegation',
+          part: 'subagents',
+          entries: [
+            subagentsCard,
+            subagentsBand,
+            backgroundJobsCard,
+            resultsNoticeItem,
+            turnSubagentsItem,
+            threadSubagentsItem,
+            rowSubagentsItem,
+            subagentsCardBody,
+            ...callSubagentItems,
+          ],
         }),
         ...[
           exposeTools({

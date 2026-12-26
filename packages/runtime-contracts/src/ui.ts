@@ -389,6 +389,9 @@ const sentEntry = (entry: UiDeclaration): UiContribution => {
   return theme
 }
 
+/** An entry the server turns into what a surface draws (`ui.contextCards`, `ui.threadBands`): a page never reads its declaration. */
+const isEvaluated = (entry: UiContribution) => entry._tag === 'ContextCard' || entry._tag === 'ThreadBand'
+
 /**
  * Adds a plugin's UI entries to `ui.contributions` (a finalize contribution, like `exposeTools`). Guarded by
  * `whenLoaded`, so a kernel without the UI host (`ui-host`) skips the declaration and still loads the plugin. It binds
@@ -406,7 +409,12 @@ export const contributeUi = (options: {
     phase: 'finalize',
     name: options.part === undefined ? `ui-${options.plugin}` : `ui-${options.plugin}-${options.part}`,
     map: (entries, input) =>
-      Effect.succeed([...entries, ...sent.filter(entry => input.slot === undefined || (entry._tag === 'SlotItem' && entry.slot === input.slot))]),
+      Effect.succeed([
+        ...entries,
+        ...sent.filter(
+          entry => (input.slot === undefined || (entry._tag === 'SlotItem' && entry.slot === input.slot)) && (input.evaluated !== false || !isEvaluated(entry)),
+        ),
+      ]),
   }
   const contribution: Contribution = { operationId: uiContributionsId, spec }
   return whenLoaded(contribution)

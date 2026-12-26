@@ -365,12 +365,14 @@ const verdictOf = (call: Effect.Effect<unknown, ClientError>): Effect.Effect<Ses
 const probe = (token: string): Effect.Effect<SessionProblem> =>
   verdictOf(
     Effect.scoped(
-      connect(wsOrigin, { token, client: BrowserDevice.client(), loadCode: chunkTries }).pipe(Effect.flatMap(client => client.invoke(uiContributions, {}))),
+      connect(wsOrigin, { token, client: BrowserDevice.client(), loadCode: chunkTries }).pipe(
+        Effect.flatMap(client => client.invoke(uiContributions, { evaluated: false })),
+      ),
     ).pipe(Effect.provide(BrowserSocket.layerWebSocketConstructor)),
   )
 
 /** The same verdict on a connection the page already holds: the shell's, once it is welcomed. */
-const check = (client: TransportClient): Effect.Effect<SessionProblem> => verdictOf(client.invoke(uiContributions, {}))
+const check = (client: TransportClient): Effect.Effect<SessionProblem> => verdictOf(client.invoke(uiContributions, { evaluated: false }))
 
 /**
  * The periodic watch's verdict on the connection the page already holds: one thread row proves the credential still

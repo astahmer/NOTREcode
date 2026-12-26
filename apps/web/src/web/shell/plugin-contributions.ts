@@ -60,7 +60,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
       const client = yield* KernelClient
       const [{ uiContributions }, { uiOperations }, { PluginUi }] = yield* loadChunk(loaded)
       const [entries, operations] = yield* Effect.all(
-        [client.invoke(uiContributions, {}), client.invoke(uiOperations, {}).pipe(Effect.orElseSucceed(() => ({ operations: [] })))],
+        [client.invoke(uiContributions, { evaluated: false }), client.invoke(uiOperations, {}).pipe(Effect.orElseSucceed(() => ({ operations: [] })))],
         {
           concurrency: 'unbounded',
         },

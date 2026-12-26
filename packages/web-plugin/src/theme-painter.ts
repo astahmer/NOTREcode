@@ -145,7 +145,7 @@ export const paintTheme = Effect.fn('theme paint')(function* (request: {
   readonly decorations?: DecorationsTable | undefined
 }) {
   const theme = request.theme
-  const entries = PageTheme.isBuiltIn(theme.name) ? [] : yield* KernelClient.use(client => client.invoke(uiContributions, {}))
+  const entries = PageTheme.isBuiltIn(theme.name) ? [] : yield* KernelClient.use(client => client.invoke(uiContributions, { evaluated: false }))
   if (!request.current()) return shown !== undefined
   const entry = entries.find(found => found._tag === 'Theme' && found.id === theme.name)
   if (entry?._tag !== 'Theme') {

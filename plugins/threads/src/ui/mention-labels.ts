@@ -38,7 +38,7 @@ const sourcesRead = Effect.fn('mention sources read')(function* () {
   const connection = Connection.of(client)
   const known = declared.get(connection)
   if (known !== undefined) return known
-  const entries = yield* client.invoke(uiContributions, {}).pipe(Effect.option)
+  const entries = yield* client.invoke(uiContributions, { evaluated: false }).pipe(Effect.option)
 
   if (entries._tag === 'None') return null
   const sources = entries.value.flatMap(entry => (entry._tag === 'MentionSource' && entry.chip !== undefined ? [entry] : []))

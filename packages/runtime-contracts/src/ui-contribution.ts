@@ -1203,6 +1203,13 @@ export const uiContributions = defineOperation({
   exposure: ['ui', 'guest'],
   description:
     "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for, typed page commands (`page.<plugin>.<name>`), context menu entries that run one, what opens a file path an answer links to, and themes (colours per scheme and an optional decoration). Plugins add entries with `contributeUi`. Read-only.",
-  input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
+  input: Schema.Struct({
+    slot: Schema.optionalKey(SlotName),
+    /** Every reader in the page says `false`, with the same input, so they share one answer (`pageCatalogs`). */
+    evaluated: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'false leaves out the entries only the server evaluates: context cards and thread bands, which ui.contextCards and ui.threadBands answer drawn. Omitted sends them.',
+    }),
+  }),
   output: Schema.Array(UiContribution),
 })

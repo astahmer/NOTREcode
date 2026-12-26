@@ -54,7 +54,7 @@ const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({
 
 const input = Locator.attr('id', 'palette-input')
 const row = (key: string) => Locator.attr('data-value', key)
-const themeRead = ReadRows.make({ name: 'theme.choose', operation: 'ui.contributions', input: {} })
+const themeRead = ReadRows.make({ name: 'theme.choose', operation: 'ui.contributions', input: { evaluated: false } })
 /** A choice of the quick pick, run as the command it names. */
 const choose = (input: { readonly mode?: string } | { readonly name: string }) => ({ id: 'page.theme.choose', input })
 

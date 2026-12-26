@@ -138,7 +138,7 @@ const configRead = () =>
           client.invoke(configSchema, {}),
           client.invoke(configGet, {}),
           // The themes plugins contribute, for Appearance's picker; a page whose layout lists none offers the built-in ones.
-          client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
+          client.invoke(uiContributions, { evaluated: false }).pipe(Effect.orElseSucceed(() => [])),
           // Every plugin's name, for Page regions' rows; without it an item still reads by its id.
           client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => [])),
           // Which notrecode this is, for General's About: the same answer the CLI and agents get.

@@ -1,6 +1,6 @@
 import { Host } from '@notrecode/host'
 import { Reveal } from '@notrecode/host/reveal'
-import { contribute, contributeEach } from '@notrecode/kernel/contribution'
+import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, localParticipant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
@@ -8,6 +8,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ChildProcessSpawner } from 'effect/process'
 import { Config, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
@@ -187,7 +188,7 @@ const decodeTitles = Schema.decodeUnknownOption(ThreadTitles)
  * takes the proof the record carries: a command line that still matches, or a marker file inside the folder.
  *
  * Its exposure binds to `tools.exposed` through `whenLoaded`, so a kernel without the mcp plugin skips it. Its Settings
- * section is plain data (`ui-metadata.ts`) and `contributeEach` selects `ui.contributions` by id, so a kernel without the
+ * section is plain data (`ui-metadata.ts`) and `contributeUi` selects `ui.contributions` by id, so a kernel without the
  * layout plugin keeps the entry here instead of closing the cycle through `@notrecode/docklayout`.
  */
 export const leftoversPlugin = (options: LeftoversOptions = {}) =>
@@ -1055,19 +1056,8 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             Effect.flatMap(owners, ledger => ownedReap(ownedDeps(ledger))(input)),
         }),
         whenLoaded(exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })),
-        // Its Settings section and its panel: data declared by id, because a plugin may not depend on the layout package.
-        contributeEach({
-          select: operation => operation.id === 'ui.contributions',
-          build: () => ({
-            phase: 'finalize',
-            name: 'ui-leftovers',
-            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              // A Settings section is in no slot: a slot-filtered read leaves it out.
-              Effect.succeed(
-                input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection, leftoversStatusItem, threadCleanupCard] : entries,
-              ),
-          }),
-        }),
+        // Its panel, Settings section, status item and Clean-up card, added by id: a plugin may not depend on the layout package.
+        contributeUi({ plugin: 'leftovers', entries: [leftoversPanel, leftoversSettingsSection, leftoversStatusItem, threadCleanupCard] }),
       ]
     }),
   })

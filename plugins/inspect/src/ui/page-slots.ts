@@ -106,7 +106,7 @@ const decodeOwned = Schema.decodeUnknownOption(Owned)
 const decodeEntries = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
 
 const readOwners = KernelClient.use(client =>
-  client.invokeById('ui.contributions', {}).pipe(
+  client.invokeById('ui.contributions', { evaluated: false }).pipe(
     Effect.map(answer => {
       const entries = decodeEntries(answer)
       const owned = (entries._tag === 'Some' ? entries.value : []).flatMap(entry => {

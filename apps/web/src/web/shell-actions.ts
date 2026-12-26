@@ -2367,7 +2367,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     }),
     // The plugin's own themes join the quick pick's page, read once per open for a query that names them.
     rows: {
-      read: query => (namesThemes(query) ? { operation: 'ui.contributions', input: {} } : undefined),
+      read: query => (namesThemes(query) ? { operation: 'ui.contributions', input: { evaluated: false } } : undefined),
       // The page it opens keeps the rows read for the query that found them: its field starts empty, as a nested page's does.
       listed: (_query, answer) => contributedThemeRows(answer),
     },
