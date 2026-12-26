@@ -26,7 +26,7 @@ import {
 import { orderSlot } from '@notrecode/runtime-contracts/slot-order'
 import { type Body, Bodies, type PanelKind, type Params, type Registry, slotItemKey } from './body.ts'
 import { gestureListening } from './gesture-listening.ts'
-import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, needsReload } from './model.ts'
+import { type GroupAction, LayoutMessage, type LayoutModel, layoutsMenu, mountOf, needsReload, type TabPreview } from './model.ts'
 import type { ActionsMenuEntry, RailPopoverInputs } from './rail-popovers.ts'
 import { railTileCategories } from './tile-categories.ts'
 
@@ -1162,6 +1162,11 @@ export interface LayoutViewInputs<M, RV = never> {
    * no project, or a host that cannot tell.
    */
   readonly tabProject?: (panel: Panel) => string | undefined
+  /**
+   * What a tab holds, for the All tabs switcher's preview once a row rests there: the project, what it is doing and the
+   * last lines of its last message, from what the page already has. `undefined` draws no preview.
+   */
+  readonly tabPreview?: (panel: Panel) => TabPreview | undefined
   /** How many things wait in a panel (its kind's `badge`), drawn as a pill on its rail item and its tab; none or 0 draws nothing. */
   readonly badge?: (panel: Panel) => BadgeCount | undefined
   /**
@@ -2434,6 +2439,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       iconOf: kind => (kind === undefined ? undefined : kindLook(kind)?.icon) ?? glyphs.sidebar,
       folderIcons: inputs.folderIcons ?? [],
       titleOf,
+      // Absent, the host cannot describe a tab: the switcher lists its rows with no preview.
+      ...(inputs.tabPreview === undefined ? {} : { tabPreview: inputs.tabPreview }),
       badgeOf: (panel, placement) => badgeOf(panel, placement === 'row' ? 'tab' : 'rail'),
       menuItem,
       classes: {

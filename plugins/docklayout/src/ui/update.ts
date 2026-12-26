@@ -439,6 +439,11 @@ export interface LayoutPartOptions<R> {
   readonly defaultDocument?: () => LayoutDocument
   /** Milliseconds a change waits before it is saved; later changes restart the wait. Default 400. */
   readonly saveDelay?: number
+  /**
+   * Milliseconds the All tabs switcher waits on a row before that row's preview shows: a pointer passing through the
+   * list shows none. Default 140.
+   */
+  readonly previewRest?: number
   /** Every restored or applied layout passes through it before it is shown (see `LayoutOptions.upgrade`). */
   readonly upgrade?: (layout: Layout) => Layout
   /**
@@ -472,6 +477,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const defaultDocument = options.defaultDocument ?? (() => documentOf({ layout: emptyLayout }))
   const upgrade = options.upgrade ?? ((layout: Layout) => layout)
   const saveDelay = Duration.millis(options.saveDelay ?? 400)
+  const previewRest = Duration.millis(options.previewRest ?? 140)
 
   const recoverLoad = options.recoverLoad
   const LoadBody = Command.make('LoadBody', { args: { key: Schema.String } }, ({ key }) => {
@@ -484,6 +490,15 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       Effect.catch(error => Effect.succeed(LayoutMessage.FailedBody({ key, message: String(error) }))),
     )
   })
+
+  /**
+   * A switcher row takes the highlight: the row it left loses its preview at once (moving on never waits), and the new
+   * one shows nothing until `PreviewSettled` says it rested.
+   */
+  const highlightTabRow = (model: LayoutModel, row: string): LayoutStep => {
+    const next = row === '' ? null : row
+    return model.tabHighlight === next ? step(model) : step({ ...model, tabHighlight: next, tabPreview: null })
+  }
 
   /** The Model before the saved layout is read: the default arrangement, nothing loaded, not yet restored. */
   const layoutInit = (): LayoutStep => ({
@@ -518,6 +533,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       maxTabs: 8,
       tabWidth: 'fit',
       tabProject: false,
+      tabHighlight: null,
+      tabPreview: null,
     },
     commands: [LoadLayout.make()],
   })
@@ -1146,6 +1163,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       SetMaxTabs: message => step({ ...model, maxTabs: message.max }),
       SetTabWidth: message => step({ ...model, tabWidth: message.width }),
       SetTabProject: message => step({ ...model, tabProject: message.on }),
+      HighlightedTabRow: message => highlightTabRow(model, message.row),
+      // A rest that ended after the highlight moved on shows nothing: the preview never trails the pointer.
+      PreviewSettled: message => step({ ...model, tabPreview: model.tabHighlight === message.row ? message.row : null }),
       RequestedNewTab: message => {
         // A sidebar's new tab is its rail's compact list (Arc's, VS Code's activity bar), never a launcher squeezed into the list.
         const side = Layouts.dockOf(model.layout, message.group)
@@ -1325,7 +1345,14 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const at = message.at
         // A right click opens the menu at the pointer; the context-menu key reports no pointer (0, 0): on its control.
         const menuPoint = next === null || at === undefined || (at.x === 0 && at.y === 0) ? null : { menu: next, x: at.x, y: at.y }
-        const opened = { ...model, menu: next, menuPoint, presetName: '' }
+        // The All tabs switcher is the one menu with rows that preview: leaving it drops the row its preview showed.
+        const opened = {
+          ...model,
+          menu: next,
+          menuPoint,
+          presetName: '',
+          ...(next?.startsWith('tabs:') === true ? {} : { tabHighlight: null, tabPreview: null }),
+        }
         // The group menu and the status bar's layout chip both list the saved layouts, read as they open.
         if (next?.startsWith('menu:') === true || next === layoutsMenu) return step({ ...opened, presetForm: null, menuText: '' }, [LoadPresets.make()])
         // A folder's popover opens with its name in its field; the rail `+` with an empty search.
@@ -1515,6 +1542,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       ),
       Subscription.make('docklayout-save', [model.revision, model.restored && model.revision > model.saved], ([revision, due]) =>
         due ? Stream.fromEffect(Effect.as(Effect.sleep(saveDelay), wrap(LayoutMessage.SaveDue({ revision })))) : Stream.empty,
+      ),
+      // VS Code's switcher previews and Raycast's row: a row shows what it holds once the arrows or the pointer rest on
+      // it, never on the way past it.
+      Subscription.make('docklayout-tab-preview', [model.tabHighlight, model.tabPreview], ([highlight, shown]) =>
+        highlight === null || highlight === shown
+          ? Stream.empty
+          : Stream.fromEffect(Effect.as(Effect.sleep(previewRest), wrap(LayoutMessage.PreviewSettled({ row: highlight })))),
       ),
     ]
   }

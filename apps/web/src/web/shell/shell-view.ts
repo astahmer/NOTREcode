@@ -1187,6 +1187,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 panelTitle: panel => ShellRead.panelTitle(model, panel) ?? pinnedTitle(model, panel),
                 // `web.tabProject`: a thread tab's project before its title, while its strip's tabs span more than one.
                 tabProject: panel => ShellRead.tabProject(model, panel),
+                // The All tabs switcher's preview: what the tab holds, from what the page already has.
+                tabPreview: panel => ShellRead.tabPreview(model, panel),
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),
@@ -1194,15 +1196,10 @@ export const makeShellView = (options: ShellViewOptions) => {
                 offRail: panel => Regions.offRail(registry, model, panel),
                 folderIcons: RailFolderIcons.all,
                 // A thread whose turn runs rings its tab's icon, from the run its panel already follows.
-                busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,
+                busy: panel => ShellRead.tabBusy(model, panel),
                 // A turn parked on its own question runs nothing: the tab draws the waiting mark, not the busy ring.
                 // One held back for its project's settings runs nothing either.
-                waiting: panel => {
-                  const item = panel.kind === shellKinds.thread ? model.threads[panel.id] : undefined
-                  if (item?.threadView.answerWait === true) return 'Needs your answer'
-                  const held = item?.runControl.held ?? null
-                  return held === null ? undefined : held.needsYou ? 'Waits for you' : 'Waiting'
-                },
+                waiting: panel => ShellRead.tabWaiting(model, panel),
                 // The view's own actions, as its kind declares them, on its title row or in its sidebar's bar.
                 panelActions: panel =>
                   PanelActions.of({ registry, panel, threadId: ShellRead.tabThreadId(model), run: command => ShellMessage.PressedCommand({ command }) }),

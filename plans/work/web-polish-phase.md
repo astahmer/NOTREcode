@@ -33,9 +33,19 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP9 | Narrow-dock quality pass for every panel | ✓ `agent-web-ux-h-review` (dock-fit checks 28 px controls, two-row bars, 20 ch columns; 7 panels fixed); open: the left-dock composer row overlaps its model chip and send button, which no check measures yet | PP5 |
 | PP10 | Browser tests red on main | ✓ `r14-e` (3 outdated tests, 1 phone header bug); integ14 adds PP10b: thread-regions reads the new-thread page, an empty thread is a draft from `threads.list`'s `empty` on the first draw, tab-strip types by `#message-draft` | — |
 | PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ◐ `r14-d` (cards existed; added theme + full screen, the nudge, question previews; open: live theme repaint, open in tab, copy HTML) | — |
+| PP13 | A strip's tabs at one width, a thread tab naming its project, and the All tabs switcher previewing the row it rests on (`ask00058`, `ask00091`) | ✓ `web.tabWidth` (fit by default, fixed = one width and a floor before the strip scrolls) and `web.tabProject` (only while a strip spans more than one project), both followed live; the switcher previews a rested row (project, state, the thread's last lines) after 140 ms and never a phone's; tests `docklayout/test/tab-width-prefix.test.ts`, `docklayout/test/tab-switcher-preview.test.ts` | — |
 | PP12 | Composer ↑ recalls earlier messages (per-thread history) | ✓ integ14 (↑ in an empty box recalls; the composer follows its timeline behind a skip link) | — |
 | PP14 | The Status box the composer's own button opened stays open saying “Nothing is running, waiting or queued.” once its last row goes (seen 2026-12-26 in `desktop-10-thread`, right after a visual review is answered) | ◐ open, and main's rule rather than the review's: only a box opened from the thread's line folds when empty (`EmptiedStatus`, `plugins/threads/src/ui/thread-panel-part.ts:879`); starts again from that picture in `plugins/agent-loop/test/visual-review.system.test.ts` | — |
 | PP15 | Foldable groups in a thread's Workstream line and in its Subagents list, and a Waiting tab on the Subagents card (asks 7easn7bx, zzeh6t35, h02ra3a9, c49gc8dn) | ✓ `l-foldable-groups` (the line counts in words, each stage its own group in the board's order and 12 rows then "Show N more", folded per thread through `StripFold`; one shared pressable heading in `@notrecode/web-plugin` — the Subagents list gains only that, all its groups open as before; the card's `Running 41` becomes Running and Waiting apart, `subagent-state.ts` being the one rule the header counts with too) | — |
+
+
+- [ ] The tab strip's pictures for PP13: a fixed strip with 3 and 12 tabs, a project before a long folder name,
+  the All tabs switcher resting on a row, and a phone's sheet showing no preview, before and after at 1280 and 390 px
+  (reviewer mcp:claude-code, 2026-12-26). It waits on the fleet: every shot of this page dies in `picture.ts`'s guard
+  (the host's own `uname -n` is a word the page draws — the unchanged dock-review test dies on it too), and the row
+  that opens a thread in a tab of its own was not found at 1280 px. It starts again on a host whose name the page
+  never prints, with the sidebar thread list's own route to open a tab: the written pass is at
+  `thread-ae2be877/.tmp/tabs/2026-12-26/dock-review-tabs-pass.txt`. ^txp6m2ka
 
 ### PP1 — drag from anywhere (r14-img1, img2, img3)
 

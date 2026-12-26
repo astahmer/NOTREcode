@@ -8,7 +8,7 @@ import { PanelOffers } from '@notrecode/web-plugin/panel-offers'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { KeyHints } from '../keys.ts'
 import { Layouts, Rail, Rails, type Group, type Panel, type RailFolder } from '@notrecode/runtime-contracts/layout'
-import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
+import type { LayoutMessage as Messages, LayoutModel, TabPreview } from './model.ts'
 import { railTileCategories } from './tile-categories.ts'
 import type { LayoutChild, MenuKeysMount, PanelHeaderAction } from './view.ts'
 
@@ -117,6 +117,24 @@ const styles = {
     boxShadow: 'popover',
     outline: 'none',
   }),
+  // The All tabs switcher's preview under its rows (VS Code's Quick Open list, Raycast's row detail): the open tab's
+  // name, its project and what it is doing, then the last lines its thread said.
+  tabPreview: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    marginTop: 0.5,
+    paddingInline: 1,
+    paddingTop: 0.75,
+    paddingBottom: 0.25,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
+  tabPreviewTitle: css.class({ color: 'fg', fontSize: 'sm', fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  tabPreviewMeta: css.class({ color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // One line each: the host hands the preview its last lines already cut, so a row never grows under the pointer.
+  tabPreviewLine: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   field: css.class({
     boxSizing: 'border-box',
     width: '100%',
@@ -374,6 +392,11 @@ export interface RailPopoverInputs<M, R> {
   readonly titleOf: (panel: Panel) => string
   /** The layout's menu keyboard mount (`MenuKeys`), for a tile's sheet rows to step with arrows and activate with Enter. */
   readonly menuKeys?: (() => MenuKeysMount) | undefined
+  /**
+   * What a tab holds, for the All tabs switcher's preview (`LayoutViewInputs.tabPreview`): the project, what it is doing
+   * and the last lines of its last message. `undefined` draws no preview for that row.
+   */
+  readonly tabPreview?: (panel: Panel) => TabPreview | undefined
   /**
    * A panel's count pill: `rail` pinned over a tile's corner, `row` inline after a row's label. A row is no positioned
    * box, so a `rail` pill there would hang off the sheet's corner instead of its row.
@@ -1350,11 +1373,38 @@ export interface ActionsMenuEntry<M, R> {
   readonly icon: LayoutChild<M, R>
   readonly mark: readonly [name: string, value: string]
   readonly message: M | undefined
-  /** A tab list's row: whether it is the shown tab (`aria-current`). */
+  /** A tab list's row: whether it is the shown tab (`aria-current`), and the panel it stands for. */
   readonly current?: boolean
+  readonly panel?: string
 }
 
 const entryValue = <M, R>(entry: ActionsMenuEntry<M, R>) => entry.mark.join('=')
+
+/**
+ * The preview under the All tabs rows: the open tab whose row rested (`LayoutModel.tabPreview`), as its name, its project
+ * and what it is doing, then the last lines of its thread's last message. A row the host cannot describe (a tab whose
+ * thread is gone) draws nothing, and a phone draws nothing: its sheet leaves the room to the rows.
+ */
+const tabPreviewBox = <M, R>(
+  inputs: RailPopoverInputs<M, R>,
+  tabs: { readonly panels: ReadonlyArray<Panel>; readonly current: string } | undefined,
+): LayoutChild<M, R> => {
+  const { h, model } = inputs
+  const row = model.tabPreview
+  if (row === null || model.phone || tabs === undefined) return null
+  const panel = tabs.panels.find(each => each.id === row)
+  const preview = panel === undefined ? undefined : inputs.tabPreview?.(panel)
+  if (panel === undefined || preview === undefined) return null
+  const meta = [preview.project, preview.state].filter((each): each is string => each !== undefined && each !== '')
+  return h.div
+    .class(styles.tabPreview)
+    .attr('data-wb-tab-preview', panel.id)
+    .children(
+      h.div.class(styles.tabPreviewTitle).children(inputs.titleOf(panel)),
+      meta.length > 0 && h.div.class(styles.tabPreviewMeta).attr('data-wb-tab-preview-meta', panel.id).children(meta.join(' · ')),
+      ...preview.lines.slice(0, 2).map(line => h.p.class(styles.tabPreviewLine).children(line)),
+    )
+}
 
 /**
  * A dock menu on the kit's Menu, as the work list's and the settings rows' are: in the top layer beside its button
@@ -1381,6 +1431,7 @@ const actionsMenu = <M, R>(
       mark: ['data-wb-tab-list-item', panel.id] as const,
       message: inputs.wrap(inputs.messages.ActivatedTab({ panel: panel.id })),
       current: panel.id === options.tabs?.current,
+      panel: panel.id,
     })),
     ...(options.actions ?? []).map(action => ({
       label: action.title,
@@ -1409,7 +1460,9 @@ const actionsMenu = <M, R>(
     },
     onEmit: {
       Picked: ({ value }) => entries.find(entry => entryValue(entry) === value)?.message,
-      Highlighted: () => undefined,
+      // The arrows and the pointer report the row they move to: a tab's row names its panel, so its preview can follow
+      // once it rests there (`PreviewSettled`); any other row clears it.
+      Highlighted: ({ value }) => inputs.wrap(inputs.messages.HighlightedTabRow({ row: entries.find(entry => entryValue(entry) === value)?.panel ?? '' })),
       RequestedQuery: () => undefined,
       Settled: () => undefined,
       RequestedOpen: () => undefined,
@@ -1431,6 +1484,7 @@ const actionsMenu = <M, R>(
                 .attr('data-wb-keys', KeyHints.entry(entry.mark))
                 .children(entry.icon, entry.label),
             ),
+            tabPreviewBox(inputs, options.tabs),
           ),
       ),
   })

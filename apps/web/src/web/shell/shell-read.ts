@@ -2,6 +2,7 @@ import type { Layout, Panel } from '@notrecode/runtime-contracts/layout'
 import { ContextColumnBounds } from '@notrecode/web-plugin/context-column'
 import type { PageUrlState } from '../url-state.ts'
 import type { ContextColumnPlace, ContextColumnState } from './context-column-state.ts'
+import type { TabPreview } from '@notrecode/docklayout/ui/model'
 import type { ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
 import type { ShellModel } from './shell-model.ts'
 import { type OpenSideChat, SideChatColumnStore, SideChatKey, sideChatLabel, sideChatPlugin } from './side-chat-state.ts'
@@ -219,11 +220,74 @@ const projectName = (project: string | null | undefined): string | undefined => 
   return name === '' ? undefined : name
 }
 
-/** The project a thread tab's thread is in, as its prefix names it (`threadProjects`). */
+/** The project a thread tab's thread is in, as its prefix and its preview name it (`threadProjects`). */
 const tabProject = (model: ShellModel, panel: Panel): string | undefined => {
   if (panel.kind !== shellKinds.thread) return undefined
   const threadId = ShellLayout.threadOf(panel)
   return threadId === '' ? undefined : projectName(model.threadProjects[threadId])
+}
+
+/** A thread tab's live thread view, while the tab shows one: what its state and its last words are read from. */
+const liveThread = (model: ShellModel, panel: Panel): ThreadPanelModel | undefined => {
+  const item = panel.kind === shellKinds.thread ? model.threads[panel.id] : undefined
+  return item === undefined || item.threadView.threadId === '' ? undefined : item
+}
+
+/** Whether a tab's thread runs a turn now: its tab rings and its preview says Working. */
+const tabBusy = (model: ShellModel, panel: Panel): boolean => liveThread(model, panel)?.threadView.busy === true
+
+/**
+ * What a tab waits on the person for, in the words its tab mark and its preview share: Needs your answer, Waits for you
+ * or Waiting; `undefined` when it waits on nobody.
+ */
+const tabWaiting = (model: ShellModel, panel: Panel): string | undefined => {
+  const item = liveThread(model, panel)
+  if (item === undefined) return undefined
+  if (item.threadView.answerWait === true) return 'Needs your answer'
+  const held = item.runControl.held ?? null
+  return held === null ? undefined : held.needsYou ? 'Waits for you' : 'Waiting'
+}
+
+/** What a tab is doing, for its switcher preview: what it waits on, else Working while its turn runs, else nothing. */
+const tabState = (model: ShellModel, panel: Panel): string | undefined => tabWaiting(model, panel) ?? (tabBusy(model, panel) ? 'Working' : undefined)
+
+/** A message's words: its text parts, never a tool call's payload. */
+const wordsOf = (message: ThreadPanelModel['threadView']['messages'][number]): string =>
+  message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+
+/**
+ * The last lines a thread said, for its tab's preview: the newest message with words, its last `lines` non-empty lines,
+ * each cut at `clip`. Nothing for a tab whose thread said nothing, or whose thread is gone.
+ */
+const lastLines = (model: ShellModel, panel: Panel, lines = 2, clip = 96): ReadonlyArray<string> => {
+  const messages = liveThread(model, panel)?.threadView.messages ?? []
+  const said = messages
+    .toReversed()
+    .flatMap(message => {
+      const text = wordsOf(message).trim()
+      return text === '' ? [] : [text]
+    })
+    .at(0)
+  if (said === undefined) return []
+  return said
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '')
+    .slice(-lines)
+    .map(line => (line.length > clip ? `${line.slice(0, clip).trimEnd()}…` : line))
+}
+
+/**
+ * What a tab holds, for the All tabs switcher's preview (VS Code's list, Raycast's row): the project it is in, what it is
+ * doing and the last lines its thread said. Read from what the page already has; a tab whose thread is gone answers
+ * `undefined`, so its row lists without a preview.
+ */
+const tabPreview = (model: ShellModel, panel: Panel): TabPreview | undefined => {
+  if (panel.kind !== shellKinds.thread) return undefined
+  const project = tabProject(model, panel)
+  const state = tabState(model, panel)
+  const lines = lastLines(model, panel)
+  return project === undefined && state === undefined && lines.length === 0 ? undefined : { project, state, lines }
 }
 
 /** The reads the page's plugin UI waits for (`plugin-contributions.ts`), by operation id: naming their contracts here would load them at boot. */
@@ -263,6 +327,9 @@ export class ShellRead {
   static readonly contextColumnWidth = contextColumnWidthOf
   static readonly projectName = projectName
   static readonly tabProject = tabProject
+  static readonly tabBusy = tabBusy
+  static readonly tabWaiting = tabWaiting
+  static readonly tabPreview = tabPreview
   static readonly pluginUiHeld = pluginUiHeld
   static readonly pluginCommandsHeld = pluginCommandsHeld
 }

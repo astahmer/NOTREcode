@@ -68,6 +68,17 @@ export const needsReload = 'This view needs the new version. Reload to update.'
 const TabWidth = Schema.Literals(['fit', 'fixed'])
 type TabWidth = typeof TabWidth.Type
 
+/**
+ * What a switcher row shows once the pointer or the arrows rest on it: the project the tab's thread is in, what it is
+ * doing (Working, Needs your answer), and the last lines of its last message. The host reads them from what the page
+ * already has; a kind it knows nothing about answers `undefined`.
+ */
+export interface TabPreview {
+  readonly project: string | undefined
+  readonly state: string | undefined
+  readonly lines: ReadonlyArray<string>
+}
+
 export const LayoutModel = Schema.Struct({
   layout: LayoutShape,
   /** Body keys (kind ids, `slot:` keys) whose code has loaded: a change redraws what was waiting for it. */
@@ -85,6 +96,10 @@ export const LayoutModel = Schema.Struct({
    * more than one project (one project's tabs say nothing a person compares).
    */
   tabProject: Schema.Boolean,
+  /** The All tabs row the pointer or the arrows are on (`null` for none, not saved): the row a preview waits on. */
+  tabHighlight: Schema.NullOr(Schema.String),
+  /** The All tabs row whose preview shows (not saved): the highlighted one, once it rested. */
+  tabPreview: Schema.NullOr(Schema.String),
   /**
    * `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip), `tab:<panel>` (a tab's own menu),
    * `folder:<folder>` (a rail folder's popover), `add:<side>` (the rail `+`'s list of views) or `layouts` (the status
@@ -235,6 +250,10 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   SetTabWidth: { width: TabWidth },
   /** Sets `web.tabProject`: a thread tab's project before its title, while its strip's tabs span more than one. */
   SetTabProject: { on: Schema.Boolean },
+  /** The All tabs row the arrows or the pointer moved to (`''` for none): its preview waits for a rest on it. */
+  HighlightedTabRow: { row: Schema.String },
+  /** The highlighted row rested: its preview shows, unless the highlight moved on meanwhile. */
+  PreviewSettled: { row: Schema.String },
   /** The close question answered: Close closes the panels it named, Cancel (or Escape) keeps them. */
   ConfirmedClose: {},
   CancelledClose: {},
