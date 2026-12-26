@@ -39,13 +39,15 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP15 | Foldable groups in a thread's Workstream line and in its Subagents list, and a Waiting tab on the Subagents card (asks 7easn7bx, zzeh6t35, h02ra3a9, c49gc8dn) | ✓ `l-foldable-groups` (the line counts in words, each stage its own group in the board's order and 12 rows then "Show N more", folded per thread through `StripFold`; one shared pressable heading in `@notrecode/web-plugin` — the Subagents list gains only that, all its groups open as before; the card's `Running 41` becomes Running and Waiting apart, `subagent-state.ts` being the one rule the header counts with too) | — |
 
 
-- [ ] The tab strip's pictures for PP13: a fixed strip with 3 and 12 tabs, a project before a long folder name,
-  the All tabs switcher resting on a row, and a phone's sheet showing no preview, before and after at 1280 and 390 px
-  (reviewer mcp:claude-code, 2026-12-26). It waits on the fleet: every shot of this page dies in `picture.ts`'s guard
-  (the host's own `uname -n` is a word the page draws — the unchanged dock-review test dies on it too), and the row
-  that opens a thread in a tab of its own was not found at 1280 px. It starts again on a host whose name the page
-  never prints, with the sidebar thread list's own route to open a tab: the written pass is at
-  `thread-ae2be877/.tmp/tabs/2026-12-26/dock-review-tabs-pass.txt`. ^txp6m2ka
+- [x] The tab strip's pictures for PP13 (reviewer mcp:claude-code, 2026-12-26): the dock review's own pass draws
+  three and twelve tabs at one width, a project before a long folder name, and the All tabs preview with a phone's sheet,
+  before (main, where the settings do not exist) and after, runs `33f15122f8f95bcc` and `f3c3b6dc3b67f0c7`; the strip's
+  screens sit on a page of their own, since that file boots one session (`system-boots`, G14), and the pass's first
+  picture had been dying in `picture.ts`'s guard on the test shell's own prompt, which now starts bare. The reviewer's
+  second pass (message bcb8ff97): a tab under 150 px names no project (a `@container` on the tab, not a measure), its
+  close button lies over the title's end instead of standing in the line, the 180 and 104 px the code names are the tab's
+  own box on screen, and the pictures carry names a person writes and a run that holds on its question, so the switcher's
+  preview shows a state and the last lines it said. ^txp6m2ka
 
 ### PP1 — drag from anywhere (r14-img1, img2, img3)
 
