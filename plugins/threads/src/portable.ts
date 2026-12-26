@@ -1342,12 +1342,13 @@ export const makePortableThreadsPlugin = (
                 createdAt: document.thread.createdAt,
                 updatedAt: document.thread.updatedAt,
                 archivedAt: document.thread.archivedAt,
-                // Lineage travels with the document; the source ids stay visible as provenance.
+                // Lineage travels with the document; the source thread stays visible as provenance.
                 forkedFrom: document.thread.forkedFrom,
-                importedFrom: { threadId: document.thread.id, exportedAt: document.exportedAt, messageIds: document.messages.map(message => message.id) },
+                importedFrom: { threadId: document.thread.id, exportedAt: document.exportedAt },
               }
               const created = yield* store.createThreadWithMessages({
                 thread,
+                sourceMessageIds: document.messages.map(message => message.id),
                 messages: document.messages.map(message => ({
                   id: WallClock.randomId(),
                   thread: thread.id,
