@@ -22,13 +22,8 @@ const loaded = (messages: ReadonlyArray<{ id: string; authorId: string; authorKi
 
 const answer = { id: 'm2', authorId: 'agent:default', authorKind: 'agent', text: 'Read line buffering, not the parser.' }
 
-/** The question as the side thread stores it: the parent transcript wrapped around what the person typed. */
-const question = {
-  id: 'm1',
-  authorId: 'alice',
-  authorKind: 'human',
-  text: '[side chat about “Parser” (t1). The transcript below is read-only context: answer from it, and never post into that thread.]\n\nalice: the parser drops the last line\n\nQuestion: where should I look?',
-}
+/** What the person asked. */
+const question = { id: 'm1', authorId: 'alice', authorKind: 'human', text: 'where should I look?' }
 
 describe('Side chat on Effect UI', () => {
   it.effect('scene: a fresh side chat says what asking does and where the answer stays', () =>
@@ -37,12 +32,12 @@ describe('Side chat on Effect UI', () => {
       s.resolve(LoadSideChat, loaded([]))
         .expect(Locator.text('Ask anything about this thread: the answer stays here.'))
         .toExist()
-        .expect(Locator.text('Reads this thread’s transcript · side-1'))
+        .expect(Locator.text('Knows this thread up to where it was opened, and only reads · side-1'))
         .toExist()
     }),
   )
 
-  it.effect('scene: an answer is drawn with its author and a Promote button, and the question shows only what was asked', () =>
+  it.effect('scene: an answer is drawn with its author and a Promote button; a question has none', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SideChatNoDeps, {})
       s.resolve(LoadSideChat, loaded([question, answer]))
@@ -58,8 +53,6 @@ describe('Side chat on Effect UI', () => {
         .toBeAbsent()
         .expect(inMessage('m1', Locator.text('where should I look?', { exact: true })))
         .toExist()
-        .expect(inMessage('m1', Locator.text('alice: the parser drops the last line')))
-        .toBeAbsent()
     }),
   )
 

@@ -407,6 +407,11 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'threads.unlistedKinds',
+    reason: 'Internal to the thread lists, which ask it for the kinds they leave out; threads.list with linkKind is the exposed read',
+  },
+  {
+    _tag: 'Internal',
     operation: 'threads.ancestry',
     reason: 'Internal to the approval mode and to only reads, which a thread takes from the threads above it; threads.tree is the exposed read',
   },

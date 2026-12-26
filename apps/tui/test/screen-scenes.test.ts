@@ -56,7 +56,7 @@ const screens: ReadonlyArray<TerminalScreen> = [
   },
   { plugin: 'triggers', slash: 'triggers', prefix: 'triggers.', scenes: triggersScenes, empty: 'No trigger yet', populated: 'every 60 minutes' },
   { plugin: 'drafts', slash: 'drafts', prefix: 'drafts.', scenes: draftsScenes, empty: 'press n to create one', populated: 'Release notes 0.9' },
-  { plugin: 'side-chat', slash: 'side', prefix: 'threads.side.', scenes: sideChatScenes, empty: 'about the nightly sweep', populated: '1 part(s)' },
+  { plugin: 'side-chat', slash: 'side', prefix: 'threads.side.', scenes: sideChatScenes, empty: 'shares messages 1–12', populated: '1 part(s)' },
   { plugin: 'watchtower', slash: 'watchtower', prefix: 'watchtower.', scenes: watchtowerScenes, empty: 'never scanned', populated: '1 project has' },
 ]
 

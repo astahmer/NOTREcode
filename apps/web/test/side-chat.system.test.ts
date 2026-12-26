@@ -10,6 +10,7 @@ import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeTex
  * thread as a note. The parent's message count proves the panel never posts on its own. At 1280 and 390 px; on a phone the
  * panel is a sheet under a 44 px Ask button. `NOTRECODE_SCREENSHOTS=1` writes
  * `apps/web/artifacts/side-chat-{desktop,phone}-0{1-open,2-answer,3-promoted}.png`.
+ * Closed and opened again, it is the same side chat, with its question and its answer, and it goes on.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -20,7 +21,9 @@ const viewports: ReadonlyArray<Viewport> = [
 const title = 'Side chat scratch thread'
 const parentText = 'the parser drops the last line'
 const answerText = 'Read line buffering, not the parser.'
-const script = JSON.stringify([{ text: [answerText] }])
+const threadAnswer = 'I look at the parser first.'
+const furtherAnswer = 'Yes, the buffer keeps the last line.'
+const script = JSON.stringify([{ text: [threadAnswer] }, { text: [answerText] }, { text: [furtherAnswer] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const phone = (viewport: Viewport) => viewport.width < 768
 
@@ -75,6 +78,33 @@ const openFromPalette = (page: Page) =>
     yield* seeText(page, '#side-chat-title', 'Side chat')
   })
 
+/** The person closes the side chat: on a desktop with Delete on its rail item, on a phone with the button back to the thread. */
+const closeSideChat = (page: Page, viewport: Viewport) =>
+  Effect.gen(function* () {
+    if (phone(viewport)) yield* Effect.promise(() => page.locator('#side-chat-close').click())
+    else yield* Effect.promise(() => page.locator('[data-wb-rail="right"] [data-wb-rail-item]', { hasText: 'Side chat' }).first().press('Delete'))
+    yield* Effect.promise(() => page.locator('#side-chat').waitFor({ state: 'hidden', timeout: 0 }))
+    yield* seeText(page, '#thread-title', title)
+  })
+
+/** Asks in the open side chat and waits for the answer to it. */
+const askThere = (page: Page, question: string, answer: string) =>
+  Effect.gen(function* () {
+    yield* fill(page, '#side-chat-input', question)
+    yield* pressKey(page, `${modKey}+Enter`)
+    yield* seeText(page, '#side-chat-transcript li[data-side-message]', answer)
+  })
+
+const sideMessages = (page: Page) => Effect.promise(() => page.locator('#side-chat-transcript li[data-side-message]').allInnerTexts())
+/** The id of the thread the open panel shows, from its line under the title. */
+const sideThread = (page: Page) =>
+  Effect.gen(function* () {
+    yield* seeText(page, '#side-chat', 'only reads · ')
+    const shown = yield* Effect.promise(() => page.locator('#side-chat').innerText())
+
+    return /only reads · (\S+)/.exec(shown)?.[1]
+  })
+
 /** One test per viewport, with the title a `features.json` proof names: the checker matches the string, not a template. */
 const titles = {
   desktop: 'desktop: the palette opens the side panel, its question is answered there, and Promote notes it in the thread',
@@ -91,9 +121,14 @@ describe('side chat in the web app', () => {
             Effect.gen(function* () {
               const page = yield* session.open(viewport)
               const scratch = yield* fixture(page)
+              const { server, token, thread } = scratch
+              yield* invokeOperation({ server, token, operation: 'agent.run', input: { threadId: thread, wait: true } })
+              const written = { thread, parts: [{ _tag: 'Text', text: 'and the writer drops one too' }] }
+              yield* invokeOperation({ server, token, operation: 'messages.send', input: written })
               yield* openThread(page, viewport)
 
               const before = yield* messagesOf(scratch)
+              assert.isAtLeast(before.messages.length, 3, 'the thread has a few messages, one of them an answer')
               yield* openFromPalette(page)
               // A desktop keeps the thread beside the dock: the side chat opened next to it, never in place of it.
               if (!phone(viewport)) yield* seeVisible(page, '#thread-title')
@@ -132,11 +167,21 @@ describe('side chat in the web app', () => {
                 assert.isNotNull(target)
                 assert.isAtLeast(Math.round(target!.height), 44, 'the Ask button keeps the 44 px touch target')
                 assert.isAtLeast(Math.round(target!.width), 44)
-                // Closing the sheet goes back to the same thread: it was never disturbed.
-                yield* Effect.promise(() => page.locator('#side-chat-close').click())
-                yield* seeVisible(page, '#thread-title')
-                yield* seeText(page, '#thread-title', title)
               }
+
+              const first = { thread: yield* sideThread(page), messages: yield* sideMessages(page) }
+              assert.isString(first.thread)
+              assert.notStrictEqual(first.thread, thread, 'the side chat is a thread of its own')
+              assert.lengthOf(first.messages, 2, 'it shows its own question and answer, not the messages it shares')
+              // Closing it leaves the same thread: it was never disturbed.
+              yield* closeSideChat(page, viewport)
+              yield* openFromPalette(page)
+              yield* seeText(page, '#side-chat-transcript li[data-side-message]', answerText)
+              assert.strictEqual(yield* sideThread(page), first.thread, 'the same side chat')
+              assert.deepStrictEqual(yield* sideMessages(page), first.messages)
+              yield* askThere(page, 'is the last line kept?', furtherAnswer)
+              assert.lengthOf(yield* sideMessages(page), 4, 'it goes on after it was opened again')
+              assert.strictEqual((yield* messagesOf(scratch)).messages.length, promoted.messages.length, 'asking again wrote nothing into the thread')
 
               assert.deepEqual(session.pageErrors, [])
             }),

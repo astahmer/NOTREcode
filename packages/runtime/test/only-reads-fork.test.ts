@@ -3,7 +3,7 @@ import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
-import { ConfigStore } from '@notrecode/runtime-contracts/services'
+import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
 import { threadsArchive, threadsCreate, threadsFork, threadsList, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer } from 'effect'
@@ -63,6 +63,34 @@ describe('a fork of a thread that only reads', () => {
         const refused = yield* Effect.flip(kernel.invoke(threadsFork, { threadId: thread.id }))
         assert.strictEqual(refused._tag, 'OperationDenied')
         assert.lengthOf((yield* kernel.invoke(threadsList, {})).threads, 1, 'no copy was made')
+      }).pipe(Effect.provide(booted(dirs)))
+    }).pipe(Effect.provide(platform)),
+  )
+})
+
+describe('a fork that takes over its thread’s settings', () => {
+  it.live('has them all, except what the copy says, and only reads', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const store = yield* ConfigStore
+        const config = yield* LiveConfig
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'main' })
+        const source = { scope: 'thread', thread: thread.id } as const
+        yield* store.write(source, { approvals: { mode: 'full-access' } })
+        const fork = yield* kernel.invoke(threadsFork, { threadId: thread.id })
+        // Only a person writes settings; a copy an agent asks for is made all the same, because it can only read.
+        const asAgent = withInvocation({ ...agentCaller('agent:default', { correlationId: 'c' }), scope: { thread: thread.id } })
+        yield* config.holdCopy({ from: thread.id, to: fork.id }).pipe(asAgent)
+        const settingOf = (key: string) => config.resolve({ key, threadId: fork.id })
+        assert.strictEqual((yield* settingOf('approvals.mode')).value, 'full-access')
+        assert.strictEqual(yield* OnlyReads.stateOf(fork.id, lockedThreads), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(thread.id, lockedThreads), 'free', 'the thread itself still writes')
+
+        yield* config.holdCopy({ from: thread.id, to: fork.id, settings: { 'approvals.mode': null, 'approvals.onlyReads': false } })
+        assert.notStrictEqual((yield* settingOf('approvals.mode')).source, 'thread')
+        assert.strictEqual(yield* OnlyReads.stateOf(fork.id, lockedThreads), 'held', 'no copy may write')
       }).pipe(Effect.provide(booted(dirs)))
     }).pipe(Effect.provide(platform)),
   )

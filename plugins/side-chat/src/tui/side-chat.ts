@@ -23,12 +23,12 @@ const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
 
 /**
- * Whether `p` may copy a message into the thread: an answer with words in it. The question's stored text is the whole
- * wrapped parent transcript, a person's own message is not the side chat's answer, and a tool call has nothing to copy;
- * `threads.side.promote` refuses those three at the server, so the row records it here and the key refuses them too.
+ * Whether `p` may copy a message into the thread: an answer with words in it. A question is never one, whoever sent it,
+ * and a tool call has nothing to copy; `threads.side.promote` refuses both at the server, so the row records it here and
+ * the key refuses them too.
  */
 const isAnswer = (message: Message) =>
-  message.author.kind !== 'human' &&
+  message.author.kind === 'agent' &&
   message.parts.every(part => part._tag !== 'Extension' || part.kind !== sideChatAskExtension) &&
   textOf(message).trim() !== ''
 
@@ -41,7 +41,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   const summary: ScreenRow = {
     key: opened.sideChat.threadId,
     label: `◧ ${opened.sideChat.title}`,
-    detail: `reads to seq ${opened.sideChat.parentSeq} · a opens a question`,
+    detail: opened.sideChat.parentSeq === 0 ? 'shares no message yet' : `shares messages 1–${opened.sideChat.parentSeq}`,
     section: 'side chat',
     data: { parentThreadId: opened.sideChat.parentThreadId, messageId: null, answer: false },
   }

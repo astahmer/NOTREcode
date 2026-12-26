@@ -1,18 +1,38 @@
 # @notrecode/side-chat
 
-A side chat about the current thread (VISION 3.24): a child thread that reads that thread's transcript as
-read-only context, answers in its own thread, and never posts into the parent unless the user copies one answer over.
+A side chat about the current thread (VISION 3.24): a fork of the thread at its last completed step. It knows everything
+the thread knew there, on the same model, effort, mode and folder, so the provider reads the shared part from its cache.
+It only reads, answers in its own thread, and never posts into the main thread unless the user copies an answer over.
+
+A side chat is a thread like any other, with four differences:
+
+1. **It only reads** (`approvals.onlyReads`, set on the thread, so a person can lift it there).
+2. **It works in its main thread's folder**, so files are as they are now, and never in a copy of its own.
+3. **Its rules follow the shared history** as an instruction document, and a short reminder goes with each question. The
+   system text stays the main thread's, byte for byte: changing it would lose the cache. A thread without a folder has no
+   instruction documents, so its side chat gets no rules; it still only reads.
+4. **It stays out of thread lists** (`threads.list { parent, linkKind: "side-chat" }` lists a thread's side chats), and its
+   first question names it.
+
+Known limits:
+
+- A side chat keeps the folder its main thread had when it was opened. When the main thread gets a folder later, open a
+  new side chat.
+- With the frozen system prompt switched off, the native agent's system text can differ from one question to the next,
+  and the provider then reads the shared part again.
 
 ## Operations
 
-| Operation              | What it does                                                                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `threads.side.open`    | Opens the side chat of one thread and reads it; a parent keeps one side chat, so opening again reuses it.                                                    |
-| `threads.side.ask`     | Asks a question in the side chat: the question enters the side thread with the parent transcript as context, and the side thread's agent turn answers there. |
-| `threads.side.promote` | Copies one or more side-chat answers into the parent as one note, attributed to the caller, in the order given, marked with the `side-chat.note` part.       |
+| Operation              | What it does                                                                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `threads.side.open`    | Opens the latest side chat of a thread and reads its questions and answers, or makes one; `new` always makes one.                                      |
+| `threads.side.ask`     | Asks a question in the latest side chat, or in a new one when the thread has none; the side chat's agent turn answers there.                           |
+| `threads.side.promote` | Copies one or more side-chat answers into the parent as one note, attributed to the caller, in the order given, marked with the `side-chat.note` part. |
 
-The parent transcript is read with `messages.list` and never written: `threads.side.open` and `threads.side.ask` post
-only into the side thread, and the only write into the parent is `threads.side.promote`'s note.
+The fork ends at the last completed step, also while the thread works: never between a tool call and its result.
+`leftOut` says that something newer was left out. `threads.side.open` and `threads.side.ask` write only into the side
+chat; the only write into the main thread is `threads.side.promote`'s note. A side chat has none of its own, and an
+archived one is not opened again.
 
 ## Promoting several answers
 
@@ -33,14 +53,9 @@ panel's Promote button still copy the one selected answer, as `messageIds: [id]`
 2. TUI: the `side` screen (`/side`), rows are the side chat's messages, `a` asks and `p` promotes.
 3. CLI, MCP and agents: `notre threads side open|ask|promote`, the exposed tools of the same three operations.
 
-## Settings
-
-`plugins.builtin.side-chat`: `transcriptChars` (default 12000) and `transcriptMessages` (default 40), the bounds of the
-context one question carries. One message keeps 1500 characters.
-
 ## Tests
 
-`plugins/side-chat/test/side-chat.test.ts` boots the local runtime with SQLite and a scripted model: it proves one side
-chat per parent, that opening and asking post nothing into the parent, that the transcript travels into the side thread,
-and that promotion copies exactly one visible note while refusing a message from elsewhere. Two cases cover several
-answers at once: one note listing them in the order given, and one bad id promoting nothing at all.
+`plugins/side-chat/test/side-chat.test.ts` boots the local runtime with SQLite and a scripted model: opening makes one fork
+and posts nothing into the thread, a question's request starts with the thread's own request byte for byte, a side chat
+only reads and stays off the list, and promotion copies exactly the chosen answers while refusing everything else.
+`plugins/side-chat/test/cut.test.ts` holds where a fork may end.

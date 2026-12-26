@@ -1,16 +1,17 @@
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { sideChatPanel } from './ui-metadata.ts'
-import { agentRun, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { agentRun } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink, threadsPurge } from '@notrecode/threads/contracts'
-import { Clock, Effect, Option, Schema, Semaphore } from 'effect'
+import { type Message, messagesList, messagesSend, type Thread, threadsArchive, threadsFork, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { MessagePages } from '@notrecode/threads/message-pages'
+import { Effect, Option, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   operations,
@@ -23,24 +24,16 @@ import {
   threadsSideAsk,
   threadsSideOpen,
   threadsSidePromote,
+  untitledSideChat,
 } from './contracts.ts'
 import { SideChatText } from './context.ts'
-import { makeSideChatStore } from './store.ts'
+import { cutOf } from './cut.ts'
+import { mainThreadOf, sideChatThreads } from './forked-thread.ts'
 
-export interface SideChatOptions {
-  /** How much of the parent transcript one ask carries, in characters. Default 12 000. */
-  readonly transcriptChars?: number
-  /** How many of the parent's newest messages one ask reads. Default 40. */
-  readonly transcriptMessages?: number
-  /** One message keeps at most this many characters in the context. Default 1 500. */
-  readonly transcriptLineChars?: number
-}
-
-const defaultTranscriptChars = 12_000
-const defaultTranscriptMessages = 40
-const defaultTranscriptLineChars = 1_500
-/** Every message of a side chat fits one page: a side chat is a question and its answer, not a long thread. */
+/** The side chat's own messages one open answers, newest kept. */
 const sideChatPage = 200
+/** The first page read to find the last completed step; it sits a few messages from the end. */
+const firstCutPage = 50
 
 /** One page of a thread's messages, newest first: what `messages.list` returns for a `desc` read. */
 interface SideChatPage {
@@ -48,6 +41,7 @@ interface SideChatPage {
   readonly next: number | null
 }
 
+/** The table of the side chats made before they were forks. Nothing reads it; `^sc7addmn` drops it with the old panel. */
 const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-side-chats',
@@ -65,23 +59,7 @@ const migrations: ReadonlyArray<Migration> = [
   },
 ]
 
-/**
- * What a side chat's turn runs on when it picked nothing itself: its parent thread's route, else its parent's model.
- * A side chat never starts on a model nobody chose (plans/09-decisions.md).
- */
-const parentChoice = Effect.fn('side chat parent choice')(function* (input: { readonly sideChat: string; readonly parent: string }) {
-  const turn = { threadId: input.sideChat }
-  const own = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: input.sideChat, schema: ThreadModelRoute, threadOnly: true })
-  const ownModel = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: input.sideChat, schema: Schema.String, threadOnly: true })
-  if (Option.isSome(own) || Option.isSome(ownModel)) return turn
-  const route = yield* resolveSetting({ key: 'agent-loop.modelRoute', threadId: input.parent, schema: ThreadModelRoute, threadOnly: true })
-  if (Option.isSome(route)) return { ...turn, route: route.value }
-  const model = yield* resolveSetting({ key: 'agent-loop.defaultModel', threadId: input.parent, schema: Schema.String, threadOnly: true })
-
-  return Option.isSome(model) ? { ...turn, model: model.value } : turn
-})
-
-/** One side chat per parent means one opener at a time: the read-then-create must not race inside this process. */
+/** One opener at a time: two opens at once must find one side chat, not make two. */
 const locks = processState({ key: '@notrecode/side-chat/plugin#locks', make: () => new WeakMap<SqlClient.SqlClient, Semaphore.Semaphore>() })
 
 const lockFor = Effect.fn('lock for')(function* (sql: SqlClient.SqlClient) {
@@ -93,26 +71,29 @@ const lockFor = Effect.fn('lock for')(function* (sql: SqlClient.SqlClient) {
   return created
 })
 
-/** The side chat's own title keeps the parent's words, so a thread list shows what it is about. */
-const sideChatTitle = (parentTitle: string): string => `Side chat · ${parentTitle.slice(0, 180)}`
+const readFailed = (error: { readonly message: string; readonly hint: string }) => new SideChatFailure({ message: error.message, hint: error.hint })
 
 /**
- * The side chat about a thread: a child thread that reads the parent's transcript as read-only context. The panel, the
- * CLI, the TUI and an agent all reach the same three operations; nothing here ever posts into the parent.
+ * What a side chat does not take over from its thread's own settings: it works in that thread's folder, so it needs no
+ * workspace of its own, and its turns do not go ahead of others because the thread's do.
  */
-export const sideChatPlugin = (options: SideChatOptions = {}) =>
+const sideChatSettings = { 'workspace.autoWorkspace': false, 'runs.goesFirst': null }
+
+/**
+ * The side chat about a thread: a fork of it at its last completed step, on the same model and history, that only reads.
+ * The panel, the CLI, the TUI and an agent all reach the same three operations; only a promoted note is ever posted into
+ * the thread itself.
+ */
+export const sideChatPlugin = () =>
   definePlugin({
     id: 'side-chat',
-    version: '0.1.0',
+    version: '0.2.0',
     operations,
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'side-chat', migrations })
-      const store = makeSideChatStore(sql)
       const lock = yield* lockFor(sql)
-      const transcriptChars = options.transcriptChars ?? defaultTranscriptChars
-      const transcriptMessages = options.transcriptMessages ?? defaultTranscriptMessages
-      const transcriptLineChars = options.transcriptLineChars ?? defaultTranscriptLineChars
+      const live = yield* Effect.serviceOption(LiveConfig)
 
       const parentThread = (kernel: KernelShape, threadId: string) =>
         kernel.invoke(threadsGet, { thread: threadId }).pipe(
@@ -122,37 +103,72 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
         )
 
-      /**
-       * Whether a stored side thread still exists. Only a definitive not-found retires the link: a rejection, an access
-       * error or a storage failure leaves the stored link alone, so a failure never costs a side chat that is still there.
-       */
-      const sideThreadExists = (kernel: KernelShape, sideThread: string) =>
-        kernel.invoke(threadsGet, { thread: sideThread }).pipe(
-          Effect.as(true),
-          Effect.catchTag('ThreadNotFound', () => Effect.succeed(false)),
-          Effect.catchTag('ThreadsStorageFailure', () => Effect.succeed(true)),
+      /** The settings a side chat runs on, or the refusal where no thread can be held to reading. */
+      const settings = Option.match(live, {
+        onNone: () =>
+          Effect.fail(
+            new SideChatRefused({
+              message: 'a side chat only reads, and no thread can be set to only read here',
+              hint: 'Start notrecode with its settings (`notre serve`), then open the side chat again.',
+            }),
+          ),
+        onSome: found => Effect.succeed(found),
+      })
+
+      const described = (thread: Thread, parent: Thread, created: boolean): SideChat => ({
+        threadId: thread.id,
+        parentThreadId: parent.id,
+        title: thread.title,
+        created,
+        parentSeq: thread.forkedFrom?.seq ?? 0,
+      })
+
+      /** Gives the fork its thread's settings and holds it to reading. */
+      const hold = (sideThread: string, parent: string) =>
+        Effect.flatMap(settings, config =>
+          config.holdCopy({ from: parent, to: sideThread, settings: sideChatSettings }).pipe(
+            Effect.mapError(
+              error =>
+                new SideChatFailure({
+                  message: `the side chat could not be set up to only read: ${error.message}`,
+                  hint: 'Check that the settings folder of this installation is readable and writable (`notre doctor`), then open the side chat again.',
+                }),
+            ),
+          ),
         )
 
-      /** The parent's side chat, opening it on first use and reusing it afterwards. */
-      const sideChatOf = (kernel: KernelShape, parent: Thread) =>
+      /** The thread's side chat used last; one made before side chats were forks does not share its history, so it is not one. */
+      const latestOf = (kernel: KernelShape, parent: Thread) =>
         Effect.gen(function* () {
-          const existing = yield* store.of(parent.id)
-          if (existing !== undefined) {
-            const alive = yield* sideThreadExists(kernel, existing.sideThread)
-            if (alive)
-              return {
-                threadId: existing.sideThread,
-                parentThreadId: parent.id,
-                title: sideChatTitle(parent.title),
-                created: false,
-                parentSeq: existing.parentSeq,
-              } satisfies SideChat
-            // The child thread was purged out from under the link: forget it, then open a fresh side chat below.
-            yield* store.forget([existing.sideThread])
-          }
-          const title = sideChatTitle(parent.title)
-          const project = parent.project === null ? {} : { project: parent.project }
-          const thread = yield* kernel.invoke(threadsCreate, { title, notifyCreator: false, parent: parent.id, ...project }).pipe(
+          const { threads } = yield* kernel
+            .invoke(threadsList, { parent: parent.id, linkKind: sideChatLinkKind, localOnly: true, limit: 200 })
+            .pipe(Effect.catchTag(['ThreadsStorageFailure', 'ThreadsInvalidCursor'], error => Effect.fail(readFailed(error))))
+          const found = threads.find(thread => thread.forkedFrom?.threadId === parent.id)
+          if (found === undefined) return undefined
+          // Held last, so a fork without its own answer to "only reads" is one the server stopped on: it is finished here.
+          const config = yield* settings
+          const held = yield* config.resolve({ key: 'approvals.onlyReads', threadId: found.id }).pipe(Effect.mapError(readFailed))
+          if (held.source !== 'thread') yield* hold(found.id, parent.id)
+
+          return found
+        })
+
+      /** Where a side chat made now ends: read from the thread's end back until the last completed step is certain. */
+      const cutNow = (kernel: KernelShape, parent: string) =>
+        MessagePages.upTo(page => kernel.invoke(messagesList, page), {
+          query: { thread: parent, order: 'desc', limit: firstCutPage },
+          atMost: Number.POSITIVE_INFINITY,
+          enough: read => cutOf(read.toReversed(), false) !== undefined,
+        }).pipe(
+          Effect.map(read => cutOf(read.messages.toReversed(), read.next === null) ?? { seq: 0, leftOut: true }),
+          Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(readFailed(error))),
+        )
+
+      const make = (kernel: KernelShape, parent: Thread) =>
+        Effect.gen(function* () {
+          yield* settings
+          const cut = yield* cutNow(kernel, parent.id)
+          const thread = yield* kernel.invoke(threadsFork, { threadId: parent.id, atSeq: cut.seq, title: untitledSideChat, linkKind: sideChatLinkKind }).pipe(
             Effect.catchTag('ThreadParentRefused', error =>
               Effect.fail(
                 new SideChatRefused({
@@ -161,25 +177,26 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 }),
               ),
             ),
-            Effect.catchTag('ThreadProjectUnavailable', error =>
-              Effect.fail(
-                new SideChatFailure({
-                  message: error.message,
-                  hint: 'Create the side chat from the machine that holds that project, or open one for a thread without a project.',
-                }),
-              ),
-            ),
+            Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(readFailed(error))),
           )
-          yield* store.record({ parentThread: parent.id, sideThread: thread.id, at: yield* Clock.currentTimeMillis })
-          yield* kernel.invoke(threadsLink, { threadId: thread.id, parentId: parent.id, kind: sideChatLinkKind }).pipe(
-            Effect.catchTag('ThreadNotFound', () => Effect.logDebug(`side chat ${thread.id}: its parent vanished before the link was recorded`)),
-            // Not reached: the create above asked the same question.
-            Effect.catchTag('ThreadParentRefused', error => Effect.fail(new SideChatRefused({ message: error.message, hint: error.hint }))),
-            Effect.catchTag('ThreadLinkCycle', () => Effect.logDebug(`side chat ${thread.id}: the link cycled, so the side chat hangs under no parent`)),
-            Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
-          )
+          // One that is not held must not be there to use: archived, nothing runs in it.
+          yield* hold(thread.id, parent.id).pipe(Effect.tapError(() => Effect.ignore(kernel.invoke(threadsArchive, { thread: thread.id }))))
 
-          return { threadId: thread.id, parentThreadId: parent.id, title: thread.title, created: true, parentSeq: 0 } satisfies SideChat
+          return { sideChat: described(thread, parent, true), leftOut: cut.leftOut }
+        })
+
+      /** The thread's latest side chat, or a new one; two opens at once get the same one. */
+      const sideChatOf = (kernel: KernelShape, parent: Thread, fresh: boolean) =>
+        Effect.gen(function* () {
+          const main = yield* mainThreadOf(parent.id).pipe(Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(readFailed(error))))
+          if (main !== undefined)
+            return yield* new SideChatRefused({
+              message: `${parent.id} is a side chat itself`,
+              hint: `Ask in it, or open a new one about its main thread: \`notre threads side open ${main} --new\`.`,
+            })
+          const latest = fresh ? undefined : yield* latestOf(kernel, parent)
+
+          return latest === undefined ? yield* make(kernel, parent) : { sideChat: described(latest, parent, false), leftOut: false }
         }).pipe(Semaphore.withPermit(lock))
 
       const open = contribute(threadsSideOpen).impl({
@@ -189,16 +206,19 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const parent = yield* parentThread(kernel, input.thread)
-            const sideChat = yield* sideChatOf(kernel, parent)
-            // The newest page, oldest first: past one page the answers people care about are the last ones, not the first.
+            const { sideChat, leftOut } = yield* sideChatOf(kernel, parent, input.new === true)
             const page = yield* kernel.invoke(messagesList, { thread: sideChat.threadId, order: 'desc', limit: sideChatPage }).pipe(
               Effect.catchTag('ThreadNotFound', () =>
                 Effect.fail(new SideChatRefused({ message: `the side chat's thread ${sideChat.threadId} is gone`, hint: 'Open the side chat again.' })),
               ),
-              Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
+              Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(readFailed(error))),
             )
 
-            return { sideChat, messages: [...page.messages].reverse() }
+            return {
+              sideChat,
+              messages: page.messages.filter(message => message.seq > sideChat.parentSeq && message.author.kind !== 'service').toReversed(),
+              leftOut,
+            }
           }),
       })
 
@@ -209,24 +229,13 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const parent = yield* parentThread(kernel, input.thread)
-            const sideChat = yield* sideChatOf(kernel, parent)
-            const page = yield* kernel
-              .invoke(messagesList, { thread: parent.id, order: 'desc', limit: transcriptMessages })
-              .pipe(Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))))
-            const parentSeq = page.messages[0]?.seq ?? 0
-            const text = SideChatText.transcript({
-              parent: { threadId: parent.id, title: parent.title },
-              messages: [...page.messages].reverse(),
-              question: input.text,
-              maxChars: transcriptChars,
-              maxLineChars: transcriptLineChars,
-            })
+            const { sideChat } = yield* sideChatOf(kernel, parent, false)
             const message = yield* kernel
               .invoke(messagesSend, {
                 thread: sideChat.threadId,
                 parts: [
-                  { _tag: 'Text', text },
-                  { _tag: 'Extension', kind: sideChatAskExtension, data: { parentThreadId: parent.id, parentSeq } },
+                  { _tag: 'Text', text: input.text },
+                  { _tag: 'Extension', kind: sideChatAskExtension, data: { parentThreadId: parent.id, parentSeq: sideChat.parentSeq } },
                 ],
               })
               .pipe(
@@ -244,10 +253,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
                 Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
               )
-            yield* store.markRead({ parentThread: parent.id, seq: parentSeq })
-            // A side chat answers on its own route once it has one, else on the route or model its parent thread picked.
-            const routed = yield* parentChoice({ sideChat: sideChat.threadId, parent: parent.id })
-            const turn = input.wait === undefined ? routed : { ...routed, wait: input.wait }
+            const turn = { threadId: sideChat.threadId, ...(input.wait === undefined ? {} : { wait: input.wait }) }
             const run = yield* kernel.invoke(agentRun, turn).pipe(
               Effect.catchTag('AgentModelMissing', () =>
                 Effect.fail(
@@ -288,7 +294,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
             )
 
             return {
-              sideChat: { ...sideChat, parentSeq: Math.max(sideChat.parentSeq, parentSeq) },
+              sideChat,
               messageId: message.id,
               runId: run.runId,
               state: run.state,
@@ -300,8 +306,9 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
        * One message of the side chat, by id: the answer a person chose to promote. The read starts at the newest page,
        * where the answer people promote lives, and pages back so an answer older than one page is still found.
        */
-      const sideChatMessage = (kernel: KernelShape, sideThread: string, messageId: string) =>
+      const sideChatMessage = (kernel: KernelShape, sideChat: SideChat, messageId: string) =>
         Effect.gen(function* () {
+          const sideThread = sideChat.threadId
           /** The side chat's messages newest first, from `cursor` back. */
           const pageFrom = (cursor?: number) =>
             cursor === undefined
@@ -316,8 +323,9 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
               ),
               Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
             )
-            message = page.messages.find(candidate => candidate.id === messageId)
-            if (page.next === null) break
+            // What it shares with the thread is there already, and is nobody's answer in the side chat.
+            message = page.messages.find(candidate => candidate.id === messageId && candidate.seq > sideChat.parentSeq)
+            if (page.next === null || page.next <= sideChat.parentSeq) break
             cursor = page.next
           }
           if (message !== undefined) return message
@@ -334,28 +342,29 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const parent = yield* parentThread(kernel, input.thread)
-            const record = yield* store.of(parent.id)
-            if (record === undefined)
+            const latest = yield* latestOf(kernel, parent)
+            if (latest === undefined)
               return yield* new SideChatRefused({
                 message: `${parent.id} has no side chat`,
                 hint: 'Open the side chat about that thread first (`notre threads side open <id>`).',
               })
+            const sideChat = described(latest, parent, false)
             // The same id twice is one answer in the note, in the place it was first named.
             const messageIds = [...new Set(input.messageIds)]
-            const messages = yield* Effect.forEach(messageIds, messageId => sideChatMessage(kernel, record.sideThread, messageId))
+            const messages = yield* Effect.forEach(messageIds, messageId => sideChatMessage(kernel, sideChat, messageId))
             // Every id is checked before the one send below: a note is never half posted.
             const answers: Array<string> = []
             for (const message of messages) {
-              // The question's stored text is the whole wrapped parent transcript: promoting it would paste that back.
               if (message.author.kind === 'human' || message.parts.some(part => part._tag === 'Extension' && part.kind === sideChatAskExtension))
                 return yield* new SideChatRefused({
                   message: `${message.id} is the question asked in the side chat`,
                   hint: 'Promote an answer, not the question: pick a reply from the side chat.',
                 })
               const answer = SideChatText.textOf(message).trim()
-              if (answer === '')
+              // A service's message is a reminder to the agent, such as this plugin's own rules.
+              if (answer === '' || message.author.kind !== 'agent')
                 return yield* new SideChatRefused({
-                  message: `${message.id} has no text to promote`,
+                  message: `${message.id} is not an answer with text`,
                   hint: 'Promote an answer with words in it, not a tool call.',
                 })
               answers.push(answer)
@@ -364,8 +373,8 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
               .invoke(messagesSend, {
                 thread: parent.id,
                 parts: [
-                  { _tag: 'Text', text: SideChatText.promotedNote({ sideChatThreadId: record.sideThread, answers }) },
-                  { _tag: 'Extension', kind: sideChatNoteExtension, data: { sideChatThreadId: record.sideThread, messageIds } },
+                  { _tag: 'Text', text: SideChatText.promotedNote({ sideChatThreadId: sideChat.threadId, answers }) },
+                  { _tag: 'Extension', kind: sideChatNoteExtension, data: { sideChatThreadId: sideChat.threadId, messageIds } },
                 ],
               })
               .pipe(
@@ -379,32 +388,8 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
                 Effect.catchTag('MessageAttachmentFailed', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
               )
 
-            const sideChat: SideChat = {
-              threadId: record.sideThread,
-              parentThreadId: parent.id,
-              title: sideChatTitle(parent.title),
-              created: false,
-              parentSeq: record.parentSeq,
-            }
             return { threadId: parent.id, sideChat, note }
           }),
-      })
-
-      /**
-       * A purge deletes the threads it names, and the stored link with either side of it goes stale: a purged child
-       * leaves a parent pointing at nothing, and a purged parent leaves a side chat nobody reads. Both directions are
-       * cleared here, from the ids the purge reports; a purge that skipped everything clears nothing. A failure to
-       * clear leaves the link for the open-time not-found path to retire on the next open.
-       */
-      const forgetPurged = contribute(threadsPurge).finalize({
-        name: 'side-chat',
-        map: output =>
-          output.purged.length === 0
-            ? Effect.succeed(output)
-            : store.forget(output.purged).pipe(
-                Effect.catch(error => Effect.logWarning(`side chat: the purge's links stay until their next open is retired (${error.message})`)),
-                Effect.as(output),
-              ),
       })
 
       const exposures = exposeTools({
@@ -457,6 +442,6 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
           },
         ],
       })
-      return [open, ask, promote, forgetPurged, whenLoaded(exposures), command]
+      return [open, ask, promote, ...sideChatThreads, whenLoaded(exposures), command]
     }),
   })

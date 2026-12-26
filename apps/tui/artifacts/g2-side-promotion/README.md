@@ -3,8 +3,8 @@
 The TUI half of the side chat: `p` copies one answer into the thread, and every other row is refused in words.
 
 `apps/tui/test/side-chat-promotion-guard.test.ts` drives the real screen on a scratch home with the scripted model: one
-thread, then a question asked through `threads.side.ask`, so the screen draws the summary, the question (whose stored
-text is the whole wrapped parent transcript) and the answer. Pressing `p` on the summary or on the question shows
+thread, then a question asked through `threads.side.ask` in the fork that is its side chat, so the screen draws the
+summary, the question and the answer. Pressing `p` on the summary or on the question shows
 `! Select a side-chat answer: …` on that one press, with no confirmation card to cancel first: neither reaches
 `threads.side.promote`, and the parent thread gains no note. Pressing `p` twice on the answer asks first and then
 promotes it: one note, seq 3.
