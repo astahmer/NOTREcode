@@ -45,6 +45,7 @@ const answerTo = (id: string, changes: number) =>
           title: `armed ${changes}`,
           nextAt: null,
           nextText: null,
+          problem: null,
         },
       ]
     : {}
