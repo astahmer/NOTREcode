@@ -42,6 +42,16 @@ const regionsSchema = {
   'x-regions': {
     'statusbar.items': { title: 'Status bar', slot: 'statusbar.items' },
     'shell.notices': { title: 'Notices', slot: 'shell.notices' },
+    // A region whose own items the shell draws: no plugin declares them, so the region names them itself.
+    'shell.phone-bar': {
+      title: 'Phone bottom bar',
+      slot: 'shell.phone-bar',
+      items: [
+        { id: 'core:threads', title: 'Threads', rank: 100 },
+        { id: 'core:search', title: 'Search', rank: 900 },
+        { id: 'core:settings', title: 'Settings', rank: 950, hiddenByDefault: true },
+      ],
+    },
   },
 } satisfies Schema.Json
 
@@ -123,6 +133,18 @@ describe('Settings › Page regions is one card per region with names, not three
       [
         ['statusbar.items', { title: 'Status bar', slot: 'statusbar.items' }],
         ['shell.notices', { title: 'Notices', slot: 'shell.notices' }],
+        [
+          'shell.phone-bar',
+          {
+            title: 'Phone bottom bar',
+            slot: 'shell.phone-bar',
+            items: [
+              { id: 'core:threads', title: 'Threads', rank: 100 },
+              { id: 'core:search', title: 'Search', rank: 900 },
+              { id: 'core:settings', title: 'Settings', rank: 950, hiddenByDefault: true },
+            ],
+          },
+        ],
       ],
     )
   })
@@ -139,7 +161,10 @@ describe('Settings › Page regions is one card per region with names, not three
         // (by its raw id until the slot answers with names).
         .expect(card('statusbar.items'))
         // The name the plugin declares, then the plugin's own name; the id it was declared with stays the fallback.
-        .toHaveText(/^Status barShown \(1\)MemoryHost monitor/)
+        // An item added back (`shown`) is on the page, so it reads as shown after the ordered ones.
+        .toHaveText(/^Status barShown \(2\)MemoryHost monitor/)
+        .expect(zoneItem('statusbar.items', 'shown', 'host-monitor.cpu'))
+        .toExist()
         .expect(zoneItem('statusbar.items', 'shown', 'host-monitor.memory'))
         .toExist()
         .expect(zoneItem('statusbar.items', 'available', 'sessions'))
@@ -158,11 +183,44 @@ describe('Settings › Page regions is one card per region with names, not three
           SetConfigValue.make({
             scope: null,
             key: 'web.regions',
-            value: { 'statusbar.items': { hidden: ['sessions'], shown: ['host-monitor.cpu'], order: [] } },
+            // Hidden by name: the page draws every item its region does not hide, whatever the order holds.
+            value: { 'statusbar.items': { hidden: ['sessions', 'host-monitor.memory'], shown: ['host-monitor.cpu'], order: [] } },
           }),
         )
         .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'web.regions', notice: 'Saved' }))
         .subscription('config:1', loaded)
+    }),
+  )
+
+  it.effect('a region of the shell’s own items has a card before anything is saved, and its first Hide and Add hold on the page', () =>
+    Effect.gen(function* () {
+      const bar = 'shell.phone-bar'
+      const usage = { id: 'usage', title: 'Usage', plugin: 'usage', rank: 400 }
+      const open = () => fresh({ 'web.regions': {} }, { slotItems: { [bar]: [usage] }, pluginNames: { usage: 'Usage' } })
+      const press = (id: string, action: 'hide' | 'add') => Locator.inside(card(bar), Locator.attr('data-region-item-action', `${id}/${action}`))
+      const saved = (value: Schema.Json) => SetConfigValue.make({ scope: null, key: 'web.regions', value: { [bar]: value } })
+
+      const hiding = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
+      hiding
+        .subscription('config:0', open())
+        .expect(zone(bar, 'shown'))
+        .toHaveText(/^Shown \(3\)ThreadsHideUsageHideSearchHide$/)
+        .expect(zoneItem(bar, 'available', 'core:settings'))
+        .toExist()
+        .expect(card('statusbar.items'))
+        .toBeAbsent()
+        .click(press('usage', 'hide'))
+        .expectExact(saved({ hidden: ['usage'], shown: [], order: [] }))
+        .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'web.regions', notice: 'Saved' }))
+        .subscription('config:1', open())
+
+      const adding = yield* HtmlScene.make(ConfigNoDeps, { plugin: 'web', query: '', modifiedOnly: false })
+      adding
+        .subscription('config:0', open())
+        .click(press('core:settings', 'add'))
+        .expectExact(saved({ hidden: [], shown: ['core:settings'], order: ['core:threads', 'usage', 'core:search', 'core:settings'] }))
+        .resolve(SetConfigValue, ConfigMessage.Saved({ key: 'web.regions', notice: 'Saved' }))
+        .subscription('config:1', open())
     }),
   )
 
