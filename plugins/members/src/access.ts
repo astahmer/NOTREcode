@@ -6,6 +6,7 @@ import { isStreamingOperation } from '@notrecode/kernel/operation-kind'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { type RunTimeline, runsGet, runsList, runsTimeline } from '@notrecode/runs/contracts'
+import { type AllowedChange, approvalsAllowed, approvalsTakeBack, type StandingAnswer } from '@notrecode/runs/rights-contracts'
 import {
   type messagesList,
   PromptRead,
@@ -1106,6 +1107,69 @@ export const makeAccess = (options: AccessOptions) => {
       }).allowed
     }).pipe(Effect.orElseSucceed(() => false))
 
+  /** Whether the caller runs the organization that holds what belongs to no thread. */
+  const administers = ({ snapshot, invocation }: { readonly snapshot: Snapshot; readonly invocation: Invocation }) => {
+    const org = Policy.orgOf(snapshot, null)
+    return org !== undefined && Policy.isAdminRole(Policy.membershipOf(snapshot, { org: org.id, subject: subjectOf(invocation), project: null })?.role)
+  }
+
+  /**
+   * Whether the caller may see one thing a person allowed: by every thread it names, and only an admin sees one that
+   * names none or whose thread is gone. A guest sees none; a lookup that fails hides the row.
+   */
+  const readableAllowed = (options_: {
+    readonly row: AllowedChange | StandingAnswer
+    readonly snapshot: Snapshot
+    readonly invocation: Invocation
+  }): Effect.Effect<boolean, never, Kernel> => {
+    const { row, snapshot, invocation } = options_
+    if (exempt(snapshot, invocation)) return Effect.succeed(true)
+    if (Policy.isGuest(subjectOf(invocation))) return Effect.succeed(false)
+    const named = [row.thread?.id, 'onlyThread' in row ? row.onlyThread : undefined].filter(id => typeof id === 'string')
+    if (named.length === 0) return Effect.succeed(administers(options_))
+
+    return Effect.forEach(named, id =>
+      Effect.map(factsOf(id), facts =>
+        facts === undefined ? administers(options_) : readableFacts({ facts, snapshot, invocation, operation: threadsGet.id }),
+      ),
+    ).pipe(
+      Effect.map(each => each.every(Boolean)),
+      Effect.orElseSucceed(() => false),
+    )
+  }
+
+  /**
+   * Taking something back is making that change: an answer needs `approve` on its thread, a change in one thread needs
+   * `steer` there, and anything that holds beyond one thread needs an admin. What the caller may not see is answered like
+   * an id nobody has.
+   */
+  const takesBack = ({ id }: typeof approvalsTakeBack.input.Type) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const snapshot = yield* current
+      if (exempt(snapshot, invocation)) return Verdict.allow
+      const who = { snapshot, invocation }
+      const unknown = Verdict.deny(`nothing you may take back has the id ${id}; read \`approvals.allowed\` for what is allowed now`)
+      if (Policy.isGuest(subjectOf(invocation))) return unknown
+      const { changes, standing } = yield* invoke(approvalsAllowed, {}).pipe(asLookup)
+      const answer = standing.find(row => row.id === id)
+      const change = changes.find(row => row.id === id)
+      const row = answer ?? change
+      // The list holds the newest ones only, so an admin's older id goes on to the operation, which knows it or says so.
+      if (row === undefined) return administers(who) ? Verdict.allow : unknown
+      if (!(yield* readableAllowed({ row, ...who }))) return unknown
+      const thread = answer === undefined ? change?.onlyThread : answer.thread?.id
+      const facts = typeof thread === 'string' ? yield* factsOf(thread) : undefined
+      if (facts === undefined)
+        return administers(who) ? Verdict.allow : Verdict.deny('this holds beyond one thread, so only an owner or admin of the organization takes it back')
+      const needs = answer === undefined ? { operation: 'agent.mode', right: 'steer' as const } : { operation: 'runs.approve', right: 'approve' as const }
+      const decision = decide({ ...who, ...needs, thread: facts, project: facts.project })
+
+      return decision.allowed ? Verdict.allow : Verdict.deny(decision.reason)
+    }).pipe(
+      Effect.catch(error => Effect.succeed(Verdict.deny(`what was allowed could not be checked, so nothing was taken back: ${error.message}. Try again.`))),
+    )
+
   /**
    * A live subscription to one thread: it ends with `OperationDenied` as soon as a membership or sharing change takes
    * the caller's right away. The change feed is opened before the inner stream, so no change between the admit check
@@ -1438,6 +1502,23 @@ export const makeAccess = (options: AccessOptions) => {
           }),
       }),
     ),
+    whenLoaded(
+      contribute(approvalsAllowed).finalize({
+        name: 'filter-approvals-allowed',
+        band: 'policy',
+        map: output =>
+          Effect.gen(function* () {
+            const invocation = yield* CurrentInvocation
+            const snapshot = yield* current
+
+            return {
+              changes: yield* Effect.filter(output.changes, row => readableAllowed({ row, snapshot, invocation })),
+              standing: yield* Effect.filter(output.standing, row => readableAllowed({ row, snapshot, invocation })),
+            }
+          }).pipe(Effect.orElseSucceed(() => ({ changes: [], standing: [] }))),
+      }),
+    ),
+    whenLoaded(contribute(approvalsTakeBack).admit({ name: 'admit-approvals-take-back', guard: takesBack })),
     whenLoaded(
       contribute(threadsWatch).around({
         name: 'filter-threads-watch',

@@ -22,6 +22,7 @@ export const AllowedChange = Schema.Struct({
   takenBackAt: Schema.NullOr(Schema.Int),
   canTakeBack: Schema.Boolean.annotate({ description: 'False once taken back, or when what it replaced was not kept.' }),
   thread: InThread,
+  onlyThread: Schema.NullOr(Schema.String).annotate({ description: 'The one thread the change is in; null when it holds beyond one thread.' }),
 })
 export type AllowedChange = typeof AllowedChange.Type
 
@@ -43,7 +44,7 @@ export const approvalsAllowed = defineOperation({
   exposure: ['default'],
   callsOthersById: ['threads.titles'],
   description:
-    'List what a person allowed agents: the changes to agents’ rights that were made after a yes, newest first, and the “Allow for this thread” answers that still hold. Read-only.',
+    'List what a person allowed agents: the changes to agents’ rights that were made after a yes, newest first, and the “Allow for this thread” answers that still hold, as far as the caller may read their threads. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ changes: Schema.Array(AllowedChange), standing: Schema.Array(StandingAnswer) }),
   error: RightsFailure,
@@ -52,10 +53,10 @@ export const approvalsAllowed = defineOperation({
 export const approvalsTakeBack = defineOperation({
   id: 'approvals.takeBack',
   kind: 'mutation',
-  exposure: ['default'],
+  exposure: ['ui'],
   personOnly: 'take it back in the Rights and changes panel',
   description:
-    'Take back one thing a person allowed, by its id from approvals.allowed: a change is put back to what it replaced, unless something changed it since; an “Allow for this thread” answer stops holding, so the next call asks again. Only a person takes back.',
+    'Take back one thing a person allowed, by its id from approvals.allowed: a change is put back to what it replaced, unless something changed it since; an “Allow for this thread” answer stops holding, so the next call asks again. Runs only when the user asked, and only a person who could make the change themselves takes it back.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1)).annotate({ description: 'The id `approvals.allowed` lists.' }) }),
   output: Schema.Struct({ takenBack: Schema.Literals(['change', 'answer']), title: Schema.String }),
   error: RightsFailure,

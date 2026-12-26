@@ -1,6 +1,6 @@
 import { CurrentApproval, type ApprovalIssuerShape } from '@notrecode/kernel/approval'
 import { ProposedChange } from '@notrecode/kernel/errors'
-import { callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import {
   ApprovedChanges,
@@ -100,6 +100,7 @@ const recordOf = (row: Row): ChangeRecord => ({
   usedAt: row.used_at,
   takenBackAt: row.taken_back_at,
   undoable: row.undo.steps.length > 0,
+  onlyThread: row.undo.onlyThread ?? null,
 })
 
 const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssuerShape) {
@@ -253,6 +254,13 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
       if (row.state !== 'used')
         return yield* refused(id, row.state === 'takenBack' ? 'this change is already taken back' : 'this change was never made', byHand)
       if (row.undo.steps.length === 0) return yield* refused(id, 'what it replaced was not kept, so it cannot be put back from here', byHand)
+      const granted = yield* CallerGrant
+      if (granted !== undefined && row.undo.steps.some(step => !granted.has(step.operationId)))
+        return yield* refused(
+          id,
+          'this sign-in cannot make this change itself, so it cannot take it back',
+          'Ask the owner of this installation to take it back.',
+        )
       if (row.left_state === null || (yield* stateOf(row.undo)) !== row.left_state)
         return yield* refused(id, 'something changed this again since, so taking it back would undo that too', byHand)
       for (const step of row.undo.steps) yield* Effect.mapError(run(step), error => refused(id, `it could not be put back: ${said(decodeSaid(error))}`, byHand))

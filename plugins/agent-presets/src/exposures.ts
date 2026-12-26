@@ -4,6 +4,7 @@ import {
   agentPresetsDisable,
   agentPresetsEnable,
   agentPresetsList,
+  agentPresetsReach,
   agentPresetsRemove,
   agentPresetsResolve,
   agentPresetsSet,
@@ -129,5 +130,10 @@ export const agentPresetsExposures: ReadonlyArray<Exposure> = [
         '[[approvals {preset.approvals}]]',
       ],
     },
+  },
+  {
+    _tag: 'Internal',
+    operation: agentPresetsReach.id,
+    reason: 'the request to change a preset shows it to the person who answers; `presets show` and `presets list` are the exposed reads',
   },
 ]

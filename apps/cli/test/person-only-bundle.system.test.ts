@@ -1,6 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { builtCli, runNotre, spawnNode } from '@notrecode/cli-testing/served'
+import { makeApprovalGrants } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 
 /**
@@ -8,6 +10,7 @@ import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
  * only a person may do is refused from the bundle too, in the command's own process and through a running server.
  */
 const Created = Schema.fromJsonString(Schema.Struct({ id: Schema.String }))
+const Allowed = Schema.fromJsonString(Schema.Struct({ standing: Schema.Array(Schema.Struct({ id: Schema.String, call: Schema.String })) }))
 
 const personOnly: ReadonlyArray<ReadonlyArray<string>> = [
   ['profiles', 'use', 'open'],
@@ -18,6 +21,7 @@ const personOnly: ReadonlyArray<ReadonlyArray<string>> = [
   ['approvals', 'set-mode', 'any', '--level', 'thread', '--mode', 'full-access'],
   ['plugins', 'disable', 'tools', '--with-dependents'],
   ['trust', 'revoke', '--yes'],
+  ['approvals', 'take-back', 'answer-any'],
   // `notre runs approve` reads the run before it answers, so a run that is absent never reaches the refusal.
   ['ops', 'run', 'runs.approve', '{"runId":"00000000-0000-4000-8000-000000000000"}'],
   ['ops', 'run', 'runs.decideMany', '{"decisions":[]}'],
@@ -45,7 +49,12 @@ const scene = Effect.gen(function* () {
   const agent = (args: ReadonlyArray<string>) =>
     runNotre({ bundle, home, cwd: home, env: { ...nobody, NOTRE_THREAD_ID: thread, NOTRE_AGENT_ID: 'agent:default', NOTRE_HOME: home }, args })
 
-  return { agent, bundle, config, home, nobody, person }
+  const keepsAnswer = (call: string) =>
+    Effect.flatMap(makeApprovalGrants, grants => grants.keep([thread, call, 'local'].join('\u0000'), 'local')).pipe(
+      Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'data', 'notrecode.sqlite') })),
+    )
+
+  return { agent, bundle, config, home, keepsAnswer, nobody, person }
 })
 
 type Scene = Effect.Success<typeof scene>
@@ -71,6 +80,22 @@ const letsThePerson = Effect.fn('person allowed')(function* ({ config, person }:
   assert.include(yield* fs.readFileString(config), '"open"')
 })
 
+/** The owner reads what they allowed and takes it back from the command line. */
+const takesBack = Effect.fn('owner takes back')(function* ({ keepsAnswer, person }: Scene, server: ReadonlyArray<string> = []) {
+  yield* keepsAnswer('notes.add')
+  const standing = Effect.gen(function* () {
+    const listed = yield* person(['approvals', 'allowed', '--json', ...server])
+    assert.strictEqual(listed.code, 0, `${listed.stdout}${listed.stderr}`)
+
+    return (yield* Schema.decodeUnknownEffect(Allowed)(listed.stdout)).standing
+  })
+  const [answer] = yield* standing
+  assert.strictEqual(answer?.call, 'notes.add')
+  const taken = yield* person(['approvals', 'take-back', answer?.id ?? '', ...server])
+  assert.strictEqual(taken.code, 0, `${taken.stdout}${taken.stderr}`)
+  assert.deepStrictEqual(yield* standing, [])
+})
+
 describe('the built notre, started by an agent', () => {
   it.live(
     'refuses what only a person may do, and does it for a person',
@@ -80,9 +105,10 @@ describe('the built notre, started by an agent', () => {
         yield* refusesTheAgent(at)
         const normal = yield* at.agent(['config', 'set', 'tools.shellMaxBackgroundJobs', '8'])
         assert.notMatch(`${normal.stdout}${normal.stderr}`, /only a person/iu)
+        yield* takesBack(at)
         yield* letsThePerson(at)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // The run's bundle (another file may be building it) and fourteen starts of it.
+    // The run's bundle (another file may be building it) and eighteen starts of it.
     180_000,
   )
 
@@ -122,9 +148,10 @@ describe('the built notre, started by an agent', () => {
         if (Option.isNone(line)) return yield* Effect.die(new Error(`notre serve exited ${yield* serve.exitCode}: ${yield* Ref.get(said)}`))
         const url = line.value
         yield* refusesTheAgent(at, ['--remote-url', url])
+        yield* takesBack(at, ['--remote-url', url])
         yield* letsThePerson(at, ['--remote-url', url])
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // The run's bundle (another file may be building it), a server and thirteen starts of the command.
+    // The run's bundle (another file may be building it), a server and seventeen starts of the command.
     180_000,
   )
 })
