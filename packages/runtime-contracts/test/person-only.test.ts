@@ -53,6 +53,9 @@ describe('an operation marked for a person', () => {
           assert.include(JSON.stringify(refused), 'Ask the user to run `fixture unlock`.')
         }
 
+        const relayed = { ...as('human'), participant: { id: 'caller', kind: 'human', onBehalfOf: { id: 'someone', kind: 'human' } } } as const
+        const refused = yield* Effect.flip(kernel.invoke(unlock, {}).pipe(withInvocation(relayed)))
+        assert.strictEqual(refused._tag, 'OperationDenied', 'a call made for someone is nobody’s own')
         assert.strictEqual(yield* kernel.invoke(unlock, {}).pipe(withInvocation(as('human'))), answer)
       }),
     )
