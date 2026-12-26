@@ -39,13 +39,14 @@ const FoldedFolder = Schema.Struct({ name: Schema.String, choosable: Schema.Bool
 const MoreMessage = UiSchema.TaggedEnum({
   Toggled: { open: Schema.Boolean },
   Loaded: { entries: Schema.Array(Entry) },
-  /** What a narrow composer folded out of its row: the folder chip, the auto-retry tick, the context gauge, usage and Status. */
+  /** What a narrow composer folded out of its row: the folder chip, the auto-retry tick, the context gauge, usage, Status and a plan's Approve. */
   Folded: {
     folder: Schema.NullOr(FoldedFolder),
     meter: Schema.NullOr(Schema.Boolean),
     quota: Schema.NullOr(Schema.Boolean),
     context: Schema.NullOr(Schema.String),
     status: Schema.Boolean,
+    approve: Schema.Boolean,
   },
   ToggledUsage: { meter: Schema.Boolean },
   ToggledQuota: { quota: Schema.Boolean },
@@ -65,6 +66,8 @@ const quotaEntry = 'page:quota'
 const contextEntry = 'page:context'
 /** The Status button, folded into this menu on a phone while a tool runs: its clock takes the room. */
 const statusEntry = 'page:status'
+/** Plan mode's Approve, folded into this menu on a phone while Stop, Steer and Queue take the room. */
+const approveEntry = 'page:approve-plan'
 
 /**
  * Whether the composer this menu sits in shows its folder chip, auto-retry tick and context gauge: the container
@@ -95,7 +98,8 @@ const ReadFolder = Command.make('composer-more/ReadFolded', { args: { menuId: Sc
     const quota = hidden(quotaButton) ? quotaButton?.getAttribute('aria-pressed') === 'true' : null
     const context = hidden(contextButton) ? (contextButton?.getAttribute('data-percent') ?? '') : null
     const status = hidden(panel?.querySelector<HTMLElement>('[data-status-button]'))
-    return MoreMessage.Folded({ folder, meter, quota, context, status })
+    const approve = hidden(panel?.querySelector<HTMLElement>('[data-plan-approve]'))
+    return MoreMessage.Folded({ folder, meter, quota, context, status, approve })
   }),
 )
 
@@ -129,6 +133,14 @@ const OpenContext = Command.make('composer-more/OpenContext', { args: { menuId: 
 const OpenStatus = Command.make('composer-more/OpenStatus', { args: { menuId: Schema.String } }, ({ menuId }) =>
   Effect.sync(() => {
     panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-status-button]')?.click()
+    return MoreMessage.Ran({ error: '' })
+  }),
+)
+
+/** The folded Approve: the same press, so the plan's build turn starts as from the row. */
+const ApprovePlan = Command.make('composer-more/ApprovePlan', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    panelOf(menuId)?.querySelector<HTMLButtonElement>('[data-plan-approve]')?.click()
     return MoreMessage.Ran({ error: '' })
   }),
 )
@@ -244,6 +256,8 @@ const MoreDef = Html.component({
     context: Schema.NullOr(Schema.String),
     /** Whether the row folded its Status button here. */
     status: Schema.Boolean,
+    /** Whether the row folded plan mode's Approve here. */
+    approve: Schema.Boolean,
   }),
   message: MoreMessage,
 })
@@ -254,7 +268,9 @@ const sectionOrder = ['thread', 'commands', 'mcp']
 const ComposerMoreNoDeps = MoreDef.make({
   // The entries are read at once too, so a new thread's composer knows whether its ⋯ has anything to offer.
   init: $ =>
-    $.set({ open: false, entries: [], loaded: false, error: '', folder: null, meter: null, quota: null, context: null, status: false }).run(LoadEntries.make()),
+    $.set({ open: false, entries: [], loaded: false, error: '', folder: null, meter: null, quota: null, context: null, status: false, approve: false }).run(
+      LoadEntries.make(),
+    ),
   update: {
     Toggled: ($, { open }) =>
       open
@@ -263,7 +279,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             .run(ReadFolder.make({ menuId: $.props.id }))
         : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries, loaded: true }),
-    Folded: ($, { folder, meter, quota, context, status }) => $.evolve({ folder, meter, quota, context, status }),
+    Folded: ($, { folder, meter, quota, context, status, approve }) => $.evolve({ folder, meter, quota, context, status, approve }),
     ToggledUsage: ($, { meter }) => $.evolve({ meter }),
     ToggledQuota: ($, { quota }) => $.evolve({ quota }),
     Picked: ($, { value }) => {
@@ -272,6 +288,7 @@ const ComposerMoreNoDeps = MoreDef.make({
       if (value === usageEntry) return closed.run(ToggleUsage.make({ menuId: $.props.id }))
       if (value === quotaEntry) return closed.run(ToggleQuota.make({ menuId: $.props.id }))
       if (value === contextEntry) return closed.run(OpenContext.make({ menuId: $.props.id }))
+      if (value === approveEntry) return closed.run(ApprovePlan.make({ menuId: $.props.id }))
       if (value === statusEntry) return closed.run(OpenStatus.make({ menuId: $.props.id }))
       if (value === reuse) return closed.run(RunEntry.make({ run: { _tag: 'Page', command: 'page.composer.reuse', input: {} }, threadId: $.props.threadId }))
       const entry = $.model.entries.find(each => each.id === value)
@@ -312,6 +329,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             },
           ]
     const pageEntries = [
+      ...(model.approve ? [{ value: approveEntry, label: 'Approve the plan and build it', icon: 'check', disabled: false }] : []),
       ...(model.status ? [{ value: statusEntry, label: 'Status', icon: 'activity', disabled: false }] : []),
       ...folder,
       ...quota,

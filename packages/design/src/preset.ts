@@ -193,6 +193,13 @@ export const notrecodePreset = define.preset(
       paneTable: '@container (inline-size < 52rem)',
       /** A thread pane too tight for the composer's whole row: the folder chip folds into ⋯, the model chip shortens. */
       paneTight: '@container (inline-size < 22rem)',
+      /**
+       * The message box's row (`thread-panel-part.ts`) while it holds more than a phone has room for: every way to send a
+       * draft beside Stop, or plan mode's chip and Approve. Only in the phone layout: names and words go, or fold into ⋯.
+       */
+      composerFull: '[data-phone] [data-part="composer-bar"]:is([data-every-send], :has([data-mode="plan"])) &',
+      /** The same row while Stop, Steer and Queue stand side by side in it. */
+      composerSends: '[data-phone] [data-part="composer-bar"][data-every-send] &',
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
       touch: '@media (hover: none)',
       /**

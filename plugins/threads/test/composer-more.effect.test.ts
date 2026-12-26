@@ -45,6 +45,7 @@ const panel = (h: Html.H<typeof HostMessage.Type>, id: string) =>
     h.button.attr('data-quota-toggle', '').attr('aria-pressed', 'false').attr('data-control', `${id}-quota`).style({ display: 'none' }).children('quota'),
     h.button.attr('data-context-meter', '').attr('data-percent', '12').attr('data-control', `${id}-context`).style({ display: 'none' }).children('context'),
     h.button.attr('data-status-button', '').attr('data-control', `${id}-status`).style({ display: 'none' }).children('status'),
+    h.button.attr('data-plan-approve', '').attr('data-control', `${id}-approve`).style({ display: 'none' }).children('approve'),
     ComposerMore(h, { key: `more-${id}`, props: { id: `composer-more-${id}`, threadId: 'th-1', folderId: `folder-${id}` } }),
   )
 
@@ -112,14 +113,17 @@ describe('the composer ⋯ menu in two panels', () => {
         const quota = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-quota"]`)
         const context = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-context"]`)
         const status = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-status"]`)
+        const approve = panelOf(element, id)?.querySelector<HTMLButtonElement>(`[data-control="${id}-approve"]`)
         const usage = panelOf(element, id)?.querySelector<HTMLInputElement>('[data-meter-toggle] input')
         assert.instanceOf(quota, HTMLButtonElement)
         assert.instanceOf(context, HTMLButtonElement)
         assert.instanceOf(status, HTMLButtonElement)
+        assert.instanceOf(approve, HTMLButtonElement)
         assert.instanceOf(usage, HTMLInputElement)
         quota.addEventListener('click', () => quota.setAttribute('data-clicked', id))
         context.addEventListener('click', () => context.setAttribute('data-clicked', id))
         status.addEventListener('click', () => status.setAttribute('data-clicked', id))
+        approve.addEventListener('click', () => approve.setAttribute('data-clicked', id))
         usage.addEventListener('click', () => usage.setAttribute('data-clicked', id))
       }
 
@@ -141,6 +145,11 @@ describe('the composer ⋯ menu in two panels', () => {
       yield* openMenu(element, 'p2')
       yield* pick(element, 'p2', 'page:status')
       assert.deepStrictEqual(clicked(element), ['p2:p2-status'], 'the second menu opens the second panel’s Status')
+      element.querySelector('[data-clicked]')?.removeAttribute('data-clicked')
+
+      yield* openMenu(element, 'p2')
+      yield* pick(element, 'p2', 'page:approve-plan')
+      assert.deepStrictEqual(clicked(element), ['p2:p2-approve'], 'the second menu approves the second panel’s plan')
     }).pipe(Effect.scoped),
   )
 })

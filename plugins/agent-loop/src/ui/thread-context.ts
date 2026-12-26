@@ -329,7 +329,15 @@ const styles = {
     backgroundColor: 'accent-subtle',
     color: 'accent-ink',
     fontSize: 'sm',
+    // Without its × the chip is its glyph alone; beside every send on the narrowest phones not even that has room.
+    phone: {
+      gap: 0.25,
+      paddingLeft: 0.5,
+      composerSends: { paddingRight: 0.5, '@container (inline-size < 21rem)': { display: 'none' } },
+      '@container (inline-size < 21rem)': { paddingLeft: 1, paddingRight: 1 },
+    },
   }),
+  // A phone's row without room for the × leaves plan mode from ⋯ (its Plan mode entry).
   chipClose: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -343,8 +351,10 @@ const styles = {
     color: 'inherit',
     cursor: 'pointer',
     _hover: { backgroundColor: 'accent-subtle' },
+    phone: { composerSends: { display: 'none' }, '@container (inline-size < 21rem)': { display: 'none' } },
   }),
-  approve: css.class({ gap: 0.5 }),
+  // Beside every send a phone folds Approve into ⋯ (`composer-more-component.ts`), which presses it from there.
+  approve: css.class({ gap: 0.5, phone: { composerSends: { display: 'none' } } }),
   // The kit's portal and positioner: the popover sits in the top layer, so no pane clips it.
   floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
   popover: css.class({
@@ -379,7 +389,7 @@ const styles = {
   compactionHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, color: 'fg' }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
   toggle: css.class({ gap: 0.5, color: 'fg-muted', '&[aria-pressed="true"]': { backgroundColor: 'accent-subtle', color: 'accent-ink' } }),
-  // A phone's row holds attach, plan, the model, the ring and Send: Plan keeps its glyph, its word is for screen readers.
+  // A phone's row holds attach, plan, the model, the ring and Send: Plan and Approve keep their glyphs, their words are for screen readers.
   planWord: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
   // The auto-retry chip (owner: a tick in the chat, no fixed window: the follow-up runs as soon as the limit the account
   // names expires): quiet and unlit while this thread does not resume after a reset, accented while it does.
@@ -677,9 +687,10 @@ const ThreadContextNoDeps = ThreadContextDef.make({
         ),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ApprovedPlan() })
           .attr('id', id('plan-approve'))
+          .attr('data-plan-approve', '')
           .attr('data-tip', 'Approve the plan and build it')
           .class(classes(buttonClasses.ghostSm, styles.approve, phoneTargets))
-          .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'Approve'),
+          .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), h.span.class(styles.planWord).children('Approve')),
         !(model.error === '' || model.open) && h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

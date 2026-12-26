@@ -1728,6 +1728,9 @@ const styles = {
     // It still gives way, but only down to what it draws: the model chip keeps a readable name beside it (a 390 px row is
     // 356 px wide, and the seat needs 88 of them).
     phoneLayout: { flexShrink: 0, overflowX: 'visible' },
+    // A full row has already given up its names and words: if it is still too wide, this group scrolls and Send stays.
+    composerFull: { flexShrink: 1, overflowX: 'auto', gap: 0.25 },
+    composerSends: { gap: 0 },
     // A narrow composer folds the auto-retry tick into ⋯, where its toggle stays one entry.
     paneCompact: { '& [data-ui-item="core:quota"]': foldedSeat },
   }),
@@ -1745,6 +1748,8 @@ const styles = {
     // A phone's busy row holds Stop, Steer and the seat at 44 px each: the model chip gives way, never the seat.
     // The gaps fold a step tighter there so the running-tool chip fits beside them.
     phone: { gap: 0.25, minHeight: '44px' },
+    composerFull: { flexShrink: 0 },
+    composerSends: { gap: 'px' },
     paneTight: { gap: 0.5 },
     // A narrow composer folds the context gauge into ⋯, which opens its sheet from the row's end. Only the button
     // hides, so the sheet its hidden anchor opens stays visible.
@@ -1758,8 +1763,8 @@ const styles = {
   // A phone folds it too: beside the usage ⓘ it pushed Send past the card.
   folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, paneCompact: foldedSeat, phoneLayout: foldedSeat }),
   // The Status button's seat: on a phone a running turn needs its room for Stop, the tool's clock and the draft's sends, so
-  // it folds into ⋯ for the whole turn, never per tool.
-  statusSeat: css.class({ display: 'contents' }),
+  // it folds into ⋯ for the whole turn, never per tool. Plan mode's chip and Approve need that room too.
+  statusSeat: css.class({ display: 'contents', composerFull: foldedSeat }),
   statusSeatBusy: css.class({ display: 'contents', phoneLayout: foldedSeat }),
   // Until the page has read whether a turn runs, a phone keeps the seat's room but draws no button: one that folds a
   // moment later takes a press with it.

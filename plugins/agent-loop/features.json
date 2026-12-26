@@ -200,6 +200,11 @@
           "kind": "screenshot",
           "desktop": "plugins/agent-loop/artifacts/context/desktop-03-approved.png",
           "phone": "plugins/agent-loop/artifacts/context/phone-03-approved.png"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-loop/test/plan-row-phone.system.test.ts",
+          "test": "keeps the send and stop controls whole at 390 and 360 px, and folds the rest into the menu"
         }
       ]
     },
