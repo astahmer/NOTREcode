@@ -1,3 +1,4 @@
+import type { UsageCorrection } from '@notrecode/runtime-contracts/usage'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -214,6 +215,23 @@ export const makeStore = Effect.gen(function* () {
             rows(SeqRow),
           ),
           ([inserted]) => inserted?.seq ?? 0,
+        ),
+      ),
+    /**
+     * Changes the fact of one stored call whose amounts were corrected, and answers whether there was one. The run a budget
+     * charged can differ from the call's own, so it only chooses between facts that are otherwise the same.
+     */
+    correct: (call: UsageCorrection) =>
+      query('correct spend')(
+        Effect.map(
+          Effect.flatMap(
+            sql`UPDATE budget_spend SET cost_micros = ${call.to.costMicros}, tokens = ${call.to.inputTokens + call.to.outputTokens}
+              WHERE seq = (SELECT seq FROM budget_spend WHERE at = ${call.at} AND +thread IS ${call.thread} AND participant IS ${call.participant} AND model = ${call.model}
+                AND cost_micros = ${call.from.costMicros} AND tokens = ${call.from.inputTokens + call.from.outputTokens} ORDER BY run_id IS ${call.run} DESC, seq LIMIT 1)
+              RETURNING seq`,
+            rows(SeqRow),
+          ),
+          changed => changed.length > 0,
         ),
       ),
     /**

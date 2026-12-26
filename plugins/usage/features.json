@@ -17,6 +17,9 @@
         "usage.restore",
         "usage.putBack",
         "usage.check",
+        "usage.correct",
+        "usage.copyRows",
+        "usage.correctCopies",
         "usage.threadRoutes"
       ],
       "settings": ["usage.config"],
@@ -35,6 +38,11 @@
           "kind": "unit",
           "file": "plugins/usage/test/usage-check.test.ts",
           "test": "proves a restored total by the marker it moved, whatever its speed, and leaves fast right calls alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-correct.test.ts",
+          "test": "corrects the proven calls, their hours and their thread; a second run finds nothing"
         },
         {
           "kind": "unit",

@@ -10,7 +10,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type ModelError, type ModelPart, type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
-import { usageRecord } from '@notrecode/runtime-contracts/usage'
+import { usageCorrectCopies, usageRecord, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { Clock, Effect, Layer, Match, Option, Ref, Schema, Stream } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -1113,6 +1113,25 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
                 slot === undefined || entry.repeated === true
                   ? Effect.succeed(entry)
                   : Effect.as(slot.record({ tokens: entry.inputTokens + entry.outputTokens, costMicros: entry.costMicros, measured: entry.measured }), entry),
+              ),
+          }),
+        ),
+        // A lease's own count names no call, so a call made while one ran cannot be corrected in both.
+        whenLoaded(
+          contribute(usageCorrectCopies).finalize({
+            name: 'lease',
+            map: call =>
+              store.leasedAt(call.at).pipe(
+                Effect.mapError(({ message, hint }) => new UsageStoreError({ reason: message, hint })),
+                Effect.filterOrFail(
+                  leased => !leased,
+                  () =>
+                    new UsageStoreError({
+                      reason: 'a pool lease ran at its time and may have counted it',
+                      hint: 'It stays as it is: the receipts of a lease are signed and never change.',
+                    }),
+                ),
+                Effect.as(call),
               ),
           }),
         ),

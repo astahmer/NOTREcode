@@ -175,6 +175,14 @@ export const unread: ReadonlyArray<Unread> = [
     sent: ['INSERT INTO usage_hours (at, thread, calls) SELECT at - at % 3600000, thread, SUM(1) FROM usage_entries WHERE at >= 1 AND at < 2 GROUP BY 1, 2'],
   },
   {
+    file: 'plugins/usage/src/usage-correct.ts',
+    begins: 'WITH spent AS (SELECT',
+    why: 'The columns come from a list. It takes one call off the row of its hour.',
+    sent: [
+      'WITH spent AS (SELECT at - at % 3600000 AS hour, thread, 1 AS less_calls FROM usage_entries WHERE id = ?) UPDATE usage_hours SET calls = usage_hours.calls - spent.less_calls FROM spent WHERE usage_hours.rowid = (SELECT kept.rowid FROM usage_hours AS kept, spent WHERE kept.at = spent.hour AND kept.thread IS spent.thread AND kept.calls >= spent.less_calls LIMIT 1) RETURNING usage_hours.rowid AS row',
+    ],
+  },
+  {
     file: 'plugins/usage/src/usage-refill.ts',
     begins: 'INSERT INTO usage_replaced_hours (',
     why: 'The columns come from a list. It keeps the hours of one day before they are replaced.',

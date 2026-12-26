@@ -2,6 +2,7 @@ import { Clock, Effect, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Migration, transaction } from '@notrecode/storage'
 import { readColdSegment, writeColdSegment } from '@notrecode/storage/cold-segments'
+import { UsageCorrect } from './usage-correct.ts'
 import { UsageHours } from './usage-hours.ts'
 import { UsageRefill } from './usage-refill.ts'
 import { UsageThreadSums } from './usage-thread-sums.ts'
@@ -146,6 +147,7 @@ export const usageArchiveMigrations: ReadonlyArray<Migration> = [
   ...UsageThreadSums.migrations,
   ...UsageTurns.migrations,
   ...UsageRefill.migrations,
+  ...UsageCorrect.migrations,
 ]
 
 /** One `usage_entries` row exactly as stored, column names included, so a restore writes back what was archived. */

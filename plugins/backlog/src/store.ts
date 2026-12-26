@@ -1,3 +1,4 @@
+import type { UsageCorrection } from '@notrecode/runtime-contracts/usage'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -267,6 +268,31 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
         VALUES (${receipt.runId}, ${receipt.item}, ${receipt.threadId}, ${receipt.calls}, ${receipt.inputTokens}, ${receipt.outputTokens}, ${receipt.costMicros}, ${receipt.at})
         ON CONFLICT (run_id) DO UPDATE SET calls = excluded.calls, input_tokens = excluded.input_tokens,
           output_tokens = excluded.output_tokens, cost_micros = excluded.cost_micros, at = excluded.at`.pipe(Effect.asVoid, Effect.mapError(failure)),
+
+    /**
+     * Takes a corrected call's change off every receipt that counted it, and names their items: a receipt holds what its
+     * thread had spent until then.
+     */
+    correctReceipts: (call: UsageCorrection) =>
+      // whole-table-read: one row per finished item run, 6 on 2026-12-26; `usage.correct` refuses to start above 10,000.
+      sql`UPDATE backlog_receipts SET input_tokens = input_tokens + ${call.to.inputTokens - call.from.inputTokens},
+          output_tokens = output_tokens + ${call.to.outputTokens - call.from.outputTokens}, cost_micros = cost_micros + ${call.to.costMicros - call.from.costMicros}
+        WHERE thread_id = ${call.thread} AND at >= ${call.at} RETURNING item, MIN(input_tokens, output_tokens, cost_micros) AS least`.pipe(
+        Effect.flatMap(rows(Schema.Struct({ item: Schema.String, least: Schema.Number }))),
+        Effect.mapError(failure),
+        Effect.filterOrFail(
+          changed => changed.every(({ least }) => least >= 0),
+          () => failure({ message: 'a receipt of its thread does not hold the call' }),
+        ),
+        Effect.map(changed => [...new Set(changed.map(({ item }) => item))]),
+      ),
+
+    // whole-table-read: it counts them, once per `usage.correct`, to refuse a table too long to search per call.
+    receiptCount: sql`SELECT COUNT(*) AS receipts FROM backlog_receipts`.pipe(
+      Effect.flatMap(rows(Schema.Struct({ receipts: Schema.Number }))),
+      Effect.mapError(failure),
+      Effect.map(([counted]) => counted?.receipts ?? 0),
+    ),
 
     receipts: (item: string) =>
       sql`SELECT run_id, item, thread_id, calls, input_tokens, output_tokens, cost_micros, at FROM backlog_receipts WHERE item = ${item} ORDER BY at ASC`.pipe(

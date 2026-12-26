@@ -143,7 +143,7 @@ const threadsOf = Effect.fnUntraced(function* (period: Period, quiet: Quiet) {
   let more = true
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each step starts where the one before it ended, and the server answers in between
   while (more) {
-    yield* UsageQuiet.giveWay(quiet)
+    yield* UsageQuiet.giveWayWithin(quiet)
     const read = Effect.suspend(
       () => sql`SELECT id, at, thread, participant FROM usage_entries
         WHERE (at, id) > (${after.at}, ${after.id}) AND at < ${period.to} ORDER BY at, id LIMIT ${callsPerStep}`,
@@ -163,7 +163,10 @@ const markersOf = Effect.fnUntraced(function* (thread: string, period: Period, q
   const markers: Array<Marker> = []
   const totals = new Map<string, Amounts>()
   const read = (input: typeof messagesList.input.Type) =>
-    Effect.andThen(UsageQuiet.giveWay(quiet), UsageQuiet.step(quiet.times, Effect.flatMap(kernel.invokeEncoded('messages.list', input), decodeMarkerPage)))
+    Effect.andThen(
+      UsageQuiet.giveWayWithin(quiet),
+      UsageQuiet.step(quiet.times, Effect.flatMap(kernel.invokeEncoded('messages.list', input), decodeMarkerPage)),
+    )
   const query = { thread, extension: sessionSpentKind, limit: markersPerStep } as const
   yield* MessagePages.each(read, { query, why: 'the running totals of its Claude Code sessions' }).pipe(
     Stream.takeUntil(page => (page.messages.at(-1)?.at ?? 0) >= period.to),
@@ -197,7 +200,7 @@ const callsOf = Effect.fnUntraced(function* (thread: string, period: Period, qui
   let more = true
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each step starts where the one before it ended, and the server answers in between
   while (more) {
-    yield* UsageQuiet.giveWay(quiet)
+    yield* UsageQuiet.giveWayWithin(quiet)
     const read = Effect.suspend(
       () => sql`SELECT id, at, run_id AS "run", model, purpose, duration_ms AS "durationMs", input_tokens AS "inputTokens", output_tokens AS "outputTokens",
           cached_tokens AS "cachedTokens", cache_write_tokens AS "cacheWriteTokens", cost_micros AS "costMicros", participant
@@ -378,4 +381,5 @@ const run = Effect.fn('usage check')(function* (options: { readonly days: string
 /** The search for stored calls that count spending a second time. */
 export class UsageCheck {
   static readonly run = run
+  static readonly periodOf = periodOf
 }

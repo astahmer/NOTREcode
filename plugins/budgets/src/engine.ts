@@ -3,7 +3,7 @@ import { CallerGrant, CurrentInvocation, type Invocation, type Participant, with
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ModelRequest, modelsList } from '@notrecode/models/contracts'
 import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
-import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
+import type { UsageCorrection, UsageEntry } from '@notrecode/runtime-contracts/usage'
 import { runsGet, runsPause, runsResume, runsRetry } from '@notrecode/runs'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
@@ -686,6 +686,16 @@ export const makeEngine = (options: EngineOptions) => {
       )
     }).pipe(Effect.withSpan('budgets record'))
 
+  /** `usage.correctCopies` finalize: the call's fact gets the new amounts, and every total is read again. */
+  const correctSpend = (call: UsageCorrection) =>
+    Effect.gen(function* () {
+      const changed = yield* store.correct(call)
+      // The totals are kept by the newest fact's number, which a correction does not move.
+      if (changed) totalsCache.clear()
+
+      return changed
+    }).pipe(Effect.withSpan('budgets correct'))
+
   /** A fresh quota reading from ai-accounts: cache it, advance the rules that count windows, then check their thresholds. */
   const recordQuota = (quota: typeof QuotaLite.Type) =>
     Effect.gen(function* () {
@@ -892,7 +902,7 @@ export const makeEngine = (options: EngineOptions) => {
       return { resumed, released, failed }
     })
 
-  return { entries, invalidateDefinitions, registerRun, rootOf, recordSpend, recordQuota, admit, status, statusOf, subjectsOf, resume, spentFor }
+  return { entries, invalidateDefinitions, registerRun, rootOf, recordSpend, correctSpend, recordQuota, admit, status, statusOf, subjectsOf, resume, spentFor }
 }
 
 const AdmitInput = Schema.Struct({ threadId: Schema.optionalKey(Schema.String) })

@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect } from 'effect'
+import { Clock, Duration, Effect, Schema } from 'effect'
 
 /** Work nobody waits for, done a small step at a time and only while the server has nothing else to do. */
 
@@ -6,6 +6,9 @@ import { Clock, Duration, Effect } from 'effect'
 const busyAfterMs = 20
 /** Quiet pauses in a row before the first step, and again after a busy one: a second of them at 25 ms. */
 const quietPauses = 40
+
+/** A step that held the server longer than this ends the work: it goes on in a calmer moment. */
+const maxStepMs = 200
 
 /** What such work cost the server so far, in milliseconds. */
 export interface QuietTimes {
@@ -43,6 +46,19 @@ const step = Effect.fnUntraced(function* <A, E, R>(times: QuietTimes, work: Effe
   return answer
 })
 
+/** Why the work ended early. */
+// audit-justified error-hint: the plugin maps it to UsageArchiveFailure, whose hint says to run the work again
+class StepTooLong extends Schema.TaggedError<StepTooLong>()('StepTooLong', { ms: Schema.Number }) {
+  override get message() {
+    return `one step held the server ${this.ms} ms, longer than the ${maxStepMs} ms allowed`
+  }
+}
+
+const tooLong = (times: QuietTimes) => times.longestHoldMs > maxStepMs
+/** Gives way like `giveWay`, or fails when a step so far was too long. */
+const giveWayWithin = (options: QuietPause) =>
+  Effect.suspend(() => (tooLong(options.times) ? Effect.fail(new StepTooLong({ ms: Math.ceil(options.times.longestHoldMs) })) : giveWay(options)))
+
 /** Its times, as the line a work ends with says them. */
 const told = ({ longestHoldMs, longestWaitMs }: QuietTimes) =>
   `longest hold ${Math.round(longestHoldMs)} ms, longest wait for the server's other work ${Math.round(longestWaitMs)} ms`
@@ -51,6 +67,8 @@ export class UsageQuiet {
   static readonly giveWay = giveWay
   /** Waits for the quiet second work starts after. */
   static readonly quietSecond = (options: QuietPause) => giveWay({ ...options, pauses: quietPauses })
+  static readonly giveWayWithin = giveWayWithin
+  static readonly tooLong = tooLong
   static readonly step = step
   static readonly told = told
 }
