@@ -362,17 +362,17 @@ describe('agent presets', () => {
 
             const fallback = yield* changeOf(kernel.invoke(agentPresetsSet, { preset: 'wide' }))
             assert.deepStrictEqual(row(fallback, 'Preset'), { label: 'Preset', now: 'No preset', after: 'wide' })
-            assert.include(fallback.notesNow?.asked[0], 'No thread uses it now', 'both threads chose their own')
+            assert.include(fallback.notesNow?.asked[0], 'No open thread uses it now', 'both threads chose their own')
 
             const update = yield* changeOf(kernel.invoke(agentPresetsUpdate, { id: 'mine', tools: 'inherit' }))
             assert.deepStrictEqual(update.rows, [{ label: 'Tools it may not use', now: 'shell.*', after: 'None' }], 'only what differs')
-            assert.include(update.notesNow?.asked.join('\n'), 'Touches 1 thread now, from the next turn on.')
+            assert.include(update.notesNow?.asked.join('\n'), 'Touches 1 open thread now, from the next turn on.')
             assert.deepInclude(update.notesNow, { operationId: 'agentPresets.reach', input: { preset: 'mine' } })
             // Another thread takes the preset while the card waits: a card opened now reads that.
             yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'mine' })
             const today = yield* kernel.invoke(agentPresetsReach, { preset: 'mine' })
             assert.strictEqual(today.threads, 2)
-            assert.include(today.notes, 'Touches 2 threads now, from the next turn on.')
+            assert.include(today.notes, 'Touches 2 open threads now, from the next turn on.')
             yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'strict' })
             const routed = yield* Effect.flip(kernel.invoke(agentPresetsUpdate, { id: 'mine', model: 'other/model' }).pipe(asAgent(threadId)))
             assert.strictEqual(routed._tag, 'OperationDenied', 'the model is a person’s to pick')

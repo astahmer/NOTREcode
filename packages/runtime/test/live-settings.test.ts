@@ -1,4 +1,4 @@
-import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
+import { ConfigStore, type JsonObject, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -22,14 +22,15 @@ const startsOf = (starts: Queue.Queue<string>) =>
 const configOf = (id: string, config: Schema.Json) =>
   Effect.flatMap(ConfigStore, store => store.write({ scope: 'installation' }, { plugins: { builtin: { [id]: { config } } } }))
 
-/** A `delegation` boot with one thread whose message stream is open. */
+/** A boot of `plugin` with one thread whose message stream is open. */
 const withOpenStream = <A, E>(
+  { plugin, config }: { readonly plugin: string; readonly config: JsonObject },
   use: (session: { readonly thread: string; readonly starts: Queue.Queue<string> }) => Effect.Effect<A, E, Kernel | ConfigStore | LiveConfig>,
 ) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     const starts = yield* Queue.unbounded<string>()
-    yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { delegation: { config: { maxDepth: 2, maxTasksPerCall: 28 } } } } })
+    yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { [plugin]: { config } } } })
 
     return yield* Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -42,7 +43,7 @@ const withOpenStream = <A, E>(
       Effect.provide(
         local({
           project: dirs.project,
-          builtins: onlyBuiltins(['threads', 'delegation']).entries,
+          builtins: onlyBuiltins(['threads', plugin]).entries,
           pluginLoad: 'off',
           plugins: [startsOf(starts)],
         }).pipe(Layer.provide(environment({ NOTRECODE_HOME: dirs.home }))),
@@ -59,12 +60,45 @@ const refusal = (thread: string, count: number) =>
     return JSON.stringify(yield* Effect.flip(kernel.invokeEncoded('agent.delegate', { threadId: thread, tasks })))
   })
 
+const Resolved = Schema.Struct({ preset: Schema.NullOr(Schema.Struct({ id: Schema.String })) })
+const Listed = Schema.Struct({ presets: Schema.Array(Schema.Struct({ id: Schema.String, active: Schema.String })) })
+
+/** Writes `agent-presets.<field>` and proves that no plugin loads again; then `picker`, which does load them again. */
+const presetSetting = (options: { readonly field: string; readonly value: Schema.Json; readonly read: Effect.Effect<Schema.Json, unknown, Kernel> }) =>
+  withOpenStream({ plugin: 'agent-presets', config: {} }, ({ starts }) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const live = yield* LiveConfig
+      const generation = (yield* kernel.generation).id
+      // Read once before the change, so a kept catalog would show.
+      assert.notDeepEqual(yield* options.read, options.value)
+
+      yield* configOf('agent-presets', { [options.field]: options.value })
+      const applied = yield* live.apply()
+      assert.deepStrictEqual([...applied.changed], ['plugins.builtin.agent-presets'])
+      assert.isNull(applied.generation)
+      assert.deepStrictEqual(yield* options.read, options.value)
+      assert.strictEqual((yield* kernel.generation).id, generation)
+
+      // Taken back, as `config.unset` leaves the file: the last setting goes with every parent it leaves empty.
+      yield* Effect.flatMap(ConfigStore, store => store.write({ scope: 'installation' }, {}))
+      assert.isNull((yield* live.apply()).generation)
+      assert.notDeepEqual(yield* options.read, options.value)
+      assert.strictEqual((yield* kernel.generation).id, generation)
+
+      yield* configOf('agent-presets', { [options.field]: options.value, picker: false })
+      assert.strictEqual((yield* live.apply()).generation, generation + 1)
+      yield* Queue.take(starts)
+      assert.strictEqual(yield* Queue.size(starts), 0, 'the stream started again once, for the rebuild alone')
+    }),
+  )
+
 /**
  * One proof per declared live setting: while it was never set the plugin's default counts, then a new value counts at the
  * next call. A setting without one may not be declared.
  */
 const proofs = {
-  'delegation.maxChildren': withOpenStream(({ thread, starts }) =>
+  'delegation.maxChildren': withOpenStream({ plugin: 'delegation', config: { maxDepth: 2, maxTasksPerCall: 28 } }, ({ thread, starts }) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const live = yield* LiveConfig
@@ -86,6 +120,24 @@ const proofs = {
       assert.strictEqual(yield* Queue.size(starts), 0, 'the stream started again once, for the rebuild alone')
     }),
   ),
+  'agent-presets.preset': presetSetting({
+    field: 'preset',
+    value: 'reviewer',
+    read: Effect.gen(function* () {
+      const { preset } = yield* Schema.decodeUnknownEffect(Resolved)(yield* (yield* Kernel).invokeEncoded('agentPresets.resolve', {}))
+
+      return preset?.id ?? null
+    }),
+  }),
+  'agent-presets.disabled': presetSetting({
+    field: 'disabled',
+    value: ['reviewer'],
+    read: Effect.gen(function* () {
+      const { presets } = yield* Schema.decodeUnknownEffect(Listed)(yield* (yield* Kernel).invokeEncoded('agentPresets.list', {}))
+
+      return presets.flatMap(preset => (preset.active === 'disabled' ? [preset.id] : []))
+    }),
+  }),
 }
 
 describe('settings read live', () => {

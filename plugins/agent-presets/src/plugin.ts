@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { ApprovedChanges, ChangeNotApproved, type ChangedSetting, type ChangeRequest } from '@notrecode/runtime-contracts/approved-changes'
+import { ApprovedChanges, type ChangedSetting, type ChangeRequest } from '@notrecode/runtime-contracts/approved-changes'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Clock, FileSystem, Option, Path, Schema, type Types } from 'effect'
 import { fileFor, loadCatalog, type PresetLocations } from './catalog.ts'
@@ -209,9 +209,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
         Effect.gen(function* () {
           const request = yield* allowed
           if (changes === undefined || request === undefined) return yield* change
-          return yield* changes
-            .once(request, change)
-            .pipe(Effect.mapError(error => (error instanceof ChangeNotApproved ? writeFailed(id, error.message, error.hint) : error)))
+          return yield* Effect.mapError(changes.once(request, change), error => writeFailed(id, error.message, error.hint))
         })
 
       /**
@@ -298,7 +296,9 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
       })
       const catalog: Effect.Effect<PresetCatalog, never, Kernel> = Effect.gen(function* () {
         const locations = yield* locate
-        const key = keyOf(locations)
+        // Part of the key: the hidden list is a setting any caller may write, and no file under the stamp holds it.
+        const disabled = yield* configDisabled
+        const key = `${keyOf(locations)}\u0000${disabled.join(',')}`
         const readAt = yield* Clock.currentTimeMillis
         if (cached !== undefined && cached.key === key) {
           const stamp = yield* stampOf(cached.loaded.directories)
@@ -306,7 +306,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
         }
         const loaded: PresetCatalog = {
           locations,
-          ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [], disabled: yield* configDisabled })),
+          ...(yield* loadCatalog({ fs, path, locations, config: settings.presets ?? [], disabled })),
         }
         cached = { key, stamp: (yield* stampOf(loaded.directories)).stamp, readAt, loaded }
 

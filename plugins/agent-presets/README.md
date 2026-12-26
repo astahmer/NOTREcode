@@ -110,13 +110,15 @@ the thread's current one and calls `set`; `picker: false` removes it. Proven by
 ## What an agent may do
 
 1. **An agent asks, a person answers.** `set` (a thread's preset or the default), `create`, `update`, `remove`, `disable`
-   and `enable` called by an agent put a card in the thread: who asks, what holds now, what would hold after a yes, and how
-   many threads it touches. A yes makes that one change once and gives no standing right: a changed request, or a preset
-   that changed since, asks again. A switch to the choice that already holds asks nobody. An agent cannot ask for another
+   and `enable` called by an agent put a card in the thread: who asks, the name of everything that changes, how many open
+   threads it touches (also when that is none), what holds now and what would hold after a yes. A yes makes that one change
+   once and gives no standing right: a changed request, or a preset that changed since, asks again. A change that fails uses
+   the yes up too, and says whether nothing or a part of it was changed. A switch to the choice that already holds asks nobody. An agent cannot ask for another
    model: only a person picks a preset's model.
 2. **Taken back in one place.** The Rights and changes panel (`@notrecode/runs`) lists each change a person allowed, and
    Take back puts the earlier choice back unless something changed it since. The settings of this plugin that decide what
    agents may do (`enabled`, `preset`, `presets`, `disabled`) are saved by a person only, or by such a yes.
+   The default and the hidden presets are read in each call, so changing them loads no plugin again.
 3. **No loosening by construction.** A preset filters tools and only tightens approvals and steps, so even a person's
    preset cannot give an agent more than its configuration does.
 4. **Fail closed.** A thread bound to a preset that no longer resolves fails `agent.run` with a hint (choose another or

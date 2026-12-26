@@ -104,7 +104,7 @@ describe('the run control card draws the run the thread panel publishes', () => 
       const asked = { ...parked, call: null, pendingApproval: { key: 'call:1', reason: `codex asks: ${change.title}\nPreset: No preset → Reviewer`, request } }
       const s = yield* opened('rc-change', asked)
       s.expect(Locator.attr('id', 'approval-title')).toHaveText(change.title)
-      s.expect(Locator.attr('id', 'approval-where')).toHaveText('Asked by agent codex · 2 things change · /work/app')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('Asked by agent codex · 2 things change: preset, model calls per turn · /work/app')
       s.expect(Locator.attr('id', 'approval-change')).toHaveText("WhatNowAfterPresetNo presetReviewerModel calls per turnThe agent's own limitAt most 20")
       s.expect(Locator.attr('id', 'approval-change-notes')).toHaveText(
         /^Touches 3 threads now, from the next turn on\.A yes makes this one change and allows nothing else\.Without an answer the request ends .+\.$/u,
@@ -132,16 +132,21 @@ describe('the run control card draws the run the thread panel publishes', () => 
         ],
       }
       const sorted = yield* opened('rc-change-long', { ...asked, pendingApproval: { ...asked.pendingApproval, request: { ...request, change: mixed } } })
-      sorted.expect(Locator.attr('id', 'approval-where')).toHaveText('Asked by agent codex · 4 things change · /work/app')
+      sorted
+        .expect(Locator.attr('id', 'approval-where'))
+        .toHaveText('Asked by agent codex · 4 things change: preset, model calls per turn, tools it may use, role prompt · /work/app')
       sorted.expect(Locator.attr('id', 'approval-change')).toHaveText(/Preset[\s\S]*Model calls per turn[\s\S]*Tools it may use[\s\S]*Role prompt/)
 
-      // Notes that move: the ones it was asked with until the page read them again, then today's.
+      // Whom it reaches moves: what it was asked with until the page read it again, then today's. It stands above the rows,
+      // which may need scrolling, and is said at zero too.
       const moving = { ...change, notes: [], notesNow: { asked: ['Touches 3 threads now.'], operationId: 'agentPresets.reach', input: {} } }
       const waiting = { ...asked, pendingApproval: { ...asked.pendingApproval, request: { ...request, change: moving } } }
       const before = yield* opened('rc-change-asked', waiting)
-      before.expect(Locator.attr('id', 'approval-change-notes')).toHaveText(/^Touches 3 threads now\.A yes makes/u)
-      const read = yield* opened('rc-change-read', { ...waiting, changeNotes: ['Touches 5 threads now.'] })
-      read.expect(Locator.attr('id', 'approval-change-notes')).toHaveText(/^Touches 5 threads now\.A yes makes/u)
+      before.expect(Locator.attr('id', 'approval-change-reach')).toHaveText('Touches 3 threads now.')
+      before.expect(Locator.attr('id', 'approval-change-notes')).toHaveText(/^A yes makes/u)
+      const read = yield* opened('rc-change-read', { ...waiting, changeNotes: ['No open thread uses it now.', 'Agents set to this preset: Ada.'] })
+      read.expect(Locator.attr('id', 'approval-change-reach')).toHaveText('No open thread uses it now. Agents set to this preset: Ada.')
+      s.expect(Locator.attr('id', 'approval-change-reach')).toBeAbsent()
 
       const viewer = yield* opened('rc-change-viewer', { ...asked, mayDecide: false })
       viewer.expect(Locator.attr('id', 'approval-change')).toBeAbsent()
