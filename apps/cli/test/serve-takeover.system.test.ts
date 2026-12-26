@@ -832,6 +832,130 @@ const warmTurnAfterUpdates = (options: { readonly built: string }) =>
     yield* served.closeOwnerPipe
   })
 
+/**
+ * A plugin file of the scratch home that stops the first launch of a CLI turn for good, once the turn's dispatch is in the
+ * run record and before its launch is: the launch reads that record back in between. It writes `held` then; a server that
+ * finds the file there launches as usual.
+ */
+const holdBeforeLaunch = (held: string) => `import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect, FileSystem } from 'effect'
+
+export default definePlugin({
+  id: 'hold-before-launch',
+  version: '1.0.0',
+  operations: [],
+  setup: Effect.map(FileSystem.FileSystem, fs => [
+    contribute({ id: 'runs.record' }).finalize({
+      name: 'hold-before-launch',
+      map: output =>
+        Effect.gen(function* () {
+          const names = output.entries.map(entry => entry.name)
+          if (!names.includes('external-intent') || names.includes('external-launch')) return output
+          if (yield* Effect.orDie(fs.exists(${JSON.stringify(held)}))) return output
+          yield* Effect.orDie(fs.writeFileString(${JSON.stringify(held)}, ''))
+          return yield* Effect.never
+        }),
+    }),
+  ]),
+})
+`
+
+/**
+ * The server is killed (SIGKILL) after it wrote down that the turn starts and before it told the turn's keeper to start the
+ * CLI: the next server starts the CLI once, the answer is stored once, and the keeper nobody launched goes away.
+ */
+const killBeforeTheCliStarts = (options: { readonly bundle: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const host = yield* Host
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unlaunched-' })
+    const home = path.join(root, 'home')
+    const project = path.join(root, 'project')
+    const bin = path.join(root, 'bin')
+    const held = path.join(root, 'held')
+    const starts = path.join(root, 'starts.log')
+    const keepers = path.join(home, 'agent-runtimes', 'keepers')
+    yield* endWarmSessions(keepers)
+    yield* Effect.forEach([path.join(home, 'plugins'), project, bin], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
+    yield* fs.writeFileString(path.join(home, 'plugins', 'hold-before-launch.plugin.ts'), holdBeforeLaunch(held))
+    const fake = yield* path.fromFileUrl(new URL('../../../plugins/agent-runtimes/test/fixtures/fake-cli.mjs', import.meta.url))
+    const shim = path.join(bin, 'claude')
+    // Only a turn is counted: the server also asks the CLI for its version.
+    yield* fs.writeFileString(shim, `#!/bin/sh\ncase " $* " in *" --output-format "*) echo $$ >> '${starts}' ;; esac\nexec '${host.execPath}' '${fake}' "$@"\n`)
+    yield* fs.chmod(shim, 0o755)
+    yield* fs.writeFileString(
+      path.join(home, 'config.json'),
+      JSON.stringify({
+        approvals: { mode: 'full-access' },
+        plugins: { builtin: { 'agent-runtimes': { enabled: true, config: { mcpGateway: false, claudeIdleMs: 1_000 } } } },
+      }),
+    )
+    const env = { NOTRECODE_SHARED_SERVER: 'off', PATH: `${bin}:${globalThis.process?.env.PATH ?? ''}` }
+    const serve = Effect.gen(function* () {
+      const served = yield* startOwnedServe({ bundle: options.bundle, home, cwd: project, env })
+      const token = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
+
+      return { ...served, call: (id: string, input: Schema.Json) => invoke({ url: served.url, token, id, input }) }
+    })
+    const gone = (pid: number, what: string) =>
+      eventually(
+        Effect.map(host.isAlive(pid), alive => !alive),
+        '60 seconds',
+        what,
+      )
+
+    const first = yield* serve
+    const thread = yield* Effect.flatMap(first.call('threads.create', { title: 'killed before its CLI starts' }), Schema.decodeUnknownEffect(Created))
+    yield* first.call('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'edit-me' }] })
+    const run = yield* Effect.flatMap(first.call('agent.run', { threadId: thread.id, agent: 'claude-code' }), Schema.decodeUnknownEffect(Started))
+    yield* eventually(fs.exists(held), '60 seconds', 'the turn to be written down and held before its launch')
+    const records = (yield* fs.readDirectory(keepers)).filter(name => name.startsWith('session-') && name.endsWith('.json') && !name.endsWith('.wake.json'))
+    assert.lengthOf(records, 1, 'the keeper of the turn waits for its launch')
+    const keeper = yield* Effect.flatMap(fs.readFileString(path.join(keepers, records[0] ?? '')), Schema.decodeUnknownEffect(KeeperPids))
+    assert.isNull(keeper.childPid, 'the keeper started no CLI')
+    yield* host.signal({ pid: first.pid, signal: 'SIGKILL' })
+    yield* gone(first.pid, 'the killed server to exit')
+    assert.deepStrictEqual(yield* linesOf(starts), [], 'no CLI ran before the kill')
+
+    const next = yield* serve
+    const settled = yield* next
+      .call('runs.get', { runId: run.runId })
+      .pipe(
+        Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: answer => ['completed', 'failed', 'cancelled'].includes(stateOf(answer)) }),
+        Effect.timeoutOption('120 seconds'),
+      )
+    if (Option.isNone(settled))
+      return yield* Effect.die(
+        new Error(
+          `the turn never settled: ${JSON.stringify(yield* next.call('runs.get', { runId: run.runId })).slice(0, 2_000)}\n${(yield* next.stderr).slice(-4_000)}`,
+        ),
+      )
+    assert.strictEqual(stateOf(settled.value), 'completed', JSON.stringify(settled.value).slice(0, 2_000))
+    const cliPids = yield* linesOf(starts)
+    assert.lengthOf(cliPids, 1, 'the CLI started once')
+    assert.strictEqual(yield* fs.readFileString(path.join(project, 'README.md')), 'appended on the worker\n', 'the edit was made once')
+    const page = JSON.stringify(yield* next.call('messages.list', { thread: thread.id, limit: 500 }))
+    assert.strictEqual(page.split('prompt:').length - 1, 1, 'the first answer is in the thread once')
+    assert.strictEqual(page.split('"text":"done"').length - 1, 1, 'the last answer is in the thread once')
+
+    yield* gone(Number(cliPids[0]), 'the CLI to end with its idle session')
+    yield* gone(keeper.pid, 'the keeper of the killed server to exit')
+    yield* eventually(
+      Effect.map(fs.readDirectory(keepers), names => !names.some(name => name.endsWith('.json'))),
+      '30 seconds',
+      'the keepers to remove their records',
+    )
+    assert.deepStrictEqual(
+      (yield* fs.readDirectory(keepers)).filter(name => !name.endsWith('.end.jsonl') && !name.endsWith('.spool.jsonl')),
+      [],
+      'only an end log or a spool may stay',
+    )
+    yield* next.closeOwnerPipe
+    yield* gone(next.pid, 'the replacement server to exit')
+  })
+
 describe('notre serve --restart', () => {
   live(
     'a plain `notre serve` from a checkout at another commit takes over with the calling entry and reports the source versions',
@@ -910,6 +1034,13 @@ describe('notre serve --restart', () => {
     'recovers a gated Claude Code turn after SIGKILL without repeating its edit or answers',
     () =>
       Effect.flatMap(servedBundle, built => Effect.flatMap(Path.Path, path => restartAcrossACliTurn({ bundle: path.join(built, 'notre.mjs'), kill: true }))),
+    // Cold bundle build, two server boots and crash recovery.
+    420_000,
+  )
+
+  live(
+    'starts a Claude Code turn once when the server got SIGKILL after writing its start down and before launching its CLI',
+    () => Effect.flatMap(servedBundle, built => Effect.flatMap(Path.Path, path => killBeforeTheCliStarts({ bundle: path.join(built, 'notre.mjs') }))),
     // Cold bundle build, two server boots and crash recovery.
     420_000,
   )
