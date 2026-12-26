@@ -18,7 +18,7 @@ import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { settingLabel } from '@notrecode/web-plugin/settings-form/labels'
 import { descriptionNodes, fieldId, shapeControl } from '@notrecode/web-plugin/settings-form/controls'
-import { type Shape, SettingShape, type SourceItem } from '@notrecode/web-plugin/settings-form/shape'
+import { RegionSlotItem, type Shape, SettingShape, type SourceItem } from '@notrecode/web-plugin/settings-form/shape'
 import { SettingSource } from '@notrecode/runtime-contracts/settings'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
@@ -58,9 +58,7 @@ export const ConfigMessage = UiSchema.TaggedEnum({
     /** The profile that applies here (`profiles.list`); absent when nothing answered. */
     profile: Schema.optionalKey(Schema.NullOr(ProfileTarget)),
     /** The slot items the registry holds, by slot, as their plugins declare them (`ui.contributions`). */
-    slotItems: Schema.optionalKey(
-      Schema.Record(Schema.String, Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, plugin: Schema.String }))),
-    ),
+    slotItems: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(RegionSlotItem))),
     /** Each plugin's name, by id: what a region card shows beside an item. */
     pluginNames: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   },
@@ -345,7 +343,7 @@ const ConfigModel = Schema.Struct({
   sources: Schema.Record(Schema.String, Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })))),
   settings: Schema.Array(EffectiveSetting),
   /** The slot items the registry holds, by slot, as their plugins declare them (`ui.contributions`). */
-  slotItems: Schema.Record(Schema.String, Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, plugin: Schema.String }))),
+  slotItems: Schema.Record(Schema.String, Schema.Array(RegionSlotItem)),
   /** Each plugin's name, by id: the caption beside a region item. */
   pluginNames: Schema.Record(Schema.String, Schema.String),
   /** The themes Appearance offers: the built-in ones, then the contributed ones. */
@@ -413,9 +411,16 @@ const shapeFor = (info: SettingInfo): Shape => {
 
 /** The slot items the registry holds, by slot, in their declared order: what Page regions names its rows from. */
 const slotItemsOf = (entries: ReadonlyArray<UiContribution>) => {
-  const bySlot: { [slot: string]: Array<{ readonly id: string; readonly title: string; readonly plugin: string }> } = {}
+  const bySlot: { [slot: string]: Array<RegionSlotItem> } = {}
   for (const entry of entries)
-    if (entry._tag === 'SlotItem') (bySlot[entry.slot] ??= []).push({ id: entry.id, title: entry.title ?? entry.id, plugin: entry.plugin })
+    if (entry._tag === 'SlotItem')
+      (bySlot[entry.slot] ??= []).push({
+        id: entry.id,
+        title: entry.title ?? entry.id,
+        plugin: entry.plugin,
+        ...(entry.rank === undefined ? {} : { rank: entry.rank }),
+        ...(entry.hiddenByDefault === true ? { hiddenByDefault: true } : {}),
+      })
   return bySlot
 }
 

@@ -13,7 +13,7 @@ import { Option, type Schema } from 'effect'
 import { classes } from '../design.ts'
 import { settingLabel } from './labels.ts'
 import { fieldId, styles } from './styles.ts'
-import { type Shape, type SourceItem, SettingShape } from './shape.ts'
+import { type RegionSlotItem, type Shape, type SourceItem, SettingShape } from './shape.ts'
 import { styles as regionStyles } from './region-styles.ts'
 import { styles as toolPickerStyles } from './tool-picker-styles.ts'
 
@@ -51,7 +51,7 @@ interface FieldContext<Msg> {
    * The slot items the registry holds, by slot, as their plugins declare them (`ui.contributions`): Page regions names
    * its rows from here, and an item nobody declares (a plugin turned off) reads by its id.
    */
-  readonly slotItemsOf?: ((slot: string) => ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }> | undefined) | undefined
+  readonly slotItemsOf?: ((slot: string) => ReadonlyArray<RegionSlotItem> | undefined) | undefined
   /** Each plugin's name, by id: the caption beside a region item. */
   readonly pluginNameOf?: ((plugin: string) => string) | undefined
   /** The known ids a declared source listed; `undefined` while unread or when it failed, and the list stays free text. */
@@ -518,6 +518,9 @@ const recordView = <Msg>(context: FieldContext<Msg>, valueShape: Shape, path: Re
     )
 }
 
+/** The items of a slot in the order the page draws them unarranged: by rank, a tie by id (`resolveSlot`). */
+const byRank = (items: ReadonlyArray<RegionSlotItem>) => items.toSorted((left, right) => (left.rank ?? 0) - (right.rank ?? 0) || (left.id < right.id ? -1 : 1))
+
 /** One id in a region entry, read from a value's list. */
 const idsIn = (value: Schema.Json, field: string): ReadonlyArray<string> => {
   const list = getIn(value, [field])
@@ -533,6 +536,8 @@ const regionRow = <Msg>(
     readonly shown: ReadonlyArray<string>
     readonly item: SourceItem
     readonly region: { readonly id: string; readonly title: string }
+    /** The item is offered hidden (`hiddenByDefault`): the region's `shown` list adds it, and leaving that list hides it. */
+    readonly offered: boolean
     /** The plugin that declared the item, by name; absent for an item nobody declares. */
     readonly plugin?: string | undefined
   },
@@ -547,8 +552,18 @@ const regionRow = <Msg>(
     next.splice(Math.min(Math.max(index + step, 0), next.length), 0, row.item.id)
     return set(next)
   }
-  // Crossing is the one click: Hide takes the id out of the order, Add puts it back at the end.
-  const cross = () => set(here ? row.shown.filter(id => id !== row.item.id) : [...row.shown, row.item.id])
+  // Crossing is the one click. The page draws every item its region does not hide, so Hide names the item in `hidden` (or
+  // takes one offered hidden out of `shown`) and Add does the reverse, at the end of the order.
+  const cross = () => {
+    const without = (field: string) => idsIn(row.entry, field).filter(id => id !== row.item.id)
+    const hidden = without('hidden')
+    const added = without('shown')
+    return context.events.set(row.entryPath, {
+      hidden: here && !row.offered ? [...hidden, row.item.id] : hidden,
+      shown: !here && row.offered ? [...added, row.item.id] : added,
+      order: here ? without('order') : [...row.shown, row.item.id],
+    })
+  }
   return h.li
     .key(row.item.id)
     .class(regionStyles.row)
@@ -595,13 +610,16 @@ const regionRow = <Msg>(
  * region's name as its title and its id as a caption, the items its slot fills split into Shown and Available under the
  * names their plugins declared, each with the one button that crosses. Borrowed from iOS Control Center (Included /
  * More Controls) and VS Code's status bar menu. An id the region names that the slot no longer lists keeps its row, so a
- * plugin turned off loses no preference.
+ * plugin turned off loses no preference. A region has a card once something is saved for it, or from the start when it
+ * declares the shell's own items (`items`), which no plugin's declaration names.
  */
 const regionCards = <Msg>(context: FieldContext<Msg>, shape: Extract<Shape, { readonly kind: 'record' }>, path: ReadonlyArray<string>): Control<Msg> => {
   const h = context.h
   const value = getIn(context.root, path)
-  const regions = shape.regions ?? new Map()
-  const entries = recordEntries(value).filter(([regionId]) => regions.has(regionId))
+  const regions: NonNullable<typeof shape.regions> = shape.regions ?? new Map()
+  const saved = recordEntries(value).filter(([regionId]) => regions.has(regionId))
+  const untouched = [...regions].filter(([id, region]) => region.items !== undefined && !saved.some(([regionId]) => regionId === id))
+  const entries: ReadonlyArray<readonly [string, Schema.Json]> = [...saved, ...untouched.map(([id]) => [id, {}] as const)]
   return h.ul
     .class(regionStyles.cards)
     .attr('data-setting-regions', context.key)
@@ -610,15 +628,19 @@ const regionCards = <Msg>(context: FieldContext<Msg>, shape: Extract<Shape, { re
         const region = regions.get(regionId) ?? { title: regionId, slot: regionId }
         // The items the registry holds for this region's slot, under the names their plugins declare; an item nobody
         // declares (a plugin turned off) reads by its id, the generic fallback.
-        const held = context.slotItemsOf?.(region.slot) ?? []
+        const held: ReadonlyArray<RegionSlotItem> = byRank([...(region.items ?? []), ...(context.slotItemsOf?.(region.slot) ?? [])])
         const known: ReadonlyArray<SourceItem> = held.map(item => ({ id: item.id, label: item.title }))
-        const pluginOf = new Map(held.map(item => [item.id, item.plugin] as const))
+        const pluginOf = new Map(held.flatMap(item => (item.plugin === undefined ? [] : [[item.id, item.plugin] as const])))
+        const offered = new Set(held.filter(item => item.hiddenByDefault === true).map(item => item.id))
         const order = idsIn(entry, 'order')
         const hidden = idsIn(entry, 'hidden')
-        const shown = [...order, ...known.map(item => item.id).filter(id => !order.includes(id) && !hidden.includes(id) && !idsIn(entry, 'shown').includes(id))]
+        const added = idsIn(entry, 'shown')
+        // What the page draws: every item not hidden, one offered hidden only once `shown` adds it, the ordered ones first.
+        const drawn = (id: string) => !hidden.includes(id) && (!offered.has(id) || added.includes(id))
+        const shown = [...new Set([...order, ...known.map(item => item.id), ...added])].filter(drawn)
         const named = new Map(known.map(item => [item.id, item] as const))
         const item = (id: string): SourceItem => named.get(id) ?? { id, label: id }
-        const all = [...new Set([...shown, ...known.map(known => known.id), ...idsIn(entry, 'shown'), ...hidden])].map(item)
+        const all = [...new Set([...shown, ...known.map(known => known.id), ...order, ...hidden])].map(item)
         const entryPath = [...path, regionId]
         const id = { id: regionId, title: region.title }
         const zone = (name: 'available' | 'shown', ids: ReadonlyArray<string>) =>
@@ -638,6 +660,7 @@ const regionCards = <Msg>(context: FieldContext<Msg>, shape: Extract<Shape, { re
                         shown,
                         item: item(one),
                         region: id,
+                        offered: offered.has(one),
                         plugin: plugin === undefined ? undefined : context.pluginNameOf?.(plugin),
                       })
                     }),
@@ -650,13 +673,10 @@ const regionCards = <Msg>(context: FieldContext<Msg>, shape: Extract<Shape, { re
           .children(
             // The region's own name only: its setting key is what a person never needs to read (council rounds 1 and 2).
             h.div.class(regionStyles.cardHead).children(h.h4.class(regionStyles.title).attr('data-tip', regionId).children(region.title)),
-            zone(
-              'shown',
-              shown.filter(one => !hidden.includes(one)),
-            ),
+            zone('shown', shown),
             zone(
               'available',
-              all.map(one => one.id).filter(one => hidden.includes(one) || !shown.includes(one)),
+              all.map(one => one.id).filter(one => !shown.includes(one)),
             ),
           )
       }),
@@ -1191,7 +1211,7 @@ export const shapeControl = <Msg>(options: {
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
   readonly placeholderOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
   readonly sourceOf?: ((source: SettingSource) => ReadonlyArray<SourceItem> | undefined) | undefined
-  readonly slotItemsOf?: ((slot: string) => ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }> | undefined) | undefined
+  readonly slotItemsOf?: ((slot: string) => ReadonlyArray<RegionSlotItem> | undefined) | undefined
   readonly pluginNameOf?: ((plugin: string) => string) | undefined
   readonly unsetLabel?: string | undefined
   readonly layerOf?: ((path: ReadonlyArray<string>) => string | undefined) | undefined
