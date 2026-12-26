@@ -366,8 +366,9 @@ subagent once when it seems to have handed its task back. Between 20 and 26 Dece
 99. Of the 92 restarted endings that could be read by hand, 2 were true stops, 51 were waiting for something (24 of the
 92 had an armed wake) and 27 were done. The regex alone was right on 0 of 9. None of a sample of 74 endings it left alone
 was a stop. One reader, not blind, labelled them; whether a restart still did useful work was not measured. The council
-(three seats, median 8 out of 10) prefers to switch it off and keep a record. The default is the owner's (2026-12-20), so
-it stays on until they agree.
+(three seats, median 8 out of 10) preferred to switch it off and keep a record. `DECIDED` by the owner on 2026-12-26
+(question da40708b), replacing their default of 2026-12-20: a subagent is started again only when it stopped without an
+answer. `stopped` is the default of `delegation.handbackAdvice`; `decide` brings the reading of the last words back.
 
 A rule without a model was then replayed over the same records (2026-12-26), as they stood at each ending:
 
@@ -383,8 +384,8 @@ looking at these cases and rests on 3 stops, so it still has to prove itself on 
 in a sentence ("… and hand over") with a trigger armed. The 2 stops it adds were missed by today's check, which skips an
 ending without text. Of the 51 waiting subagents 40 had a trigger, a command or a child; 11 had nothing recorded.
 
-- [ ] Switch text-based restarts off by default and record, for each completed subagent, its armed wakes and live jobs, how its text ends and whether someone had to rescue it later; decide again after about 20 real stops, a small local classifier included. Waits for the owner's yes, their ask yg47yzaz ^hb7stp4r
+- [ ] Look at the restart rule again after about 20 real stops, a small local classifier included. For that, record for each completed subagent its armed wakes and live jobs, how its text ends and whether someone had to rescue it later. Restarts on the last words are off by default since hc3rvn7t. From ask yg47yzaz ^hb7stp4r
 - [ ] A subagent that ends its turn with an armed wake is reported to its parent as waiting, not as finished; and count how many wait with nothing recorded that would wake them. Found under yg47yzaz; starts with hb7stp4r, which records the same facts ^hb4wkq2n
-- [ ] Say in Settings › Decide that Jev, an outside service, receives each subagent's task and last answer while restarts on text are on. Found under yg47yzaz; not needed if hb7stp4r switches them off ^hb9jevp3
-- [ ] Restart a completed subagent once when its turn ended on a tool call without an answer and nothing can wake it; no text is read. Asked for by the orchestrator (mail cba6d260) under yg47yzaz; waits for the owner's answer on the restarts, together with hb7stp4r ^hc3rvn7t
-- [ ] A background command is watched for 30 minutes (`claudeBackgroundPinMs`); then its subagent is settled as completed while the command still runs, and may be restarted. 4 of the 92 restarts came that way, and in 2 the restart stopped the command. Found under yg47yzaz; starts with hb4wkq2n ^hd5pnw2k
+- [ ] Say in Settings › Decide that Jev, an outside service, receives each subagent's task and last answer when `delegation.handbackAdvice` is set to `decide`. Less urgent since hc3rvn7t: by default nothing is sent. Found under yg47yzaz ^hb9jevp3
+- [ ] Restart a completed subagent once when its turn ended on a tool call without an answer and nothing can wake it; no text is read. Asked for by the orchestrator (mail cba6d260) under yg47yzaz. Built as the value `stopped` of `delegation.handbackAdvice` and made the default on the owner's answer (question da40708b, 2026-12-26); handed over for landing, not landed yet ^hc3rvn7t
+- [ ] Low priority, no recorded case since 24 December: a background command that runs past the watch limit (`claudeBackgroundPinMs`, 4 hours) ends its watch silently, its subagent counts as finished, the command is then stopped and nobody is told; read from the code, not tried. Possible repair: tell the agent once at the limit. An earlier version of this row said 30 minutes, which was the limit until `965842e0000f` raised it on 24 December, and counted 2 commands as stopped by a restart; the one after that change had already been stopped about 27 minutes before its restart. Found under yg47yzaz ^hd5pnw2k
