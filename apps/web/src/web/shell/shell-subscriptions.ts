@@ -420,6 +420,45 @@ const maxTabs = followWebSettings(['web.maxTabs']).pipe(
   Stream.map(([max]) => ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetMaxTabs({ max: typeof max === 'number' ? max : 8 }) })),
 )
 
+/** The threads the page holds tabs on, as one key: the read runs again when that set changes, not when a tab moves. */
+const openThreadIds = (model: ShellModel): string => ShellRead.openThreadIdsOf(model).toSorted().join(',')
+
+/**
+ * The projects of the threads the page holds tabs on, for a tab's prefix (`web.tabProject`) and its switcher preview:
+ * one `threads.titles` read per change of that set of threads, and only while a prefix can show — the setting is on, or
+ * the All tabs switcher is open. The read is the tabs' own, whatever page of the thread list their threads are on: the
+ * watch's newest 25 name none of them, so a tab on an older thread would lose its project exactly when its neighbour
+ * keeps one. A thread that is gone is left out, so its tab names none. Its code comes beside the connection, as the
+ * titles' own does.
+ */
+const threadProjects = (threadIds: ReadonlyArray<string>) =>
+  threadIds.length === 0
+    ? Stream.empty
+    : Stream.unwrap(
+        pageCode(() => import('./thread-titles.ts')).pipe(
+          Effect.map(titles =>
+            Stream.fromEffect(
+              Effect.gen(function* () {
+                const client = yield* KernelClient
+                const projects = yield* titles.readThreadProjects(client, threadIds)
+
+                return ShellMessage.ReceivedThreadProjects({ projects })
+              }),
+            ),
+          ),
+        ),
+      )
+
+/** How wide a tab is (`web.tabWidth`) and whether it names its project (`web.tabProject`), both followed live. */
+const tabLook = followWebSettings(['web.tabWidth', 'web.tabProject']).pipe(
+  Stream.flatMap(([width, project]) =>
+    Stream.make(
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabWidth({ width: width === 'fixed' ? 'fixed' : 'fit' }) }),
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabProject({ on: project === true }) }),
+    ),
+  ),
+)
+
 const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
 
 const decodePanelNames = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.String))
@@ -619,6 +658,14 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('thread-titles', model.status !== 'closed', on => (on ? threadTitles : Stream.empty)),
       Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('thread-pins', threadPinsChannel.changes.pipe(Stream.map(pins => ShellMessage.ReceivedThreadPins({ pins: { ...pins } })))),
+      Subscription.make('tab-look', connected, on => (on ? tabLook : Stream.empty)),
+      // A tab's prefix and its switcher preview name its thread's project: read once each time the open tabs' threads
+      // change, and only while a prefix can show (`web.tabProject` on, or the All tabs switcher open).
+      Subscription.make(
+        'thread-projects',
+        [connected, openThreadIds(model), model.panels.tabProject, model.panels.menu?.startsWith('tabs:') === true],
+        ([on, ids, prefix, switcher]) => (on && (prefix || switcher) ? threadProjects(ids === '' ? [] : ids.split(',')) : Stream.empty),
+      ),
       Subscription.make('quick-actions', connected, on => (on ? quickActions : Stream.empty)),
       Subscription.make('search-pins', connected, on => (on ? searchPins : Stream.empty)),
       Subscription.make('phone-bar', connected, on => (on ? phoneBar : Stream.empty)),

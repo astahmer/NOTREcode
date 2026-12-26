@@ -67,6 +67,51 @@ const dockSplitterBase = {
   '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
 } as const
 
+/**
+ * A strip at one tab width (`web.tabWidth: fixed`): every tab the same width, long titles cut, and all of them shrinking
+ * together to the minimum before the strip scrolls. Chrome's and VS Code's tabs keep one size like this; the icons keep
+ * theirs, so nothing moves under the pointer. A pinned tab is the exception: it keeps its own width, the small mark it
+ * is in a fitted strip too.
+ *
+ * The numbers are the tab's own box on screen, padding and border included (`box-sizing` in `fixedTabStyle`, and nowhere
+ * else, so a fitted tab stays the size it always had): a strip at `180` draws 180 px tabs, not 180 px of title room plus
+ * a close button's and a padding's worth beside it.
+ */
+const fixedTab = { width: 180, min: 104 } as const
+
+/**
+ * What a fixed strip's tab carries: one basis and width, and the minimum the whole strip shrinks to before it scrolls.
+ * It is also a query container, so what a tab shows of itself can follow the tab's own width (the project prefix, at the
+ * floor). A pinned tab takes none of it, and keeps its title's width.
+ */
+const fixedTabStyle = {
+  flex: `0 1 ${fixedTab.width}px`,
+  width: `${fixedTab.width}px`,
+  minWidth: `${fixedTab.min}px`,
+  boxSizing: 'border-box',
+  containerType: 'inline-size',
+} as const
+
+/**
+ * What a tab's project takes before its title (`web.tabProject`): at most three tenths of the tab, cut with an ellipsis,
+ * and shrinking with it. A folder name is not the tab's subject, and an uncut one as long as the tab left the title
+ * nothing: capped and shrinking, the title keeps the larger part of the room they share.
+ *
+ * Under 150 px of tab there is no larger part to keep — at the strip's 104 px floor a prefix left the title a stub, and
+ * both read as `not… T…` — so the prefix steps out and the title takes the whole room. The tab is the query container
+ * (`fixedTabStyle`), so this follows the width on screen without a measurement in code.
+ */
+const tabProjectStyle = {
+  // It keeps its share of the tab and never shrinks: shrinking it with the title took it to two letters at 180 px,
+  // where the title had room to spare.
+  flex: '0 0 auto',
+  maxWidth: '30%',
+  minWidth: '0px',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+} as const
+
 const styles = {
   root: css.class({
     position: 'relative',
@@ -161,6 +206,19 @@ const styles = {
     scrollbarWidth: 'none',
     '&::-webkit-scrollbar': { display: 'none' },
   }),
+  /**
+   * A tab's project before its title (`web.tabProject`): quieter than the title, and cut where it meets it. Under 150 px
+   * of tab it steps out entirely, which is the tab's own width asking (`fixedTabStyle` is the container), so the title
+   * has the whole room at the strip's floor.
+   */
+  tabProject: css.class({ color: 'fg-subtle', fontSize: 'xs', '@container (width < 150px)': { display: 'none' } }),
+  /** The prefix's `·`, which never shrinks: inside the shortened name it went with the letters it was cut with. */
+  tabProjectDot: css.class({
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    flex: 'none',
+    '@container (width < 150px)': { display: 'none' },
+  }),
   tab: css.class({
     position: 'relative',
     display: 'flex',
@@ -187,6 +245,8 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg', '& [data-wb-close]': { opacity: 1 } },
     '&[aria-selected="true"]': { backgroundColor: 'bg', color: 'fg' },
     '&[aria-selected="true"] [data-wb-close]': { opacity: 1 },
+    // A keyboard's way to the close: the tab takes the focus, and the button over its title's end appears with it.
+    '&:focus-visible [data-wb-close]': { opacity: 1 },
     // The selected tab joins its panel: it covers the strip's bottom hairline.
     '&[aria-selected="true"]::after': { content: '""', position: 'absolute', insetInline: 0, bottom: '-1px', height: '1px', backgroundColor: 'bg' },
     // A preview tab (VS Code): its title is italic until double-click, typing or a new tab keeps it.
@@ -197,6 +257,15 @@ const styles = {
     touch: { minHeight: '44px' },
   }),
   tabTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /**
+   * A fixed tab's title runs to the tab's own edge, and the close button lying over its end hides whole letters: on a tab
+   * the person points at, or reaches with the keyboard, that is the trade (the button shows over the title's end and
+   * nothing moves to make room). Two cases reserve the room instead, so the line ends with an ellipsis and the cross has
+   * a place of its own: the shown tab, whose cross is always up (`tabTitleReserved`), and any tab under a finger, where
+   * every tab shows its own — so this one keeps the button's room on touch as well.
+   */
+  tabTitleOverlaid: css.class({ touch: { paddingRight: 5 } }),
+  tabTitleReserved: css.class({ paddingRight: 3, touch: { paddingRight: 5 } }),
   // A restored tab whose kind this device never saw, while the plugins' UI registers: a still bar where its name goes.
   titlePending: css.class({ display: 'inline-block', width: '32px', maxWidth: '100%', height: '8px', borderRadius: 'xs', backgroundColor: 'bg-muted' }),
   // The `+` after a strip's last tab (DSH's New tab): a 28 px square on the tabs' own centre line, or centred under a rail.
@@ -233,7 +302,51 @@ const styles = {
   glyph: css.class({ flex: 'none', width: '16px', height: '16px' }),
   glyphSmall: css.class({ flex: 'none', width: '14px', height: '14px' }),
   // A tab's close button shows on the selected tab and on hover, like an editor's; touch always shows it.
-  close: css.class({ opacity: 0, '&:focus-visible': { opacity: 1 }, touch: { opacity: 1 } }),
+  close: css.class({ flex: 'none', opacity: 0, '&:focus-visible': { opacity: 1 }, touch: { opacity: 1 } }),
+  /**
+   * The same button in a strip at one width, where it lies over the end of its title instead of standing beside it: the
+   * title keeps the room the button would take, and the button covers its last letters while it shows (hover, the tab's
+   * keyboard focus, the shown tab). That cover is the point, so it writes its own look rather than joining
+   * `iconButtonBase`: the base fills with `transparent` and washes with `bg-hover`, both of which let the letters through
+   * (an atomic pane also keeps one background of two), and the tab's own colour is a wash too — inheriting it under the
+   * pointer showed the title's letters through the cross in the twelve-tab picture. Its fill is `bg`, the tab's own
+   * colour when it is shown, and an opaque step up under the pointer. It is centred without a `transform`, since the
+   * base's `:active` scales to `0.96` and would drop it by half its height under a finger — its box stays where the
+   * person aimed. Its box stops 2 px short of the tab's top and bottom: the shown tab's focus line is the tab's own
+   * first 2 px, and a button over it cut the accent line in two.
+   */
+  closeOver: css.class({
+    position: 'absolute',
+    top: '2px',
+    bottom: '2px',
+    right: '6px',
+    marginBlock: 'auto',
+    width: '24px',
+    height: '24px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 'none',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'sm',
+    lineHeight: 'none',
+    cursor: 'pointer',
+    opacity: 0,
+    transitionProperty: 'background-color, color, opacity',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
+    _hover: { backgroundColor: 'bg-muted', color: 'fg' },
+    '&:active': { backgroundColor: 'bg-muted', color: 'fg' },
+    '&:focus-visible': { opacity: 1 },
+    // A finger's target is the tab's whole 44 px less the 2 px either side the box keeps clear of.
+    touch: { opacity: 1, width: '40px', height: '40px' },
+    phone: { width: '40px', height: '40px' },
+  }),
   iconButton: css.class(iconButtonBase, {
     minWidth: '24px',
     minHeight: '24px',
@@ -1043,6 +1156,12 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly panelFrame?: (panel: Panel, kind: Pick<PanelKind, 'id' | 'pageColumn'>, body: LayoutChild<M, RV>) => LayoutChild<M, RV>
   /** A live title for a panel (a thread's current name); `undefined` falls back to the panel's own title, then its kind's. */
   readonly panelTitle?: (panel: Panel) => string | undefined
+  /**
+   * The project a tab's thread is in, as the short name a person reads (the workspace folder's): with `web.tabProject`
+   * on, a strip whose tabs come from more than one project names each tab's before its title. `undefined` for a tab in
+   * no project, or a host that cannot tell.
+   */
+  readonly tabProject?: (panel: Panel) => string | undefined
   /** How many things wait in a panel (its kind's `badge`), drawn as a pill on its rail item and its tab; none or 0 draws nothing. */
   readonly badge?: (panel: Panel) => BadgeCount | undefined
   /**
@@ -1249,6 +1368,23 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     /** `''` while nothing names the panel yet: the registry is loading and this device never saw its kind. */
     const titleOf = (panel: Panel) =>
       inputs.panelTitle?.(panel) ?? panel.title ?? kindLook(panel.kind)?.title ?? (inputs.registryReady === false ? '' : panel.kind)
+    /**
+     * The project a tab names before its title (`web.tabProject`): none unless the strip's tabs come from more than one
+     * project, since one project's tabs all carry the same word and a person compares nothing there.
+     */
+    const projectOf = (group: Group, panel: Panel): string | undefined => {
+      if (!model.tabProject) return undefined
+      const name = inputs.tabProject?.(panel)
+      if (name === undefined || name === '') return undefined
+      const projects = new Set(
+        group.panels.flatMap(id => {
+          const each = model.layout.panels[id]
+          const project = each === undefined ? undefined : inputs.tabProject?.(each)
+          return project === undefined || project === '' ? [] : [project]
+        }),
+      )
+      return projects.size > 1 ? name : undefined
+    }
     /** A title as drawn: a pending panel's is a quiet bar, never its raw kind id. */
     const shownTitle = (panel: Panel): Out => titleOf(panel) || h.span.class(styles.titlePending).attr('data-wb-title-pending', panel.id)
 
@@ -1454,6 +1590,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     const tab = (group: Group, panel: Panel): Out => {
       const title = titleOf(panel)
+      const project = projectOf(group, panel)
       const selected = group.active === panel.id
       const target = model.gesture.value === 'dragging' ? model.gesture.context.target : null
       const position = group.panels.indexOf(panel.id)
@@ -1467,6 +1604,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
           .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
           .class(styles.tab)
+          // One width for every tab of the strip, and the same minimum they shrink to before the strip scrolls. A pinned
+          // tab keeps its own width: it is the strip's small mark, drawn as narrow as its title in either width.
+          .style(model.tabWidth === 'fixed' && panel.pinned !== true ? fixedTabStyle : {})
           .attr('aria-selected', String(selected))
           .attr('data-focused', String(selected && model.layout.active === group.id))
           .attr('data-insert', insert)
@@ -1505,14 +1645,22 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           )
           .children(
             iconOf(panel),
-            inputs.tabLabel?.(panel) ?? h.span.class(styles.tabTitle).children(shownTitle(panel)),
+            project !== undefined && h.span.class(styles.tabProject).style(tabProjectStyle).attr('data-wb-tab-project', panel.id).children(project),
+            // The dot is the prefix's punctuation, not part of its name: its own span, outside the cut, so a shortened
+            // project still reads `notrec… ·`.
+            project !== undefined && h.span.class(styles.tabProjectDot).attr('data-wb-tab-project-dot', panel.id).children('·'),
+            inputs.tabLabel?.(panel) ??
+              h.span
+                .class(...(model.tabWidth === 'fixed' ? [styles.tabTitle, selected ? styles.tabTitleReserved : styles.tabTitleOverlaid] : [styles.tabTitle]))
+                .attr('data-wb-tab-title', panel.id)
+                .children(shownTitle(panel)),
             badgeOf(panel, 'tab'),
             // A pinned tab shows its pin where the close button was: Close tab in its menu still closes it.
             panel.pinned === true
               ? h.span.class(styles.icon).attr('data-wb-pin', panel.id).attr('aria-label', 'Pinned').children(glyph('pin'))
               : h.button
                   .attr('type', 'button')
-                  .class(styles.iconButton, styles.close)
+                  .class(...(model.tabWidth === 'fixed' ? [styles.closeOver] : [styles.iconButton, styles.close]))
                   .attr('data-wb-close', panel.id)
                   .attr('tabindex', '-1')
                   .attr('aria-label', `Close ${title}`)
@@ -1921,6 +2069,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   .attr('role', 'tablist')
                   .class(styles.strip)
                   .attr('data-wb-tabs', group.id)
+                  .attr('data-wb-tab-width', model.tabWidth)
                   .attr('aria-label', 'Tabs')
                   .style({ position: 'relative' })
                   .children(

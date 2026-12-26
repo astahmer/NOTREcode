@@ -516,6 +516,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       opens: 0,
       mounts: {},
       maxTabs: 8,
+      tabWidth: 'fit',
+      tabProject: false,
     },
     commands: [LoadLayout.make()],
   })
@@ -1142,6 +1144,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       PinnedView: message => pinnedView(model, message),
       KeptTab: message => commit(model, Layouts.keepPanel(model.layout, { panel: message.panel })),
       SetMaxTabs: message => step({ ...model, maxTabs: message.max }),
+      SetTabWidth: message => step({ ...model, tabWidth: message.width }),
+      SetTabProject: message => step({ ...model, tabProject: message.on }),
       RequestedNewTab: message => {
         // A sidebar's new tab is its rail's compact list (Arc's, VS Code's activity bar), never a launcher squeezed into the list.
         const side = Layouts.dockOf(model.layout, message.group)

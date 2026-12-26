@@ -145,6 +145,20 @@ const WebConfig = Schema.Struct({
       default: 8,
     }),
   ),
+  tabWidth: Schema.optionalKey(
+    Schema.Literals(['fit', 'fixed']).annotate({
+      description:
+        'How wide a tab is: as wide as its title (the default), or one width for every tab of a strip, its long titles cut with the whole title in the tooltip and the tabs shrinking together to a minimum before the row scrolls. Every open page follows a change.',
+      default: 'fit',
+    }),
+  ),
+  tabProject: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Whether a thread tab names the project it is in before its title, and then only while the strip's tabs come from more than one project: one project's tabs all carry the same word. Off by default. Every open page follows a change.",
+      default: false,
+    }),
+  ),
   subagentsShown: Schema.optionalKey(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 })).annotate({
       description:

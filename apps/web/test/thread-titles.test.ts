@@ -5,7 +5,16 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { type Thread, type ThreadsEvent, ThreadNotFound, ThreadTitleChanged, threadsList, threadsRename, threadsWatch } from '@notrecode/threads/contracts'
+import {
+  type Thread,
+  type ThreadsEvent,
+  ThreadNotFound,
+  ThreadTitleChanged,
+  threadsList,
+  threadsRename,
+  threadsTitles,
+  threadsWatch,
+} from '@notrecode/threads/contracts'
 import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { connect } from '@notrecode/transport/client'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -13,17 +22,17 @@ import { Deferred, Effect, Fiber, Queue, Ref, Schema, Stream } from 'effect'
 import { toasts, type ToastInput } from '@notrecode/web-plugin/toast'
 import { ThreadGuesses } from '@notrecode/web-plugin/thread-guesses'
 import { runThreadAct } from '../src/web/shell/thread-tab-acts.ts'
-import { threadListChanges } from '../src/web/shell/thread-titles.ts'
+import { readThreadProjects, threadListChanges } from '../src/web/shell/thread-titles.ts'
 
 /**
  * Owner 2026-12-17: the page sent `threads.list {limit: 200}` (62.8 kB per answer) several times within seconds: the
  * shell read the whole list again on every `threads.watch` event. The titles now come from the watch's own events.
  */
 
-const thread = (id: string, title: string, updatedAt: number): Thread => ({
+const thread = (id: string, title: string, updatedAt: number, project: string | null = null): Thread => ({
   id,
   title,
-  project: null,
+  project,
   createdBy: { id: 'alice', kind: 'human', installation: null },
   createdAt: 1,
   updatedAt,
@@ -33,6 +42,13 @@ const thread = (id: string, title: string, updatedAt: number): Thread => ({
 })
 
 const owner: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: {} }
+
+/** The folder each thread is in, as `threads.titles` answers it: `old` is one the watch's newest page leaves out. */
+const projects: ReadonlyArray<readonly [string, string | null]> = [
+  ['old', '/home/ada/notrecode'],
+  ['a', null],
+  ['b', '/home/ada/dshfiles'],
+]
 
 const turnEvents: ReadonlyArray<ThreadsEvent> = [
   { _tag: 'Snapshot', threads: [thread('a', 'Alpha', 20), thread('b', 'Beta', 10)] },
@@ -46,10 +62,11 @@ const start = (events: ReadonlyArray<ThreadsEvent> = turnEvents) =>
   Effect.gen(function* () {
     const listed = yield* Ref.make(0)
     const watchedLimits = yield* Ref.make<ReadonlyArray<number | undefined>>([])
+    const titled = yield* Ref.make<ReadonlyArray<string>>([])
     const plugin = definePlugin({
       id: 'thread-titles-fixture',
       version: '1.0.0',
-      operations: [threadsList, threadsWatch],
+      operations: [threadsList, threadsWatch, threadsTitles],
       setup: Effect.succeed([
         contribute(threadsList).impl({
           name: 'impl',
@@ -59,16 +76,36 @@ const start = (events: ReadonlyArray<ThreadsEvent> = turnEvents) =>
           name: 'impl',
           run: input => Stream.fromIterable(events).pipe(Stream.onStart(Ref.update(watchedLimits, limits => [...limits, input.limit]))),
         }),
+        // The projects a tab names: `threads.titles` answers the threads it is asked for, whatever page of the list
+        // they are on. `old` is one the watch's newest page never holds.
+        contribute(threadsTitles).impl({
+          name: 'impl',
+          run: input =>
+            Ref.update(titled, asked => [...asked, ...input.threads]).pipe(
+              Effect.as({
+                threads: projects
+                  .filter(([thread]) => input.threads.includes(thread))
+                  .map(([thread, folder]) => ({
+                    ref: thread,
+                    id: thread,
+                    title: thread,
+                    project: folder,
+                    createdBy: { id: 'alice', kind: 'human' as const, installation: null },
+                    updatedAt: 1,
+                  })),
+              }),
+            ),
+        }),
       ]),
     })
     const kernel = yield* makeKernel([plugin])
-    const server = yield* serve({ expose: [threadsList.id, threadsWatch.id], port: 0 }).pipe(
+    const server = yield* serve({ expose: [threadsList.id, threadsWatch.id, threadsTitles.id], port: 0 }).pipe(
       Effect.provideService(Kernel, kernel),
       Effect.provide(layerStaticTokens(new Map([['alice-token', owner]]))),
     )
     const client = yield* connect(server.wsUrl, { token: 'alice-token' })
 
-    return { client, listed, watchedLimits }
+    return { client, listed, watchedLimits, titled }
   })
 
 /** A page whose `threads.rename` waits for the test's answer and whose watch sends the test's `events`, with the shell's titles as they come. */
@@ -146,6 +183,32 @@ describe('the shell thread titles', () => {
                 : message._tag,
           ),
           [['Alpha', 'Beta'], ['Beta'], 'left a', ['Beta new'], ['Gamma', 'Beta new']],
+        )
+      }),
+    )
+
+    // A tab names its thread's project before its title (`web.tabProject`) and its switcher preview says it. The watch
+    // names only the newest page of threads, so the projects come from the tabs' own bounded read instead: a tab on a
+    // thread the page leaves out still names its project, and its neighbour's does not vanish on the way.
+    it.effect('read the projects of the threads the tabs hold open, also the ones the titles’ newest page leaves out', () =>
+      Effect.gen(function* () {
+        const { client, titled } = yield* start()
+        const read = yield* readThreadProjects(client, ['old', 'b'])
+        assert.deepStrictEqual(read, { old: '/home/ada/notrecode', b: '/home/ada/dshfiles' })
+        // One read for the tabs' threads, in one call, and no watch page read for them.
+        assert.deepStrictEqual(yield* Ref.get(titled), ['old', 'b'])
+        // A thread this page may not read is simply absent, so its tab names no project.
+        assert.deepStrictEqual(yield* readThreadProjects(client, ['gone']), {})
+      }),
+    )
+
+    it.effect('send the tabs’ threads’ projects as their own message, never from the watch’s page', () =>
+      Effect.gen(function* () {
+        const { client } = yield* start([{ _tag: 'Snapshot', threads: [thread('a', 'Alpha', 20, '/home/ada/notrecode')], cursor: 'g:1' }])
+        const messages = yield* threadListChanges.pipe(Stream.take(1), Stream.runCollect, Effect.provideService(KernelClient, KernelClient.of(client)))
+        assert.deepStrictEqual(
+          messages.map(message => message._tag),
+          ['ReceivedThreadTitles'],
         )
       }),
     )

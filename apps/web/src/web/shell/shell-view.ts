@@ -1185,6 +1185,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 registryHeld: ShellRead.pluginUiHeld(model),
                 knownKind: kind => model.knownKinds[kind],
                 panelTitle: panel => ShellRead.panelTitle(model, panel) ?? pinnedTitle(model, panel),
+                // `web.tabProject`: a thread tab's project before its title, while its strip's tabs span more than one.
+                tabProject: panel => ShellRead.tabProject(model, panel),
                 badge: panel => badgeOf(model, panel.kind),
                 // A view whose plugin is gone leaves the rail; Organize rail lists it greyed with a Remove.
                 unavailable: panel => RailOrganize.unavailable(model, registry, panel),

@@ -64,6 +64,10 @@ const PresetEntry = Schema.Struct({ name: Schema.String, panels: Schema.Int, sha
 /** Why a body cannot load when its code is gone with the build the page came from: only a reload of the page loads it. */
 export const needsReload = 'This view needs the new version. Reload to update.'
 
+/** How wide a strip's tabs are (`web.tabWidth`): as wide as each title, or one width for every tab of the strip. */
+const TabWidth = Schema.Literals(['fit', 'fixed'])
+type TabWidth = typeof TabWidth.Type
+
 export const LayoutModel = Schema.Struct({
   layout: LayoutShape,
   /** Body keys (kind ids, `slot:` keys) whose code has loaded: a change redraws what was waiting for it. */
@@ -74,6 +78,13 @@ export const LayoutModel = Schema.Struct({
   phone: Schema.Boolean,
   /** `web.maxTabs`: the most tabs the main area keeps open (the oldest closes beyond it). */
   maxTabs: Schema.Number,
+  /** `web.tabWidth`: a tab as wide as its title, or every tab of a strip at one width that shrinks to a minimum. */
+  tabWidth: TabWidth,
+  /**
+   * `web.tabProject`: a thread tab names its project before its title, and then only while the strip's tabs come from
+   * more than one project (one project's tabs say nothing a person compares).
+   */
+  tabProject: Schema.Boolean,
   /**
    * `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip), `tab:<panel>` (a tab's own menu),
    * `folder:<folder>` (a rail folder's popover), `add:<side>` (the rail `+`'s list of views) or `layouts` (the status
@@ -220,6 +231,10 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   KeptTab: { panel: Schema.String },
   /** Sets `web.maxTabs`: the most tabs the main area keeps open. */
   SetMaxTabs: { max: Schema.Number },
+  /** Sets `web.tabWidth`: every tab of a strip at one width (`fixed`), or each as wide as its title (`fit`). */
+  SetTabWidth: { width: TabWidth },
+  /** Sets `web.tabProject`: a thread tab's project before its title, while its strip's tabs span more than one. */
+  SetTabProject: { on: Schema.Boolean },
   /** The close question answered: Close closes the panels it named, Cancel (or Escape) keeps them. */
   ConfirmedClose: {},
   CancelledClose: {},

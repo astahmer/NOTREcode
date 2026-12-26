@@ -1293,6 +1293,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return update(model, toThreads(model.currentPanel)({ _tag: 'GotThreadViewMessage', message: presented }))
       },
       ReceivedThreadTitles: (message): ShellStep => step({ ...model, threadTitles: message.threads }),
+      ReceivedThreadProjects: (message): ShellStep => step({ ...model, threadProjects: message.projects }),
       ReceivedThreadOrder: (message): ShellStep => step({ ...model, threadOrder: message.threads }),
       ReceivedThreadPins: (message): ShellStep => step(pinThreadPanels({ ...model, threadPins: message.pins }, message.pins)),
       FocusedThreadSearch: (): ShellStep => step(model, [MoveFocus.make({ selector: '#thread-search' })]),
@@ -2099,6 +2100,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       dialogDrawn: null,
       threadTitles: [],
       threadOrder: [],
+      threadProjects: {},
       threadPins: {},
       threads: {},
       threadList: {},

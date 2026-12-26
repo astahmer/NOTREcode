@@ -207,6 +207,25 @@ const contextColumnPlace = (state: ContextColumnState): ContextColumnPlace => (s
 /** The column's width on this device, in px: what it was dragged to, else the default. */
 const contextColumnWidthOf = (state: ContextColumnState): number => state.width ?? ContextColumnBounds.initial
 
+/** A project path as a person names it: its folder (`notrecode` of `<home>/dev/notrecode`), `undefined` for none. */
+const projectName = (project: string | null | undefined): string | undefined => {
+  const name =
+    project === null || project === undefined
+      ? ''
+      : (project
+          .split('/')
+          .filter(segment => segment !== '')
+          .at(-1) ?? '')
+  return name === '' ? undefined : name
+}
+
+/** The project a thread tab's thread is in, as its prefix names it (`threadProjects`). */
+const tabProject = (model: ShellModel, panel: Panel): string | undefined => {
+  if (panel.kind !== shellKinds.thread) return undefined
+  const threadId = ShellLayout.threadOf(panel)
+  return threadId === '' ? undefined : projectName(model.threadProjects[threadId])
+}
+
 /** The reads the page's plugin UI waits for (`plugin-contributions.ts`), by operation id: naming their contracts here would load them at boot. */
 const pluginUiReads = { commands: 'ui.contributions', plugins: 'plugins.list', operations: 'ui.operations' }
 
@@ -242,6 +261,8 @@ export class ShellRead {
   static readonly scopedOwners = scopedOwners
   static readonly contextColumnPlace = contextColumnPlace
   static readonly contextColumnWidth = contextColumnWidthOf
+  static readonly projectName = projectName
+  static readonly tabProject = tabProject
   static readonly pluginUiHeld = pluginUiHeld
   static readonly pluginCommandsHeld = pluginCommandsHeld
 }

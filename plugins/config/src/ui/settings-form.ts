@@ -846,6 +846,8 @@ const generalTopics: ReadonlyArray<{
   {
     title: 'Layout',
     keys: [
+      { key: 'web.tabWidth', label: 'Tab width' },
+      { key: 'web.tabProject', label: 'Project before a tab' },
       { key: 'web.regions', label: 'Page regions' },
       { key: 'web.statusChips', label: 'Status bar chips' },
       { key: 'web.documentWidth', label: 'Panel widths' },
