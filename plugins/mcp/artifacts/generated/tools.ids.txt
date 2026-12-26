@@ -629,6 +629,7 @@ workstream.asks.get
 workstream.asks.list
 workstream.asks.merge
 workstream.asks.stale
+workstream.asks.subject
 workstream.backends
 workstream.board
 workstream.changelog

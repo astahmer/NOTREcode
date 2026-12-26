@@ -102,6 +102,7 @@ lander's tick revision, which the recap skips. A ticked box with no trailer is r
 | `workstream.asks.close`   | mutation     | the person's close or decline, with their words; `by: owner` required                                                                                                                      |
 | `workstream.asks.built`   | mutation     | the agent's word that an ask's work is finished and waits to land: `Built`, never counted as landed                                                                                        |
 | `workstream.asks.merge`   | mutation     | writes `dupe:` and moves evidence onto the canonical ask                                                                                                                                   |
+| `workstream.asks.subject` | mutation     | says what a vague ask is about, shown after the person's words and apart from them; only that mark changes, an empty one clears                                                            |
 | `workstream.backends`     | query        | the tracker backends plugins registered, and the work nodes a sync projects onto them                                                                                                      |
 | `workstream.sync`         | mutation     | projects the work nodes `from..to` changed onto those backends; previews unless `dryRun: false`                                                                                            |
 

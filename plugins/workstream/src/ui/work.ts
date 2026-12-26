@@ -953,6 +953,12 @@ const styles = {
     gap: 1.5,
     minWidth: 0,
   }),
+  /** A phone gives it a line of its own: beside the words only its first letters fit. */
+  about: css.class({
+    color: 'fg-muted',
+    fontWeight: 'normal',
+    phone: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' },
+  }),
   titleText: css.class({
     flex: '0 1 auto',
     minWidth: 0,
@@ -1861,12 +1867,13 @@ const majoritySource = (rows: ReadonlyArray<BoardRow>): string | null => {
 const ledgerNote = (note: string) => note.length <= 80 && !/[.!?]$/u.test(note) && (note.includes(';') || /^[a-z]/u.test(note))
 
 /** The note without the title the sheet already shows above it; empty when it only repeats that title (council round 6). */
-const sheetNote = (row: Pick<BoardRow, 'title' | 'note'>): string => {
+const sheetNote = (row: Pick<BoardRow, 'title' | 'words' | 'note'>): string => {
   const note = row.note.trim()
-  if (note === '' || note === row.title) return ''
-  if (!note.startsWith(row.title)) return note
+  const title = row.words ?? row.title
+  if (note === '' || note === title) return ''
+  if (!note.startsWith(title)) return note
   return note
-    .slice(row.title.length)
+    .slice(title.length)
     .replace(/^[\s:;,—–-]+/u, '')
     .trim()
 }
@@ -2128,6 +2135,19 @@ const titleParts = (title: string) => {
   return { title: match === null || tag === null ? title : title.slice(0, match.index), tag }
 }
 
+/** A row's title: an ask's own words, then what it is about, quieter and named, because the person did not write that part. */
+const titleWords = (h: Html.H<typeof WorkMessage.Type>, row: Pick<BoardRow, 'title' | 'words' | 'about'>) =>
+  row.about === undefined
+    ? [titleParts(row.title).title]
+    : [
+        `${row.words ?? row.title} `,
+        h.span
+          .attr('data-work-about', '')
+          .attr('data-tip', 'Added to say what it is about; not your words')
+          .class(styles.about)
+          .children(`about: ${row.about}`),
+      ]
+
 const tagChip = (h: Html.H<typeof WorkMessage.Type>, tag: string | null) =>
   tag === null ? [] : [h.span.attr('data-work-tag', tag).attr('data-tip', `Tag ${tag}`).class(`${panelClasses.chip} ${styles.tagChip}`).children(tag)]
 
@@ -2382,18 +2402,18 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
               : h.span.attr('aria-hidden', 'true').class(stageGlyphs[row.stage]),
           ),
         h.span.attr('data-work-row-id', row.id).attr('data-tip', `Id ${row.id}`).class(styles.rowId).children(row.id),
-        h.span
-          .class(styles.title)
-          .children(
+        h.span.class(styles.title).children(
+          h.span.class(styles.titleLine).children(
+            h.span.class(srOnly).children(`${stageWords[row.stage]}:`),
             h.span
-              .class(styles.titleLine)
-              .children(
-                h.span.class(srOnly).children(`${stageWords[row.stage]}:`),
-                h.span.attr('data-work-text', '').attr('data-tip', row.title).class(styles.titleText).children(titleParts(row.title).title),
-                rowChips(h, row, columns),
-                ...(row.queue === null ? stoppedOf(h, row, styles.stopped) : []),
-              ),
+              .attr('data-work-text', '')
+              .attr('data-tip', row.title)
+              .class(styles.titleText)
+              .children(...titleWords(h, row)),
+            rowChips(h, row, columns),
+            ...(row.queue === null ? stoppedOf(h, row, styles.stopped) : []),
           ),
+        ),
         rowMeta(h, model, row, columns),
       ),
     // The row's overflow, on hover or focus (Linear's row `…`): the row's own verbs without opening it.
@@ -2644,7 +2664,11 @@ const boardView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boa
                             h.span.attr('data-work-card-source', '').attr('data-tip', sourceTitle(row)).class(styles.cardSource).children(sourceShort(row)),
                             ...cardOwnerOf(h, row),
                           ),
-                        h.span.attr('data-work-text', '').attr('data-tip', row.title).class(styles.cardTitle).children(titleParts(row.title).title),
+                        h.span
+                          .attr('data-work-text', '')
+                          .attr('data-tip', row.title)
+                          .class(styles.cardTitle)
+                          .children(...titleWords(h, row)),
                         chips.length === 0
                           ? []
                           : h.span
@@ -3326,7 +3350,10 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
             .attr('data-tip', row.kind === 'ask' ? 'Ask' : 'Item')
             .class(`${row.kind === 'ask' ? iconMasks.at : iconMasks.listChecks} ${styles.kindGlyph}`),
           h.span.class(srOnly).children(row.kind === 'ask' ? 'Ask:' : 'Item:'),
-          h.h2.attr('data-work-detail-title', '').class(styles.peekTitle).children(titleParts(row.title).title),
+          h.h2
+            .attr('data-work-detail-title', '')
+            .class(styles.peekTitle)
+            .children(...titleWords(h, row)),
         ),
         // The key properties under the title on one strip (council round 19): Stage · Owner · Age, each value after its icon.
         h.dl
@@ -3454,7 +3481,7 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
                                   .attr('data-work-related-title', '')
                                   .attr('data-tip', each.title)
                                   .class(styles.relatedTitle)
-                                  .children(titleParts(each.title).title),
+                                  .children(...titleWords(h, each)),
                                 // One neutral chip for every stage (council round 20): the glyph before the title carries the hue.
                                 h.span
                                   .attr('data-work-related-stage', each.stage)

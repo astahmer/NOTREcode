@@ -1,6 +1,7 @@
 import type { BoardChangelogEntry, BoardGroup, BoardRow, BoardStage } from './contracts.ts'
 import type { BoardFilter } from './filters.ts'
 import type { AskLine, WorkFile, WorkId } from './markdown.ts'
+import { AskLanguage } from './ask-language.ts'
 import { WorkstreamFilters } from './filters.ts'
 import { WorkstreamHeadline } from './headline.ts'
 import { WorkstreamRecap } from './recap.ts'
@@ -236,7 +237,8 @@ const compute = (input: {
     }
     for (const ask of file.asks) {
       if (ask.dupe !== null) continue
-      const context = ask.reason?.startsWith('Context: ') ? ask.reason.slice(9) : undefined
+      const context = AskLanguage.context(ask.reason)
+      const { words, about } = AskLanguage.parts({ ...ask, text: WorkstreamHeadline.of(ask.text).title })
       const written = ask.revs.map(rev => ({ id: rev, onTrunk: revisionOf(rev)?.onTrunk === true, at: revisionOf(rev)?.at ?? null }))
       // A landed `Work-Done: <ask id>` lands the ask without anyone writing `rev:` into the file.
       const done = (links.get(ask.id)?.done ?? [])
@@ -258,6 +260,7 @@ const compute = (input: {
         text: ask.text,
         ...WorkstreamHeadline.of(ask.text),
         title: WorkstreamHeadline.of(ask.title).title,
+        ...(about === null ? {} : { words, about }),
         ...(context ? { body: context } : {}),
         stage,
         stageText: stageTextOf({ stage, attention, queue, stopped }),

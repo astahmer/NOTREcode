@@ -27,6 +27,7 @@ const askFields = (ask: {
   readonly revs: ReadonlyArray<string>
   readonly dupe: string | null
   readonly reason: string | null
+  readonly subject: string | null
   readonly questions: ReadonlyArray<{ readonly decision: { readonly option: string; readonly by: string; readonly date: string } | null }>
 }): ReadonlyArray<readonly [string, string | null]> => [
   ['text', ask.text],
@@ -35,6 +36,7 @@ const askFields = (ask: {
   ['revs', ask.revs.length === 0 ? null : ask.revs.join(' ')],
   ['dupe', ask.dupe],
   ['reason', ask.reason],
+  ['subject', ask.subject],
   ...ask.questions.map(
     (question, index) =>
       [`decision ${String(index + 1)}`, question.decision === null ? null : `${question.decision.option} by ${question.decision.by}`] as const,

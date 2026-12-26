@@ -58,6 +58,7 @@ const askRowOf = (row: BoardRow): QuestionRow => {
     threadId: row.threads[0]?.id ?? null,
     anchor: null,
     text: row.text,
+    ...(row.about === undefined ? {} : { about: row.about }),
     detail: row.stageText,
     cardDetail: '',
     cardText: '',

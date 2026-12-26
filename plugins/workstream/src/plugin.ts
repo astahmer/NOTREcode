@@ -30,6 +30,8 @@ import {
   workstreamAsksGet,
   workstreamAsksList,
   workstreamAsksMerge,
+  AskSubject,
+  workstreamAsksSubject,
   workstreamAsksStale,
   workstreamAsksWatch,
   type ThreadWork,
@@ -312,6 +314,11 @@ const exposures = exposeTools({
     },
     {
       _tag: 'Tool',
+      operation: workstreamAsksSubject.id,
+      render: { _tag: 'Text', lines: ['{ask.state} {ask.title}[[ (preview: --apply writes it){applied|no:x|guard}]]'] },
+    },
+    {
+      _tag: 'Tool',
       operation: workstreamItemsMove.id,
       render: { _tag: 'Text', lines: ['moved to {path}:{line}'] },
     },
@@ -566,6 +573,7 @@ const askWith = (ask: AskLine, field: string, value: string | null): AskLine | u
   if (field === 'state') return Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(AskState)(value), state => ({ ...ask, state })))
   if (field === 'answer') return { ...ask, answer: value }
   if (field === 'reason') return { ...ask, reason: value }
+  if (field === 'subject') return { ...ask, subject: value }
   if (field === 'dupe') return { ...ask, dupe: value }
   if (field === 'revs') return { ...ask, revs: value === null ? [] : value.split(' ') }
   if (field === 'text' && value !== null) return { ...ask, text: value }
@@ -1221,6 +1229,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             owner: input.ask.owner,
             dupe: input.ask.dupe,
             reason: input.ask.reason,
+            subject: input.ask.subject,
             title: input.ask.title,
             questions: input.ask.questions,
             claimed: input.ask.claimed,
@@ -1722,6 +1731,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                     owner: null,
                     dupe: proposal.dupe,
                     reason: proposal.reason,
+                    subject: null,
                     questions: [],
                   }),
                 )
@@ -1738,7 +1748,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   linked: yield* linkAsks(
                     fresh.map(proposal => ({
                       id: proposal.id,
-                      title: AskLanguage.title(proposal.text, proposal.reason?.startsWith('Context: ') ? proposal.reason.slice(9) : undefined),
+                      title: AskLanguage.title({ text: proposal.text, subject: null, reason: proposal.reason }),
                       path: target,
                     })),
                   ),
@@ -2034,6 +2044,35 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               }
             }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks merge')),
         }),
+        contribute(workstreamAsksSubject).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const root = yield* rootOf(input.root)
+              const found = yield* locateAsk(root, input.id)
+              // A caller in this process is not decoded, and a line break here would cut the ask's line in two.
+              if (!Schema.is(AskSubject)(input.subject))
+                return yield* new WorkstreamFailure({
+                  message: `the subject for ask ^${input.id} is not one short line`,
+                  hint: 'Pass --subject with at most 80 characters on one line, without double quotes or spaces around it; an empty one clears it.',
+                })
+              const subject = input.subject === '' ? null : input.subject
+              const next: AskLine = { ...found.ask, subject, title: AskLanguage.title({ text: found.ask.text, subject, reason: found.ask.reason }) }
+              const apply = input.apply === true
+              if (apply && found.ask.subject !== subject) {
+                const fs = yield* FileSystem.FileSystem
+                const path = yield* Path.Path
+                const fullPath = path.resolve(root, found.path)
+                const lines = (yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))).split('\n')
+                const at = found.ask.line - 1
+                lines[at] = WorkstreamMarkdown.withSubject(lines[at] ?? '', subject)
+                yield* writeAskFile(fullPath, lines.join('\n'))
+              }
+
+              return { applied: apply, ask: yield* viewOfAsk({ root, files: found.files, ask: next, path: found.path }) }
+            }).pipe(askWriting, Effect.provideContext(services), Effect.withSpan('workstream asks subject')),
+        }),
         contribute(workstreamHistory).impl({
           name: 'sqlite',
           strength: 'default',
@@ -2195,6 +2234,22 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 yield* history.record({
                   root: before.value.root,
                   operation: workstreamAsksBuilt.id,
+                  changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
+                })
+
+              return output
+            }),
+        }),
+        contribute(workstreamAsksSubject).around({
+          name: 'history',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const before = yield* askBefore(input.root, input.id)
+              const output = yield* next(input)
+              if (output.applied && Option.isSome(before))
+                yield* history.record({
+                  root: before.value.root,
+                  operation: workstreamAsksSubject.id,
                   changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
 

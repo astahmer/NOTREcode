@@ -125,6 +125,7 @@ const ask: AskView = {
   revs: [],
   owner: null,
   dupe: null,
+  subject: null,
   reason: null,
   questions: [],
   claimed: false,

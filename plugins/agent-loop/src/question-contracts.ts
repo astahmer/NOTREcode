@@ -639,6 +639,8 @@ export const QuestionRow = Schema.Struct({
   /** Where it was asked, from the anchor stored at ask time: never a message scan. */
   anchor: Schema.NullOr(Schema.Struct({ messageId: Schema.String, callId: Schema.String })),
   text: Schema.String,
+  /** What the words are about when they only point at something ("is this fixed now?"): added, never the person's own words. */
+  about: Schema.optionalKey(Schema.String),
   /** A visual review's changes and their answers so far. */
   review: Schema.optionalKey(Schema.Struct({ changes: Schema.Array(ReviewChange) })),
   /** One line for the card and the list row: the answer, or where it stands. */

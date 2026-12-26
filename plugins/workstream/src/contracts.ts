@@ -363,6 +363,8 @@ const AskView = Schema.Struct({
   text: Schema.String,
   /** The line's title, its roadmap status mark stripped: what a channel prints. */
   title: Schema.String,
+  /** What the ask is about, added by `workstream.asks.subject`: not the person's words. */
+  subject: Schema.NullOr(Schema.String),
   state: AskState,
   seen: Schema.NullOr(Schema.String),
   answer: Schema.NullOr(Schema.String),
@@ -542,6 +544,26 @@ export const workstreamAsksMerge = defineOperation({
   error: WorkstreamFailure,
 })
 
+/** One short line that fits between the double quotes of its mark. The length comes last: a description lands on the last check, and the flag help reads it only there. */
+export const AskSubject = Schema.Trimmed.check(Schema.isPattern(/^[^"\r\n]*$/u), Schema.isMaxLength(80))
+
+export const workstreamAsksSubject = defineOperation({
+  id: 'workstream.asks.subject',
+  kind: 'mutation',
+  description:
+    'Say in a few words what a vague ask is about ("is this fixed now?" → the save button): writes only its `subject:`, which every list shows after the person\'s own words and apart from them; their words, the state, the message and the links never change. An empty subject takes it off again. `workstream.history` records it and `workstream.restore` undoes it. Previews unless `apply: true`. Runs only when the user asked.',
+  input: Schema.Struct({
+    root: Root,
+    id: WorkId.annotate({ description: 'The ask: the `^id` on its line.' }),
+    subject: AskSubject.annotate({
+      description: 'What it is about, on one line: at most 80 characters, no double quotes. Empty clears it.',
+    }),
+    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the change; without it, nothing changes.' })),
+  }),
+  output: Schema.Struct({ applied: Schema.Boolean, ask: AskView }),
+  error: WorkstreamFailure,
+})
+
 export const workstreamAsksCapture = defineOperation({
   id: 'workstream.asks.capture',
   kind: 'mutation',
@@ -655,6 +677,9 @@ export const BoardRow = Schema.Struct({
   text: Schema.String,
   /** The line's words before its first ` — `, without the leading bold status or any Markdown mark: what a row shows. */
   title: Schema.String,
+  /** An ask whose title also says what it is about, in its two parts: the person's own words, and the added `about`, which a view shows apart. */
+  words: Schema.optionalKey(Schema.String),
+  about: Schema.optionalKey(Schema.String),
   /** The whole line as a person reads it, the leading status and every Markdown mark dropped and the author's where kept: the sheet's description under its properties. */
   note: Schema.String,
   /** The author's own status, the leading bold word in sentence case (`**IN FLIGHT**` → `In flight`); null when none. It stages the row, never shows beside the stage. */
@@ -936,7 +961,7 @@ export const workstreamRestore = defineOperation({
   id: 'workstream.restore',
   kind: 'mutation',
   description:
-    "Put one changed field of a work item or ask back to its value before a change `workstream.history` lists (its `id`): an ask's state, words, answer, reason, duplicate or revisions, or an item's status word or box. The old value is written into the work file as a new edit, never by rewriting history, and the restore is itself recorded. Previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing), refuses a field that changed again since, and refuses an agent caller. Runs only when the user asked.",
+    "Put one changed field of a work item or ask back to its value before a change `workstream.history` lists (its `id`): an ask's state, words, answer, reason, subject, duplicate or revisions, or an item's status word or box. The old value is written into the work file as a new edit, never by rewriting history, and the restore is itself recorded. Previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing), refuses a field that changed again since, and refuses an agent caller. Runs only when the user asked.",
   input: Schema.Struct({
     root: Root,
     change: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -1071,4 +1096,5 @@ export const operations = [
   workstreamAsksClose,
   workstreamItemsMove,
   workstreamAsksMerge,
+  workstreamAsksSubject,
 ] as const

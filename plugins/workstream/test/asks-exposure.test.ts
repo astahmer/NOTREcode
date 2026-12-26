@@ -32,6 +32,7 @@ const asks = [
   'workstream.asks.built',
   'workstream.asks.list',
   'workstream.asks.merge',
+  'workstream.asks.subject',
 ] as const
 
 /** Declared internal by the plugin: a page follows it, and an agent reads `workstream.asks.list`. */

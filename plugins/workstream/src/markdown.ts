@@ -131,7 +131,7 @@ const titleOf = (text: string): string => text.replace(statusMark, '')
 
 /**
  * One ask (WH30), beside the checklist item: the same line, carrying `state:` plus `seen:`, `answer:`, `rev:`,
- * `owner:`, `dupe:` and `reason:`, then an indented sub-list with its questions, options and decision. `claimed` is
+ * `owner:`, `dupe:`, `reason:` and `subject:`, then an indented sub-list with its questions, options and decision. `claimed` is
  * derived, not written: the state's evidence is missing, exactly like a ticked box with no `Work-Done`.
  */
 const AskLine = Schema.Struct({
@@ -146,6 +146,8 @@ const AskLine = Schema.Struct({
   owner: Schema.NullOr(AskOwner),
   dupe: Schema.NullOr(WorkId),
   reason: Schema.NullOr(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(300))),
+  /** What the ask is about, added later by someone else: never the person's words, and always shown apart from them. */
+  subject: Schema.NullOr(Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(80))),
   /** The line's title, its roadmap status mark stripped: what a row prints. */
   title: Schema.String,
   /** The questions under the line, with their options and, once decided, the choice: never only in a database. */
@@ -352,14 +354,14 @@ const checklistMark = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/u
 /** A token that is a known mark: `^id`, `#user`/`#internal`, or `key:value`. Only trailing ones are split off. */
 const idMark = /^\^([0-9a-hjkmnp-tv-z]{8})$/u
 const audienceMark = /^#(user|internal)$/u
-const markToken = /^(state|seen|answer|rev|owner|dupe|reason):(.*)$/u
+const markToken = /^(state|seen|answer|rev|owner|dupe|reason|subject):(.*)$/u
 
-/** The line's trailing marks, from the end, in any order; `reason:"…"` keeps its spaces as one token. */
+/** The line's trailing marks, from the end, in any order; `reason:"…"` and `subject:"…"` keep their spaces as one token. */
 const splitTrailing = (
   raw: string,
   checked: boolean,
 ): Result.Result<{ readonly text: string; readonly popped: ReadonlyArray<string> }, MarkdownIssue> | undefined => {
-  const words = (raw.match(/(?:reason:"[^"]*"|\S+)/gu) ?? []).filter(word => word.length > 0)
+  const words = (raw.match(/(?:(?:reason|subject):"[^"]*"|\S+)/gu) ?? []).filter(word => word.length > 0)
   const kept = [...words]
   const popped: Array<string> = []
   while (kept.length > 1) {
@@ -403,12 +405,15 @@ const askOf = (input: {
   const reason = marks.get('reason')?.[0]
   if (reason !== undefined && !(reason.startsWith('"') && reason.endsWith('"') && reason.length >= 2))
     return failure(input.line, 'reason: is a quoted line, like reason:"folds into the Review redesign"')
+  const subject = marks.get('subject')?.[0]
+  if (subject !== undefined && !/^"[^"]+"$/u.test(subject)) return failure(input.line, 'subject: is a quoted line, like subject:"the save button"')
+  const marked = { subject: subject === undefined ? null : subject.slice(1, -1), reason: reason === undefined ? null : reason.slice(1, -1) }
   const dupe = marks.get('dupe')?.[0]
   const decoded = decodeAsk(
     {
       id: ids[0],
       text: input.text,
-      title: AskLanguage.title(titleOf(input.text), reason?.startsWith('"Context: ') ? reason.slice(10, -1) : undefined),
+      title: AskLanguage.title({ text: titleOf(input.text), ...marked }),
       checked: input.checked,
       state,
       seen: marks.get('seen')?.[0] ?? null,
@@ -416,7 +421,7 @@ const askOf = (input: {
       revs: (marks.get('rev')?.[0] ?? '').split(',').filter(each => each.length > 0),
       owner: marks.get('owner')?.[0] ?? null,
       dupe: dupe === undefined || dupe.length === 0 ? null : dupe.replace(/^\^/u, '') === '' ? null : dupe.replace(/^\^/u, ''),
-      reason: reason === undefined ? null : reason.slice(1, -1),
+      ...marked,
       questions: [],
       line: input.line,
       lineEnd: input.line,
@@ -669,9 +674,10 @@ const unreadable = (input: { readonly path: string; readonly text: string }): st
  * decide and merge write through it, so an option set or decision is never lost by a later edit.
  */
 const renderAsk = (
-  ask: Pick<AskLine, 'id' | 'text' | 'checked' | 'state' | 'seen' | 'answer' | 'revs' | 'owner' | 'dupe' | 'reason' | 'questions'>,
+  ask: Pick<AskLine, 'id' | 'text' | 'checked' | 'state' | 'seen' | 'answer' | 'revs' | 'owner' | 'dupe' | 'reason' | 'subject' | 'questions'>,
 ): string => {
-  const marks = [`^${ask.id}`, `state:${ask.state}`]
+  // Before the id, beside the words it explains: a reader that does not know the mark still finds the id and the state.
+  const marks = [...(ask.subject === null ? [] : [`subject:"${ask.subject}"`]), `^${ask.id}`, `state:${ask.state}`]
   if (ask.seen !== null) marks.push(`seen:${ask.seen}`)
   if (ask.answer !== null) marks.push(`answer:${ask.answer}`)
   if (ask.revs.length > 0) marks.push(`rev:${ask.revs.join(',')}`)
@@ -686,6 +692,15 @@ const renderAsk = (
     ...(question.decision === null ? [] : [`  - decision: ${question.decision.option} by ${question.decision.by} on ${question.decision.date}`]),
   ])
   return sub.length === 0 ? line : [line, ...sub].join('\n')
+}
+
+const trailingMarks = /(?:\s+(?:\^[0-9a-hjkmnp-tv-z]{8}|#(?:user|internal)|(?:reason|subject):"[^"]*"|(?:state|seen|answer|rev|owner|dupe):\S*))+\s*$/u
+
+/** An ask's own line with only its `subject:` mark written, replaced or, for null, taken off: every other character stays. */
+const withSubject = (line: string, subject: string | null): string => {
+  const at = trailingMarks.exec(line)?.index ?? line.length
+  const marks = line.slice(at).replace(/\s+subject:"[^"]*"/u, '')
+  return `${line.slice(0, at)}${subject === null ? '' : ` subject:"${subject}"`}${marks}`
 }
 
 /** An item's lines, 1-based and inclusive: its checklist line, then its indented description. */
@@ -717,4 +732,4 @@ const moveItem = (input: {
   return Result.succeed({ text: [...rest.slice(0, at), ...block, ...rest.slice(at)].join('\n'), line: at + 1 })
 }
 
-export const WorkstreamMarkdown = { read, parse, unreadable, renderAsk, moveItem }
+export const WorkstreamMarkdown = { read, parse, unreadable, renderAsk, withSubject, moveItem }

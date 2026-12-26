@@ -84,10 +84,14 @@ describe('workstream.asks.capture', () => {
         })
         const board = yield* kernel.invoke(workstreamBoard, { roots: [scratch.root], changelog: false })
         const row = board.rows.find(each => each.text === 'Can you fix this?')
-        assert.strictEqual(row?.title, 'Can you fix this? · The sidebar overlaps the list.')
+        assert.strictEqual(row?.title, 'Can you fix this? · about: The sidebar overlaps the list.')
         assert.strictEqual(row?.body, 'The sidebar overlaps the list.')
         const next = board.rows.find(each => each.text === 'Or was it done?')
-        assert.strictEqual(next?.title, 'Or was it done? · The sidebar overlaps the list.', 'a sentence that only points back names no subject for the next')
+        assert.strictEqual(
+          next?.title,
+          'Or was it done? · about: The sidebar overlaps the list.',
+          'a sentence that only points back names no subject for the next',
+        )
         const paused = 'you read the database by hand again.. just make a tool for it'
         assert.deepStrictEqual(yield* proposed(paused), [paused])
         const abbreviated = 'Show the slow calls, e.g. the runs list, in one report'

@@ -21,7 +21,7 @@ const inverted =
   /^(?:(?:so|and|but|ok) )?(?:(?:is|are|was|were|does|did|has|will|should) (?:i|you|u|we|they|it|this|that|these|those|the|my|our)|(?:do|have) (?:i|you|u|we|they))\b/iu
 const pointer = /\b(?:this|that|it|these|those|here)\b/iu
 
-const clipped = (text: string) => (text.length <= 100 ? text : text.slice(0, 97).replace(/\s+\S*$/u, '') + '…')
+const clipped = (text: string, room = 100) => (text.length <= room ? text : text.slice(0, room - 3).replace(/\s+\S*$/u, '') + '…')
 
 /** What an ask's own words say about it: word lists and the question mark, English only, no model call. */
 export class AskLanguage {
@@ -43,11 +43,24 @@ export class AskLanguage {
     return !request.test(words) && (question.test(words) || inverted.test(words))
   }
 
-  /** The person's words first; what they point at follows, and stands alone for a bare go-ahead. */
-  static title = (text: string, context?: string) => {
-    const own = text.replace(/\s+/gu, ' ').trim()
-    if (!context || !AskLanguage.pointsBack(own)) return clipped(own)
-    const subject = context.replace(/\s+/gu, ' ').trim()
-    return clipped(continuation.test(own) ? subject : `${own} · ${subject}`)
+  /** What the message around the ask said, when its `reason:` holds that. */
+  static context = (reason: string | null) => (reason?.startsWith('Context: ') ? reason.slice(9) : undefined)
+
+  /**
+   * An ask's title in its two parts: the person's words, and what they are about, which is not theirs. An added
+   * `subject:` always shows; the message around the ask only where the words merely point at something.
+   */
+  static parts = (input: { readonly text: string; readonly subject: string | null; readonly reason: string | null }) => {
+    const words = input.text.replace(/\s+/gu, ' ').trim()
+    const about = input.subject ?? (AskLanguage.pointsBack(words) ? AskLanguage.context(input.reason) : undefined)
+    if (!about) return { words: clipped(words), about: null }
+    const kept = clipped(words, Math.max(45, 90 - about.length))
+    return { words: kept, about: clipped(about.replace(/\s+/gu, ' ').trim(), 90 - kept.length) }
+  }
+
+  /** The two parts on one line, for a channel that prints text: "is this fixed now? · about: the save button". */
+  static title = (input: { readonly text: string; readonly subject: string | null; readonly reason: string | null }) => {
+    const { words, about } = AskLanguage.parts(input)
+    return about === null ? words : `${words} · about: ${about}`
   }
 }

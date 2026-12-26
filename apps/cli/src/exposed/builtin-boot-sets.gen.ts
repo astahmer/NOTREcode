@@ -741,6 +741,7 @@ export const builtinContributors: Contributors = {
   "workstream.asks.decide": ["mcp","self-improve"],
   "workstream.asks.export": ["mcp","self-improve"],
   "workstream.asks.merge": ["mcp","self-improve"],
+  "workstream.asks.subject": ["mcp","self-improve"],
   "workstream.backend.pull": null,
   "workstream.backend.write": null,
   "workstream.intake": ["mcp","self-improve"],
