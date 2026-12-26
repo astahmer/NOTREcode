@@ -44,8 +44,15 @@ const scratchHome = Effect.gen(function* () {
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
-  // A shell tool runs without asking, so the turn reaches the gate on its own.
-  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
+  // A shell tool runs without asking, so the turn reaches the gate on its own. It never moves to the background: after
+  // its 30 s the turn would end without the gate, and the old server with it, on a machine where the restart is slow.
+  yield* fs.writeFileString(
+    path.join(home, 'config.json'),
+    JSON.stringify({
+      approvals: { mode: 'full-access' },
+      plugins: { builtin: { tools: { enabled: true, config: { shellDetachAfterMs: 0 } } } },
+    }),
+  )
   const started = path.join(root, 'started')
   const gate = path.join(root, 'gate')
   const script = path.join(root, 'turns.json')

@@ -84,7 +84,14 @@ const oldServer = Effect.fn('handover test old server')(function* (options: { re
     path.join(home, 'config.json'),
     JSON.stringify({
       approvals: { mode: options.approvals ?? 'full-access' },
-      plugins: { builtin: { runs: runsPlugin, ...(options.agentRuntimes === undefined ? {} : { 'agent-runtimes': options.agentRuntimes }) } },
+      plugins: {
+        builtin: {
+          runs: runsPlugin,
+          // A step holds its turn until its gate opens, however slow the machine: it never moves to the background.
+          tools: { enabled: true, config: { shellDetachAfterMs: 0 } },
+          ...(options.agentRuntimes === undefined ? {} : { 'agent-runtimes': options.agentRuntimes }),
+        },
+      },
     }),
   )
   /** A tool step that counts its own runs in `<name>.ran`, says it started and waits for `<name>.open`. */
