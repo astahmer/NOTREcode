@@ -355,7 +355,7 @@ const ChainJson = Schema.fromJsonString(Schema.Array(ParticipantRefSchema))
 const PartsJson = Schema.fromJsonString(Schema.Array(MessagePart))
 const ForkJson = Schema.fromJsonString(ThreadFork)
 const ImportJson = Schema.fromJsonString(ThreadImport)
-/** What an import writes: the ids its messages had at the source stay in the row, and `columnsOfThread` leaves them there. */
+/** What an import writes: the ids its messages had at the source stay in the row, and `threadColumns` leaves them there. */
 const StoredImportJson = Schema.fromJsonString(Schema.Struct({ ...ThreadImport.fields, messageIds: Schema.Array(Schema.String) }))
 const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number, forked_from: Schema.NullOr(ForkJson) })))
 const decodeStepsUp = Schema.decodeUnknownEffect(
@@ -483,14 +483,17 @@ const invalidCursor = (cursor: string) =>
   })
 
 /**
- * A thread's columns, `table` being empty or a name with its dot. The ids an imported thread's messages had are cut off inside the
- * statement: at 70,000 messages they are 0.6 MB, and copying and decoding them took most of every read of the thread.
+ * A thread's columns. The ids an imported thread's messages had are cut off inside the statement: at 70,000 messages they
+ * are 0.6 MB, and copying and decoding them took most of every read of the thread. Written out, not built by a function:
+ * `tooling/sql-plans` reads the statements from the source.
  */
-const columnsOfThread = (table: string) =>
-  `${['id', 'title', 'project', 'created_by', 'created_at', 'updated_at', 'archived_at', 'forked_from', 'folder'].map(column => `${table}${column}`).join(', ')},
-    CASE WHEN ${table}imported_from IS NOT NULL THEN json_object('threadId', json_extract(${table}imported_from, '$.threadId'),
-      'exportedAt', json_extract(${table}imported_from, '$.exportedAt')) END AS imported_from`
-const threadColumns = columnsOfThread('')
+const threadColumns = `id, title, project, created_by, created_at, updated_at, archived_at, forked_from, folder,
+  CASE WHEN imported_from IS NOT NULL THEN json_object('threadId', json_extract(imported_from, '$.threadId'),
+    'exportedAt', json_extract(imported_from, '$.exportedAt')) END AS imported_from`
+/** `threadColumns` for a statement that joins `threads` with another table. */
+const qualifiedThreadColumns = `threads.id, threads.title, threads.project, threads.created_by, threads.created_at, threads.updated_at, threads.archived_at, threads.forked_from, threads.folder,
+  CASE WHEN threads.imported_from IS NOT NULL THEN json_object('threadId', json_extract(threads.imported_from, '$.threadId'),
+    'exportedAt', json_extract(threads.imported_from, '$.exportedAt')) END AS imported_from`
 /**
  * A page of messages is read in steps, and everything else gets its turn between two. SQLite asks the disk for one piece at
  * a time and the server waits for each: 101 messages took 157 to 405 calls and held it 116 to 130 ms in the middle, cold
@@ -518,7 +521,6 @@ const briefParts = `(SELECT json_group_array(json(piece)) FROM (
         'data', json(CASE WHEN json_type(part.value, '$.data.runId') = 'text' THEN json_object('runId', json_extract(part.value, '$.data.runId')) END))
       END AS piece
     FROM json_each(messages.parts) part ORDER BY part.key) WHERE piece IS NOT NULL) AS parts`
-const qualifiedThreadColumns = columnsOfThread('threads.')
 
 /** Where a thread hangs and why: its recorded parent (`threads.link`). */
 export interface ThreadLink {
