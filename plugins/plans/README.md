@@ -58,6 +58,9 @@ Every declared action, round and undo runs as `plan:<id>`, an automation acting 
 `plans.start`, like the actions of an automation. The starter is stored with the plan, so this stays the same after an
 approval, a resume, a retry, an undo or a restart: saying go opens the gate and lends no rights to what follows.
 
+The model the start settled for the thread is stored too. A round runs on the thread's own model, and on that one when the
+thread keeps none.
+
 An action only a person may do is therefore refused to a plan, also to one a person started. The step then parks and names
 the action, why it was refused and the next step, in the Plans panel, `notre plans show` and the run view. The person does
 it themselves and continues with `plans.extend`; the plan goes on after that action and repeats none. Only a person continues

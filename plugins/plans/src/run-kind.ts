@@ -12,7 +12,7 @@ import { runKind, RunScope } from '@notrecode/runs/authoring'
 import { Effect, Option, Schema } from 'effect'
 import { PlanRunInput, planRunKind, type PlansStorageFailure, PlansRefused } from './contracts.ts'
 import type { PlanStarter } from './store.ts'
-import { ContinuedByPerson, runPlan, type PlanSettings } from './step-runner.ts'
+import { ContinuedByPerson, runPlan, type PlanSettings, StartRoute } from './step-runner.ts'
 
 /** A plan acts as itself, for whoever started it: the same shape an automation's actions have. */
 const invocationOf = (input: { readonly plan: typeof PlanRunInput.Type; readonly starter: PlanStarter }): Invocation => ({
@@ -50,6 +50,7 @@ const forStarter =
         Effect.provideService(CallerGrant, input.starter.grant === null || input.starter.rooted ? undefined : new Set(input.starter.grant)),
         Effect.provideService(CallerSession, input.starter.rooted ? undefined : endedSession),
         Effect.provideService(ContinuedByPerson, person),
+        Effect.provideService(StartRoute, input.starter.route),
       ),
     )
 

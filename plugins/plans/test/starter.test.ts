@@ -1,5 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
+import { agentRun, agentThreadRoute, type ThreadModelRoute, TurnRouteMissing } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant, callerRootedAtOwner, CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -203,6 +204,55 @@ describe('an action that needs a person', () => {
       assert.include(run.pendingWait?.reason?.detail ?? '', 'needs a person')
       assert.strictEqual(yield* Queue.size(seen), 1, 'the wait ran the actions before it again')
     }),
+  )
+})
+
+const settled: ThreadModelRoute = { model: 'scripted/default', account: null, effort: null }
+
+/** An agent loop whose thread keeps no model: a start is told which one it settled, and a turn that names none is refused. */
+const forgetsRoutes = (ran: Queue.Queue<ThreadModelRoute>) =>
+  definePlugin({
+    id: 'fixture-routes',
+    version: '1.0.0',
+    operations: [agentThreadRoute],
+    setup: Effect.succeed([
+      contribute(agentThreadRoute).impl({ name: 'settles', run: () => Effect.succeed({ source: 'person', route: settled }) }),
+      contribute(agentRun).around({
+        name: 'fixture-unrouted',
+        wrap: next => input =>
+          input.route === undefined
+            ? Effect.fail(new TurnRouteMissing({ thread: input.threadId, hint: 'Pick a model first.' }))
+            : Effect.andThen(Queue.offer(ran, input.route), next(input)),
+      }),
+    ]),
+  })
+
+describe('a round on a thread that keeps no model', () => {
+  it.effect(
+    'runs on the one the start settled, after an approval in another process too',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped()
+        const ran = yield* Queue.unbounded<ThreadModelRoute>()
+        const life = { home: path.join(root, 'home'), agent: yield* turnCounter, checks: { root, definitions: [green] }, plugins: [forgetsRoutes(ran)] }
+        const plan = planOf(
+          { key: 'gate', title: 'Approve it', condition: { _tag: 'Approval', reason: 'production' } },
+          { key: 'work', title: 'Work', do: 'Do the work.', condition: holds },
+        )
+        const started = yield* session({ ...life, use: Effect.flatMap(Kernel, kernel => startedBy(kernel, () => alice, plan)) })
+        yield* session({
+          ...life,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(plansApprove, { id: started.id }).pipe(withInvocation(alice))
+            yield* untilState(started.runId, 'completed')
+          }),
+        })
+        assert.deepStrictEqual(yield* Queue.takeAll(ran), [settled])
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    20_000,
   )
 })
 

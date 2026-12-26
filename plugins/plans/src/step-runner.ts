@@ -1,4 +1,4 @@
-import { agentRun, turnRunKind } from '@notrecode/agent-loop/contracts'
+import { agentRun, type ThreadModelRoute, turnRunKind } from '@notrecode/agent-loop/contracts'
 import { type InvokeError, type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape, Kernel } from '@notrecode/kernel/kernel-service'
@@ -109,6 +109,9 @@ interface TurnOutcome {
   readonly error: string | null
 }
 
+/** The route the plan's start settled: what a round runs on when its thread keeps none. */
+export const StartRoute = Context.Reference<ThreadModelRoute | null>('notrecode/plans/StartRoute', { defaultValue: () => null })
+
 /**
  * One turn per round, started on the run id the round derives. The turn is looked up first, under the caller's own
  * authority: `RunNotFound` is the only answer that permits starting one. A turn that already exists is adopted with the
@@ -130,7 +133,13 @@ const turnOnce = Effect.fn('plan round turn')(function* (input: { readonly plan:
       }
     return { turnRunId: known.success.runId, turnState: known.success.state, error: null }
   }
-  const started = yield* Effect.result(kernel.invoke(agentRun, { threadId: input.plan.threadId, runId: input.runId, wait: true }))
+  const turnOf = { threadId: input.plan.threadId, runId: input.runId, wait: true }
+  const route = yield* StartRoute
+  // The thread's own route comes first, so a model a person picks while the plan runs is used from the next round on.
+  const started = yield* kernel.invoke(agentRun, turnOf).pipe(
+    Effect.catchTag('TurnRouteMissing', missing => (route === null ? Effect.fail(missing) : kernel.invoke(agentRun, { ...turnOf, route }))),
+    Effect.result,
+  )
 
   // A plan round runs on its thread's route or agent: a refusal (no model picked for that thread) reaches the plan as the
   // step's error with its hint, never as a silent fallback to some default model.

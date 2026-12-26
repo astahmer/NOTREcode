@@ -1,6 +1,7 @@
 import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { agentThreadRoute } from '@notrecode/agent-loop/contracts'
 import { todosGet } from '@notrecode/agent-plan/contracts'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
@@ -64,6 +65,8 @@ import type { PlanRunInput as PlanRunInputShape } from './contracts.ts'
 import { planRun } from './run-kind.ts'
 import { makeStore, migrations } from './store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+
+const decodeSettledRoute = Schema.decodeUnknownOption(agentThreadRoute.output)
 
 /** A plan's settings (`plugins.builtin.plans.config`): what a step gets when it names no loop of its own. */
 export const PlansOptions = Schema.Struct({
@@ -336,16 +339,16 @@ export const plansPlugin = (options: PlansOptions = {}) =>
       /**
        * Council 2026-12-15: a plan's steps run on the thread's route alone, so the thread gets one now from its creator
        * (`agent.threadRoute`), or the plan is refused instead of parking at its first step. Without the agent loop no
-       * step runs a turn, so nothing is settled.
+       * step runs a turn, so nothing is settled. The answer is kept with the plan: saving it on the thread may fail.
        */
       const settleRoute = (threadId: string) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           const settled = yield* Effect.result(kernel.invokeEncoded('agent.threadRoute', { threadId }))
-          if (settled._tag === 'Success') return
+          if (settled._tag === 'Success') return Option.getOrNull(Option.map(decodeSettledRoute(settled.success), ({ route }) => route))
           const detail = Option.getOrUndefined(decodeErrorDetail(settled.failure))
           const inner = detail?._tag === 'OperationFailed' ? Option.getOrUndefined(decodeErrorDetail(detail.error)) : detail
-          if (inner?._tag === 'ResolutionError') return
+          if (inner?._tag === 'ResolutionError') return null
           if (inner?._tag !== 'TurnRouteMissing')
             return yield* refused(
               `the plan's route could not be settled: ${inner?._tag ?? 'unknown failure'}`,
@@ -377,7 +380,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           const draft = input.stepsFrom === 'todos' ? yield* fromTodos(threadId) : input.plan
           if (draft === undefined) return yield* refused('plans.start needs a plan', 'Pass `plan`, or `stepsFrom: "todos"` to promote the todos.')
           const definition = yield* validated(draft)
-          yield* settleRoute(threadId)
+          const route = yield* settleRoute(threadId)
           const at = yield* Clock.currentTimeMillis
           const id = WallClock.randomId()
           const runId = WallClock.randomId()
@@ -407,6 +410,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             participant: invocation.participant,
             grant: grant === undefined ? null : [...grant],
             rooted: yield* callerRootedAtOwner,
+            route,
           })
           yield* kernel.invoke(runsStart, { kind: planRunKind, input: runInput, threadId, runId }).pipe(Effect.tapError(() => Effect.ignore(store.remove(id))))
 

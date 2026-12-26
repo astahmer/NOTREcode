@@ -1,3 +1,4 @@
+import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
@@ -38,12 +39,14 @@ export const migrations: ReadonlyArray<Migration> = [
 
 /**
  * Whom a plan runs for: the caller of `plans.start` with what it was granted, kept apart from the plan everybody reads.
- * `rooted` is `callerRootedAtOwner` at the start: a plan started from a restricted session stays restricted.
+ * `rooted` is `callerRootedAtOwner` at the start: a plan started from a restricted session stays restricted. `route` is what
+ * their start settled for the thread, for a round whose thread keeps none: it could not be saved, or was cleared since.
  */
 export const PlanStarter = Schema.Struct({
   participant: ParticipantSchema,
   grant: Schema.NullOr(Schema.Array(Schema.String)),
   rooted: Schema.Boolean,
+  route: Schema.NullOr(ThreadModelRoute),
 })
 export type PlanStarter = typeof PlanStarter.Type
 
