@@ -11,6 +11,8 @@ import { Effect, Queue, Stream } from 'effect'
 /** The shell's phone breakpoint (`@notrecode/design` preset `phone`, docklayout's `data-phone`). */
 const phoneQuery = '(max-width: 767px)'
 
+const readableTitle = 96
+
 /** A chip seen in the bar: its drawn width, inner gaps included, and how many flex boxes it lays out (none adds no gap). */
 interface ChipExtent {
   readonly width: number
@@ -67,12 +69,37 @@ export const FitHeader = Mount.makeStream('FitHeader', { args: {} }, (header: El
           observed.add(element)
           resized.observe(element)
         }
+        const range = document.createRange()
+        const wrapTitle = () => {
+          const title = header.querySelector('[data-breadcrumb-title]')
+          if (title === null) {
+            header.removeAttribute('data-header-wrap')
+            return
+          }
+          observe(title)
+          const lead = header.querySelector('[data-part="header-lead"]')
+          for (const element of [...header.children].flatMap(boxesOf)) if (element !== lead) observe(element)
+          const style = header instanceof HTMLElement ? header.style : null
+          const height = style?.height
+          if (style !== null) style.height = `${String(header.getBoundingClientRect().height)}px`
+          header.removeAttribute('data-header-wrap')
+          const drawn = title.getBoundingClientRect().width
+          range.selectNodeContents(title)
+          // The ellipsis draws at the first missing fraction of a pixel, so 0.02 only absorbs layout rounding.
+          if (drawn + 0.02 < Math.min(range.getBoundingClientRect().width, readableTitle)) header.setAttribute('data-header-wrap', '')
+          if (style !== null) style.height = height ?? ''
+        }
         const measure = () => {
           // The header resizes as the page crosses the phone breakpoint: watched on a wide page too.
           observe(header)
+          if (!globalThis.matchMedia(phoneQuery).matches) {
+            wrapTitle()
+            return Queue.offerUnsafe(queue, null)
+          }
+          header.removeAttribute('data-header-wrap')
           const slot = header.querySelector('[data-wb-slot="thread.header.actions"]')
           const title = header.querySelector('h1')
-          if (slot === null || title === null || !globalThis.matchMedia(phoneQuery).matches) return Queue.offerUnsafe(queue, null)
+          if (slot === null || title === null) return Queue.offerUnsafe(queue, null)
           const gap = Number.parseFloat(getComputedStyle(slot).columnGap) || 0
           observe(slot)
           const chips = [...slot.children].flatMap(child => {
@@ -92,7 +119,7 @@ export const FitHeader = Mount.makeStream('FitHeader', { args: {} }, (header: El
         }
         // A chip that loads, or redraws as something else (`alone` to `2 watching`), changes the bar's boxes.
         const changed = new MutationObserver(() => measure())
-        changed.observe(header, { childList: true, subtree: true })
+        changed.observe(header, { childList: true, subtree: true, characterData: true })
         measure()
         return () => {
           resized.disconnect()

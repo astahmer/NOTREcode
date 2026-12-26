@@ -1244,6 +1244,7 @@ const styles = {
     flexWrap: 'wrap',
     rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
+    '&[data-header-wrap] [data-part="header-lead"]': { flexBasis: '100%' },
     // A phone draws the title and the ⋯ on one line, as DSH's phone top bar does: the chips are in the ⋯.
     // Its 44 px targets space themselves, so the gap is half (a pinned chip's gap is title width it does not get).
     // The pinned chips share what the title leaves (`title`'s 160 px floor on a thread) and drop whole from the end when it

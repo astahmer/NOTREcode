@@ -466,7 +466,7 @@ export const ThreadBreadcrumbNoDeps = Def.make({
                 )
                 .class(isRoot ? classes(styles.crumb, styles.current, styles.rootCurrent) : classes(styles.crumb, styles.current))
                 .children(
-                  h.span.class(styles.crumbText).children(lineage.current.title),
+                  h.span.class(styles.crumbText).attr('data-breadcrumb-title', '').children(lineage.current.title),
                   // A root's count sits after its title, the live ring while a sub-thread works (dshfiles' `1 working`).
                   ...(isRoot
                     ? [
