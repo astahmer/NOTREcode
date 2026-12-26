@@ -82,12 +82,80 @@ describe('fleet: declared as islands', () => {
   })
 
   it('declares every entry state, and the populated roster decodes as fleet.hosts', () => {
-    assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), ['empty', 'error', 'loading', 'phone', 'phone', 'populated', 'populated'])
+    assert.deepStrictEqual(scenes.scenes.map(scene => scene.state).sort(), [
+      'empty',
+      'error',
+      'loading',
+      'phone',
+      'phone',
+      'phone',
+      'populated',
+      'populated',
+      'populated',
+    ])
     assert.deepStrictEqual(
       roster.map(entry => entry.status),
       ['busy', 'paused', 'offline', 'offline'],
     )
   })
+})
+
+describe('fleet: a dash in the Fleet panel', () => {
+  const [linux] = roster
+  if (linux === undefined) throw new Error('the populated scene has no host')
+  const machine = { ...linux, id: 'my-machine', name: 'my-machine', status: 'online' as const, outstanding: 0, threads: [], usedOverSsh: null }
+  const readingOf = (unavailable?: ReadonlyArray<{ readonly probe: string; readonly reason: string; readonly hint: string }>) =>
+    Schema.decodeUnknownSync(HostsMessage)({
+      _tag: 'Read',
+      readings: {
+        'my-machine': {
+          host: { name: 'my-machine', cores: 10 },
+          cpuPercent: null,
+          load: null,
+          memory: null,
+          disk: { totalBytes: 100, availableBytes: 40 },
+          ...(unavailable === undefined ? {} : { unavailable }),
+        },
+      },
+      missed: [],
+      at,
+      local: null,
+    })
+  const lines = inHost('my-machine', Locator.attr('data-fleet-meter-missing'))
+
+  it.effect('says why on hover, and in one line per reason where there is no hover', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [machine], now: at }))
+        .resolve(LoadReadings, readingOf([{ probe: 'cpu', reason: 'sysctl could not be started', hint: 'Check that `sysctl` answers.' }]))
+        .expect(meter('my-machine', 'memory'))
+        .toHaveText('—')
+        .expect(meter('my-machine', 'memory'))
+        .toHaveAttribute('data-tip', 'sysctl could not be started. Check that sysctl answers.')
+        .expect(meter('my-machine', 'disk'))
+        .toHaveText('60%')
+        .expect(lines)
+        .toHaveText('CPU, Memory and Load: sysctl could not be started. Check that sysctl answers.')
+        // A failed poll polls no more.
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'done' }))
+    }),
+  )
+
+  it.effect('names the update when an older worker sends no reason, and says why a paused machine shows no slots', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: [{ ...machine, status: 'paused', paused: true }], now: at }))
+        .resolve(LoadReadings, readingOf())
+        .expect(meter('my-machine', 'load'))
+        .toHaveAttribute('data-tip', 'That machine sent no number and did not say why. Update NOTREcode on it to see the reason.')
+        .expect(meter('my-machine', 'slots'))
+        .toHaveAttribute('data-tip', 'Paused, so it takes no work.')
+        .expect(lines)
+        .toHaveCount(2)
+        // A failed poll polls no more.
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'done' }))
+    }),
+  )
 })
 
 describe('fleet: the Fleet panel', () => {

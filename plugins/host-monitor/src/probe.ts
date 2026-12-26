@@ -12,10 +12,19 @@ export interface ProbeFailure {
 const probeOutputLimit = 4 * 1024 * 1024
 const probeTimeout = Duration.seconds(5)
 
+/** An answer that parses to nothing is a probe that failed: a counter read as 0 says the machine is idle when nobody knows. */
+export const unreadable = (probe: string, program: string): ProbeFailure => ({
+  probe,
+  reason: `${program} answered in a form this version cannot read`,
+  hint: `Update NOTREcode on that machine; if it stays, report it with what \`${program}\` prints there.`,
+})
+
 const platformHint = (platform: string, program: string) =>
   platform === 'linux'
-    ? `Check that \`${program}\` answers in a shell on this machine and that /proc is mounted; until then this reading stays empty.`
-    : `Check that \`${program}\` answers in a shell on this machine (it ships with macOS); until then this reading stays empty.`
+    ? `Check that \`${program}\` answers in a shell on that machine and that /proc is mounted; until then this reading stays empty.`
+    : platform === 'win32'
+      ? 'NOTREcode cannot read this on Windows yet.'
+      : `Check that \`${program}\` answers in a shell on that machine (it ships with macOS); until then this reading stays empty.`
 
 /** What reads this machine: a system program's output or a `/proc` file, each failing with a line the Host panel can show. */
 export const makeProbes = (options: {

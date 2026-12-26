@@ -1,4 +1,5 @@
 import { ChildProcess } from 'effect/process'
+import { systemPath } from './node.ts'
 
 /**
  * A system command whose output notrecode parses (`ps`, `sysctl`, `df`, `uptime`…). These programs print numbers and
@@ -9,11 +10,22 @@ import { ChildProcess } from 'effect/process'
  * `C.UTF-8` rather than `C`: both print `1.4` and `Mon Dec 21`, but under plain `C` the macOS `ps` rewrites every
  * non-ASCII letter of a command line (`é` as `M-CM-)`), so a path with an accent would no longer match itself. A Linux
  * too old to know `C.UTF-8` falls back to `C`.
+ *
+ * They are found in the system folders too, whatever PATH this process was started with; a program earlier on the PATH wins.
  */
 const env = { LC_ALL: 'C.UTF-8' }
 
-const make = (command: string, args: ReadonlyArray<string>, options: ChildProcess.CommandOptions = {}) =>
-  ChildProcess.make(command, [...args], { ...options, env: { ...options.env, ...env }, extendEnv: true })
+const make = (command: string, args: ReadonlyArray<string>, options: ChildProcess.CommandOptions = {}) => {
+  const asked = options.env?.['PATH']
+  // A hidden (`Redacted`) value goes to the program as it is.
+  const path = asked === undefined || typeof asked === 'string' ? systemPath(asked) : asked
+
+  return ChildProcess.make(command, [...args], {
+    ...options,
+    env: { ...options.env, ...(path === undefined ? undefined : { PATH: path }), ...env },
+    extendEnv: true,
+  })
+}
 
 /** `env` alone is for a caller that spawns through a helper of its own and hands it an environment. */
 export const ParsedCommand = { env, make }

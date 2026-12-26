@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Ref } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeStatusSampler } from '../src/status-sampler.ts'
 
 /**
@@ -11,7 +11,7 @@ import { makeStatusSampler } from '../src/status-sampler.ts'
  */
 
 /** This machine's real programs, with the name of each one started; the CPU counters advance 25% busy per read. */
-const sampler = (intervalMs: number) =>
+const sampler = (intervalMs: number, unstartable: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const host = yield* Host
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -32,8 +32,9 @@ const sampler = (intervalMs: number) =>
         ...spawner,
         spawn: command =>
           Effect.suspend(() => {
-            started.push(command._tag === 'StandardCommand' ? command.command : command._tag)
-            return spawner.spawn(command)
+            const name = command._tag === 'StandardCommand' ? command.command : command._tag
+            started.push(name)
+            return spawner.spawn(unstartable.includes(name) ? ChildProcess.make('/nowhere/program', []) : command)
           }),
       }),
       fs: yield* FileSystem.FileSystem,
@@ -59,6 +60,19 @@ describe('the status bar sampler', () => {
         started.filter(name => name === 'df'),
         1,
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a number it could not read comes with its reason, and one it read does not', () =>
+    Effect.gen(function* () {
+      const { read } = yield* sampler(0, ['df'])
+      const reading = yield* read
+      assert.isNull(reading.disk)
+      assert.deepStrictEqual(
+        reading.unavailable?.map(({ probe, reason }) => ({ probe, reason })),
+        [{ probe: 'disk', reason: 'df could not be started' }],
+      )
+      assert.notProperty(yield* (yield* sampler(0)).read, 'unavailable')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

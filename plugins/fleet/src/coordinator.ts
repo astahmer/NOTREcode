@@ -1558,8 +1558,9 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     const reply = yield* request(session, requestId => ({ _tag: 'ReadHost', requestId, ask }))
     if (reply._tag === 'HostRead' && reply.answer._tag === input.ask._tag) return reply.answer
     if (reply._tag === 'HostRead' && reply.answer._tag === 'Metrics' && input.ask._tag === 'Status') {
-      const { host, cpuPercent, load, memory, disk } = reply.answer.metrics
-      return { _tag: 'Status', status: { host, cpuPercent, load, memory, disk } } satisfies HostAnswer
+      const { host, cpuPercent, load, memory, disk, unavailable } = reply.answer.metrics
+      const status = { host, cpuPercent, load, memory, disk, ...(unavailable.length === 0 ? undefined : { unavailable }) }
+      return { _tag: 'Status', status } satisfies HostAnswer
     }
     if (reply._tag === 'Failed') return yield* new WorkerUnavailable({ workerId: input.workerId, message: reply.message })
     return yield* unexpectedReply(session, reply)

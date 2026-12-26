@@ -187,6 +187,8 @@ export const HostStatusReading = HostMetrics.mapFields(fields => ({
   load: fields.load,
   memory: fields.memory,
   disk: fields.disk,
+  /** Why a number above is null, one entry per probe that failed. Absent when all answered, and on an older worker. */
+  unavailable: Schema.optionalKey(fields.unavailable),
 }))
 export type HostStatusReading = typeof HostStatusReading.Type
 

@@ -13076,6 +13076,210 @@
         ]
       },
       {
+        "id": "fleet-hosts-missing",
+        "label": "A Mac that could not read three of its numbers: each dash says why on hover",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "fleet.hosts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "name": "my-machine",
+                    "connected": true,
+                    "status": "online",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796490000000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 10,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": null,
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "my-machine"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {},
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "studio",
+                  "platform": "darwin",
+                  "cores": 12
+                },
+                "cpuPercent": 38,
+                "load": {
+                  "one": 4.2,
+                  "five": 4.2,
+                  "fifteen": 4.2
+                },
+                "memory": {
+                  "totalBytes": 38654705664,
+                  "usedBytes": 23622320128
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 332859965440
+                }
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {
+              "worker": "my-machine"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "my-machine",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "cpuPercent": null,
+                "load": null,
+                "memory": null,
+                "disk": {
+                  "path": "/",
+                  "totalBytes": 493921239040,
+                  "availableBytes": 193273528320
+                },
+                "unavailable": [
+                  {
+                    "probe": "cpu",
+                    "reason": "sysctl could not be started",
+                    "hint": "Check that `sysctl` answers in a shell on that machine (it ships with macOS); until then this reading stays empty."
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "fleet-hosts-missing-phone",
+        "label": "The same Mac on a phone, the reason written under its meters",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "fleet.hosts",
+            "reply": {
+              "ok": true,
+              "output": {
+                "hosts": [
+                  {
+                    "name": "my-machine",
+                    "connected": true,
+                    "status": "online",
+                    "firstSeenAt": 1795885200000,
+                    "lastSeenAt": 1796490000000,
+                    "platform": "darwin",
+                    "arch": "arm64",
+                    "cpus": 10,
+                    "slots": 2,
+                    "outstanding": 0,
+                    "threads": [],
+                    "freeDiskBytes": null,
+                    "freeMemoryBytes": null,
+                    "weight": 1,
+                    "paused": false,
+                    "pausedUntil": null,
+                    "hours": null,
+                    "note": "",
+                    "absence": null,
+                    "landing": [],
+                    "usedOverSsh": null,
+                    "id": "my-machine"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {},
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "studio",
+                  "platform": "darwin",
+                  "cores": 12
+                },
+                "cpuPercent": 38,
+                "load": {
+                  "one": 4.2,
+                  "five": 4.2,
+                  "fifteen": 4.2
+                },
+                "memory": {
+                  "totalBytes": 38654705664,
+                  "usedBytes": 23622320128
+                },
+                "disk": {
+                  "path": "/home",
+                  "totalBytes": 1067299373056,
+                  "availableBytes": 332859965440
+                }
+              }
+            }
+          },
+          {
+            "operation": "host.status",
+            "input": {
+              "worker": "my-machine"
+            },
+            "reply": {
+              "ok": true,
+              "output": {
+                "host": {
+                  "name": "my-machine",
+                  "platform": "darwin",
+                  "cores": 10
+                },
+                "cpuPercent": null,
+                "load": null,
+                "memory": null,
+                "disk": {
+                  "path": "/",
+                  "totalBytes": 493921239040,
+                  "availableBytes": 193273528320
+                },
+                "unavailable": [
+                  {
+                    "probe": "cpu",
+                    "reason": "sysctl could not be started",
+                    "hint": "Check that `sysctl` answers in a shell on that machine (it ships with macOS); until then this reading stays empty."
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "fleet-hosts-phone",
         "label": "The same hosts on a phone",
         "state": "phone",

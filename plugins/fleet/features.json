@@ -151,6 +151,8 @@
             "fleet-hosts-phone",
             "fleet-hosts-offline",
             "fleet-hosts-offline-phone",
+            "fleet-hosts-missing",
+            "fleet-hosts-missing-phone",
             "fleet-hosts-empty",
             "fleet-hosts-loading",
             "fleet-hosts-error"

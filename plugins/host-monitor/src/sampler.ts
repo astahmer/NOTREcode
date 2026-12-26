@@ -3,7 +3,7 @@ import type { ChildProcessSpawner } from 'effect/process'
 import { HostOwners, type ProcessOwner, type RecordedHarness, type SupervisedProcess } from './attribute.ts'
 import type { HostMetrics, HostProcess, HostSample } from './contracts.ts'
 import { HostParse, type PsRow, type Traffic } from './parse.ts'
-import { makeProbes, type ProbeFailure } from './probe.ts'
+import { makeProbes, type ProbeFailure, unreadable } from './probe.ts'
 
 /**
  * Reads the machine once per interval, whoever asks: the dashboard's two operations share one reading, and the history
@@ -66,13 +66,6 @@ export interface SamplerOptions<R> {
 const ownMemoryMs = 10_000
 
 const psArgs = ['-Aww', '-o', 'pid=,ppid=,pcpu=,rss=,time=,stat=,args=']
-
-/** An answer that parses to nothing is a probe that failed: a counter read as 0 says the machine is idle when nobody knows. */
-const unreadable = (probe: string, program: string): ProbeFailure => ({
-  probe,
-  reason: `${program} answered in a form this version cannot read`,
-  hint: `Update NOTREcode on this machine; if it stays, report it with what \`${program}\` prints there.`,
-})
 
 export const makeSampler = Effect.fn('host sampler make')(function* <R>(options: SamplerOptions<R>) {
   const { run, read } = makeProbes(options)

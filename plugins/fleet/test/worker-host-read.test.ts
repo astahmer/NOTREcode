@@ -23,7 +23,7 @@ const fullReading: HostMetrics = {
   history: [],
   notrecode: [],
   threads: [],
-  unavailable: [],
+  unavailable: [{ probe: 'load', reason: '/proc/loadavg could not be read', hint: 'Mount /proc.' }],
 }
 
 /**
@@ -103,14 +103,15 @@ describe('fleet.readHost', () => {
         const light = yield* cluster.kernel.invoke(fleetReadHost, { worker: 'worker-1', ask: { _tag: 'Status' } })
         if (light._tag !== 'Status') return assert.fail(`the worker answered ${light._tag}`)
         assert.isAbove(light.status.host.cores, 0)
-        assert.deepStrictEqual(Object.keys(light.status).sort(), ['cpuPercent', 'disk', 'host', 'load', 'memory'])
+        const { unavailable: _reasons, ...numbers } = light.status
+        assert.deepStrictEqual(Object.keys(numbers).sort(), ['cpuPercent', 'disk', 'host', 'load', 'memory'])
 
         const asked: Array<string> = []
         const token = yield* cluster.coordinator.issueEnrollmentToken(60_000, { workerId: 'old-2' })
         yield* joinAsOlder({ url: cluster.coordinator.url, token, workerId: 'old-2', asked })
         const read = cluster.kernel.invoke(fleetReadHost, { worker: 'old-2', ask: { _tag: 'Status' } })
-        const { host, cpuPercent, load, memory, disk } = fullReading
-        const expected = { _tag: 'Status' as const, status: { host, cpuPercent, load, memory, disk } }
+        const { host, cpuPercent, load, memory, disk, unavailable } = fullReading
+        const expected = { _tag: 'Status' as const, status: { host, cpuPercent, load, memory, disk, unavailable } }
         assert.deepStrictEqual(yield* read, expected)
         assert.deepStrictEqual(yield* read, expected, 'still connected for the next read')
         assert.deepStrictEqual(asked, ['Metrics', 'Metrics'])

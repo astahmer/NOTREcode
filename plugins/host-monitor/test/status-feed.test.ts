@@ -27,5 +27,6 @@ describe('the host status feed', () => {
     assert.isFalse(same({ ...metrics, memory: { totalBytes: 32 * gib, usedBytes: 22 * gib } }), '21 GB to 22 GB')
     assert.isFalse(same({ ...metrics, disk: { ...disk, availableBytes: 23 * gib } }), '24 GB free to 23 GB free')
     assert.isFalse(same({ ...metrics, cpuPercent: null }), 'a probe that stops answering')
+    assert.isFalse(same({ ...metrics, unavailable: [{ probe: 'load', reason: 'no answer', hint: 'Look.' }] }), 'why a number is missing')
   })
 })

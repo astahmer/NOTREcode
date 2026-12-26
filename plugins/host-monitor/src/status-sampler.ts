@@ -3,7 +3,7 @@ import { Clock, Duration, Effect, FileSystem, Ref, Semaphore } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { HostStatusReading } from './contracts.ts'
 import { HostParse } from './parse.ts'
-import { makeProbes } from './probe.ts'
+import { makeProbes, type ProbeFailure, unreadable } from './probe.ts'
 
 /**
  * The status bar's reading, which never lists the processes: CPU and load come from the kernel's own counters without
@@ -34,7 +34,28 @@ export const makeStatusSampler = Effect.fn('host status sampler make')(function*
 }) {
   const { host } = options
   const probes = makeProbes({ spawner: options.spawner, fs: options.fs, platform: host.platform })
-  const run = (probe: string, command: string, args: ReadonlyArray<string>) => probes.run(new Set(), probe, command, args).pipe(Effect.option)
+  /** A number the system itself keeps and did not give: there is no program to check. */
+  const unreported = (probe: string, what: string): ProbeFailure => ({
+    probe,
+    reason: `The system does not report ${what}`,
+    hint: host.platform === 'win32' ? 'Windows does not keep it.' : 'Restart NOTREcode on that machine; if it stays, report it.',
+  })
+  /** What a probe's answer says, or null and one line in `failures` that says why there is no number. */
+  const parsed = <A>(
+    failures: Array<ProbeFailure>,
+    probe: string,
+    program: string,
+    answer: Effect.Effect<string, ProbeFailure>,
+    parse: (text: string) => A | undefined,
+  ) =>
+    answer.pipe(
+      Effect.flatMap(text => {
+        const value = parse(text)
+        return value === undefined ? Effect.fail(unreadable(probe, program)) : Effect.succeed(value)
+      }),
+      Effect.catch(failure => Effect.sync(() => (failures.push(failure), null))),
+    )
+  const run = (probe: string, command: string, args: ReadonlyArray<string>) => probes.run(new Set(), probe, command, args)
   const lock = yield* Semaphore.make(1)
   const baseline = yield* Ref.make<{ readonly at: number; readonly times: CpuTimes } | undefined>(undefined)
   const latest = yield* Ref.make<{ readonly at: number; readonly reading: HostStatusReading } | undefined>(undefined)
@@ -52,27 +73,28 @@ export const makeStatusSampler = Effect.fn('host status sampler make')(function*
     return { cores: Math.max(1, times.cores), percent: cpuPercentOf(before, times) }
   })
 
-  const memory = Effect.gen(function* () {
+  const memory = Effect.fnUntraced(function* (failures: Array<ProbeFailure>) {
     if (host.platform === 'linux') {
-      const text = yield* probes.read('memory', '/proc/meminfo').pipe(Effect.option)
-      const info = text._tag === 'Some' ? HostParse.meminfo(text.value) : undefined
-      return info === undefined ? null : { totalBytes: info.totalBytes, usedBytes: info.totalBytes - info.availableBytes }
+      const info = yield* parsed(failures, 'memory', '/proc/meminfo', probes.read('memory', '/proc/meminfo'), HostParse.meminfo)
+      return info === null ? null : { totalBytes: info.totalBytes, usedBytes: info.totalBytes - info.availableBytes }
     }
     const totalBytes = yield* host.totalMemory
-    const text = yield* run('memory', 'vm_stat', [])
-    const usedBytes = text._tag === 'Some' ? HostParse.vmStatUsed(text.value) : undefined
+    if (totalBytes <= 0) {
+      failures.push(unreported('memory', 'how much memory it has'))
+      return null
+    }
+    const usedBytes = yield* parsed(failures, 'memory', 'vm_stat', run('memory', 'vm_stat', []), HostParse.vmStatUsed)
 
-    return usedBytes === undefined || totalBytes <= 0 ? null : { totalBytes, usedBytes: Math.min(usedBytes, totalBytes) }
+    return usedBytes === null ? null : { totalBytes, usedBytes: Math.min(usedBytes, totalBytes) }
   })
 
-  const disk = Effect.gen(function* () {
+  const disk = Effect.fnUntraced(function* (failures: Array<ProbeFailure>) {
     const known = yield* Ref.get(lastDisk)
     const now = yield* Clock.currentTimeMillis
     if (known !== undefined && now - known.at < diskEveryMs) return known.disk
-    const text = yield* run('disk', 'df', ['-P', '-k', options.diskPath])
-    const volume = text._tag === 'Some' ? HostParse.df(text.value) : undefined
+    const volume = yield* parsed(failures, 'disk', 'df', run('disk', 'df', ['-P', '-k', options.diskPath]), HostParse.df)
     // A failed read is not kept: the next reading asks again.
-    if (volume === undefined) return null
+    if (volume === null) return null
     const found = { path: options.diskPath, ...volume }
     yield* Ref.set(lastDisk, { at: now, disk: found })
 
@@ -80,13 +102,19 @@ export const makeStatusSampler = Effect.fn('host status sampler make')(function*
   })
 
   const take = Effect.gen(function* () {
-    const [measured, memoryNow, diskNow, load, name] = yield* Effect.all([cpu, memory, disk, host.loadAverage, host.hostname], { concurrency: 'unbounded' })
+    const failures: Array<ProbeFailure> = []
+    const [measured, memoryNow, diskNow, load, name] = yield* Effect.all([cpu, memory(failures), disk(failures), host.loadAverage, host.hostname], {
+      concurrency: 'unbounded',
+    })
+    if (measured.percent === null) failures.push(unreported('cpu', 'its CPU time'))
+    if (load === undefined) failures.push(unreported('load', 'a load average'))
     const reading: HostStatusReading = {
       host: { name: name ?? 'this machine', platform: host.platform, cores: measured.cores },
       cpuPercent: measured.percent,
       load: load === undefined ? null : { one: load[0], five: load[1], fifteen: load[2] },
       memory: memoryNow,
       disk: diskNow,
+      ...(failures.length === 0 ? undefined : { unavailable: failures }),
     }
     yield* Ref.set(latest, { at: yield* Clock.currentTimeMillis, reading })
 

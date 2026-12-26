@@ -14,4 +14,14 @@ describe('ParsedCommand', () => {
       assert.strictEqual(text, 'C.UTF-8|yes|path')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it.live('finds a system program when the PATH holds none of the system folders, and searches the caller’s folders first', () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const text = yield* spawner.string(ParsedCommand.make('sh', ['-c', 'printf "%s" "$PATH"'], { env: { PATH: '/nowhere:/usr/bin' } }))
+      assert.strictEqual(text, '/nowhere:/usr/bin:/bin:/usr/sbin:/sbin')
+      const alone = yield* spawner.string(ParsedCommand.make('sh', ['-c', 'printf found'], { env: { PATH: '/nowhere' } }))
+      assert.strictEqual(alone, 'found')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 })

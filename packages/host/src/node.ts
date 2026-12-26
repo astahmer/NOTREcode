@@ -13,6 +13,20 @@ import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } f
  */
 const current = (): NodeJS.Process | undefined => globalThis.process
 
+/**
+ * The folders every Unix keeps its system programs in. A server or worker started by launchd or a service manager may
+ * search only some of them: a fleet worker on a Mac had no `/usr/sbin`, so its `sysctl` was never found (2026-12-26).
+ */
+const systemFolders = ['/usr/bin', '/bin', '/usr/sbin', '/sbin']
+
+/** `path` (default: this process's own) with the system folders it lacks at its end; undefined on Windows, which has none. */
+export const systemPath = (path = current()?.env['PATH']): string | undefined => {
+  if (current()?.platform === 'win32') return path
+  const folders = (path ?? '').split(':').filter(folder => folder !== '')
+
+  return [...folders, ...systemFolders.filter(folder => !folders.includes(folder))].join(':')
+}
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** Every interface address Node reports, keeping the interface order; tolerates a runtime without `node:os` (throws there). */

@@ -57,6 +57,8 @@ const HostReading = Schema.Struct({
   load: Schema.NullOr(Schema.Struct({ one: Schema.Number })),
   memory: Schema.NullOr(Schema.Struct({ totalBytes: Schema.Number, usedBytes: Schema.Number })),
   disk: Schema.NullOr(Schema.Struct({ totalBytes: Schema.Number, availableBytes: Schema.Number })),
+  /** Why a number above is null; an older worker says nothing. */
+  unavailable: Schema.optionalKey(Schema.Array(Schema.Struct({ probe: Schema.String, reason: Schema.String, hint: Schema.String }))),
 })
 type HostReading = typeof HostReading.Type
 /** A host's last reading and when it was taken: kept when a read fails, so a slow host dims instead of losing its meters. */
@@ -467,8 +469,41 @@ const meterColumns = [
   { kind: 'slots', label: 'Slots' },
 ] as const
 
-const metersOf = (reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null) => {
-  if (reading === null) return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: null }))
+/** The probes whose failure empties a column: a Mac's full reading, all an older worker answers, takes several from one program. */
+const columnProbes = { cpu: ['cpu', 'processes'], memory: ['memory', 'cpu'], load: ['load', 'cpu'], disk: ['disk'] }
+
+/** Why a machine's column is empty, in words: what its reading says, or what would make an older worker say it. */
+const missingOf = (kind: keyof typeof columnProbes, unavailable: HostReading['unavailable']): string => {
+  const failure = columnProbes[kind].flatMap(probe => unavailable?.filter(entry => entry.probe === probe) ?? [])[0]
+  return failure === undefined
+    ? 'That machine sent no number and did not say why. Update NOTREcode on it to see the reason.'
+    : `${failure.reason}. ${failure.hint}`.replaceAll('`', '')
+}
+
+/** The slots a row draws, or why it has none to draw. */
+type RowSlots = { readonly outstanding: number; readonly slots: number } | { readonly none: string }
+
+const slotsOf = (host: FleetHost): RowSlots => {
+  if (!host.connected) return { none: 'Not connected, so it takes no work.' }
+  if (host.paused) return { none: 'Paused, so it takes no work.' }
+  if (host.hours?.open === false) return { none: 'Outside its hours, so it takes no work.' }
+  return host.slots === 0 ? { none: 'It offers no slots, so it takes no work.' } : { outstanding: host.outstanding, slots: host.slots }
+}
+
+/** Columns empty for the same reason share one line: `CPU, Memory and Load: …`. */
+const missingLines = (entries: ReadonlyArray<{ readonly label: string; readonly missing: string | null }>): ReadonlyArray<string> => {
+  const labels = new Map<string, ReadonlyArray<string>>()
+  for (const { label, missing } of entries) if (missing !== null) labels.set(missing, [...(labels.get(missing) ?? []), label])
+  return [...labels].map(([reason, names]) => `${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}: ${reason}`)
+}
+
+const metersOf = (reading: HostReading | null, noReading: string, slots: RowSlots) => {
+  const slotsMeasure = 'none' in slots ? null : { value: slots.outstanding, max: slots.slots, text: `${slots.outstanding}/${slots.slots}` }
+  const slotsMissing = 'none' in slots ? slots.none : null
+  if (reading === null)
+    return meterColumns.map(column =>
+      column.kind === 'slots' ? { ...column, measure: slotsMeasure, missing: slotsMissing } : { ...column, measure: null, missing: noReading },
+    )
   const measures = {
     cpu: reading.cpuPercent === null ? null : { value: reading.cpuPercent, max: 100, text: percent(reading.cpuPercent) },
     memory:
@@ -491,9 +526,12 @@ const metersOf = (reading: HostReading | null, slots: { readonly outstanding: nu
             max: reading.disk.totalBytes,
             text: percent(((reading.disk.totalBytes - reading.disk.availableBytes) / reading.disk.totalBytes) * 100),
           },
-    slots: slots === null || slots.slots === 0 ? null : { value: slots.outstanding, max: slots.slots, text: `${slots.outstanding}/${slots.slots}` },
   }
-  return meterColumns.map(column => ({ kind: column.kind, label: column.label, measure: measures[column.kind] }))
+  return meterColumns.map(column => {
+    if (column.kind === 'slots') return { ...column, measure: slotsMeasure, missing: slotsMissing }
+    const measure = measures[column.kind]
+    return { ...column, measure, missing: measure === null ? missingOf(column.kind, reading.unavailable) : null }
+  })
 }
 
 const mono = { fontFamily: 'mono', fontSize: 'xs' } as const
@@ -667,6 +705,16 @@ const styles = {
   // A phone or a pane too tight for the table labels each meter in its cell instead: the meters fold under the host's name.
   columnsRow: css.class({ minHeight: 'auto', paddingBlock: 0.75, phone: { display: 'none' }, paneTable: { display: 'none' } }),
   meterCellLabel: css.class({ display: 'none', color: 'fg-muted', fontSize: 'base', phone: { display: 'block' }, paneTable: { display: 'block' } }),
+  // A finger has no hover: where the meters fold under the name, the reason for a dash is written below them.
+  meterMissing: css.class({
+    display: 'none',
+    gridColumn: '1 / -1',
+    color: 'fg-muted',
+    fontSize: 'base',
+    overflowWrap: 'anywhere',
+    phone: { display: 'block' },
+    paneTable: { display: 'block' },
+  }),
   columnsHost: css.class({ color: 'fg-muted', fontSize: 'base' }),
   meterLabel: css.class({ color: 'fg-muted', fontSize: 'base' }),
   meterValue: css.class({
@@ -1140,16 +1188,36 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               ),
         )
 
-    const meters = (owner: string, reading: HostReading | null, slots: { readonly outstanding: number; readonly slots: number } | null, stale = false) =>
-      h.div
+    const meters = (input: {
+      readonly owner: string
+      readonly reading: HostReading | null
+      /** Why there is no reading at all, for a row without one. */
+      readonly noReading?: string
+      readonly slots: RowSlots
+      readonly stale?: boolean
+    }) => {
+      const { owner, reading, noReading = '', slots, stale = false } = input
+      const entries = metersOf(reading, noReading, slots)
+
+      return h.div
         .attr('data-fleet-meters', reading === null ? 'none' : stale ? 'stale' : '')
         .class([styles.meters, ...(reading === null ? [styles.metersNone] : []), ...(stale ? [styles.metersStale] : [])].join(' '))
         .children(
-          ...metersOf(reading, slots).map(entry => {
+          ...entries.map(entry => {
             const cell = h.div.attr('data-fleet-meter', entry.kind).class(styles.meterCell)
             const label = h.span.attr('aria-hidden', 'true').class(styles.meterCellLabel).children(entry.label)
             const measure = entry.measure
-            if (measure === null) return cell.children(label, h.span.attr('data-fleet-meter-value', '').class(styles.meterValue).children('—'))
+            if (measure === null)
+              return cell.children(
+                label,
+                h.span
+                  .attr('data-fleet-meter-value', '')
+                  .attr('role', 'img')
+                  .attr('aria-label', `${entry.label}: ${entry.missing}`)
+                  .attr('data-tip', entry.missing ?? '')
+                  .class(styles.meterValue)
+                  .children('—'),
+              )
             const full = entry.kind !== 'slots' && measure.value / measure.max >= meterThresholds.danger
             return cell.children(
               label,
@@ -1170,7 +1238,12 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               }),
             )
           }),
+          // The dashes' own labels already say it to a screen reader.
+          ...missingLines(entries).map(line =>
+            h.span.attr('aria-hidden', 'true').attr('data-fleet-meter-missing', '').class(styles.meterMissing).children(line),
+          ),
         )
+    }
 
     // The meter labels once, above the rows, as a table header: every row's meters share these columns.
     const columnsRow = () =>
@@ -1209,7 +1282,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
               h.span
                 .class(styles.state)
                 .children(h.span.class(styles.statusTone.success).children('Ready'), h.span.class(styles.seen).children('Last seen now')),
-              meters('local', reading, null),
+              meters({ owner: 'local', reading, slots: { none: 'This machine hands out the work and takes none of it.' } }),
             ),
         )
 
@@ -1310,12 +1383,13 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                       .class(styles.seen)
                       .children(host.connected ? 'Last seen now' : host.lastSeenAt === 0 ? 'Never seen' : `Last seen ${ago(host.lastSeenAt, model.now)}`),
               ),
-              meters(
-                host.id,
-                kept === undefined ? null : kept.reading,
-                kept === undefined || host.paused || host.hours?.open === false ? null : { outstanding: host.outstanding, slots: host.slots },
+              meters({
+                owner: host.id,
+                reading: kept === undefined ? null : kept.reading,
+                noReading: host.connected ? 'That machine has not answered yet.' : 'Not connected, so there is no number to show.',
+                slots: slotsOf(host),
                 stale,
-              ),
+              }),
             ),
           ...nextStep(host),
           ...(model.join?.machine === host.id ? [joinSection(model.join, true)] : []),

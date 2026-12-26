@@ -187,6 +187,32 @@ const readings = [
   ),
 ]
 
+/** A Mac whose worker could not start one system program: that one answer fills three columns, so three stay empty. */
+const missingRoster: ReadonlyArray<FleetHost> = [
+  host({ id: 'my-machine', name: 'my-machine', platform: 'darwin', arch: 'arm64', cpus: 10, slots: 2, freeDiskBytes: null, freeMemoryBytes: null }),
+]
+const missingReading = {
+  operation: 'host.status',
+  input: { worker: 'my-machine' },
+  reply: {
+    ok: true as const,
+    output: {
+      host: { name: 'my-machine', platform: 'darwin', cores: 10 },
+      cpuPercent: null,
+      load: null,
+      memory: null,
+      disk: { path: '/', totalBytes: 460 * gib, availableBytes: 180 * gib },
+      unavailable: [
+        {
+          probe: 'cpu',
+          reason: 'sysctl could not be started',
+          hint: 'Check that `sysctl` answers in a shell on that machine (it ships with macOS); until then this reading stays empty.',
+        },
+      ],
+    },
+  },
+}
+
 const thread = {
   operation: 'threads.get',
   reply: {
@@ -243,6 +269,20 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [hosts(offlineRoster), ...readings.slice(0, 1)],
+    },
+    {
+      id: 'fleet-hosts-missing',
+      label: 'A Mac that could not read three of its numbers: each dash says why on hover',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [hosts(missingRoster), ...readings.slice(0, 1), missingReading],
+    },
+    {
+      id: 'fleet-hosts-missing-phone',
+      label: 'The same Mac on a phone, the reason written under its meters',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [hosts(missingRoster), ...readings.slice(0, 1), missingReading],
     },
     { id: 'fleet-hosts-phone', label: 'The same hosts on a phone', state: 'phone', viewport: 'phone', fixtures: [hosts(roster), thread, ...readings] },
   ],
