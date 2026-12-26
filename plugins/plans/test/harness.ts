@@ -3,7 +3,7 @@ import { agentRun, turnRunKind } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { definePlugin } from '@notrecode/kernel/plugin'
+import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
 import { projectChecksPlugin } from '@notrecode/project-checks'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
@@ -159,6 +159,8 @@ export const session = <A, E>(input: {
   readonly checks?: ChecksFixture
   /** Replaces the agent loop with a turn counter: a plan round then costs one countable call and never a model. */
   readonly agent?: TurnCounter
+  /** What a scenario's plans call besides the runtime's own operations. */
+  readonly plugins?: ReadonlyArray<Plugin>
   readonly use: Effect.Effect<A, E, Kernel | Scope.Scope | SqlClient.SqlClient>
 }) => {
   const agent = input.agent
@@ -175,6 +177,17 @@ export const session = <A, E>(input: {
             !(agent !== undefined && entry.id === 'agent-loop'),
         ),
         builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
+        ...(input.plugins === undefined
+          ? []
+          : [
+              builtin({
+                id: 'plans-test-fixtures',
+                description: 'What a plan under test calls.',
+                enabledByDefault: true,
+                config: NoConfig,
+                plugins: () => [...(input.plugins ?? [])],
+              }),
+            ]),
         ...(agent === undefined
           ? []
           : [

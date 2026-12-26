@@ -87,14 +87,17 @@ const judgeOutcome = (input: {
     },
   )
 
-/** Which of the round's declared actions lost its result: nobody knows whether it happened. */
-export interface CutOff {
+/** The round's declared action that did not end well: `error` says why it failed, null when its result was lost and nobody knows whether it happened. */
+export interface Stopped {
   readonly action: number
   readonly of: number
+  readonly error: string | null
 }
 
-const cutOffWarning = (cutOff: CutOff) =>
-  `The work before this approval was cut off and may be half done: the server stopped during action ${cutOff.action} of ${cutOff.of} and its result was lost. It was not run again, so check what it left behind before you approve.`
+const stoppedWarning = ({ action, of, error }: Stopped) =>
+  error === null
+    ? `The work before this approval was cut off and may be half done: the server stopped during action ${action} of ${of} and its result was lost. It was not run again, so check what it left behind before you approve.`
+    : `The work before this approval did not finish: action ${action} of ${of} failed. Check what is missing before you approve. ${error}`
 
 /**
  * A person decides. The wait is keyed per step and attempt (`plan.<planId>.<stepKey>`), so `plans.approve` finds which
@@ -106,12 +109,12 @@ const approvalOutcome = Effect.fn('approval outcome')(function* (input: {
   readonly step: Step
   readonly condition: Extract<Condition, { _tag: 'Approval' }>
   readonly attempt: number
-  readonly cutOff: CutOff | null
+  readonly stopped: Stopped | null
 }) {
   const scope = yield* RunScope
   const asked = input.condition.note ?? `Step "${input.step.title ?? input.step.key}" waits for a person (${input.condition.reason ?? 'gate'}).`
   // First, because a list row shows only a reason's first line.
-  const reason = input.cutOff === null ? asked : `${cutOffWarning(input.cutOff)}\n${asked}`
+  const reason = input.stopped === null ? asked : `${stoppedWarning(input.stopped)}\n${asked}`
   // The gate binds like a tool call (multiplayer M6): an approve names the digest of the plan, step and attempt it read.
   const request = { tool: 'plans.step', input: { plan: input.plan.planId, step: input.step.key, attempt: input.attempt, reason }, cwd: null, agent: null }
   const decision = yield* scope.approval(PlanKeys.approvalKeyOf(input.plan.planId, input.step.key, input.attempt), reason, 'return', request)
@@ -134,12 +137,27 @@ const eventOutcome = Effect.fn('event outcome')(function* (input: {
   readonly step: Step
   readonly condition: Extract<Condition, { _tag: 'Event' }>
   readonly timeout: Duration.Duration | null
+  readonly stopped: Stopped | null
 }) {
+  const { stopped } = input
+  const reason =
+    stopped === null || stopped.error === null
+      ? {}
+      : {
+          reason: {
+            label: 'Waiting for an event',
+            detail: `action ${stopped.action} of ${stopped.of} of step ${input.step.key} failed: ${stopped.error}`,
+            hint: `The step still waits for "${input.condition.name}". If that needs what the action should have done, do it yourself, or cancel the plan.`,
+            attempt: null,
+            attempts: null,
+            retryNow: null,
+          },
+        }
   let waits = 0
   while (true) {
     waits += 1
     const key = `${input.step.key}:event-${waits}`
-    const outcome = yield* awaitEvent(input.condition.name, input.timeout === null ? { key } : { key, timeout: input.timeout })
+    const outcome = yield* awaitEvent(input.condition.name, input.timeout === null ? { key, ...reason } : { key, timeout: input.timeout, ...reason })
     if (outcome._tag !== 'Received')
       return {
         _tag: 'Expired',
@@ -167,7 +185,7 @@ const timeoutOf = (input: { readonly step: Step; readonly condition: Condition }
 
 /**
  * What one round's condition said about the step. `attempt` keys the approval wait of a gate that is asked again, and
- * `evidence` is what a judge reads: it never sees the working thread, only what the step points at. `cutOff` is what an
+ * `evidence` is what a judge reads: it never sees the working thread, only what the step points at. `stopped` is what an
  * approver is warned about before they answer.
  */
 export const evaluateCondition = (input: {
@@ -175,14 +193,14 @@ export const evaluateCondition = (input: {
   readonly step: Step
   readonly attempt: number
   readonly evidence: string
-  readonly cutOff: CutOff | null
+  readonly stopped: Stopped | null
 }): Effect.Effect<ConditionOutcome, RunControl, RunScope | Kernel> => {
   const condition = input.step.condition
   if (condition._tag === 'Checks') return checksOutcome({ plan: input.plan, condition })
   if (condition._tag === 'Guard') return guardOutcome(condition)
   if (condition._tag === 'Judge') return judgeOutcome({ plan: input.plan, step: input.step, condition, evidence: input.evidence })
-  if (condition._tag === 'Approval') return approvalOutcome({ plan: input.plan, step: input.step, condition, attempt: input.attempt, cutOff: input.cutOff })
-  return eventOutcome({ step: input.step, condition, timeout: timeoutOf({ step: input.step, condition }) })
+  if (condition._tag === 'Approval') return approvalOutcome({ plan: input.plan, step: input.step, condition, attempt: input.attempt, stopped: input.stopped })
+  return eventOutcome({ step: input.step, condition, timeout: timeoutOf({ step: input.step, condition }), stopped: input.stopped })
 }
 
 /** The conditions a plan step can wait on, for a caller that wants to know what an outcome would need. */

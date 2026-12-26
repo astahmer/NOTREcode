@@ -15,7 +15,7 @@ import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Clock, Effect, Match, Schema } from 'effect'
+import { Clock, Effect, Match, Predicate, Schema } from 'effect'
 import {
   type ApprovalReason,
   type Condition,
@@ -489,13 +489,17 @@ const gateView = PlansDef.fragment((h, model: PlansModel, step: PlanStepView, re
     ),
 )
 
+/** Why the plan stands still, and the next step where the wait names one. */
+const stoppedBecause = ({ run }: PlanDetail): ReadonlyArray<string> =>
+  [run.pendingWait?.reason?.detail ?? run.reason, run.pendingWait?.reason?.hint].filter(Predicate.isNotNullish)
+
 /** A parked step: why it stopped, and Give more rounds with the justification `plans.extend` asks for. */
 const parkedView = PlansDef.fragment((h, model: PlansModel, detail: PlanDetail, step: PlanStepView) =>
   h.div
     .attr('data-plan-parked', step.key)
     .class(styles.ask)
     .children(
-      detail.run.reason === null ? [] : h.p.class(panelClasses.note).children(detail.run.reason),
+      stoppedBecause(detail).map(line => h.p.class(panelClasses.note).children(line)),
       model.form === 'extend'
         ? [
             h.label.class(panelClasses.field).children(

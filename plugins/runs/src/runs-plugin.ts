@@ -3,7 +3,7 @@ import { type InvokeError, OperationDenied, type PlanDrift, type WireError } fro
 import type { PlanExplanation } from '@notrecode/kernel/explain'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
 import { following } from '@notrecode/kernel/following'
-import { CallerGrant, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, callerIsPerson, callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef, PlanObserver } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Host } from '@notrecode/host'
@@ -97,7 +97,7 @@ import { journalOrder, replayRun } from './replay.ts'
 import { type Journal, makeJournal, migrations, type ProjectScope, type RunRow, type RunSummaryRow, type SignalRow } from './journal.ts'
 import { type LifecycleView, type MachineEvent, RunLifecycle, viewOf } from './run-machine.ts'
 import { parkedStates } from './run-schemas.ts'
-import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
+import { type ChildStatus, CurrentRunScope, type RunScopeShape, type SagaAttempt } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
 import { keepLists, listStorage } from './shared-values.ts'
@@ -384,7 +384,7 @@ type EngineError = RunNotFound | RunStateConflict | JournalError | StaleEpoch | 
 interface Compensation {
   readonly name: string
   readonly repeatable: boolean
-  readonly undo: (context: { readonly cutOff: boolean }) => Effect.Effect<void, unknown>
+  readonly undo: (context: SagaAttempt) => Effect.Effect<void, unknown>
 }
 
 const startedEvent = (options: { readonly name: string; readonly idempotencyKey: string; readonly attempt: number; readonly repeatable: boolean }) => ({
@@ -1082,7 +1082,13 @@ const makeEngine = (options: {
             const at = yield* Clock.currentTimeMillis
             const outcome: WaitOutcome =
               signal.payload.reason === 'event'
-                ? { _tag: 'Received', at, by: signal.payload.by, data: signal.payload.data ?? null }
+                ? {
+                    _tag: 'Received',
+                    at,
+                    by: signal.payload.by,
+                    data: signal.payload.data ?? null,
+                    ...(signal.payload.person === undefined ? {} : { person: signal.payload.person }),
+                  }
                 : waiting.kind === 'event'
                   ? { _tag: 'TimedOut', at }
                   : { _tag: 'Fired', at }
@@ -1477,6 +1483,14 @@ const makeEngine = (options: {
       return {}
     }).pipe(Effect.withSpan('run drive', { attributes: { runId: input.runId, epoch: input.epoch, mode: input.mode ?? 'forward' } }))
 
+  const lastFailure = (events: ReadonlyArray<{ readonly body: RunEventBody }>, idempotencyKey: string): string | null => {
+    const body = events.findLast(
+      entry => entry.body._tag === 'Activity' && entry.body.idempotencyKey === idempotencyKey && entry.body.status === 'failed',
+    )?.body
+
+    return body?._tag === 'Activity' ? (body.error ?? null) : null
+  }
+
   /**
    * The saga: replays the body in compensate mode (committed activities register their undo, the first step that never
    * committed ends the replay), then runs the undos newest first. Each is journaled as `compensate:<name>`, so a repeat
@@ -1513,7 +1527,8 @@ const makeEngine = (options: {
         const earlier = yield* journal.activityStarts({ runId, idempotencyKey, repeatable: step.repeatable })
         const attempt = earlier.starts + 1
         yield* journal.appendEvent(runId, startedEvent({ name, idempotencyKey, attempt, repeatable: step.repeatable }))
-        const undone = step.undo({ cutOff: earlier.cutOff })
+        const failure = earlier.starts === 0 ? null : lastFailure(yield* journal.runEvents(runId), idempotencyKey)
+        const undone = step.undo({ cutOff: earlier.cutOff, failure })
         const exit = yield* Effect.exit(undone.pipe(Effect.withSpan('run compensate', { attributes: { runId, name: step.name } })))
         if (exit._tag === 'Failure') {
           const error = `${name}: ${describe(Cause.squash(exit.cause))}`
@@ -2097,8 +2112,6 @@ const makeEngine = (options: {
         onGone: input.onGone,
       })
     })
-
-  const callerIsPerson = Effect.map(Effect.service(CurrentInvocation), invocation => invocation.participant.kind === 'human')
 
   /**
    * A queued run is driven, an agent turn once it has a slot. A kick on a turn already waiting, or one with a cancel
@@ -3047,17 +3060,14 @@ const makeEngine = (options: {
   /** One `wake` signal per wait: the first of the deadline and the event wins, a redelivery records nothing. */
   const wakeWait = (
     wait: { readonly runId: string; readonly key: string },
-    payload: { readonly by: string; readonly reason: 'timer' | 'event' | 'child'; readonly data?: typeof Schema.Json.Type },
+    payload: { readonly by: string; readonly reason: 'timer' | 'event' | 'child'; readonly data?: typeof Schema.Json.Type; readonly person?: true },
   ) =>
     Effect.gen(function* () {
       const recorded = yield* journal.recordSignal({
         runId: wait.runId,
         signalId: `wake:${wait.key}`,
         kind: 'wake',
-        payload:
-          payload.data === undefined
-            ? { key: wait.key, by: payload.by, reason: payload.reason }
-            : { key: wait.key, by: payload.by, reason: payload.reason, data: payload.data },
+        payload: { key: wait.key, ...payload },
       })
       const run = yield* kick(wait.runId)
       yield* announceRested(wait.runId)
@@ -3094,9 +3104,13 @@ const makeEngine = (options: {
   const signal = (input: typeof runsSignal.input.Type) =>
     Effect.gen(function* () {
       const by = yield* caller
+      const person = (yield* callerIsPerson) ? { person: true as const } : {}
       const waits = yield* journal.waitingFor({ event: input.event, runId: input.runId })
       const delivered = yield* Effect.forEach(waits, wait =>
-        wakeWait({ runId: wait.run_id, key: wait.key }, input.data === undefined ? { by, reason: 'event' } : { by, reason: 'event', data: input.data }),
+        wakeWait(
+          { runId: wait.run_id, key: wait.key },
+          input.data === undefined ? { by, reason: 'event', ...person } : { by, reason: 'event', data: input.data, ...person },
+        ),
       )
       if (delivered.length > 0 || input.runId === undefined) return { delivered }
 

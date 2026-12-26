@@ -197,7 +197,8 @@ export const runsDecideMany = defineOperation({
 /** How a durable wait ended, journaled under its key so a replay returns it instead of waiting again. */
 export const WaitOutcome = Schema.Union([
   Schema.TaggedStruct('Fired', { at: Schema.Number }),
-  Schema.TaggedStruct('Received', { at: Schema.Number, by: Schema.String, data: Schema.Json }),
+  /** `person` when a person delivered it themselves: what the engine saw of the caller, never what the event's data claims. */
+  Schema.TaggedStruct('Received', { at: Schema.Number, by: Schema.String, data: Schema.Json, person: Schema.optionalKey(Schema.Literal(true)) }),
   Schema.TaggedStruct('TimedOut', { at: Schema.Number }),
 ])
 export type WaitOutcome = typeof WaitOutcome.Type

@@ -4,13 +4,14 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape, Kernel } from '@notrecode/kernel/kernel-service'
 import { type OperationDef, repeatable } from '@notrecode/kernel/operation'
 import { runsCancel, runsGet, runsSignal, runsStart } from '@notrecode/runs'
+import type { WaitReason } from '@notrecode/runs/contracts'
 import { activity, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { messagesList, messagesSend } from '@notrecode/threads/contracts'
 import type { StepAction, TriggerAction } from '@notrecode/triggers/contracts'
 import { Template } from '@notrecode/triggers'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { Effect, Option, Schedule, Schema } from 'effect'
-import { type Condition, defaultStepRounds, maxStepRounds, PlanKeys, planExtendEvent, type PlanRunInput, type Step } from './contracts.ts'
+import { Context, Effect, Option, Schedule, Schema } from 'effect'
+import { type Condition, maxStepRounds, PlanKeys, planExtendEvent, type PlanRunInput, type Step } from './contracts.ts'
 import { ConditionOutcome, evaluateCondition, PlanConditions } from './conditions.ts'
 import { PlanRules } from './rules.ts'
 
@@ -22,8 +23,9 @@ import { PlanRules } from './rules.ts'
  * their own outcome, so a plan can wait for a person or a webhook with no process and no token.
  *
  * A step that cannot go on parks on one event, `plan.extend` (`plans.extend` delivers it): at its round cap, on a stall,
- * on a condition this installation cannot run, after a person rejected its gate, and when a crash left nobody knowing
- * whether one of its actions happened. One channel means one recovery command, and `plans.cancel` always ends it.
+ * on a condition this installation cannot run, after a person rejected its gate, when one of its actions was refused and a
+ * person has to do it, and when a crash left nobody knowing whether one of its actions happened. One channel means one
+ * recovery command, and `plans.cancel` always ends it.
  */
 
 /** What a round did: the instruction it followed, the turn it ran, the actions it took, and what went wrong. */
@@ -35,6 +37,10 @@ const RoundOutput = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   /** Why nobody knows whether one of the round's actions happened: the next round would repeat it, so a person decides. */
   unsure: Schema.optionalKey(Schema.String),
+  /** Why the action after the last one that ran failed: whoever reads the step next is told, whatever its condition says. */
+  failed: Schema.optionalKey(Schema.String),
+  /** The action after the last one that ran was refused, and why: the step waits for a person to do it. */
+  refused: Schema.optionalKey(Schema.String),
   /** What the round's turn metered, read by its run id; absent in rounds journaled before steps had a budget. */
   costMicros: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
@@ -44,8 +50,8 @@ type RoundOutput = typeof RoundOutput.Type
 const ParkedOutput = Schema.Struct({ reason: Schema.String, hint: Schema.String })
 const ReceiptOutput = Schema.Struct({ receiptId: Schema.String })
 const RejectedOutput = Schema.Struct({ by: Schema.String, reason: Schema.String })
-/** Why an action failed, null when it did not; `cutOff` when its outcome was lost and it may have happened. */
-const ActionOutput = Schema.Struct({ error: Schema.NullOr(Schema.String), cutOff: Schema.Boolean })
+/** Why an action failed, null when it did not; `cutOff` when its outcome was lost and it may have happened; `refused` when the caller may not do it. */
+const ActionOutput = Schema.Struct({ error: Schema.NullOr(Schema.String), cutOff: Schema.Boolean, refused: Schema.optionalKey(Schema.String) })
 const CountOutput = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
 /** What `plans.extend` delivers on `plan.extend`: the rounds it grants and who justified them. */
@@ -203,22 +209,36 @@ const roundOf = Effect.fn('plan round')(function* (input: {
   readonly step: Step
   readonly round: number
   readonly instruction: string | null
+  /** The actions a person did instead, by index: no round runs them again. */
+  readonly done: ReadonlySet<number>
+  /** Where a round goes on that continues the one before it: after the action a person did. 0 starts the list. */
+  readonly from: number
 }) {
   const name = PlanKeys.roundActivityOf(input.step.key, input.round)
+  const actions = oneByOne(input.step.run ?? [])
+  const runs = actions.some((_, index) => index >= input.from && !input.done.has(index))
   // The step's declared rollback is the round's saga step: a cancelled plan undoes the work it did. The first thing the
   // round journals carries it, so a round that never ended is undone too, and one is never undone twice.
   const rollback = input.step.rollback
-  const undo = rollback?._tag === 'Undo' ? { compensate: yield* undosOf({ plan: input.plan, actions: rollback.run }) } : {}
-  const declared =
-    input.step.run === undefined
-      ? { ran: 0, error: null, cutOff: false }
-      : yield* runActions({ plan: input.plan, actions: oneByOne(input.step.run), name, first: undo })
+  // A round that continues another adds none: the one before it carries the rollback of the whole list.
+  const undo = rollback?._tag === 'Undo' && input.from === 0 ? { compensate: yield* undosOf({ plan: input.plan, actions: rollback.run }) } : {}
+  const declared = yield* runActions({ plan: input.plan, actions, name, first: undo, done: input.done, from: input.from })
 
   return yield* activity(
     name,
     ({ idempotencyKey }) =>
       Effect.gen(function* () {
-        const unsure = declared.cutOff && declared.error !== null ? { unsure: `action ${declared.ran + 1}: ${declared.error}` } : {}
+        // Work only a person may do is not handed to the agent: the round ends here and the step waits for them.
+        if (declared.refused !== undefined)
+          return {
+            via: 'gate',
+            actions: declared.ran,
+            turnRunId: null,
+            turnState: null,
+            error: declared.error,
+            refused: declared.refused,
+          } satisfies RoundOutput
+        const unsure = declared.error === null ? {} : declared.cutOff ? { unsure: `action ${declared.ran + 1}: ${declared.error}` } : { failed: declared.error }
         if (input.instruction === null)
           return { via: 'gate', actions: declared.ran, turnRunId: null, turnState: null, error: declared.error, ...unsure } satisfies RoundOutput
         // The round's own journal key is the identity both of its effects are derived from, so a retry repeats neither.
@@ -248,9 +268,12 @@ const roundOf = Effect.fn('plan round')(function* (input: {
           ...unsure,
         } satisfies RoundOutput
       }),
-    { output: RoundOutput, ...(input.step.run === undefined ? undo : {}) },
+    { output: RoundOutput, ...(runs ? {} : undo) },
   )
 })
+
+/** How far a list of actions got: how many are behind it, and what stopped it. */
+type ActionsRun = typeof ActionOutput.Type & { readonly ran: number }
 
 /** What a judge reads: the instruction, the turn it ran and the agent's own words, never the working context itself. */
 const evidenceOf = Effect.fn('evidence of')(function* (input: {
@@ -297,11 +320,28 @@ const journalReceipt = (input: { readonly step: Step; readonly round: number; re
 const probed = (input: { readonly plan: PlanRunInput; readonly step: Step; readonly round: number }) =>
   activity(
     PlanKeys.probeActivityOf(input.step.key, input.round),
-    () => evaluateCondition({ plan: input.plan, step: input.step, attempt: 1, evidence: '', cutOff: null }),
+    () => evaluateCondition({ plan: input.plan, step: input.step, attempt: 1, evidence: '', stopped: null }),
     {
       output: ConditionOutcome,
     },
   )
+
+/** The action of a passed round that failed and that nobody read about yet: an approver was warned, and a turn was told to deal with it. */
+const untold = (input: { readonly step: Step; readonly roundOutput?: RoundOutput }) => {
+  const round = input.roundOutput
+  if (round?.failed === undefined || round.turnRunId !== null || input.step.condition._tag === 'Approval') return null
+
+  return `action ${round.actions + 1} of ${oneByOne(input.step.run ?? []).length} failed, and the ones after it did not run. ${round.failed}`
+}
+
+/** Says something in the plan's thread, once; answers why it could not. */
+const toldInThread = Effect.fn('plan thread told')(function* (input: { readonly plan: PlanRunInput; readonly text: string; readonly correlationId: string }) {
+  const posted = yield* postOnce({ plan: input.plan, parts: [{ _tag: 'Text', text: input.text }], correlationId: input.correlationId })
+  if (posted.error !== null)
+    yield* Effect.logWarning(`${input.text}. Its thread was not told (${posted.error}); notre threads unarchive brings an archived one back`)
+
+  return posted.error
+})
 
 /**
  * What a step reports once its condition holds, whether a round or a probe proved it: the receipt's own activity, then the
@@ -312,9 +352,25 @@ const proved = Effect.fn('plan step proved')(function* (input: {
   readonly step: Step
   readonly round: number
   readonly outcome: Extract<ConditionOutcome, { _tag: 'Passed' }>
+  readonly roundOutput?: RoundOutput
 }) {
+  const failed = untold(input)
   // Journaled first, so the plan reads the step done from here on, even from its own `after` and `onComplete` work.
-  yield* activity(PlanKeys.passedActivityOf(input.step.key), Effect.succeed(null), { output: Schema.Null })
+  yield* activity(
+    PlanKeys.passedActivityOf(input.step.key),
+    ({ idempotencyKey }) =>
+      failed === null
+        ? Effect.succeed(null)
+        : Effect.as(
+            toldInThread({
+              plan: input.plan,
+              text: `Plan "${input.plan.definition.title}": step ${input.step.key} counts as done because its condition holds, but ${failed}`,
+              correlationId: `${PlanKeys.idOf(idempotencyKey)}-failed`,
+            }),
+            null,
+          ),
+    { output: Schema.Null },
+  )
   if (input.outcome.receiptId !== null) yield* journalReceipt({ step: input.step, round: input.round, receiptId: input.outcome.receiptId })
   if (input.step.after !== undefined) {
     const name = PlanKeys.afterActivityOf(input.step.key)
@@ -334,14 +390,18 @@ const evaluated = Effect.fn('plans evaluated')(function* (input: {
   readonly roundOutput: RoundOutput
 }) {
   const condition: Condition = input.step.condition
-  const cutOff = input.roundOutput.unsure === undefined ? null : { action: input.roundOutput.actions + 1, of: oneByOne(input.step.run ?? []).length }
+  const { unsure, failed } = input.roundOutput
+  const stopped =
+    unsure === undefined && failed === undefined
+      ? null
+      : { action: input.roundOutput.actions + 1, of: oneByOne(input.step.run ?? []).length, error: failed ?? null }
   const run =
     condition._tag === 'Judge'
       ? Effect.flatMap(
           evidenceOf({ plan: input.plan, step: input.step, round: input.round, instruction: input.instruction, roundOutput: input.roundOutput }),
-          evidence => evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence, cutOff }),
+          evidence => evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence, stopped }),
         )
-      : evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence: '', cutOff })
+      : evaluateCondition({ plan: input.plan, step: input.step, attempt: input.attempt, evidence: '', stopped })
   // A person and an event journal their own wait and its outcome; what a check or a judge said has to be journaled here.
   if (condition._tag === 'Approval' || condition._tag === 'Event') return yield* run
   return yield* activity(PlanKeys.checkActivityOf(input.step.key, input.round), () => run, { output: ConditionOutcome })
@@ -358,11 +418,48 @@ const parked = Effect.fn('plans parked')(function* (input: {
   readonly reason: string
   readonly hint: string
 }) {
-  yield* activity(PlanKeys.parkedActivityOf(input.step.key, input.park), Effect.succeed({ reason: input.reason, hint: input.hint }), { output: ParkedOutput })
-  const outcome = yield* awaitEvent(planExtendEvent, { key: `${input.step.key}:extend-${input.park}` })
+  const granted = yield* parkedOn({ ...input, key: PlanKeys.parkedWaitOf(input.step.key, input.park) })
 
-  if (outcome._tag !== 'Received') return 0
-  return Option.match(decodeExtend(outcome.data), { onNone: () => 0, onSome: granted => granted.rounds })
+  return granted.rounds
+})
+
+/** The same park for an action only a person may do: the run says so to every reader, and only a person's own answer continues it. */
+const parkedForPerson = Effect.fn('plans parked for a person')(function* (input: {
+  readonly plan: PlanRunInput
+  readonly step: Step
+  readonly park: number
+  readonly action: number
+  readonly refused: string
+}) {
+  const reason = `action ${input.action} of step ${input.step.key} needs a person: ${input.refused}`
+  const hint = `Do it yourself, then continue with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"): it counts as done and the step goes on after it. Or cancel the plan.`
+  const granted = yield* parkedOn({
+    ...input,
+    reason,
+    hint,
+    key: PlanKeys.personWaitOf(input.step.key, input.park),
+    shown: { label: 'Needs a person', detail: reason, hint, attempt: null, attempts: null, retryNow: null },
+  })
+
+  return granted.person ? granted.rounds : 0
+})
+
+const parkedOn = Effect.fn('plan step wait')(function* (input: {
+  readonly step: Step
+  readonly park: number
+  readonly reason: string
+  readonly hint: string
+  readonly key: string
+  readonly shown?: WaitReason
+}) {
+  yield* activity(PlanKeys.parkedActivityOf(input.step.key, input.park), Effect.succeed({ reason: input.reason, hint: input.hint }), { output: ParkedOutput })
+  const outcome = yield* awaitEvent(planExtendEvent, input.shown === undefined ? { key: input.key } : { key: input.key, reason: input.shown })
+  if (outcome._tag !== 'Received') return { rounds: 0, person: false }
+
+  return {
+    rounds: Option.match(decodeExtend(outcome.data), { onNone: () => 0, onSome: granted => granted.rounds }),
+    person: outcome.person === true,
+  }
 })
 
 /**
@@ -382,6 +479,9 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
   let repair = false
   // What the step's rounds spent since its budget was last granted: a `plan.extend` past the budget buys another one.
   let spent = 0
+  // What a person did because the plan may not, and where the round after that goes on.
+  const done = new Set<number>()
+  let from = 0
   while (true) {
     round += 1
     const instruction = repair ? (input.step.onFail?.repair ?? input.step.do ?? null) : (input.step.do ?? null)
@@ -401,10 +501,25 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
         return yield* proved({ plan: input.plan, step: input.step, round, outcome: probe })
       }
     }
-    const roundOutput = yield* roundOf({ plan: input.plan, step: input.step, round, instruction })
+    const roundOutput = yield* roundOf({ plan: input.plan, step: input.step, round, instruction, done, from })
+    from = 0
     spent += roundOutput.costMicros ?? 0
+    // Refused work is never passed over, whatever the condition says: a person does it, and the next round goes on after it.
+    if (roundOutput.refused !== undefined) {
+      let granted = 0
+      // An answer that was not a person's own changes nothing: the step waits again.
+      while (granted === 0) {
+        park += 1
+        granted = yield* parkedForPerson({ plan: input.plan, step: input.step, park, action: roundOutput.actions + 1, refused: roundOutput.refused })
+      }
+      allowed = Math.max(allowed, round) + granted
+      from = roundOutput.actions + 1
+      done.add(roundOutput.actions)
+      continue
+    }
     // What a person reads at any park below: continuing runs the step's actions again, one that may have happened included.
     const unsure = roundOutput.unsure === undefined ? '' : `; ${roundOutput.unsure}`
+    const stopped = roundOutput.failed === undefined ? unsure : `; action ${roundOutput.actions + 1} failed: ${roundOutput.failed}`
     // A round whose turn nothing names a model for did no work: the step parks with the refusal's own hint instead of
     // judging work that never happened (plans/09-decisions.md: no turn starts on a default).
     const refusal = roundOutput.error
@@ -430,7 +545,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           plan: input.plan,
           step: input.step,
           park,
-          reason: `the turn of round ${round} of step ${input.step.key} was cancelled${unsure}`,
+          reason: `the turn of round ${round} of step ${input.step.key} was cancelled${stopped}`,
           hint: `Continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"), or cancel the plan.`,
         }))
       repair = false
@@ -438,7 +553,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
     }
     attempt += 1
     const outcome = yield* evaluated({ plan: input.plan, step: input.step, round, attempt, instruction, roundOutput })
-    if (outcome._tag === 'Passed') return yield* proved({ plan: input.plan, step: input.step, round, outcome })
+    if (outcome._tag === 'Passed') return yield* proved({ plan: input.plan, step: input.step, round, outcome, roundOutput })
     if (outcome._tag === 'Rejected') {
       yield* activity(PlanKeys.rejectedActivityOf(input.step.key, round), Effect.succeed({ by: outcome.by, reason: outcome.reason }), {
         output: RejectedOutput,
@@ -450,7 +565,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           plan: input.plan,
           step: input.step,
           park,
-          reason: `a person rejected the gate of step ${input.step.key}: ${outcome.reason}${unsure}`,
+          reason: `a person rejected the gate of step ${input.step.key}: ${outcome.reason}${stopped}`,
           hint: `Ask them what to change, then continue the step with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"): the next round asks again.`,
         }))
       repair = true
@@ -464,7 +579,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           plan: input.plan,
           step: input.step,
           park,
-          reason: `${outcome.reason}${unsure}`,
+          reason: `${outcome.reason}${stopped}`,
           hint:
             outcome._tag === 'Unavailable'
               ? outcome.hint
@@ -496,7 +611,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           plan: input.plan,
           step: input.step,
           park,
-          reason: `step ${input.step.key} spent ${spent} of its ${loop.maxCostMicros} micro-dollars without its condition holding: ${outcome.reason}`,
+          reason: `step ${input.step.key} spent ${spent} of its ${loop.maxCostMicros} micro-dollars without its condition holding: ${outcome.reason}${stopped}`,
           hint: `Grant it another budget with plans.extend (notre plans extend ${input.plan.planId} --rounds 1 --justification "…"), or cancel the plan.`,
         }))
       spent = 0
@@ -518,7 +633,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
           plan: input.plan,
           step: input.step,
           park,
-          reason: `step ${input.step.key} produced nothing new in ${account.idle + 1} rounds: ${outcome.reason}`,
+          reason: `step ${input.step.key} produced nothing new in ${account.idle + 1} rounds: ${outcome.reason}${stopped}`,
           hint: 'Something has to change before another round helps (the failing check, the missing tool, the flaky test). Fix it, then continue the step with plans.extend.',
         }))
       repair = false
@@ -532,7 +647,7 @@ const runStep = Effect.fn('step run')(function* (input: { readonly plan: PlanRun
             plan: input.plan,
             step: input.step,
             park,
-            reason: `step ${input.step.key} used its ${allowed} rounds without its condition holding: ${outcome.reason}`,
+            reason: `step ${input.step.key} used its ${allowed} rounds without its condition holding: ${outcome.reason}${stopped}`,
             hint: `Add rounds with plans.extend (notre plans extend ${input.plan.planId} --rounds 5 --justification "…"), or cancel the plan.`,
           })),
         maxStepRounds,
@@ -583,8 +698,17 @@ const repeatableAction = Effect.fnUntraced(function* (action: StepAction) {
   return Option.exists(operation, repeatable)
 })
 
-const cutOffAction =
-  'the server stopped while this action ran and its result was lost. It may already have happened, so it was not run again; check its effect first, then repeat it only if it is missing'
+const actionDone: typeof ActionOutput.Type = { error: null, cutOff: false }
+const actionCutOff: typeof ActionOutput.Type = {
+  error:
+    'the server stopped while this action ran and its result was lost. It may already have happened, so it was not run again; check its effect first, then repeat it only if it is missing',
+  cutOff: true,
+}
+const actionFailed = (error: unknown): typeof ActionOutput.Type => {
+  const refused = refusalOf(error)
+
+  return { error: causeOf(error), cutOff: false, ...(refused === null ? {} : { refused }) }
+}
 
 /**
  * The declarative work a step (or the plan's last action) declares: the trigger action union, rendered with the plan's own
@@ -598,19 +722,23 @@ const runActions = Effect.fn('actions run')(function* (input: {
   readonly name: string
   /** The rollback the first action carries for the whole list. */
   readonly first?: { readonly compensate?: Effect.Success<ReturnType<typeof undosOf>> }
+  /** The actions to pass over, by index: a person did them. */
+  readonly done?: ReadonlySet<number>
+  readonly from?: number
 }) {
-  let ran = 0
-  for (const action of input.actions) {
-    const done = yield* activity(`${input.name}:action-${ran + 1}`, context => attemptedOnce({ plan: input.plan, action, ...context }), {
+  let first = input.first
+  for (const [index, action] of input.actions.entries()) {
+    if (index < (input.from ?? 0) || input.done?.has(index) === true) continue
+    const done = yield* activity(`${input.name}:action-${index + 1}`, context => attemptedOnce({ plan: input.plan, action, ...context }), {
       output: ActionOutput,
       repeatable: yield* repeatableAction(action),
-      ...(ran === 0 ? input.first : {}),
+      ...first,
     })
-    if (done.error !== null) return { ran, ...done }
-    ran += 1
+    first = undefined
+    if (done.error !== null) return { ran: index, ...done } satisfies ActionsRun
   }
 
-  return { ran, error: null, cutOff: false }
+  return { ran: input.actions.length, ...actionDone } satisfies ActionsRun
 })
 
 /** One declared action, and in words why it failed; one whose earlier attempt was lost is not run, and says nobody knows. */
@@ -620,11 +748,26 @@ const attemptedOnce = Effect.fn('action attempt')(function* (input: {
   readonly idempotencyKey: string
   readonly cutOff: boolean
 }) {
-  if (input.cutOff) return { error: cutOffAction, cutOff: true }
+  if (input.cutOff) return actionCutOff
   const result = yield* Effect.result(runAction({ ...input, key: input.idempotencyKey, context: contextOf(input.plan) }))
 
-  return { error: result._tag === 'Failure' ? PlanConditions.describe(result.failure) : null, cutOff: false }
+  return result._tag === 'Success' ? actionDone : actionFailed(result.failure)
 })
+
+const Refusal = Schema.Struct({ _tag: Schema.Literals(['OperationDenied', 'ApprovalRequired']), operationId: Schema.String, reason: Schema.String })
+const decodeRefusal = Schema.decodeUnknownOption(Refusal)
+const decodeFailed = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Unknown }))
+
+/** Why an action failed, in the operation's own words when it only passes the failure on. */
+const causeOf = (error: unknown): string => Option.match(decodeFailed(error), { onNone: () => withHint(error), onSome: failed => causeOf(failed.error) })
+
+/** The operation that refused this caller and why, null when the action failed for another reason; an operation that was refused inside passes it on. */
+const refusalOf = (error: unknown): string | null => {
+  const refusal = decodeRefusal(error)
+  if (Option.isSome(refusal)) return `${refusal.value.operationId}: ${refusal.value.reason}`
+
+  return Option.getOrNull(Option.map(decodeFailed(error), failed => refusalOf(failed.error)))
+}
 
 /**
  * The work declared for after a step, or the plan, was proved. Nothing waits on it, so a list that stopped halfway is told
@@ -637,18 +780,16 @@ const finalActions = Effect.fn('final actions')(function* (input: {
   readonly after: string
 }) {
   const actions = oneByOne(input.actions)
-  const { ran, error } = yield* runActions({ plan: input.plan, actions, name: input.name })
+  const { ran, error, refused } = yield* runActions({ plan: input.plan, actions, name: input.name })
   yield* activity(
     input.name,
     ({ idempotencyKey }) =>
       Effect.gen(function* () {
         if (error === null) return { ran, error }
-        const text = `Plan "${input.plan.definition.title}": the work after ${input.after} stopped at action ${ran + 1} of ${actions.length}, and the ones after it did not run. ${error}`
-        const posted = yield* postOnce({ plan: input.plan, parts: [{ _tag: 'Text', text }], correlationId: `${PlanKeys.idOf(idempotencyKey)}-stopped` })
-        if (posted.error === null) return { ran, error }
-        yield* Effect.logWarning(`${text}. Its thread was not told (${posted.error}); notre threads unarchive brings an archived one back`)
+        const text = `Plan "${input.plan.definition.title}": the work after ${input.after} stopped at action ${ran + 1} of ${actions.length}, and the ones after it did not run. ${error}${refused === undefined ? '' : '. It needs a person: do it yourself, and the ones after it.'}`
+        const untoldBecause = yield* toldInThread({ plan: input.plan, text, correlationId: `${PlanKeys.idOf(idempotencyKey)}-stopped` })
 
-        return { ran, error: `${error}; ${posted.error}` }
+        return { ran, error: untoldBecause === null ? error : `${error}; ${untoldBecause}` }
       }),
     { output: Schema.Struct({ ran: CountOutput, error: Schema.NullOr(Schema.String) }) },
   )
@@ -657,14 +798,31 @@ const finalActions = Effect.fn('final actions')(function* (input: {
 /** Read by the saga, which journals it with its hint: what stopped a rollback, and how it goes on. */
 class RollbackStopped extends Schema.TaggedError<RollbackStopped>()('RollbackStopped', { message: Schema.String, hint: Schema.String }) {}
 
+const needsPerson = 'this action needs a person: '
+/** How the journal words a rollback action that was refused: the error's own name first, so no other failure reads like it. */
+const refusedUndo = `RollbackStopped: ${needsPerson}`
+
+/** Whether a person drives the plan's run on now. The steps run for the plan's starter whoever does; only a rollback's refused action asks. */
+export const ContinuedByPerson = Context.Reference<boolean>('notrecode/plans/ContinuedByPerson', { defaultValue: () => false })
+
 /** A step's rollback, run by the saga after the plan's body ended; an action that fails stops the saga and says why. */
 const undosOf = Effect.fnUntraced(function* (input: { readonly plan: PlanRunInput; readonly actions: ReadonlyArray<TriggerAction> }) {
   return yield* Effect.forEach(oneByOne(input.actions), action =>
     Effect.map(repeatableAction(action), again => ({
       repeatable: again,
-      undo: (_: typeof ActionOutput.Type | typeof RoundOutput.Type, context: { readonly idempotencyKey: string; readonly cutOff: boolean }) =>
+      undo: (
+        _: typeof ActionOutput.Type | typeof RoundOutput.Type,
+        context: { readonly idempotencyKey: string; readonly cutOff: boolean; readonly failure: string | null },
+      ) =>
         Effect.gen(function* () {
-          const { error } = yield* attemptedOnce({ plan: input.plan, action, ...context })
+          // Refused before, and a person carries the rollback on: they did it, as they were asked to.
+          if (context.failure?.includes(refusedUndo) === true && !context.cutOff && (yield* ContinuedByPerson)) return
+          const { error, refused } = yield* attemptedOnce({ plan: input.plan, action, idempotencyKey: context.idempotencyKey, cutOff: context.cutOff })
+          if (refused !== undefined)
+            return yield* new RollbackStopped({
+              message: `${needsPerson}${refused}`,
+              hint: `Do it yourself, then go on with the rest of the rollback with runs.compensate (notre runs compensate ${input.plan.runId} --yes): it counts as done.`,
+            })
           if (error !== null)
             return yield* new RollbackStopped({
               message: error,
@@ -726,10 +884,3 @@ const runAction = Effect.fn('action run')(function* (input: {
   })
   yield* kernel.invoke(agentRun, { threadId: Template.renderText(action.threadId, input.context), wait: false })
 })
-
-/** The step engine, for a caller that wants to run a plan body itself (a test, or another run kind). */
-export class PlanSteps {
-  static readonly run = runPlan
-  static readonly settings = { defaultStepRounds, stallRounds: 3 } satisfies PlanSettings
-  static readonly extendEvent = planExtendEvent
-}

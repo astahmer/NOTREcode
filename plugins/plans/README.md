@@ -52,6 +52,22 @@ condition does not hold then parks on `plan.extend`, a rollback stops as `failed
 again (check its effect first), and work declared for after a step or the plan says in the thread where it stopped. An
 `Approval` asked after such work opens with that warning on every surface, so nobody approves half-done work unknowingly.
 
+### A plan acts as itself, for whoever started it
+
+Every declared action, round and undo runs as `plan:<id>`, an automation acting for the person or agent who called
+`plans.start`, like the actions of an automation. The starter is stored with the plan, so this stays the same after an
+approval, a resume, a retry, an undo or a restart: saying go opens the gate and lends no rights to what follows.
+
+An action only a person may do is therefore refused to a plan, also to one a person started. The step then parks and names
+the action, why it was refused and the next step, in the Plans panel, `notre plans show` and the run view. The person does
+it themselves and continues with `plans.extend`; the plan goes on after that action and repeats none. Only a person continues
+such a step. An `after` or `onComplete` action that is refused is named in the thread, with the ones left to do. A refused
+undo stops the rollback as `failed`: do it, then `runs.compensate` carries on after it.
+
+An action that fails for any other reason, an operation that checks for a person itself included, leaves the step to its
+condition, and is never passed over in silence: an `Approval` opens with it, a step that waits for an event or for more
+rounds names it, a turn is told to deal with it, and a step whose condition holds anyway says so in the thread.
+
 ### A step asks its guard before it spends a round
 
 By default a step spends one agent round and _then_ checks its condition, so a plan whose work is already done (a
@@ -75,7 +91,7 @@ Three plans to copy and adapt live in [examples/](examples/): a dependency upgra
 | `plans.pause`         | mutation     | Pauses at the next activity boundary.                                                                                                                                                               |
 | `plans.resume`        | mutation     | Resumes from the journal. **Persons only.**                                                                                                                                                         |
 | `plans.cancel`        | mutation     | A parked plan at once, a running one at its boundary; idempotent, `reason` recorded.                                                                                                                |
-| `plans.extend`        | mutation     | `{ rounds: 1–32, justification }` onto the step parked at its round cap (`plan.extend`), never past 256.                                                                                            |
+| `plans.extend`        | mutation     | `{ rounds: 1–32, justification }` onto a parked step (`plan.extend`), never past 256. A step that waits for a person is continued by a person only.                                                 |
 | `plans.approve`       | mutation     | Answers the gate a step waits on. **Persons only**, never whoever did the step's work.                                                                                                              |
 | `plans.reject`        | mutation     | Rejects the gate: the step parks instead of failing, so the work is not lost.                                                                                                                       |
 | `plans.watch`         | subscription | The thread's plan, then each event of its run.                                                                                                                                                      |

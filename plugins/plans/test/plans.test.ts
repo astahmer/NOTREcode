@@ -270,8 +270,10 @@ describe('plans', () => {
       assert.include(refused.reason, plansStart.id, 'names the operation a caller needs')
       assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [], 'refused at admit: no run row was written')
 
-      const granted = yield* start('granted').pipe(Effect.provideService(CallerGrant, new Set([runsStart.id, plansStart.id])))
-      assert.deepInclude(granted, { kind: 'plan.run', state: 'waiting' }, 'the granted caller started a plan that parked on its first condition')
+      const granted = yield* kernel
+        .invoke(plansStart, { threadId: thread.id, plan: gated })
+        .pipe(withInvocation(alice), Effect.provideService(CallerGrant, new Set([runsStart.id, plansStart.id])))
+      assert.strictEqual(granted.state, 'waiting', 'the granted caller started a plan that parked on its first condition')
     }),
   )
 

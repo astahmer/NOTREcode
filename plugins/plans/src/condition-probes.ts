@@ -15,6 +15,8 @@ import { type Duration, Effect, Option, Schema } from 'effect'
 const FailureFields = Schema.Struct({
   _tag: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
+  /** A refusal says why here: it carries no message of its own. */
+  reason: Schema.optionalKey(Schema.String),
   hint: Schema.optionalKey(Schema.String),
 })
 const decodeFailure = Schema.decodeUnknownOption(FailureFields)
@@ -25,7 +27,10 @@ const describe = (error: unknown): string => {
   if (Option.isNone(fields)) return String(error)
   const tag = fields.value._tag ?? 'Error'
 
-  return fields.value.message === undefined ? tag : `${tag}: ${fields.value.message}`
+  // An error class always has a `message`, empty when it was given none.
+  const said = fields.value.message || fields.value.reason
+
+  return said === undefined || said === '' ? tag : `${tag}: ${said}`
 }
 
 const hintOf = (error: unknown): string | null => Option.getOrNull(Option.flatMap(decodeFailure(error), fields => Option.fromNullishOr(fields.hint)))

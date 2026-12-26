@@ -4,7 +4,7 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { todosGet } from '@notrecode/agent-plan/contracts'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
-import { CallerGrant, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
+import { CallerGrant, callerIsPerson, callerRootedAtOwner, CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
@@ -390,6 +390,7 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             ),
           )
           if (definition.budgetMicros !== undefined) yield* setBudget({ planId: id, runId, limitMicros: definition.budgetMicros })
+          const grant = yield* CallerGrant
           const row: PlanRow = {
             id,
             threadId,
@@ -402,7 +403,11 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           }
           // runs.start drives the first round inline: the row goes in first so plans.get and plans.cancel find the plan
           // while that round runs, and comes out again when the run never starts.
-          yield* store.insert(row)
+          yield* store.insert(row, {
+            participant: invocation.participant,
+            grant: grant === undefined ? null : [...grant],
+            rooted: yield* callerRootedAtOwner,
+          })
           yield* kernel.invoke(runsStart, { kind: planRunKind, input: runInput, threadId, runId }).pipe(Effect.tapError(() => Effect.ignore(store.remove(id))))
 
           return (yield* describe(row)).summary
@@ -477,6 +482,11 @@ export const plansPlugin = (options: PlansOptions = {}) =>
             return yield* refused(
               `plan ${row.id} is ${run.state} and parked on no step`,
               'Extend only a step that parked: at its round cap, on a stall, on a condition this installation cannot run, or after a person rejected its gate (notre plans show says which).',
+            )
+          if (PlanKeys.waitsForPerson(run.pendingWait.key) && !(yield* callerIsPerson))
+            return yield* refused(
+              `plan ${row.id} waits for a person to do an action it was refused (${invocation.participant.id} is ${invocation.participant.kind})`,
+              `Tell the user what it waits for, and ask them to do it and to continue the plan themselves (notre plans extend ${row.id} --rounds 1 --justification "…").`,
             )
           yield* kernel.invoke(runsSignal, {
             event: planExtendEvent,
@@ -606,8 +616,8 @@ export const plansPlugin = (options: PlansOptions = {}) =>
         contribute(plansReject).impl({ name: 'runs', strength: 'default', run: rejected }),
         contribute(plansWatch).impl({ name: 'runs', strength: 'default', run: watch }),
         ...planRun({
-          defaultStepRounds: settings.defaultStepRounds ?? defaultStepRounds,
-          stallRounds: settings.stallRounds ?? 3,
+          settings: { defaultStepRounds: settings.defaultStepRounds ?? defaultStepRounds, stallRounds: settings.stallRounds ?? 3 },
+          starterOf: store.starterOf,
         }),
         ...[exposeTools({ name: 'plans', entries: planExposures })].map(whenLoaded),
         contributeUi({ plugin: 'plans', entries: [plansPanel] }),

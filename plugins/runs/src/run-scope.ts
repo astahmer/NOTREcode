@@ -77,7 +77,7 @@ export interface RunScopeShape {
   /** Compensate mode only: remembers the undo of a committed activity; the engine runs them newest first after the replay. */
   readonly registerCompensation: (
     name: string,
-    compensation: (context: { readonly cutOff: boolean }) => Effect.Effect<void, NamedFailure>,
+    compensation: (context: SagaAttempt) => Effect.Effect<void, NamedFailure>,
     repeatable?: boolean,
   ) => Effect.Effect<void>
   /** The `runs.skip` value waiting for this activity, if any. */
@@ -148,7 +148,14 @@ const Envelope = Schema.fromJsonString(Schema.Struct({ value: Schema.optionalKey
 const decodeEnvelope = Schema.decodeUnknownEffect(Envelope)
 const encodeEnvelope = Schema.encodeEffect(Envelope)
 
-type Undo<A, RC> = (result: A, context: ActivityContext) => Effect.Effect<unknown, NamedFailure, RC>
+/** What the engine knows of an undo's earlier attempts. */
+export interface SagaAttempt {
+  readonly cutOff: boolean
+  /** Why the last attempt failed, null when none did: an undo a person finished by hand reads it to go on after it. */
+  readonly failure: string | null
+}
+
+type Undo<A, RC> = (result: A, context: ActivityContext & SagaAttempt) => Effect.Effect<unknown, NamedFailure, RC>
 
 /** One journaled step of an undo; `repeatable` as for an activity. */
 interface UndoStep<A, RC> {
@@ -236,10 +243,10 @@ export const activity = <A, E, R, RC = never>(
           each =>
             scope.registerCompensation(
               each.name,
-              ({ cutOff }) =>
+              attempt =>
                 Effect.asVoid(
                   Effect.provideContext(
-                    Effect.suspend(() => each.undo(result, { idempotencyKey: each.key, cutOff })),
+                    Effect.suspend(() => each.undo(result, { idempotencyKey: each.key, ...attempt })),
                     context,
                   ),
                 ),

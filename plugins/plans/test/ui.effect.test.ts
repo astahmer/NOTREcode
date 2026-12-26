@@ -204,6 +204,28 @@ describe('Plans on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a step that waits for a person says for which action, and how it goes on', () =>
+    Effect.gen(function* () {
+      const reason = {
+        label: 'Needs a person',
+        detail: 'action 2 of step tests needs a person: web.revoke: only a person may',
+        hint: 'Do it yourself, then continue.',
+        attempt: null,
+        attempts: null,
+        retryNow: null,
+      }
+      const s = yield* opened({
+        ...parked,
+        run: { ...parked.run, reason: null, pendingWait: { key: 'w', kind: 'event', until: null, event: 'plan.extend', reason } },
+      })
+      const ask = Locator.attr('data-plan-parked', 'tests')
+      s.expect(Locator.inside(ask, Locator.text(reason.detail)))
+        .toExist()
+        .expect(Locator.inside(ask, Locator.text(reason.hint)))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: Cancel asks once more, and Keep it closes the question', () =>
     Effect.gen(function* () {
       const s = yield* opened(parked)

@@ -1,3 +1,4 @@
+import { ParticipantSchema } from '@notrecode/kernel/delegation'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -29,7 +30,26 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '002-starter',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE plans ADD COLUMN starter TEXT`)),
+  },
 ]
+
+/**
+ * Whom a plan runs for: the caller of `plans.start` with what it was granted, kept apart from the plan everybody reads.
+ * `rooted` is `callerRootedAtOwner` at the start: a plan started from a restricted session stays restricted.
+ */
+export const PlanStarter = Schema.Struct({
+  participant: ParticipantSchema,
+  grant: Schema.NullOr(Schema.Array(Schema.String)),
+  rooted: Schema.Boolean,
+})
+export type PlanStarter = typeof PlanStarter.Type
+
+const StarterRow = Schema.Struct({ run_id: Schema.String, starter: Schema.NullOr(Schema.fromJsonString(PlanStarter)) })
+const decodeStarterRows = Schema.decodeUnknownEffect(Schema.Array(StarterRow))
+const encodeStarter = Schema.encodeEffect(Schema.fromJsonString(PlanStarter))
 
 const Row = Schema.Struct({
   id: Schema.String,
@@ -91,9 +111,20 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(error => storageFailure({ message: error instanceof Error ? error.message : String(error) })),
     )
 
-  const insert = (plan: PlanRow) =>
-    sql`INSERT INTO plans (id, thread_id, title, run_id, owner, created_by, created_at, updated_at)
-      VALUES (${plan.id}, ${plan.threadId}, ${plan.title}, ${plan.runId}, ${plan.owner}, ${plan.createdBy}, ${plan.createdAt}, ${plan.updatedAt})`.pipe(
+  /** Whom `runId` runs plan `id` for; none when `plans.start` did not start that run. */
+  const starterOf = (input: { readonly id: string; readonly runId: string }) =>
+    sql`SELECT run_id, starter FROM plans WHERE id = ${input.id}`.pipe(
+      Effect.flatMap(decodeStarterRows),
+      Effect.map(rows => Option.fromNullishOr(rows.find(row => row.run_id === input.runId)?.starter)),
+      Effect.mapError(error => storageFailure({ message: error instanceof Error ? error.message : String(error) })),
+    )
+
+  const insert = (plan: PlanRow, starter: PlanStarter) =>
+    Effect.flatMap(
+      encodeStarter(starter),
+      encoded => sql`INSERT INTO plans (id, thread_id, title, run_id, owner, created_by, created_at, updated_at, starter)
+      VALUES (${plan.id}, ${plan.threadId}, ${plan.title}, ${plan.runId}, ${plan.owner}, ${plan.createdBy}, ${plan.createdAt}, ${plan.updatedAt}, ${encoded})`,
+    ).pipe(
       Effect.asVoid,
       Effect.mapError(error => storageFailure({ message: error.message })),
     )
@@ -110,5 +141,5 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.mapError(error => storageFailure({ message: error.message })),
     )
 
-  return { byId, latest, list, matching, insert, touch, remove }
+  return { byId, latest, list, matching, starterOf, insert, touch, remove }
 }

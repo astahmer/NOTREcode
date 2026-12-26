@@ -454,7 +454,7 @@ export const plansExtend = defineOperation({
   id: 'plans.extend',
   kind: 'mutation',
   description:
-    'Continues the step a plan is parked on (`runs.signal` `plan.extend`): 1–32 rounds, never past 256. A step parks at its round cap, on a stall (rounds that produced nothing new), on a condition it cannot run (no declared checks, no judge model), after a person rejected its gate, which the next round asks again, and when a crash hid whether one of its actions happened, which the next round runs again. A person may extend any parked step; an agent only one it stalled or ran out of rounds on, with a justification. Runs only when the user asked or the plan’s last round calls for it.',
+    'Continues the step a plan is parked on (`runs.signal` `plan.extend`): 1–32 rounds, never past 256. A step parks at its round cap, on a stall (rounds that produced nothing new), on a condition it cannot run (no declared checks, no judge model), after a person rejected its gate, which the next round asks again, when a crash hid whether one of its actions happened, which the next round runs again, and on an action it was refused, which a person does themselves: continuing counts it as done and goes on after it, and only a person may. Otherwise a person may extend any parked step; an agent only one it stalled or ran out of rounds on, with a justification. Runs only when the user asked or the plan’s last round calls for it.',
   input: Schema.Struct({
     ...Target,
     rounds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })).annotate({ description: 'Number of additional rounds, from 1 to 32.' }),
@@ -518,7 +518,8 @@ export const planRunKind = 'plan.run'
 
 /**
  * The event a parked step waits for: one channel for every reason a step stops (its round cap, a stall, a condition it
- * cannot run, a gate a person rejected). `plans.extend` delivers it, so a person has one command to continue a plan.
+ * cannot run, a gate a person rejected, an action only a person may do). `plans.extend` delivers it, so a person has one
+ * command to continue a plan.
  */
 export const planExtendEvent = 'plan.extend'
 
@@ -549,6 +550,10 @@ const checkActivityOf = (stepKey: string, round: number) => `${stepActivityOf(st
 const receiptActivityOf = (stepKey: string, round: number, receiptId: string) => `${stepActivityOf(stepKey)}:receipt-${round}-${receiptId}`
 const rejectedActivityOf = (stepKey: string, attempt: number) => `${stepActivityOf(stepKey)}:rejected-${attempt}`
 const parkedActivityOf = (stepKey: string, park: number) => `${stepActivityOf(stepKey)}:parked-${park}`
+/** The wait a parked step sits on; one that waits for work only a person may do is named apart, so nobody else continues it. */
+const parkedWaitOf = (stepKey: string, park: number) => `${stepKey}:extend-${park}`
+const personWaitOf = (stepKey: string, park: number) => `${stepKey}:person-${park}`
+const waitsForPerson = (waitKey: string) => /:person-\d+$/.test(waitKey)
 const afterActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:after`
 const heldActivityOf = (stepKey: string, round: number) => `${stepActivityOf(stepKey)}:held-${round}`
 const passedActivityOf = (stepKey: string) => `${stepActivityOf(stepKey)}:passed`
@@ -571,6 +576,9 @@ export class PlanKeys {
   static readonly receiptActivityOf = receiptActivityOf
   static readonly rejectedActivityOf = rejectedActivityOf
   static readonly parkedActivityOf = parkedActivityOf
+  static readonly parkedWaitOf = parkedWaitOf
+  static readonly personWaitOf = personWaitOf
+  static readonly waitsForPerson = waitsForPerson
   static readonly afterActivityOf = afterActivityOf
   static readonly heldActivityOf = heldActivityOf
   static readonly passedActivityOf = passedActivityOf

@@ -251,6 +251,7 @@ decided in [09-decisions.md](../09-decisions.md); how others do it is in
 - [ ] Say for Antigravity, Copilot, OpenCode, Pi and Vibe whether a long command holds the turn, and cover the ones where it does ^4j6j3qc0
 - [ ] A plan step that waits for a named event after its declared work was cut off says so where the event is awaited; today only an approval does (left out of t4wc8rk3) ^cw7he4rn
 - [ ] A plan step whose declared operation fails says why: today its record reads only `OperationFailed: `, because `describe` in `plugins/plans/src/condition-probes.ts` reads the outer error and not the one inside it. Found on 26 December while testing the visual review, left out of that change; it can start at any time ^pnrsn4wk
+- [ ] A plan step whose action refuses with an error of its own because a person has to do it waits for that person, as it does for an operation marked for a person; today the action counts as failed and the plan names it. Waits for the owner's answer on what automations may do; that answer starts it ^pw6ns3dt
 - [ ] An approval asked after a step's declared work failed, not cut off, says what failed before a person approves it (left out of t4wc8rk3) ^d3fa9kpx
 - [x] A run the live server takes back after its process died reaches the inbox like any other: today an approval it then waits on, or its failure, shows on its thread and in Plans but in nobody's inbox, because the sweep (`settleLapsed` in `plugins/runs/src/runs-plugin.ts`) resumes it outside every operation the inbox follows (seen with t4wc8rk3) ^r8wn4jxc
 

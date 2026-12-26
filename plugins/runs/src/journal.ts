@@ -472,6 +472,8 @@ const SignalPayload = Schema.Struct({
   thread: Schema.optionalKey(StoppedBy.fields.thread),
   reason: Schema.optionalKey(Schema.String),
   data: Schema.optionalKey(Schema.Json),
+  /** An event a person delivered themselves (`WaitOutcome`). */
+  person: Schema.optionalKey(Schema.Literal(true)),
   /** An approve that reaches past its call (`runs.approve { remember }`). */
   remember: Schema.optionalKey(ApprovalRemember),
 })
