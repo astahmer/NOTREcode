@@ -88,6 +88,7 @@ export const makeApprovalGrants = Effect.gen(function* () {
       Effect.asVoid,
       Effect.orElseSucceed(() => undefined),
     )
+  // whole-table-read: a person opens the list of everything they allowed; one row per "Allow for this thread" that was not taken back.
   const list: ApprovalGrantsShape['list'] = sql<{ readonly grant_key: string; readonly approved_by: string; readonly kept_at: number }>`
     SELECT grant_key, approved_by, kept_at FROM approval_grants ORDER BY kept_at DESC, grant_key`.pipe(
     Effect.map(rows => rows.map(row => ({ key: row.grant_key, by: row.approved_by, at: row.kept_at }))),

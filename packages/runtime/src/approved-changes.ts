@@ -22,11 +22,15 @@ const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-approved-changes',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
-      Effect.asVoid(sql`CREATE TABLE IF NOT EXISTS approved_changes (
+      Effect.gen(function* () {
+        yield* sql`CREATE TABLE IF NOT EXISTS approved_changes (
         id TEXT PRIMARY KEY, state TEXT NOT NULL, operation_id TEXT NOT NULL, input TEXT NOT NULL, change TEXT NOT NULL,
         read_state TEXT NOT NULL, setting TEXT, undo TEXT NOT NULL, asked_by TEXT NOT NULL, asked_by_kind TEXT NOT NULL,
         thread_id TEXT, asked_at INTEGER NOT NULL, approved_by TEXT, used_at INTEGER, left_state TEXT, taken_back_at INTEGER
-      )`),
+      )`
+        yield* sql`CREATE INDEX IF NOT EXISTS approved_changes_state ON approved_changes (state, asked_at)`
+        yield* sql`CREATE INDEX IF NOT EXISTS approved_changes_made ON approved_changes (used_at DESC, id) WHERE state <> 'asked'`
+      }),
     ),
   },
 ]
@@ -242,7 +246,11 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
   const once: ApprovedChangesShape['once'] = (id, change) => Effect.flatMap(take(id), row => made(id, row, change))
 
   const list = Effect.map(
-    stored('', Effect.flatMap(sql`SELECT * FROM approved_changes WHERE state <> 'asked' ORDER BY used_at DESC, id LIMIT 200`, decodeRows)),
+    stored(
+      '',
+      // whole-table-read: the newest changes in the order of their index, 200 rows read at most.
+      Effect.flatMap(sql`SELECT * FROM approved_changes WHERE state <> 'asked' ORDER BY used_at DESC, id LIMIT 200`, decodeRows),
+    ),
     rows => rows.map(recordOf),
   )
 

@@ -31,6 +31,11 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     reason: 'agent definitions (loop and catalog) and the mailbox verbs agent mail adds',
   },
   {
+    namespace: 'approvals',
+    entries: ['runs', 'tools'],
+    reason: 'what may run unasked: tools owns the mode (`approvals.getMode`), runs lists what a person allowed and takes it back',
+  },
+  {
     namespace: 'compute',
     entries: ['compute', 'compute-microvm'],
     reason: 'compute owns the pool; the microVM backend adds its image and probe verbs (`compute.microvm.*`)',
