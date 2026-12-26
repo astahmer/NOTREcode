@@ -56,7 +56,13 @@ interface Fixture {
 }
 
 const boot = (
-  options: { readonly goesOnWith: ReadonlyArray<string>; readonly tasks: ReadonlyArray<string>; readonly plugins?: ReadonlyArray<Plugin> },
+  options: {
+    readonly goesOnWith: ReadonlyArray<string>
+    readonly tasks: ReadonlyArray<string>
+    readonly plugins?: ReadonlyArray<Plugin>
+    /** Default `off`: these tests count the moves, and the fake Codex ends every turn on a command it just ran. */
+    readonly advice?: 'off' | 'stopped' | 'decide'
+  },
   use: (fixture: Fixture) => Effect.Effect<void, unknown, Kernel | Scope.Scope>,
 ) =>
   Effect.gen(function* () {
@@ -88,7 +94,12 @@ const boot = (
         without: ['triggers', 'delegation', 'ai-accounts', 'agent-runtimes'],
         plugins: [
           triggersPlugin({ reconcileInterval: '50 millis', restartDelay: '50 millis' }),
-          delegationPlugin({ limitResume: { checkEveryMillis: 50 }, goesOnWith: options.goesOnWith, stagger: { maxWaitMs: 50 } }),
+          delegationPlugin({
+            limitResume: { checkEveryMillis: 50 },
+            goesOnWith: options.goesOnWith,
+            stagger: { maxWaitMs: 50 },
+            handbackAdvice: options.advice ?? 'off',
+          }),
           oneSpentProgram({ profiles: `${dirs.home}/profiles`, resetAt }),
           blind,
           ...(options.plugins ?? []),
@@ -179,6 +190,37 @@ describe('children whose program has no account with room', () => {
         }),
       )
     }),
+  )
+
+  /**
+   * The behaviour the tests above keep out of their counting, kept honest here: with the installation's default advice, a
+   * child whose turn ended on a tool call broke off without an answer, and is started again once — never twice — so half
+   * its work is not left undone.
+   */
+  live(
+    'a moved child that ended on a tool call is resumed once, and its coordinator reads one report',
+    boot({ goesOnWith: ['codex/gpt-5'], tasks: ['count apples'], advice: 'stopped' }, ({ parent, children, look }) =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const [apples = ''] = children
+        yield* look
+        // The move, then the one resume its stopped ending earns; a third would be the child's order done twice.
+        // The move, then the one resume its stopped ending earns; a third turn would be the child's order done twice.
+        yield* eventually(turnsOf(apples), runs => runs.filter(run => run.kind === 'agent.external.codex').length >= 2)
+        const answered = () =>
+          Effect.map(messagesOf(kernel, parent), messages => textsOf(messages).filter(text => text.startsWith('Subagent result (1 reported)')))
+        yield* eventually(answered(), found => found.length > 0)
+        assert.strictEqual((yield* turnsOf(apples)).filter(run => run.kind === 'agent.external.codex').length, 2, 'the move and one resume, never a second')
+        const nudges = textsOf(yield* messagesOf(kernel, apples)).filter(text => text.startsWith('Your turn ended on a tool call'))
+        assert.strictEqual(nudges.length, 1, 'one nudge, not two')
+        // The announcement and the resume notice say nothing was reported; only one message carries the answer.
+        assert.strictEqual(
+          textsOf(yield* messagesOf(kernel, parent)).filter(text => text.startsWith('Subagent result (1 reported)')).length,
+          1,
+          'its answer is reported once',
+        )
+      }),
+    ),
   )
 
   live(
