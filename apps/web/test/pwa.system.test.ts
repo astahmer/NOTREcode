@@ -51,7 +51,11 @@ describe('installable app (PWA)', () => {
             const script = yield* Effect.promise(() =>
               page.evaluate(() => navigator.serviceWorker.ready.then(registration => registration.active?.scriptURL ?? '')),
             )
-            assert.match(script, /\/sw\.js$/)
+            const worker = new URL(script)
+            assert.strictEqual(worker.pathname, '/sw.js')
+            // One cache per build, named as `public/sw.js` names it from its own address.
+            const build = worker.searchParams.get('build')
+            const cacheName = build === null ? 'notrecode-shell' : `notrecode-shell-${build}`
             // The worker never competes with the first paint: the page registers it only once it has loaded.
             yield* Effect.promise(() =>
               page.addInitScript(() => {
@@ -71,26 +75,16 @@ describe('installable app (PWA)', () => {
             // The cached shell is the page without its secret: no token meta tag, no token value.
             const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(token)
-            yield* Effect.promise(() =>
-              page.waitForFunction(
-                () =>
-                  caches
-                    .open('notrecode-shell')
-                    .then(cache => cache.match('/'))
-                    .then(found => found !== undefined),
-                undefined,
-                {
-                  timeout: 0,
-                },
-              ),
-            )
             const cached = yield* Effect.promise(() =>
-              page.evaluate(() =>
-                caches
-                  .open('notrecode-shell')
-                  .then(cache => cache.match('/'))
-                  .then(found => found?.text() ?? ''),
-              ),
+              // Not `waitForFunction`: it takes the promise an async check returns for a yes, and never waits.
+              page.evaluate(async name => {
+                const cache = await caches.open(name)
+                for (;;) {
+                  const shell = await cache.match('/')
+                  if (shell !== undefined) return shell.text()
+                  await new Promise(resolve => requestAnimationFrame(resolve))
+                }
+              }, cacheName),
             )
             assert.include(cached, 'data-offline-shell')
             assert.notInclude(cached, 'notrecode-token')
