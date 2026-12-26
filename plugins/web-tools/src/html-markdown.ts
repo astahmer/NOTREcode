@@ -4,7 +4,8 @@ import { type DefaultTreeAdapterTypes, defaultTreeAdapter as tree, parse } from 
  * Deterministic HTML → markdown: the same bytes always give the same text, with no heuristics that score nodes.
  * Readable content comes from the first `<main>`, else the first `<article>`, else `<body>`; scripts, styles, forms,
  * navigation, asides, footers and hidden nodes are dropped. Headings, paragraphs, lists, block quotes, code, tables,
- * links and images become markdown; `plain` drops the markup and keeps the words.
+ * links and images become markdown; `plain` drops the markup and keeps the words. An element this file does not know is
+ * a block when it holds any of those structures, else part of the sentence around it.
  *
  * Parsing is parse5 (MIT, the WHATWG algorithm browsers use), so malformed HTML is repaired the way a browser would.
  */
@@ -16,6 +17,8 @@ interface Context {
   readonly base: URL | undefined
   readonly plain: boolean
   readonly depth: number
+  /** Elements that hold a heading, paragraph, list, quote, table or code block somewhere inside: see `wrappersIn`. */
+  readonly wrappers: ReadonlySet<Node>
 }
 
 /** Deeper nesting than this is dropped: a hostile page cannot overflow the stack. */
@@ -84,6 +87,12 @@ const blocks = new Set([
   'ul',
 ])
 
+/** What makes the element around it a part of the page, not of a sentence. */
+const structural = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'pre', 'ul', 'ol', 'dl', 'table', 'blockquote'])
+
+/** Inline elements that become markdown of their own, so their content stays one run of text. */
+const marked = new Set(['a', 'b', 'strong', 'i', 'em', 's', 'del', 'strike', 'code', 'kbd', 'samp'])
+
 const attribute = (element: Element, name: string) => tree.getAttrList(element).find(attr => attr.name === name)?.value
 
 const isHidden = (element: Element) => attribute(element, 'hidden') !== undefined || attribute(element, 'aria-hidden') === 'true'
@@ -111,6 +120,29 @@ const rawText = (node: Node, depth = 0): string => {
   return childrenOf(node)
     .map(child => rawText(child, depth + 1))
     .join('')
+}
+
+/**
+ * Every element with structure inside. A name alone does not say whether an element is a block: GitHub wraps its whole
+ * page in `<turbo-frame>` and `<react-app>`, other sites use `<center>` or their own tags, and `<relative-time>` sits in
+ * a sentence. One pass over the page, and each ancestor is added once, so nested wrappers cost nothing extra.
+ */
+const wrappersIn = (root: Node): ReadonlySet<Node> => {
+  const wrappers = new Set<Node>()
+  const parents = new Map<Node, Node>()
+  const stack: Array<Node> = [root]
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    for (const child of elementsOf(node)) {
+      const name = tree.getTagName(child)
+      if (dropped.has(name) || isHidden(child)) continue
+      parents.set(child, node)
+      if (structural.has(name)) {
+        for (let above: Node | undefined = node; above !== undefined && !wrappers.has(above); above = parents.get(above)) wrappers.add(above)
+      }
+      stack.push(child)
+    }
+  }
+  return wrappers
 }
 
 const collapse = (text: string) => text.replace(/[\t\n\f\r ]+/gu, ' ')
@@ -292,7 +324,7 @@ const blockList = (nodes: ReadonlyArray<Node>, context: Context): ReadonlyArray<
     if (!tree.isElementNode(node)) continue
     const name = tree.getTagName(node)
     if (dropped.has(name) || isHidden(node)) continue
-    if (!blocks.has(name)) {
+    if (!blocks.has(name) && (marked.has(name) || !context.wrappers.has(node))) {
       run += inline(node, context)
       continue
     }
@@ -314,7 +346,7 @@ export const htmlToMarkdown = (options: { readonly html: string; readonly base?:
   const titleElement = findFirst(document, 'title')
   const root = findFirst(document, 'main') ?? findFirst(document, 'article') ?? findFirst(document, 'body') ?? document
   const base = options.base === undefined ? undefined : URL.canParse(options.base) ? new URL(options.base) : undefined
-  const context: Context = { base, plain: options.plain === true, depth: 0 }
+  const context: Context = { base, plain: options.plain === true, depth: 0, wrappers: wrappersIn(root) }
   const content = blockList(childrenOf(root), context)
     .join('\n\n')
     .replace(/\n{3,}/gu, '\n\n')

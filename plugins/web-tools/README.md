@@ -57,6 +57,10 @@ unless `secrets` in `config.json` maps the alias elsewhere. They are resolved se
    `<article>`, else `<body>`; `nav`, `aside`, `footer`, `form`, scripts, styles and hidden nodes are dropped. Same bytes,
    same text. opencode's streaming `htmlparser2` converter (`packages/core/src/tool/html-markdown.ts`) was the reference;
    Claude Code's WebFetch summarizes through a model, which we reject here (tokens, non-determinism).
+   We keep our own because it loses less on 17 saved real pages (measured 2026-12-26): all 509 code blocks and 911 of 913
+   table rows in 20 ms a page, against 298 and 848 in 74 ms for turndown with its table plugin, and 445 and 832 in 98 ms
+   for rehype-remark. Turndown reaches every code block only with a rule of our own, and in return keeps links that have
+   no text, such as numbered references, which ours drops.
 2. **The SSRF guard checks every hop.** Redirects are followed by hand (`redirect: 'manual'`), each URL is checked before
    connecting: IP literals are classified with `effect/net` (`NetAddress`, `IpNetwork`): loopback, RFC 1918, unique-local,
    link-local (cloud metadata), CGNAT, multicast, unspecified, reserved and IPv4-mapped forms are refused; names are
