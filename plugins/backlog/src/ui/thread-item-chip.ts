@@ -71,7 +71,6 @@ const styles = {
   itemIcon: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3C/svg%3E")`,
   }),
-  key: css.class({ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }),
   link: css.class({ textDecoration: 'none' }),
 }
 
@@ -96,11 +95,11 @@ export const ThreadItemChipNoDeps = Def.make({
           .attr('type', 'button')
           .attr('data-thread-item', first.id)
           .attr('aria-label', `Backlog item ${first.id}: ${first.title}`)
-          .attr('data-tip', first.title)
+          .attr('data-tip', `${first.id} · ${first.title}`)
           .attr('data-tip-side', 'bottom')
-          .class(headerChip.chip)
+          .class(headerChip.named)
           .on('click', Message.Opened({ id: first.id }))
-          .children(icon, h.span.class(headerChip.label, styles.key).children(first.id))
+          .children(icon, h.span.class(headerChip.name).children(h.span.class(headerChip.nameText).children(first.id)))
       : h.a
           .attr('href', first.external.url)
           .attr('target', '_blank')
@@ -108,10 +107,10 @@ export const ThreadItemChipNoDeps = Def.make({
           .attr('data-thread-item', first.id)
           .attr('data-thread-issue', first.external.key)
           .attr('aria-label', `${first.external.source} issue ${first.external.key}: ${first.title}`)
-          .attr('data-tip', first.title)
+          .attr('data-tip', `${first.external.key} · ${first.title}`)
           .attr('data-tip-side', 'bottom')
-          .class(headerChip.chip, styles.link)
-          .children(icon, h.span.class(headerChip.label, styles.key).children(first.external.key))
+          .class(headerChip.named, styles.link)
+          .children(icon, h.span.class(headerChip.name).children(h.span.class(headerChip.nameText).children(first.external.key)))
   },
 })
 

@@ -42,9 +42,32 @@ const mask = {
   maskSize: 'contain',
 } as const
 
+const phoneWords = {
+  position: 'absolute',
+  width: '1px',
+  height: '1px',
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+  '[data-tab-menu-chips] &': { position: 'static', width: 'auto', height: 'auto', overflow: 'visible', clipPath: 'none' },
+} as const
+
 export const headerChip = {
   /** A quiet chip: no border until hovered. */
   chip: css.class(chipBase, { borderColor: 'transparent' }),
+  /**
+   * A quiet chip whose words are a name that may be long: an icon, then the name (`name`), which shortens with `…` as the
+   * bar gets narrow and then leaves the icon alone: its tip and its `aria-label` say the whole name.
+   */
+  named: css.class(chipBase, {
+    borderColor: 'transparent',
+    display: 'inline-grid',
+    flex: '0 1 auto',
+    gridAutoFlow: 'column',
+    gridTemplateColumns: '14px minmax(0, max-content)',
+    minWidth: 'min-content',
+    phone: { height: '44px', minWidth: '44px', justifyContent: 'center', gridTemplateColumns: '14px' },
+  }),
   /** A chip that names a thing (the diff, the workspace): DSH draws these outlined. */
   outlined: css.class(chipBase, { borderColor: 'border' }),
   /**
@@ -100,16 +123,31 @@ export const headerChip = {
    * A chip that did not fit folds into the thread's ⋯ (`data-tab-menu-chips`), which has the room: its words come back
    * there, or Share and the reach chip read as two identical people icons.
    */
-  label: css.class({
-    phone: {
-      position: 'absolute',
-      width: '1px',
-      height: '1px',
-      overflow: 'hidden',
-      clipPath: 'inset(50%)',
-      whiteSpace: 'nowrap',
-      '[data-tab-menu-chips] &': { position: 'static', width: 'auto', height: 'auto', overflow: 'visible', clipPath: 'none' },
-    },
+  label: css.class({ phone: phoneWords }),
+  /**
+   * The box of a `named` chip's name, around its `nameText`. A name with no room for about four characters and the `…` is
+   * not drawn at all: a cut `5re3` would read as the id `5`. It wraps to a second line, which the box hides.
+   */
+  name: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    minWidth: 0,
+    maxWidth: '160px',
+    height: '1lh',
+    lineHeight: 'snug',
+    overflow: 'hidden',
+    // The first line is never empty, or the name would stay on it however narrow it is.
+    '&::before': { content: '""', width: 0, height: '1lh' },
+    phone: phoneWords,
+  }),
+  nameText: css.class({
+    flex: '1 1 6ch',
+    minWidth: 0,
+    maxWidth: 'max-content',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
   }),
   /** The words that carry the chip's state, a step brighter than the rest. */
   strong: css.class({ color: 'fg' }),

@@ -196,12 +196,12 @@ export class Load extends Command.Service<Load>()('threads-breadcrumb/Load', { a
 }
 
 const styles = {
-  root: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, minWidth: 0, fontSize: 'sm' }),
+  // Never narrower than what cannot shorten in it (the count, the ⌄): past that it would lie over the next chip.
+  // It gives way before the chips beside it: a title reads cut, an item's id does not.
+  root: css.class({ display: 'inline-flex', flexShrink: 100_000, alignItems: 'center', gap: 0.25, minWidth: 'min-content', fontSize: 'sm' }),
   crumb: css.class({
-    display: 'inline-flex',
     alignItems: 'center',
     gap: 0.5,
-    minWidth: 0,
     maxWidth: '240px',
     height: '28px',
     paddingInline: 0.5,
@@ -215,10 +215,22 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
     phone: { minHeight: '44px' },
   }),
+  /** A crumb that is a name alone: it shortens to nothing. */
+  parentCrumb: css.class({ display: 'inline-flex', minWidth: 0 }),
   crumbText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   separator: css.class({ flex: 'none', color: 'fg-subtle' }),
   // The thread you are on: in ink and semibold, the widest crumb, its ⌄ right after its words (one press).
-  current: css.class({ maxWidth: '360px', color: 'fg', fontWeight: 'semibold' }),
+  // A grid, so its smallest width leaves the name out and counts the rest: the name shortens, the count and the ⌄ stay.
+  current: css.class({
+    display: 'inline-grid',
+    gridAutoFlow: 'column',
+    gridTemplateColumns: 'minmax(0, max-content)',
+    gridAutoColumns: 'max-content',
+    minWidth: 'min-content',
+    maxWidth: '360px',
+    color: 'fg',
+    fontWeight: 'semibold',
+  }),
   // A root's crumb holds its title and its count: the title keeps the room a sub-thread's two crumbs share.
   rootCurrent: css.class({ maxWidth: '560px' }),
   // A root's count after its title (dshfiles' `1 working ⌄`): muted, the live ring when a sub-thread works.
@@ -242,8 +254,10 @@ const styles = {
   rowTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   up: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-muted' }),
   phoneHidden: css.class({ phone: { display: 'none' } }),
-  menuHost: css.class({ display: 'inline-flex', alignItems: 'center', minWidth: 0 }),
-  phoneOnly: css.class({ display: 'none', phone: { display: 'inline' } }),
+  menuHost: css.class({ display: 'inline-flex', alignItems: 'center', minWidth: 'min-content' }),
+  // The count's words give way to its numbers on a phone and in a pane as narrow (the trigger's label says them whole).
+  wideWords: css.class({ phone: { display: 'none' }, '@container (inline-size < 768px)': { display: 'none' } }),
+  narrowCount: css.class({ display: 'none', phone: { display: 'inline' }, '@container (inline-size < 768px)': { display: 'inline' } }),
   back: css.class({ display: 'none', phone: { display: 'inline-flex', minWidth: '44px', justifyContent: 'center' } }),
   /** A monitor: the machine a thread runs on. */
   machineIcon: css.class({
@@ -378,7 +392,7 @@ export const ThreadBreadcrumbNoDeps = Def.make({
         .attr('data-crumb', node.id)
         .attr('data-tip', node.title)
         .attr('data-tip-side', 'bottom')
-        .class(styles.crumb, styles.phoneHidden)
+        .class(styles.crumb, styles.parentCrumb, styles.phoneHidden)
         .on(
           'click',
           // The parent opens where this thread started; an older ancestor opens at its end.
@@ -460,8 +474,8 @@ export const ThreadBreadcrumbNoDeps = Def.make({
                         // many work now with the live ring, so neither hides the other.
                         h.span.class(styles.countGroup).children(
                           h.span.class(headerChip.icon, styles.familyIcon).attr('aria-hidden', 'true'),
-                          h.span.class(styles.phoneHidden).children(countWords),
-                          h.span.class(styles.phoneOnly).attr('aria-hidden', 'true').children(String(lineage.children.length)),
+                          h.span.class(styles.wideWords).children(countWords),
+                          h.span.class(styles.narrowCount).attr('aria-hidden', 'true').children(String(lineage.children.length)),
                           ...(
                             [
                               ['working', working, 'working'],
@@ -473,8 +487,8 @@ export const ThreadBreadcrumbNoDeps = Def.make({
                               : [
                                   h.span.class(styles.dot).attr('aria-hidden', 'true').children('·'),
                                   h.span.class(ThreadGlyph.style).attr('data-state', state).attr('data-mark', ThreadGlyph.marks[state][0]).children(words),
-                                  h.span.class(styles.phoneHidden).children(`${String(count)} ${count === 1 && state === 'waiting' ? 'needs you' : words}`),
-                                  h.span.class(styles.phoneOnly).attr('aria-hidden', 'true').children(String(count)),
+                                  h.span.class(styles.wideWords).children(`${String(count)} ${count === 1 && state === 'waiting' ? 'needs you' : words}`),
+                                  h.span.class(styles.narrowCount).attr('aria-hidden', 'true').children(String(count)),
                                 ],
                           ),
                         ),

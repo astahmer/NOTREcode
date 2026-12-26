@@ -74,11 +74,14 @@ export const ThreadWorkChipNoDeps = Def.make({
       .attr('type', 'button')
       .attr('data-thread-work', first.id)
       .attr('aria-label', `Works on ${first.kind} ${first.id}: ${first.title}`)
-      .attr('data-tip', first.title)
+      .attr('data-tip', `${first.id} · ${first.title}`)
       .attr('data-tip-side', 'bottom')
-      .class(headerChip.chip)
+      .class(headerChip.named)
       .on('click', Message.Picked({ value: first.id }))
-      .children(h.span.class(headerChip.icon, styles.workIcon).attr('aria-hidden', 'true'), h.span.class(headerChip.label, styles.id).children(first.id))
+      .children(
+        h.span.class(headerChip.icon, styles.workIcon).attr('aria-hidden', 'true'),
+        h.span.class(headerChip.name).children(h.span.class(headerChip.nameText).children(first.id)),
+      )
     if (rest.length === 0) return chip
     return h.span
       .attr('data-thread-work-group', '')
