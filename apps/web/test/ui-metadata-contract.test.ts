@@ -96,7 +96,7 @@ describe('ui-metadata entries', () => {
       const decoded = Schema.decodeUnknownSync(UiContribution)(JSON.parse(JSON.stringify(entry)))
       assert.deepStrictEqual(decoded, entry, entry.id)
       assert.strictEqual(entry.slot, 'shell.phone-bar')
-      assert.isAtMost(entry.title.length, 8, 'six places share 360 px: a longer word is cut off')
+      assert.isAtMost(entry.title.length, 8, 'a bar with every place added shares 360 px: a longer word is cut off')
       assert.isAbove(entry.requires.length, 0, 'a page it is refused to has no place for it')
     }
   })

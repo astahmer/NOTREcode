@@ -20,7 +20,10 @@ export const usagePanel = {
   source: { _tag: 'Island', module: '@notrecode/usage/ui/usage' },
 } satisfies UiContribution
 
-/** Usage in one tap on a phone: a place of its bottom bar. Settings › Page regions hides or moves it. */
+/**
+ * Usage as a place of a phone's bottom bar, for who wants it in one tap: Settings › Page regions adds it. It starts out of the
+ * bar (owner, 2026-12-26: "keep search; rm usage"), a row of the More sheet like every other view.
+ */
 export const usagePhonePlace = {
   _tag: 'SlotItem',
   plugin: 'usage',
@@ -29,6 +32,7 @@ export const usagePhonePlace = {
   title: 'Usage',
   icon: 'chart',
   rank: 400,
+  hiddenByDefault: true,
   // What the panel reads first: a page it is refused to (a guest's) has no place for it either.
   requires: ['usage.dashboard'],
   source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'usage' } },

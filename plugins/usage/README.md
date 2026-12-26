@@ -26,7 +26,7 @@ the thread, agent, participant and account that made it.
 9. **The meter line is told, it does not ask.** `usage.watchThread` sends a thread's figures at once and again after each call recorded in it, at most every two seconds. A repeated, imported or restored call sends nothing.
 10. **A thread keeps its sums and the times of its ended turns.** `usage_thread_sums` holds one row per thread, carried over from `usage_hours` by triggers; `usage_turns` holds how long each ended turn worked, waited and ran tools, and `usage_turn_totals` their sum. `usage.thread` and `usage.threadTiming` read those, then only what is not in them yet: the runs that changed since the last read (`runs.changedSince`) and the turns still running. The first opening of an old thread measures its turns one at a time and keeps them every 25 runs, so a stopped one goes on from there.
 
-11. **One tap on a phone.** `usagePhonePlace` declares Usage as a place of the phone's bottom bar (`shell.phone-bar`) that opens the same Usage page; Settings › Page regions hides or moves it.
+11. **On a phone Usage is a row of the More sheet.** `usagePhonePlace` offers it as a place of the bottom bar too (`shell.phone-bar`), out of the bar until a person adds it in Settings › Page regions.
 
 ## What cannot come back
 

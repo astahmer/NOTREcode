@@ -15,7 +15,7 @@ import { ShellMessage, type ShellModel } from './shell-model.ts'
 /**
  * The phone's bottom bar (research/mobile-nav-2026-12-15.md): Threads, Inbox, Search and More, the shape
  * Slack's, Linear's and GitHub's phone apps share, and New as a round button over it. Its places are the items of
- * `shell.phone-bar`: the shell's own and the command items plugins declare (Usage), each hidden or moved in Settings ›
+ * `shell.phone-bar`: the shell's own and the command items plugins declare (PRs), each hidden or moved in Settings ›
  * Page regions, as Slack and Linear let a person choose theirs. More always ends the bar: it leads to everything a person
  * took off it. Threads, Inbox and a plugin's panel are places (`aria-current`); the rest are actions.
  */

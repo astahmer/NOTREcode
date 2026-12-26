@@ -142,10 +142,7 @@ export default defineScenes({
       label: 'The list could not be read',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [
-        server,
-        { operation: 'vcs.pullRequest.list', reply: { ok: false, error: 'GitHub did not answer: check the network, then press Retry.' } },
-      ],
+      fixtures: [server, { operation: 'vcs.pullRequest.list', reply: { ok: false, error: 'GitHub did not answer: check the network, then press Retry.' } }],
     },
     {
       id: 'workspace-pull-requests-populated',
