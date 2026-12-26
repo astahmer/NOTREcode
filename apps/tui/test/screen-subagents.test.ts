@@ -20,8 +20,8 @@ import { RunStates } from '@notrecode/runs/contracts'
  * the coordinator, which is what a settled child's row shows.
  */
 
-/** The thread screen, the delegation it lists and the judge that reads a child's answer. */
-const builtins = await loadedBuiltins([...threadScreenBuiltins, 'delegation', 'decide'])
+/** The thread screen and the delegation it lists. */
+const builtins = await loadedBuiltins([...threadScreenBuiltins, 'delegation'])
 
 /** Thread ids are minted per run: the snapshots keep the frame's shape, with ids folded to `<id>`. */
 const clean = (text: string) =>
@@ -116,9 +116,8 @@ describe('the subagents screen', () => {
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
-          // The coordinator's turn, the child's answer, the judge's pass on that answer (delegation.handbackAdvice
-          // defaults to decide), then the turn the report wakes.
-          scripted: [{ text: ['Ready.'] }, { text: ['apples: 3'] }, { text: ['{"verdict":"pass"}'] }, { text: ['Both answered.'] }],
+          // The coordinator's turn, the child's answer, then the turn the report wakes.
+          scripted: [{ text: ['Ready.'] }, { text: ['apples: 3'] }, { text: ['Both answered.'] }],
           onlyBuiltins: builtins,
         })
         yield* Effect.addFinalizer(() => connection.close)

@@ -67,9 +67,6 @@ describe("web: a thread's row of subagents", () => {
               const task = (name: string) => `${name} on ${viewport.name}`
 
               return [
-                // `delegation.handbackAdvice` is on by default: one judge call reads each child's answer. Its prompt quotes the
-                // task, so its turns come first: behind the tasks it took the turn the woken child is held on.
-                ...Array.from({ length: 4 }, () => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
                 {
                   match: lead,
                   toolCalls: [{ name: 'agent_delegate', params: { tasks: names.map(name => ({ task: task(name), agent: 'worker', title: name })) } }],

@@ -43,7 +43,6 @@ describe('web: a waiting subagent names its background job', () => {
           const titles = ['Fix the red checks', 'Read the landing plan', 'Count the waits']
           const answers = ['Two of the three are fixed.', 'It lands in three steps, the web part last.', '14 waits, 3 of them with no wake behind them.']
           const script = JSON.stringify([
-            ...titles.map(() => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
             {
               match: 'Lead the fixes',
               toolCalls: [{ name: 'agent_delegate', params: { tasks: titles.map(title => ({ task: `Quick: ${title}`, agent: 'worker', title })) } }],

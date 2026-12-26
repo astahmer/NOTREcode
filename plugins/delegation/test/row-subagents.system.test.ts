@@ -49,8 +49,6 @@ describe('web: a working thread lists its subagents under its row', () => {
               { match: `Lead on ${viewport.name}`, text: ['Both done.'] },
               { match: `Gated child on ${viewport.name}`, toolCalls: [{ name: 'shell_run', params: { command: held(viewport) } }] },
               { match: `Gated child on ${viewport.name}`, text: ['Child done.'] },
-              // `delegation.handbackAdvice` is on by default (plans/32, owner 2026-12-20): one judge call reads the child's answer.
-              { match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] },
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'row-subagents'), { recursive: true })
@@ -160,7 +158,6 @@ describe('web: a working thread lists its subagents under its row', () => {
           const gate = path.join(gates, 'again.open')
           const titles = ['Woken again', 'Parked on a wake', 'Counted apples', 'Counted pears']
           const script = JSON.stringify([
-            ...titles.map(() => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
             {
               match: 'Lead the count',
               toolCalls: [{ name: 'agent_delegate', params: { tasks: titles.map(title => ({ task: `Quick: ${title}`, agent: 'worker', title })) } }],

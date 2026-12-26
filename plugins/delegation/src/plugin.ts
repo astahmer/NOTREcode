@@ -126,11 +126,10 @@ export interface DelegationOptions {
    */
   readonly injectSettled?: boolean
   /**
-   * What delegation does with a child's final answer that looks like it handed the task back instead of doing it: `off`
-   * reads the answer as the result; `decide` (default) puts an answer the fixed rule cannot name to the `decide.ask`
-   * seam and resumes the child once, with the task restated. Costs one judge call per completed child the rule does not
-   * name, plus the resumed turn. `stopped` asks no model: it resumes once a child whose turn ended on a tool call, with no
-   * answer and nothing to wake it.
+   * When delegation starts a finished child again, once. `stopped` (default) asks no model: only a child whose turn ended
+   * on a tool call, with no answer and nothing to wake it. `decide` reads the final answer: one that hands the task back,
+   * by a fixed rule or the `decide.ask` seam, is resumed with the task restated, for one judge call per completed child
+   * the rule does not name. `off` starts none again.
    */
   readonly handbackAdvice?: HandbackAdviceMode
   /**
@@ -464,7 +463,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       /** The threads of batches still being started: each is made before its run exists, seconds before for a staggered one. */
       const starting = new Set<string>()
       const injectSettled = options.injectSettled ?? false
-      const handbackAdvice = options.handbackAdvice ?? 'decide'
+      const handbackAdvice = options.handbackAdvice ?? 'stopped'
       const stalledMillis = (options.stalledMinutes ?? 30) * 60_000
       const limitResume = options.limitResume ?? {}
       const limitResumeAfterMillis = (limitResume.afterMinutes ?? 30) * 60_000

@@ -77,8 +77,6 @@ describe('web: all six bands of a thread are one line', () => {
           const gate = path.join(gates, 'open')
           const held = { name: 'shell_run', params: { command: `while [ ! -e ${gate} ]; do sleep 0.05; done; echo released` } }
           const script = JSON.stringify([
-            // One judge call reads each child's answer once the gate opens.
-            ...Array.from({ length: 4 }, () => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
             // The thread's own turns, in order: a `match` reads a conversation's first message.
             ...['The plan', 'The first note', 'The second note'].map(title => ({ match: 'Plan the count', text: [long(title)] })),
             {

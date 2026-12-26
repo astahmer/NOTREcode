@@ -3,22 +3,18 @@ import type { Message } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 
 /**
- * A subagent can end its turn without doing its task: it answers with a plan, says the work is left for a follow-up and
- * stops. Its run still settles `completed`, so the coordinator reads a result that is not one and the work is lost.
+ * When a finished subagent is started again. Its run can settle `completed` although its task is not done, so the
+ * coordinator would read a result that is not one. A child is resumed once at most: the plugin records it, and what the
+ * resumed child ends with stands.
  *
- * Delegation therefore reads a child's final answer twice, cheapest first: a fixed rule (`classify`) names the explicit
- * forms of a hand-back, and only an answer the rule cannot read is put to the `decide.ask` seam — by operation id, so a
- * kernel without a judge keeps the rule alone and spends nothing. A hand-back resumes the child once, with the task
- * restated; the plugin records that resume, so a child that hands the task back a second time is reported as it stands
- * and never loops.
+ * `stopped`, the default (owner, 2026-12-26), reads no words: it starts a child again only when its turn broke off on a
+ * tool call and nothing can wake it. Replayed on 369 finished children it restarts 3, all of them real stops, where
+ * `decide` had restarted 99 and 2 of the 92 checked were needed. It misses a child that says it goes on and then stops.
  *
- * A fixed rule can name a hand-back but never certify finished work, which is why `decide` sends every completed
- * child whose answer the rule does not already name to the judge. It is on by default: that is one model call per
- * child, less than the whole coordinator turn a child that hands its task back costs.
- *
- * `stopped` reads no words at all: it starts a child again only when its turn broke off on a tool call and nothing can
- * wake it. Replayed on 369 finished children (2026-12-26) it restarts 3, all of them real stops, where `decide` had
- * restarted 99 and 2 of the 92 checked were needed. It misses a child that says it goes on and then stops.
+ * `decide` reads the final answer twice, cheapest first: a fixed rule (`classify`) names the explicit forms of a
+ * hand-back, and an answer the rule cannot read is put to the `decide.ask` seam, by operation id, so a kernel without a
+ * judge keeps the rule alone and spends nothing. The rule never certifies finished work, so that is one model call per
+ * completed child it does not name.
  */
 
 /** What the rule reads of one answer: an explicit hand-back, or prose no fixed rule can settle. */

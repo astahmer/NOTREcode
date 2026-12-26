@@ -71,7 +71,7 @@ describe('opt-in settings the advisor and delegation plugins honour', () => {
       assert.isUndefined(advisor.autoConsult, 'no mode named: the plugin keeps its own default, off')
       assert.isUndefined(advisor.consultTimeoutMillis, 'no timeout named: the plugin keeps its own default')
       const delegation = read(DelegationSettings, yield* decode('delegation', {}))
-      assert.isUndefined(delegation.handbackAdvice, 'no mode named: the plugin keeps its own default, decide')
+      assert.isUndefined(delegation.handbackAdvice, 'no mode named: the plugin keeps its own default, stopped')
       assert.isUndefined(delegation.injectSettled, 'no flag named: no settled-child entry is injected, off')
     }),
   )
