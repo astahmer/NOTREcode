@@ -49,6 +49,8 @@ const regions = {
   // The page's one toast sits in the bar's row, above the bar itself: a phone reads a notice over a page whose drawer is
   // closed, and a desktop draws it in the window's corner (`shell-toast.ts`).
   'shell.phone-nav': ['core:toast', 'core:phone-nav'],
+  // The bar's own places; Settings is offered hidden, and the plugins' items stand between (`phone-bar.effect.test.ts`).
+  'shell.phone-bar': ['core:threads', 'core:inbox', 'core:search', 'core:settings'],
   // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
   'shell.phone-landing': [],
   'shell.overlays': [
@@ -70,6 +72,14 @@ const names = Object.keys(regions)
 const railFootRanks = [200, 500, 600, 700]
 /** The bottom bar's own ranks: the toast is its first row and the bar itself the second (`coreRegionItems`). */
 const phoneNavRanks = [50, 100]
+/** The bar's places leave ranks free between Inbox and Search for the plugins' (Usage 400). */
+const phoneBarRanks = [100, 200, 900, 950]
+/** The regions whose core items leave such gaps; every other one ranks its items 100 apart. */
+const gapRanks = new Map<string, ReadonlyArray<number>>([
+  [ShellRegions.railFoot, railFootRanks],
+  [ShellRegions.phoneNav, phoneNavRanks],
+  [ShellRegions.phoneBar, phoneBarRanks],
+])
 
 /** Every region the page names: the shell's, then the thread tab's own (the panel's three, `thread-regions.ts`). */
 const pageNames = [...names, ...Object.values(ThreadRegions)]
@@ -554,6 +564,7 @@ describe('the shell’s regions as slots', () => {
       // The phone's bottom bar, through its slot: More opens the sheet the drawer region draws.
       yield* appeared(page.element, '[data-ui-region="shell.phone-nav"] [data-ui-item="core:phone-nav"] #open-sidebar')
       assert.deepStrictEqual(items(page.element, 'shell.phone-nav'), regions['shell.phone-nav'])
+      assert.deepStrictEqual(items(page.element, 'shell.phone-bar'), ['core:threads', 'core:inbox', 'core:search'])
       conform(page.element)
     }).pipe(Effect.scoped),
   )
@@ -576,7 +587,7 @@ describe('the shell’s region items as data', () => {
         ids.map((id, index) => ({
           slot,
           id,
-          rank: slot === ShellRegions.railFoot ? railFootRanks[index] : slot === ShellRegions.phoneNav ? phoneNavRanks[index] : 100 * (index + 1),
+          rank: gapRanks.get(slot)?.[index] ?? 100 * (index + 1),
         })),
       ),
       // The status bar's items are of its own slot, not of a `shell.*` region: the bar's hot item ends them, so nothing

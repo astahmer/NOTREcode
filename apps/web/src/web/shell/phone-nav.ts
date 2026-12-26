@@ -1,3 +1,4 @@
+import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -7,12 +8,16 @@ import type { BadgeCount } from '@notrecode/docklayout/ui/view'
 import { css } from '@notrecode/design/css'
 import { pageCommandId } from '@notrecode/web-plugin/palette-command'
 import { anglesFor, offsetsFor, quickActionItems, repeatActionOf, type QuickActionCommand } from './quick-actions.ts'
+import type { KernelClient } from '../kernel-client.ts'
+import type { CommandItem } from './chrome.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 
 /**
  * The phone's bottom bar (research/mobile-nav-2026-12-15.md): Threads, Inbox, Search and More, the shape
- * Slack's, Linear's and GitHub's phone apps share, and New as a round button over it. Fixed slots whatever the plugins
- * add: their views live in More, never in the bar. Threads and Inbox are places (`aria-current`); the rest are actions.
+ * Slack's, Linear's and GitHub's phone apps share, and New as a round button over it. Its places are the items of
+ * `shell.phone-bar`: the shell's own and the command items plugins declare (Usage), each hidden or moved in Settings ›
+ * Page regions, as Slack and Linear let a person choose theirs. More always ends the bar: it leads to everything a person
+ * took off it. Threads, Inbox and a plugin's panel are places (`aria-current`); the rest are actions.
  */
 const styles = {
   bar: css.class({
@@ -344,7 +349,8 @@ const item = (
   options: {
     readonly id: string
     readonly label: string
-    readonly icon: keyof typeof iconMasks
+    /** The glyph's mask class (`iconMasks`), as a plugin's command item carries it. */
+    readonly icon: string | undefined
     readonly onClick: ShellMessage
     readonly current?: boolean
     readonly badge?: BadgeCount | undefined
@@ -365,58 +371,104 @@ const item = (
         .class(styles.icon)
         .attr('aria-hidden', 'true')
         .children(
-          h.span.class(iconMasks[options.icon]),
+          h.span.class(options.icon),
           badge !== undefined && h.span.class(CountBadge.pill, styles.badge).attr('data-tone', badge.tone).children(CountBadge.text(badge.count)),
         ),
       h.span.class(styles.label).children(options.label),
     )
 }
 
+interface BarOptions {
+  readonly known: (kind: string) => boolean
+  readonly badge: (kind: string) => BadgeCount | undefined
+  /** The kind of the panel on screen, which the shell reads from its layout. */
+  readonly active: string | undefined
+}
+
+/** The kind marked as the place you are on: More stands for the sheet while it is open, so nothing under it is marked too. */
+const shownKind = (model: ShellModel, options: BarOptions) => (model.sidebarOpen ? undefined : options.active)
+
+/** The shell's own places, by core item id (`coreRegionItems`): one that has nothing to open here draws nothing. */
+const places = (h: Html.H<ShellMessage>, model: ShellModel, options: BarOptions) => {
+  const shown = shownKind(model, options)
+  return {
+    'core:threads': () =>
+      options.known(kinds.threads)
+        ? item(h, {
+            id: 'phone-nav-threads',
+            label: 'Threads',
+            icon: iconMasks.threads,
+            onClick: openPanel(kinds.threads),
+            current: shown === kinds.threads,
+          })
+        : null,
+    // The bell's place on a phone (M68), so only for a person who may read notifications: a guest's `@guest` ceiling
+    // holds no `inbox.*` read, and its panel would only answer a refusal, as its rail draws no bell.
+    'core:inbox': () =>
+      !viewer.guest() && options.known(kinds.inbox)
+        ? item(h, {
+            id: 'phone-nav-inbox',
+            label: 'Inbox',
+            icon: iconMasks.bell,
+            onClick: openPanel(kinds.inbox),
+            current: shown === kinds.inbox,
+            badge: options.badge(kinds.inbox),
+          })
+        : null,
+    'core:search': () => item(h, { id: 'phone-nav-search', label: 'Search', icon: iconMasks.search, onClick: ShellMessage.OpenedPalette({ from: '' }) }),
+    'core:settings': () =>
+      item(h, {
+        id: 'phone-nav-settings',
+        label: 'Settings',
+        icon: iconMasks.settings,
+        onClick: ShellMessage.PressedCommand({ command: { id: pageCommandId('settings.open'), input: {} } }),
+      }),
+  }
+}
+
+/** A plugin's place: its title under its glyph; a press runs its page command, and one that opens a panel is marked while it shows. */
+const command = (h: Html.H<ShellMessage>, model: ShellModel, options: BarOptions & { readonly item: CommandItem; readonly kind: string | undefined }) => {
+  const { kind } = options
+  return item(h, {
+    id: `phone-nav-${options.item.id}`,
+    label: options.item.title ?? options.item.id,
+    icon: options.item.icon,
+    onClick: ShellMessage.PressedCommand({ command: { id: options.item.command.command, input: options.item.command.input } }),
+    current: kind !== undefined && kind === shownKind(model, options),
+    badge: kind === undefined ? undefined : options.badge(kind),
+  })
+}
+
 const view = (
   h: Html.H<ShellMessage>,
   model: ShellModel,
   options: {
-    readonly known: (kind: string) => boolean
-    readonly badge: (kind: string) => BadgeCount | undefined
+    /** The bar's places, drawn through their slot (`shell.phone-bar`). */
+    readonly places: View.Content<ShellMessage, KernelClient>
     /** The kind of the panel on screen, which the shell reads from its layout. */
     readonly active: string | undefined
     /** The shell actions' chunk: a `page.<name>` quick action resolves against the actions it holds. */
     readonly shellActions: { readonly loaded: () => { readonly actions: () => ReadonlyArray<QuickActionCommand> } | undefined }
   },
-) => {
-  // More stands for the sheet while it is open, so the place under it is not marked too.
-  const shown = model.sidebarOpen ? undefined : options.active
-  return h.nav
+) =>
+  h.nav
     .attr('id', 'phone-nav')
     .class(styles.bar)
     .attr('aria-label', 'App')
     .children(
-      options.known(kinds.threads) &&
-        item(h, { id: 'phone-nav-threads', label: 'Threads', icon: 'threads', onClick: openPanel(kinds.threads), current: shown === kinds.threads }),
-      // The bell's place on a phone (M68), so only for a person who may read notifications: a guest's `@guest` ceiling
-      // holds no `inbox.*` read, and its panel would only answer a refusal, as its rail draws no bell.
-      !viewer.guest() &&
-        options.known(kinds.inbox) &&
-        item(h, {
-          id: 'phone-nav-inbox',
-          label: 'Inbox',
-          icon: 'bell',
-          onClick: openPanel(kinds.inbox),
-          current: shown === kinds.inbox,
-          badge: options.badge(kinds.inbox),
-        }),
+      options.places,
       // A thread's page has its own composer: New floats over the lists and views only.
       !viewer.guest() && options.active !== threadKind && quick(h, model, options.shellActions),
-      item(h, { id: 'phone-nav-search', label: 'Search', icon: 'search', onClick: ShellMessage.OpenedPalette({ from: '' }) }),
       // `open-sidebar`: the control the sheet gives the focus back to when it closes (`ClosedSidebar`).
-      item(h, { id: 'open-sidebar', label: 'More', icon: 'dots', onClick: ShellMessage.ToggledSidebar() })
+      item(h, { id: 'open-sidebar', label: 'More', icon: iconMasks.dots, onClick: ShellMessage.ToggledSidebar() })
         .attr('aria-haspopup', 'dialog')
         .attr('aria-expanded', String(model.sidebarOpen))
         .attr('aria-controls', 'sidebar'),
     )
-}
 
 export class PhoneNav {
   static readonly view = view
+  static readonly places = places
+  static readonly command = command
   static readonly kinds = kinds
 }

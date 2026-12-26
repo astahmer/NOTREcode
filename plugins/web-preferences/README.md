@@ -6,4 +6,5 @@ operation: the page reads `web.*` through `config.get` and follows `config.chang
 changing a value repaints every open page.
 
 `web.regions` carries the page's own region list in its schema (`x-regions`, `src/regions-page.ts`), so Settings, the
-CLI and an agent read the same regions.
+CLI and an agent read the same regions. A phone's bottom bar is one of them (`shell.phone-bar`): its places are hidden,
+shown and reordered like any other item; Settings is offered there and starts hidden.
