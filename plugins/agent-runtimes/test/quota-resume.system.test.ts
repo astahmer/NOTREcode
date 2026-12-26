@@ -15,7 +15,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsCancel, runsGet, runsList, runsWatch } from '@notrecode/runs'
 import { RunStates } from '@notrecode/runs/contracts'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { interruptPartKind, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Fiber, Option, Ref, Schedule, type Scope, Stream } from 'effect'
 import { messagesOf, scratch, session, textOf, type SessionOptions } from './harness.ts'
 
@@ -144,6 +144,18 @@ const roomBoot = (
     )
   })
 
+/** Keeps the note a stop leaves on the thread from landing: it is posted beside whatever else follows the stop, in no order. */
+const stopNoteHeld = definePlugin({
+  id: 'fixture-stop-note-held',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(messagesSend).around({
+      name: 'hold the stop note',
+      wrap: next => input => (input.parts.some(part => part._tag === 'Extension' && part.kind === interruptPartKind) ? Effect.never : next(input)),
+    }),
+  ]),
+})
+
 const post = (threadId: string, text: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(messagesSend, { thread: threadId, parts: [{ _tag: 'Text', text }] }))
 
@@ -163,7 +175,7 @@ const followUpOf = (failedRunId: string) =>
   )
 
 const boot = (
-  options: { readonly quotaResume: boolean; readonly resetAfter: number; readonly unreadRetryMs?: number },
+  options: { readonly quotaResume: boolean; readonly resetAfter: number; readonly unreadRetryMs?: number; readonly holdStopNote?: boolean },
   use: (fixture: {
     readonly threadId: string
     readonly spent: Ref.Ref<boolean>
@@ -182,7 +194,10 @@ const boot = (
         ...dirs,
         mode: 'claude',
         runtimeOptions: { quotaResume: options.quotaResume, ...(options.unreadRetryMs === undefined ? {} : { unreadRetryMs: options.unreadRetryMs }) },
-        plugins: [spentAccounts({ profiles, spent, resetAfter: options.resetAfter, resetAt, unproven })],
+        plugins: [
+          spentAccounts({ profiles, spent, resetAfter: options.resetAfter, resetAt, unproven }),
+          ...(options.holdStopNote === true ? [stopNoteHeld] : []),
+        ],
       },
       Effect.gen(function* () {
         const kernel = yield* Kernel
@@ -367,37 +382,40 @@ describe.concurrent('a turn every account refused for quota resumes after the re
     ),
   )
 
-  live('stopping the waiting follow-up starts no turn for a message it never read while the limit stands, and reads it once there is room', () =>
-    boot({ quotaResume: true, resetAfter: 600_000, unreadRetryMs: 100 }, fixture =>
-      Effect.gen(function* () {
-        const kernel = yield* Kernel
-        const turns = kernel.invoke(runsList, { threadId: fixture.threadId, limit: 10 })
-        yield* post(fixture.threadId, 'first')
-        const first = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
-        const follow = yield* followUpOf(first.runId).pipe(
-          Effect.filterOrFail(run => run.state === 'waiting'),
-          Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
-        )
-        yield* post(fixture.threadId, 'second')
-        yield* kernel.invoke(runsCancel, { runId: follow.runId, reason: 'not now' })
-        // A bounded wait for what must not come: the turn this stop used to start took under a second.
-        const started = yield* turns.pipe(
-          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 2 }),
-          Effect.timeoutOption('2 seconds'),
-        )
-        assert.isTrue(Option.isNone(started), 'no turn starts on a spent account')
-        assert.notInclude(textOf(yield* messagesOf(fixture.threadId)), 'prompt:')
+  for (const holdStopNote of [false, true])
+    live(
+      `stopping the waiting follow-up starts no turn for a message it never read while the limit stands, and reads it once there is room${holdStopNote ? ', also when the note of the stop is late' : ''}`,
+      () =>
+        boot({ quotaResume: true, resetAfter: 600_000, unreadRetryMs: 100, holdStopNote }, fixture =>
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const turns = kernel.invoke(runsList, { threadId: fixture.threadId, limit: 10 })
+            yield* post(fixture.threadId, 'first')
+            const first = yield* kernel.invoke(agentRun, { threadId: fixture.threadId, agent: 'claude-code', wait: true })
+            const follow = yield* followUpOf(first.runId).pipe(
+              Effect.filterOrFail(run => run.state === 'waiting'),
+              Effect.retry({ schedule: Schedule.spaced('50 millis'), times: 200 }),
+            )
+            yield* post(fixture.threadId, 'second')
+            yield* kernel.invoke(runsCancel, { runId: follow.runId, reason: 'not now' })
+            // A bounded wait for what must not come: the turn this stop used to start took under a second.
+            const started = yield* turns.pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length > 2 }),
+              Effect.timeoutOption('2 seconds'),
+            )
+            assert.isTrue(Option.isNone(started), 'no turn starts on a spent account')
+            assert.notInclude(textOf(yield* messagesOf(fixture.threadId)), 'prompt:')
 
-        yield* Ref.set(fixture.spent, false)
-        yield* turns.pipe(
-          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length === 3 && runs.every(run => RunStates.isTerminal(run.state)) }),
-          Effect.timeout('10 seconds'),
-        )
-        assert.include(textOf(yield* messagesOf(fixture.threadId)), 'second')
-        assert.include(textOf(yield* messagesOf(fixture.threadId)), 'prompt:')
-      }),
-    ),
-  )
+            yield* Ref.set(fixture.spent, false)
+            yield* turns.pipe(
+              Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: runs => runs.length === 3 && runs.every(run => RunStates.isTerminal(run.state)) }),
+              Effect.timeout('10 seconds'),
+            )
+            assert.include(textOf(yield* messagesOf(fixture.threadId)), 'second')
+            assert.include(textOf(yield* messagesOf(fixture.threadId)), 'prompt:')
+          }),
+        ),
+    )
 
   live('fails the turn and starts nothing when the setting is off', () =>
     boot({ quotaResume: false, resetAfter: 1_000 }, fixture =>

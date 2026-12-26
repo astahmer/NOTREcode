@@ -1329,7 +1329,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
        * `resumeLatest`, which tells the thread why and keeps the input for the next try. An isolated turn is one turn:
        * nothing follows it, since what followed would run with the profile and the tools it was kept from.
        */
-      const followUp = (settled: { readonly turn: ExternalTurnInput; readonly state: string; readonly at: number }) =>
+      const followUp = (settled: { readonly turn: ExternalTurnInput; readonly state: string; readonly at: number; readonly stopped: boolean }) =>
         Effect.gen(function* () {
           if (settled.turn.isolation !== undefined) return
           const kernel = yield* Kernel
@@ -1340,10 +1340,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const frontier = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
           const pending = ExternalThreadHistory.pendingThrough(messages, { after: frontier, agent: definition.id })
           // Whoever sends while the run is open joins it, up to the moment it settles, also after its last answer; a message
-          // posted later belongs to its sender, who starts the next turn. A turn that failed or was stopped is followed only
-          // on what arrived before its last answer: a stop must not start the next turn.
+          // posted later belongs to its sender, who starts the next turn. One somebody stopped is followed on what arrived
+          // before the stop: the note about it lands on the thread at any time after, so it cannot mark that moment. A turn
+          // that failed is followed only on what arrived before its last answer.
           const last =
-            settled.state === 'completed'
+            settled.state === 'completed' || settled.stopped
               ? messages.findLast(message => message.at <= settled.at)
               : messages.findLast(message => message.author.id === `agent:${definition.id}`)
           const unread = ExternalThreadHistory.pending(messages, { after: turn.through, through: last?.seq ?? 0, agent: definition.id })
@@ -1489,7 +1490,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const settled = yield* kernel.stream(runsWatch, { runId }).pipe(
             Stream.filterMap(entry =>
               entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)
-                ? Result.succeed({ turn, state: entry.event.state, at: entry.at })
+                ? Result.succeed({
+                    turn,
+                    state: entry.event.state,
+                    at: entry.at,
+                    stopped: entry.event.state === 'cancelled' && entry.event.stoppedBy !== undefined,
+                  })
                 : Result.failVoid,
             ),
             Stream.runHead,
