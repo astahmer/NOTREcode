@@ -368,7 +368,14 @@ known reds. Exit 0 every line ready, 1 a refusal, 2 no idle lander or config. Qu
 When a batch is pushed, the queue host runs `node delete-landed.ts origin <line>…` from `$LANDQ_DIR/git` (the repo it pushed
 from): each landed line's branch and its `autofix-<line>`, `agent-imp-<line>` and `relay-autofix-<line>` companions are
 deleted on origin, like GitHub's "delete branch on merge" (owner, 2026-12-07). A refused line keeps its branches.
-The line reads `pushed` while this runs, so a branch pushed again under the same name in between stays (`KEPT …`).
+
+It runs beside the queue, which goes on to its next batch at once: it takes about a minute, and 57 of 172 pushes had a line
+waiting for it (2026-12-26). One run at a time: the next waits up to 300 s for the one before it, on the kernel's lock of
+`delete-landed.log.lock` (`flock`, or `lockf` on macOS), which a run that dies gives back. If it waited in vain, `land-queue.log`
+says so, and the next run sweeps what landed. What the queue does meanwhile is safe: a branch pushed again under its name stays,
+because origin's tips are read before the wait, and a line queued again stays, because the ledger is read again right before each
+deletion (`KEPT …`, `SWEEP_KEPT …`). When either cannot be read, no landed branch goes in that run.
+
 Branches origin no longer has are skipped, `main` never goes, and a failure is logged in
 `$NOTRECODE_FLEET_DIR/delete-landed.log` without touching the verdict. `test/delete-landed.system.test.ts` drives it
 against a scratch bare origin; deploy the script beside `landq.sh`, with `replaced.ts` and `local-names.ts`. With `delete_landed_jj=<jj checkout>` in landq.conf
@@ -436,6 +443,8 @@ whose commit has none is left, and without `git.abandon-unreachable-commits = fa
 | `DELETE_LANDED_LOCAL_LIMIT`           | `100`     | A run that would remove more local names than this removes none and says so                                           |
 | `DELETE_LANDED_WITHDRAWN`             | none      | The withdrawn lines as `<branch>:<seconds>`, handed over by the lane                                                  |
 | `DELETE_LANDED_WITHDRAWN_SECONDS`     | `900`     | How long after its withdrawal a line's branch stays, for it to be queued again                                        |
+| `DELETE_LANDED_TIPS`                  | none      | Origin's branches as `git ls-remote` printed them when the lines had just landed, from the lane; `?` is not known     |
+| `DELETE_LANDED_LEDGER`                | none      | The queue's ledger file, read again before each deletion; the lane sets it                                            |
 | `DELETE_LANDED_UNTOUCHED`             | none      | Branch names, separated by spaces, that no sweep touches; the lane sets it from `delete_landed_untouched`             |
 
 A fleet test run never adds a branch: `test:remote` sends its commit to the host's own store as `refs/runs/<id>`.

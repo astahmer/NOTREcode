@@ -96,6 +96,38 @@ describe('fleet lane decisions', () => {
     20_000,
   )
 
+  // Planted fault: run the hook to its end inside the lane, and the landing never comes back: the case ends at its limit.
+  it.live(
+    'a landing ends while the clean-up of its branches still runs',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const t = yield* fixture
+          const { fs, path, root, lander, lane, events } = t
+          yield* t.repositories
+          yield* t.gate(scripts.green(t))
+          const script = path.join(root, 'delete-landed.sh')
+          const go = path.join(root, 'go')
+          const log = path.join(root, 'delete-landed.log')
+          // It runs until this test writes `go`, and ends with the folder, should the test die first.
+          yield* fs.writeFileString(script, `until [ -e '${go}' ] || [ ! -d '${root}' ]; do sleep 0.05; done; echo "asked: $*"\n`)
+          yield* (yield* lane({
+            hookBeside: true,
+            deleteLanded: { script, repo: lander, base: 'main', log, jjRepo: '', replaced: 'preview', localNames: 'preview', untouched: [] },
+          })).land('selected', [{ seq: 9, branch: 'l-a' }])
+          assert.match((yield* events(9)).at(-1) ?? '', /^pushed /u)
+          const early = yield* fs.readFileString(log).pipe(Effect.orElseSucceed(() => ''))
+          assert.notInclude(early, 'asked:', 'the clean-up ended before this test let it')
+          yield* fs.writeFileString(go, '')
+          // A program that waits, not a sleep: this fixture's clock skips every sleep and stands still for a program.
+          yield* t.runToEnd(['-c', `until grep -q asked: '${log}' 2>/dev/null || [ ! -d '${root}' ]; do sleep 0.05; done`])
+          assert.include(yield* fs.readFileString(log), 'asked: origin l-a')
+        }),
+      ),
+    // Four programs one after the other, beside a landing gate.
+    20_000,
+  )
+
   it.live('a gate that pushed nothing still has the branches of withdrawn lines cleared, and never those of a line queued again', () =>
     live(
       Effect.gen(function* () {

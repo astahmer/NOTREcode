@@ -1,8 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Clock, Duration, Effect, FileSystem, Option, Path, Scope } from 'effect'
+import { Clock, Effect, FileSystem, Option, Path, Scope } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { backgroundHook, readWithin } from '../src/landing-detach.ts'
+import { fileHolds, readOrEmpty } from './file-holds.ts'
 
 /**
  * A consumer turn never waits on a hook or on a read (2026-12-14, the 30-minute stall): `tick` spawned main-check with a
@@ -13,25 +14,6 @@ import { backgroundHook, readWithin } from '../src/landing-detach.ts'
 
 const run = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
-
-const read = (file: string) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    return yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
-  })
-
-/** Poll a file until it holds `text`, at most `seconds`: the hook's own process writes it, so this is real time. */
-const waitFor = (file: string, text: string, seconds: number) =>
-  Effect.gen(function* () {
-    const until = (yield* Clock.currentTimeMillis) + seconds * 1000
-    while ((yield* Clock.currentTimeMillis) < until) {
-      if ((yield* read(file)).includes(text)) return true
-      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the hook is another OS process and its own log is the only readiness signal; no Deferred or TestClock reaches across it
-      yield* Effect.sleep(Duration.millis(100))
-    }
-
-    return false
-  })
 
 describe('landing detach', () => {
   it.live('starts a hook and returns before the hook has run, and the hook still writes its log', () =>
@@ -49,11 +31,11 @@ describe('landing detach', () => {
           command: `until [ -e '${go}' ] || [ ! -d '${fleet}' ]; do sleep 0.05; done; echo hook-ran`,
           logName: 'hook.log',
         }).pipe(Effect.timeoutOption('5 seconds'))
-        const early = yield* read(logFile)
+        const early = yield* readOrEmpty(logFile)
         yield* fs.writeFileString(go, '')
         assert.isTrue(Option.isSome(spawned), 'backgroundHook waited for its hook')
         assert.notInclude(early, 'hook-ran', 'the hook finished before this test let it')
-        assert.isTrue(yield* waitFor(logFile, 'hook-ran', 15), 'the hook never wrote its log')
+        assert.isTrue(yield* fileHolds(logFile, 'hook-ran', 15), 'the hook never wrote its log')
       }),
     ),
   )

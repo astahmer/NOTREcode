@@ -294,9 +294,78 @@ describe('delete-landed', () => {
           if (plant === 'receive-pack') yield* git(seed, ['config', 'remote.origin.receivepack', file])
           const outcome = yield* run(['origin', 'l-one'])
           assert.strictEqual(outcome.exitCode, 0, outcome.stderr)
-          assert.deepStrictEqual(outcome.stdout.trim().split('\n'), ['DELETED autofix-l-one', 'KEPT l-one: pushed again since the landing'])
+          assert.deepStrictEqual(outcome.stdout.trim().split('\n'), ['DELETED autofix-l-one', 'KEPT l-one: pushed or queued again since the landing'])
           assert.deepStrictEqual(yield* heads(), ['l-one', 'main'])
           assert.strictEqual((yield* git(origin, ['rev-parse', 'refs/heads/l-one'])).stdout.trim(), again)
+        }),
+      ),
+    )
+
+  /** The queue's ledger file, with one event per line. */
+  const ledgerOf = (t: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }, rows: ReadonlyArray<string>) => {
+    const file = t.path.join(t.root, 'ledger.tsv')
+
+    return Effect.as(t.fs.writeFileString(file, rows.map((row, index) => `${String(index + 1)}\t2026-12-26 10:00:00\t${row}\n`).join('')), file)
+  }
+
+  // Planted fault: take the tips of now for those of the landing.
+  it.live('a landed branch pushed again before its clean-up began stays, and so does one origin only got since', () =>
+    live(
+      Effect.gen(function* () {
+        const { seed, origin, git, run, heads, push } = yield* fixture
+        yield* push(['l-one', 'autofix-l-one', 'l-two'])
+        const tips = (yield* git(seed, ['ls-remote', '--heads', 'origin'])).stdout
+        yield* git(seed, ['commit', '-q', '--allow-empty', '-m', 'again'])
+        const again = (yield* git(seed, ['rev-parse', 'HEAD'])).stdout.trim()
+        yield* git(seed, ['push', '-q', 'origin', 'HEAD:refs/heads/l-one', 'HEAD:refs/heads/agent-imp-l-one'])
+        const outcome = yield* run(['origin', 'l-one', 'l-two'], { env: { DELETE_LANDED_TIPS: tips } })
+        assert.deepStrictEqual(outcome.stdout.trim().split('\n'), [
+          'DELETED autofix-l-one l-two',
+          'KEPT l-one agent-imp-l-one: pushed or queued again since the landing',
+        ])
+        assert.deepStrictEqual(yield* heads(), ['agent-imp-l-one', 'l-one', 'main'])
+        assert.strictEqual((yield* git(origin, ['rev-parse', 'refs/heads/l-one'])).stdout.trim(), again)
+        assert.strictEqual((yield* git(seed, ['rev-parse', 'refs/remotes/origin/l-one'])).stdout.trim(), again, 'and its tracking ref')
+      }),
+    ),
+  )
+
+  // Planted faults: trust the open lines handed over at the start, for the landed names or for the sweep.
+  it.live('a line queued since the landing keeps its branch, landed name or piece, and its local name', () =>
+    live(
+      Effect.gen(function* () {
+        const t = yield* fixture
+        const { fs, path, root, jj, run, heads, push } = t
+        yield* push(['l-one', 'autofix-l-one', 'l-piece', 'l-done', 'l-old'])
+        const local = path.join(root, 'local')
+        yield* fs.makeDirectory(local)
+        yield* jj(local, ['git', 'init'])
+        for (const bookmark of ['l-one', 'l-done']) yield* jj(local, ['bookmark', 'create', bookmark, '-r', '@'])
+        const ledger = yield* ledgerOf(t, ['l-one\tqueued\tby=t', 'l-piece\trunning\tby=t', 'l-old\tpushed\tby=t'])
+        const outcome = yield* run(['origin', 'l-one', 'l-done'], {
+          env: { DELETE_LANDED_LEDGER: ledger, DELETE_LANDED_JJ_REPO: local, DELETE_LANDED_LOCAL: 'off' },
+        })
+        assert.strictEqual(outcome.exitCode, 0, outcome.stderr)
+        assert.include(outcome.stdout, 'DELETED l-done\nKEPT l-one autofix-l-one: pushed or queued again since the landing\nFORGOT l-done\n')
+        assert.include(outcome.stdout, 'SWEEP_KEPT l-piece: queued since the listing')
+        assert.match(outcome.stdout, /SWEPT l-old@/u)
+        assert.deepStrictEqual(yield* heads(), ['autofix-l-one', 'l-one', 'l-piece', 'main'])
+        assert.strictEqual((yield* jj(local, ['bookmark', 'list', '-T', 'name ++ "\\n"'])).stdout.trim(), 'l-one')
+      }),
+    ),
+  )
+
+  for (const { unknown, env } of [
+    { unknown: 'the queue file', env: { DELETE_LANDED_LEDGER: '/nowhere/ledger.tsv' } },
+    { unknown: "the landing's own branches", env: { DELETE_LANDED_TIPS: '?', DELETE_LANDED_SWEEP_SECONDS: '0' } },
+  ] as const)
+    it.live(`deletes no landed branch while ${unknown} cannot be read, and says so`, () =>
+      live(
+        Effect.gen(function* () {
+          const { run, heads, push } = yield* fixture
+          yield* push(['l-one', 'l-piece'])
+          assert.match((yield* run(['origin', 'l-one'], { env })).stdout, /^DELETE_FAILED /u)
+          assert.deepStrictEqual(yield* heads(), ['l-one', 'l-piece', 'main'])
         }),
       ),
     )
@@ -755,7 +824,8 @@ describe('delete-landed', () => {
     () =>
       live(
         Effect.gen(function* () {
-          const { path, root, git, jj, run, local, keepCommits, ok, written, land, names, forgotten } = yield* localFixture
+          const t = yield* localFixture
+          const { path, root, git, jj, run, local, keepCommits, ok, written, land, names, forgotten } = t
           const done = yield* written({ file: 'done', text: 'done\n', names: ['l-done', 'keep/done', 'l-1278-done', 'l-planned', 'l-pushed', 'l-split'] })
           yield* written({ file: 'title-only', text: 'one\n', names: ['l-title-only'] })
           yield* written({ file: 'open', text: 'open\n', names: ['l-open'] })
@@ -802,6 +872,10 @@ describe('delete-landed', () => {
           assert.match(tooMany.stdout, /LOCAL_STAY no local name was removed: 1 could go, over 0 at once/u, tooMany.stderr)
           assert.deepStrictEqual(yield* names, all)
           assert.strictEqual(yield* forgotten, '')
+
+          const queued = yield* run(['origin', 'l-gone'], { env: { ...remove, DELETE_LANDED_LEDGER: yield* ledgerOf(t, ['l-done\tqueued\tby=t']) } })
+          assert.notInclude(queued.stdout, 'FORGOT', 'a line queued since keeps its name')
+          assert.deepStrictEqual(yield* names, all)
 
           const removed = yield* run(['origin', 'l-gone'], { env: remove })
           assert.match(removed.stdout, /FORGOT 1 local names: l-done@\w+; back: jj -R .* bookmark create <name> -r <commit>/u, removed.stderr)

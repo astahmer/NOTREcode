@@ -71,6 +71,12 @@ export const fixture = Effect.gen(function* () {
   const ledger = yield* makeLandingLedger({ directory: queue })
   const sent: Array<string> = []
   const answers: Array<string> = []
+  const runToEnd = (argv: ReadonlyArray<string>) =>
+    spawner.spawn(ChildProcess.make('bash', [...argv], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })).pipe(
+      Effect.flatMap(handle => handle.exitCode),
+      Effect.scoped,
+      Effect.ignore,
+    )
   const lane = (
     options: {
       readonly deleteLanded?: {
@@ -83,6 +89,8 @@ export const fixture = Effect.gen(function* () {
         readonly localNames: string
         readonly untouched: ReadonlyArray<string>
       }
+      /** The delete-landed hook is started as in the queue, and the lane does not wait for it. */
+      readonly hookBeside?: boolean
       /** The lander never answers a script that holds this text. */
       readonly unanswered?: string
       readonly spareFailed?: (why: string) => Effect.Effect<void>
@@ -135,6 +143,8 @@ export const fixture = Effect.gen(function* () {
         logFile: path.join(root, 'land-queue.log'),
         spareFailed: Option.fromNullishOr(options.spareFailed),
         deleteLanded: Option.fromNullishOr(options.deleteLanded),
+        // To its end, so a test reads what the hook did once the lane is done.
+        background: options.hookBeside === true ? undefined : ({ argv }) => runToEnd(argv),
       })
     })
   const events = (seq: number) => Effect.map(ledger.rows, rows => Array.filter(rows, row => row.seq === seq).map(row => `${row.state} ${row.detail}`))
@@ -183,6 +193,8 @@ export const fixture = Effect.gen(function* () {
     lander,
     detached,
     lane,
+    /** Runs `bash` with `argv` and waits for its end, whatever its exit. */
+    runToEnd,
     events,
     sent,
     /** What the lander's scripts answered the lane, oldest first. */

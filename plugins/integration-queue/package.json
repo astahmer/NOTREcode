@@ -10,6 +10,7 @@
     "./contracts": "./src/contracts.ts",
     "./landed-elsewhere": "./src/landed-elsewhere.ts",
     "./lander-test-log": "./src/lander-test-log.ts",
+    "./landing-ledger": "./src/landing-ledger.ts",
     "./landing-store-http": "./src/landing-store-http.ts",
     "./landing-store-model": "./src/landing-store-model.ts",
     "./landing-store-wire": "./src/landing-store-wire.ts",
