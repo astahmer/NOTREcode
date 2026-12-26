@@ -230,6 +230,11 @@ interface JoinedTurn {
   readonly execution: TurnExecution
 }
 
+interface HeldClaim {
+  threadId: string | undefined
+  runId: string | undefined
+}
+
 /** After this agent claimed or started a run for the thread, a later call joins it instead of spawning a second CLI. */
 /** Why a turn opens a new CLI session although the thread recorded one (`ExternalTurnInput.freshCause`). */
 const freshCauseOf = (input: { readonly neverResumes: boolean; readonly asked: boolean; readonly copied: boolean; readonly dropped: boolean }) => {
@@ -1051,6 +1056,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       const releaseClaim = (threadId: string, runId: string) => {
         if (claims.get(threadId)?.runId === runId) claims.delete(threadId)
       }
+      const giveBack = (held: HeldClaim) => {
+        if (held.threadId !== undefined && held.runId !== undefined) {
+          releaseClaim(held.threadId, held.runId)
+          stopOnRegister.delete(held.runId)
+        }
+        held.threadId = undefined
+        held.runId = undefined
+      }
       const info = infoOf(definition)
       /**
        * Whether this runtime may be asked for `model`: a model of another runtime (`claude-code/…` asked of codex) is
@@ -1578,6 +1591,12 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         })
       }).pipe(Effect.catchCause(cause => Effect.logWarning('the input turns left unread across a handover were not resumed', { cause })))
       const start = (input: typeof agentRun.input.Type) =>
+        Effect.suspend(() => {
+          const heldClaim: HeldClaim = { threadId: undefined, runId: undefined }
+          return startHolding(input, heldClaim).pipe(Effect.onExit(() => Effect.sync(() => giveBack(heldClaim))))
+        })
+
+      const startHolding = (input: typeof agentRun.input.Type, heldClaim: HeldClaim) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
           if (input.agent !== definition.id)
@@ -1744,6 +1763,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
               claims.set(thread.id, { runId, execution: input.execution })
+              heldClaim.threadId = thread.id
+              heldClaim.runId = runId
 
               return {
                 _tag: 'Claimed' as const,
@@ -1836,24 +1857,17 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               deferDrive: true,
               ...parent,
             })
-            .pipe(
-              Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))),
-              Effect.onExit(exit =>
-                exit._tag === 'Success' && exit.value.runId === claimed.runId
-                  ? Effect.void
-                  : Effect.sync(() => {
-                      releaseClaim(thread.id, claimed.runId)
-                      stopOnRegister.delete(claimed.runId)
-                    }),
-              ),
-            )
+            .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))
           if (journaled.runId !== claimed.runId) {
+            giveBack(heldClaim)
             if (input.execution !== undefined) {
               const recorded = yield* recordedExecution(journaled.runId)
               if (!sameExecution(input.execution, recorded)) return yield* joinRefusal(journaled.runId, input.execution, recorded)
             }
             return { runId: journaled.runId, started: false, state: journaled.state, ...claimed.posted }
           }
+          heldClaim.threadId = undefined
+          heldClaim.runId = undefined
           const startRun = kernel.invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId, ...parent }).pipe(
             // The claim lives until the journal owns the turn: recorded, this run needs no claim (activeRun finds it), and a
             // refusal or an interrupt before that clears it so the next caller claims a new turn instead of joining nothing.

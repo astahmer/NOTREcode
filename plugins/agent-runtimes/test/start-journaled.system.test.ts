@@ -1,17 +1,37 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
+import { EventBus, EventBuses } from '@notrecode/events-bus'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { runsGet, runsStart } from '@notrecode/runs'
-import { Effect } from 'effect'
-import { live, spawns, threadWith, withSession } from './harness.ts'
+import { runsGet, runsList, runsStart } from '@notrecode/runs'
+import { Deferred, Effect, Fiber, Layer } from 'effect'
+import { claudeCodeRuntime } from '../src/index.ts'
+import { live, scratch, session, spawns, threadWith, withSession, withSpawner } from './harness.ts'
 
 const refuseRuns = definePlugin({
   id: 'test-refuse-runs',
   version: '1.0.0',
   setup: Effect.succeed([contribute(runsStart).admit({ name: 'no-runs', guard: () => Effect.succeed(Verdict.deny('runs are paused for this test')) })]),
 })
+
+const headHoldsOnce = (reached: Deferred.Deferred<void>) =>
+  Layer.effect(
+    EventBus,
+    Effect.map(EventBuses.inProcess(), bus => {
+      let first = true
+      return {
+        ...bus,
+        head: Effect.gen(function* () {
+          if (!first) return yield* bus.head
+          first = false
+          yield* Deferred.succeed(reached, undefined)
+          return yield* Effect.never
+        }),
+      }
+    }),
+  )
 
 /**
  * A caller that does not wait (`agent.delegate`, a trigger) reads the run id `agent.run` answers as a started turn. The
@@ -65,6 +85,36 @@ describe('an external turn started without waiting', () => {
           assert.strictEqual(run.parentRunId, 'fan-out-parent')
         }),
       ),
+    spawns(1),
+  )
+
+  live(
+    'an interrupted start at the bus head gives the thread to the next call',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const reached = yield* Deferred.make<void>()
+        const claude = withSpawner(
+          claudeCodeRuntime({ binary: process.execPath, args: [dirs.fakeCli] }),
+          Layer.merge(NodeServices.layer, headHoldsOnce(reached)),
+        )
+        yield* session(
+          { ...dirs, mode: 'protocols', plugins: [claude] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* threadWith('interrupted at the bus head')
+            const first = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId, agent: 'claude-code' }))
+            yield* Deferred.await(reached)
+            yield* Fiber.interrupt(first)
+
+            const second = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+            assert.strictEqual(second.started, true)
+            assert.strictEqual(second.state, 'completed')
+            const runs = yield* kernel.invoke(runsList, { threadId, limit: 10 })
+            assert.lengthOf(runs, 1)
+          }),
+        )
+      }),
     spawns(1),
   )
 })

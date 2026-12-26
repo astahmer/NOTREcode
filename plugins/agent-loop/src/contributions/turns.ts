@@ -337,8 +337,26 @@ const nextCliMove = Effect.fn('agent cli fallback')(function* (sources: AgentLoo
   return Option.isNone(move) ? null : { harness: move.value.harness, model: move.value.model }
 })
 
+interface HeldClaim {
+  threadId: string | undefined
+  runId: string | undefined
+}
+
+const giveBack = (sources: AgentLoopSources, held: HeldClaim) => {
+  if (held.threadId !== undefined && held.runId !== undefined) Turns.releaseClaim(sources, held.threadId, held.runId)
+  held.threadId = undefined
+  held.runId = undefined
+}
+
 /** `agent.run`'s implementation: the runtime a bare model or role names, else the native turn loop. */
 const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) =>
+  Effect.suspend(() => {
+    const held: HeldClaim = { threadId: undefined, runId: undefined }
+    // A start that wrote no row gives the thread back: a claim left behind reads as a queued turn, and every later start joins it.
+    return startTurnHolding(sources, call, held).pipe(Effect.onExit(() => Effect.sync(() => giveBack(sources, held))))
+  })
+
+const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input.Type, held: HeldClaim) =>
   Effect.gen(function* () {
     const { settings, turnState } = sources
     const kernel = yield* Kernel
@@ -512,6 +530,8 @@ const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) 
 
         const runId = input.runId ?? WallClock.randomId()
         turnState.active.set(thread.id, runId)
+        held.threadId = thread.id
+        held.runId = runId
         if (kept !== undefined) yield* keepChoice(thread.id, kept)
         if (switchedAgent !== undefined) yield* keepAgent(thread.id, switchedAgent)
 
@@ -547,13 +567,13 @@ const startTurn = (sources: AgentLoopSources, call: typeof agentRun.input.Type) 
       deferDrive: true,
     }
     if (input.parentRunId !== undefined) created.parentRunId = input.parentRunId
-    // A start that wrote no row gives the thread back: a claim left behind reads as a queued turn, and every later start joins it.
-    const journaled = yield* journalTurn(sources, created, turnKeyOf(thread.id)).pipe(
-      Effect.onExit(exit =>
-        exit._tag === 'Success' && exit.value.runId === claimed.runId ? Effect.void : Effect.sync(() => Turns.releaseClaim(sources, thread.id, claimed.runId)),
-      ),
-    )
-    if (journaled.runId !== claimed.runId) return { runId: journaled.runId, started: false, state: journaled.state, eventsFrom, ...claimed.posted }
+    const journaled = yield* journalTurn(sources, created, turnKeyOf(thread.id))
+    if (journaled.runId !== claimed.runId) {
+      giveBack(sources, held)
+      return { runId: journaled.runId, started: false, state: journaled.state, eventsFrom, ...claimed.posted }
+    }
+    held.threadId = undefined
+    held.runId = undefined
     if (input.wait !== true) {
       yield* Effect.forkIn(follow(sources, withParent({ runId: claimed.runId, turn, agent }, input.parentRunId)), sources.forkScope)
       return { runId: claimed.runId, started: true, state: 'queued' as const, eventsFrom, ...claimed.posted }
