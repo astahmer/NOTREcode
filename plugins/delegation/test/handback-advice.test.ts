@@ -3,12 +3,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep, type ScriptedTurn } from '@notrecode/models'
 import { type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { builtin, local, type RuntimeServices } from '@notrecode/runtime'
 import { onlyBuiltins } from '@notrecode/runtime/testing'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
+import { threadsPlacementFacts } from '@notrecode/threads/facts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
@@ -31,19 +33,34 @@ const textOf = (request: ModelRequest) => request.messages.map(message => (messa
 /** The nudge a resumed child reads: the marker these scripts answer with the real result. */
 const resumeMarker = 'left the task unfinished'
 
+/** The same for a child that broke off on a tool call. */
+const goOnMarker = 'ended on a tool call, without an answer'
+
 /** The hand-back the child ends with on its first turn, and — in the loop test — on every turn. */
 const handback = 'I read the inventory task. Left for a follow-up.'
+
+/** Asks and goes on: the answer arrives later as a message, which wakes the thread. */
+const openQuestion = { name: 'questions_ask', params: { questions: [{ question: 'Which shelf do I count?', options: [{ label: 'Top' }] }], wait: false } }
 
 /**
  * One stateless script for every agent: the worker hands its task back, or answers it once it reads the resume nudge;
  * the coordinator delegates it, ends its turn, and answers once the results message arrives.
  */
-const router = (input: { readonly workerHandsBackAgain: boolean; readonly first: string }): ((request: ModelRequest) => ScriptedTurn) => {
+const router = (input: {
+  readonly workerHandsBackAgain: boolean
+  readonly first: string
+  readonly breaksOff: boolean
+  readonly asks: boolean
+}): ((request: ModelRequest) => ScriptedTurn) => {
   const first = input.first
   return request => {
     if (request.system?.includes('WORKER') === true) {
       const asked = request.messages.filter(message => message.role === 'user').map(message => message.content)
-      const resumed = asked.some(text => text.includes(resumeMarker))
+      const resumed = asked.some(text => text.includes(resumeMarker) || text.includes(goOnMarker))
+      if (input.breaksOff && (!resumed || input.workerHandsBackAgain))
+        return request.messages.at(-1)?.role === 'tool'
+          ? { reasoning: ['What next?'] }
+          : { toolCalls: [input.asks ? openQuestion : { name: 'fixture_look', params: {} }] }
       if (resumed && !input.workerHandsBackAgain) return { text: ['apples: 3'] }
       return { text: [first] }
     }
@@ -79,6 +96,36 @@ const rulesJudge = (input: { readonly asked: Ref.Ref<ReadonlyArray<string>>; rea
       }),
     ]),
   })
+
+const fixtureLook = defineOperation({
+  id: 'fixture.look',
+  kind: 'query',
+  description: 'Looks at the shelf.',
+  input: Schema.Struct({}),
+  output: Schema.String,
+  error: Schema.Never,
+})
+
+/** The worker's one tool. */
+const lookPlugin = definePlugin({
+  id: 'fixture-look',
+  version: '1.0.0',
+  operations: [fixtureLook],
+  setup: Effect.succeed([contribute(fixtureLook).impl({ name: 'shelf', run: () => Effect.succeed('three apples') })]),
+})
+
+/** Says which threads something will still wake, as the plugins that arm wakes do. */
+const waitingPlugin = definePlugin({
+  id: 'fixture-waiting',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(threadsPlacementFacts).finalize({
+      name: 'waits',
+      band: 'resilience',
+      map: read => Effect.succeed({ facts: read.facts.map(facts => ({ ...facts, state: 'waiting' as const, wake: { on: 'a timer', at: null } })) }),
+    }),
+  ]),
+})
 
 /** Records each `models.invoke` request, in the order the provider receives it. */
 const requestsPlugin = (requests: Ref.Ref<ReadonlyArray<ModelRequest>>) =>
@@ -130,7 +177,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
               systemPrompt: 'COORDINATOR: delegate, then summarize.',
               tools: ['agent.delegate', 'agent.children'],
             },
-            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
+            { id: 'worker', model: 'scripted/default', systemPrompt: 'WORKER: do the task and answer briefly.', tools: ['fixture.look', 'questions.ask'] },
           ],
         }),
       ],
@@ -163,15 +210,22 @@ const runOneDelegation = (input: {
   readonly fixtures: ReadonlyArray<Plugin<RuntimeServices>>
   readonly workerHandsBackAgain?: boolean
   readonly workerFirstAnswer?: string
+  readonly workerBreaksOff?: boolean
+  readonly workerAsks?: boolean
 }) =>
   session(
     {
       home: input.home,
       turns: Array.from({ length: 40 }, () =>
-        router({ workerHandsBackAgain: input.workerHandsBackAgain ?? false, first: input.workerFirstAnswer ?? handback }),
+        router({
+          workerHandsBackAgain: input.workerHandsBackAgain ?? false,
+          first: input.workerFirstAnswer ?? handback,
+          breaksOff: input.workerBreaksOff ?? false,
+          asks: input.workerAsks ?? false,
+        }),
       ),
       delegation: input.delegation,
-      fixtures: [requestsPlugin(input.requests), ...input.fixtures],
+      fixtures: [requestsPlugin(input.requests), lookPlugin, ...input.fixtures],
     },
     Effect.gen(function* () {
       const kernel = yield* Kernel
@@ -213,6 +267,42 @@ describe('the fixed hand-back rule', () => {
     for (const answer of named) assert.strictEqual(HandbackAdvice.classify(answer), 'handback', answer)
     const unclear = ['Left for a follow-up.', 'Plan: read the schema, then write the migration. Next steps below.', 'apples: 3', '', '   ']
     for (const answer of unclear) assert.strictEqual(HandbackAdvice.classify(answer), 'unclear', JSON.stringify(answer))
+  })
+})
+
+const said = (kind: 'agent' | 'human', ...parts: Message['parts']): Pick<Message, 'author' | 'parts'> => ({
+  author: { id: kind, kind, installation: null },
+  parts,
+})
+const step: Message['parts'][number] = { _tag: 'Extension', kind: 'agent.step', data: {} }
+const thought: Message['parts'][number] = { _tag: 'Extension', kind: 'agent.reasoning', data: { text: 'What next?' } }
+const call: Message['parts'][number] = { _tag: 'ToolCall', callId: 'c1', tool: 'shell.run', input: { command: 'ls' } }
+const result: Message['parts'][number] = { _tag: 'ToolResult', callId: 'c1', output: 'a.txt', isError: false }
+const words = (text: string): Message['parts'][number] => ({ _tag: 'Text', text })
+
+/** The shapes of the three real stops of 2026-12-21 and 22, with invented words; newest message first. */
+describe('a turn that broke off', () => {
+  it('ended on a tool call or its result, whatever it thought after it', () => {
+    const task = said('human', words('Count the apples.'))
+    const nativeStop = [said('agent', step, thought), said('agent', step, result), said('agent', step, thought, call), task]
+    const manyCalls = [said('agent', step, thought), said('agent', step, result, result, result), said('agent', step, thought, call, call, call), task]
+    const cliStop = [
+      said('agent', { _tag: 'Extension', kind: 'agent.external.session', data: {} }),
+      said('agent', step, call, { ...result, isError: true }),
+      said('agent', step, thought),
+      said('agent', step, words('Lint is clean. Now the two full runs.')),
+      task,
+    ]
+    for (const [name, messages] of Object.entries({ nativeStop, manyCalls, cliStop })) assert.isTrue(HandbackAdvice.brokeOff(messages), name)
+    assert.isTrue(HandbackAdvice.brokeOff([said('human', words('Any news?')), ...nativeStop]), 'a message that came after the turn says nothing about it')
+  })
+
+  it('did not when it said something last, or did nothing at all', () => {
+    const task = said('human', words('Count the apples.'))
+    assert.isFalse(HandbackAdvice.brokeOff([said('agent', step, words('apples: 3')), said('agent', step, call, result), task]))
+    assert.isFalse(HandbackAdvice.brokeOff([said('agent', thought), said('agent', words('Left for a follow-up.')), task]), 'an answer it cannot weigh stands')
+    assert.isFalse(HandbackAdvice.brokeOff([said('agent', step, thought), task, said('agent', call, result)]), 'an earlier turn is not this one')
+    assert.isFalse(HandbackAdvice.brokeOff([task]))
   })
 })
 
@@ -333,4 +423,41 @@ describe('a child that hands its task back', () => {
     // Boots the local runtime (SQLite) and runs four scripted agent turns; a busy CI host doubles it.
     30_000,
   )
+
+  const stoppedMode = (
+    name: string,
+    input: { readonly breaksOff: boolean; readonly again?: boolean; readonly waits?: boolean; readonly asks?: boolean },
+    expected: number,
+  ) =>
+    it.live(
+      name,
+      () =>
+        Effect.gen(function* () {
+          const home = yield* scratchHome
+          const requests = yield* Ref.make<ReadonlyArray<ModelRequest>>([])
+          const asked = yield* Ref.make<ReadonlyArray<string>>([])
+          const run = yield* runOneDelegation({
+            home,
+            requests,
+            delegation: { handbackAdvice: 'stopped' },
+            fixtures: [rulesJudge({ asked, verdict: 'fail' }), ...(input.waits === true ? [waitingPlugin] : [])],
+            workerBreaksOff: input.breaksOff,
+            workerAsks: input.asks ?? false,
+            workerHandsBackAgain: input.again ?? false,
+          })
+          assert.deepStrictEqual(yield* Ref.get(asked), [], 'no model is asked')
+          assert.lengthOf(
+            run.childMessages.filter(message => textPart(message).includes(goOnMarker)),
+            expected,
+          )
+          assert.strictEqual(run.child.state, 'completed')
+        }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      // Boots the local runtime (SQLite) and runs up to six scripted agent turns; a busy CI host doubles it.
+      30_000,
+    )
+  stoppedMode('with stopped, one that broke off on a tool call goes on once, and no model reads it', { breaksOff: true }, 1)
+  stoppedMode('with stopped, one that breaks off again is not resumed a second time', { breaksOff: true, again: true }, 1)
+  stoppedMode('with stopped, one that something will wake is left alone', { breaksOff: true, waits: true }, 0)
+  stoppedMode('with stopped, one whose question is still open is left alone', { breaksOff: true, asks: true }, 0)
+  stoppedMode('with stopped, an answer stands as the result, also one that defers the work', { breaksOff: false }, 0)
 })

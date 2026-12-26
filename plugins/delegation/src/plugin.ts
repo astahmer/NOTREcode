@@ -129,7 +129,8 @@ export interface DelegationOptions {
    * What delegation does with a child's final answer that looks like it handed the task back instead of doing it: `off`
    * reads the answer as the result; `decide` (default) puts an answer the fixed rule cannot name to the `decide.ask`
    * seam and resumes the child once, with the task restated. Costs one judge call per completed child the rule does not
-   * name, plus the resumed turn.
+   * name, plus the resumed turn. `stopped` asks no model: it resumes once a child whose turn ended on a tool call, with no
+   * answer and nothing to wake it.
    */
   readonly handbackAdvice?: HandbackAdviceMode
   /**
@@ -294,6 +295,9 @@ const Facts = Schema.Struct({
 })
 type Facts = typeof Facts.Type
 const factColumns = Object.keys(Facts.fields).join(', ')
+
+/** The questions a thread waits on: only how many matters. */
+const decodePending = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
 
 const Row = Schema.Struct({ ...Facts.fields, task: Schema.String })
 type Row = typeof Row.Type
@@ -1064,6 +1068,47 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           yield* sql`UPDATE delegations SET woken_at = ${yield* Clock.currentTimeMillis} WHERE ${matched}`
         }).pipe(Effect.catchCause(cause => Effect.logWarning('delegation could not record that a wake was over', cause)))
 
+      /**
+       * Whether nothing will start this child again: its thread is idle (no run, armed wake, background command or approval),
+       * its own subagents all reported, and it waits on no answer. Anything that cannot be read counts as "something will".
+       */
+      const nothingWakes = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          if ((yield* placementsOf([threadId])).get(threadId)?.state !== 'idle') return false
+          if ((yield* byParent(threadId)).some(row => row.reported_at === null && row.stalled_at === null)) return false
+          // By id: a kernel without the questions plugin has nobody to ask.
+          if (Option.isNone(yield* Effect.option(kernel.operation('questions.pending')))) return true
+
+          return Option.exists(decodePending(yield* kernel.invokeEncoded('questions.pending', { threadId })), open => open.length === 0)
+        }).pipe(Effect.orElseSucceed(() => false))
+
+      /** What a settled child reads when it is started again, or null when its result stands. */
+      const resumeNudge = (child: {
+        readonly live: Option.Option<unknown>
+        readonly threadId: string
+        readonly task: string
+        readonly text: string | null
+        readonly state: string
+        readonly alreadyResumed: boolean
+      }) =>
+        Effect.gen(function* () {
+          if (Option.isSome(child.live)) return null
+          if (handbackAdvice === 'stopped') {
+            if (child.state !== 'completed' || child.alreadyResumed) return null
+            if (!HandbackAdvice.brokeOff(yield* recentMessages(child.threadId, () => true))) return null
+            return (yield* nothingWakes(child.threadId)) ? HandbackAdvice.goOnText({ task: child.task }) : null
+          }
+          if (!HandbackAdvice.due({ advice: handbackAdvice, state: child.state, answer: child.text, resumed: child.alreadyResumed })) return null
+          const advice = yield* HandbackAdvice.advise(yield* Kernel, { task: child.task, answer: child.text ?? '' })
+
+          return Option.isSome(advice) && advice.value.verdict === 'handback'
+            ? HandbackAdvice.resumeText({ task: child.task, reason: advice.value.reason })
+            : null
+        })
+      /** Why a child was started again, as its coordinator reads it. */
+      const resumedWords = handbackAdvice === 'stopped' ? 'stopped without an answer; resumed once' : 'handed the task back; resumed once'
+
       const report = (input: typeof delegationReport.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -1119,17 +1164,15 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               settled,
               child =>
                 Effect.gen(function* () {
-                  if (Option.isSome(child.live)) return []
-                  if (!HandbackAdvice.due({ advice: handbackAdvice, state: child.state, answer: child.text, resumed: child.alreadyResumed })) return []
-                  const advice = yield* HandbackAdvice.advise(kernel, { task: child.task, answer: child.text ?? '' })
-                  if (Option.isNone(advice) || advice.value.verdict !== 'handback') return []
+                  const nudge = yield* resumeNudge(child)
+                  if (nudge === null) return []
                   const runId = WallClock.randomId()
                   // Posted as the delegation, not as the coordinator's agent: a task the coordinator's own agent wrote in
                   // the child thread would never be input to that agent.
                   yield* kernel
                     .invoke(messagesSend, {
                       thread: child.threadId,
-                      parts: [{ _tag: 'Text', text: HandbackAdvice.resumeText({ task: child.task, reason: advice.value.reason }) }],
+                      parts: [{ _tag: 'Text', text: nudge }],
                     })
                     .pipe(
                       Effect.mapError(failure('messages.send')),
@@ -1148,7 +1191,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                       error =>
                         new DelegationFailure({
                           message: `agent.run on the resumed child failed: ${error._tag}`,
-                          hint: 'The child handed its task back; run it again with agent.run, or disable delegation.handbackAdvice.',
+                          hint: 'The child did not finish its task; run it again with agent.run, or disable delegation.handbackAdvice.',
                         }),
                     ),
                     // The row already names the new run: a resume that could not start is the child's last answer.
@@ -1191,8 +1234,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             Option.isSome(child.live)
               ? `\n### ${child.title} — waiting (${waitingOn(child.live.value)})\nthread ${child.threadId}\n\nIts turn ended while its work still runs; its result is reported when that ends.\n\n${(child.text ?? '(no answer)').slice(0, 2_000)}`
               : resumedRuns.has(child.runId)
-                ? `\n### ${child.title} — handed the task back; resumed once\nthread ${child.threadId}\n\nIt was started again with the task restated; the answer of that run is its result.`
-                : `\n### ${child.title} — ${child.state}${child.reason === null ? '' : ` (${child.reason})`}${child.alreadyResumed ? ' (handed the task back; resumed once)' : ''}\nthread ${child.threadId}\n\n${(child.text ?? '(no answer)').slice(0, 6_000)}`
+                ? `\n### ${child.title} — ${resumedWords}\nthread ${child.threadId}\n\nIt was started again with the task restated; the answer of that run is its result.`
+                : `\n### ${child.title} — ${child.state}${child.reason === null ? '' : ` (${child.reason})`}${child.alreadyResumed ? ` (${resumedWords})` : ''}\nthread ${child.threadId}\n\n${(child.text ?? '(no answer)').slice(0, 6_000)}`
           const turnRunId = rows.find(row => row.parent_run !== null)?.parent_run ?? undefined
           const reported = {
             children: [
