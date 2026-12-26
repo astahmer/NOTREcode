@@ -36,6 +36,9 @@ export const CodemodeBackend = Schema.Literals(['process', 'psychoscript', 'quic
 export type CodemodeBackend = typeof CodemodeBackend.Type
 
 export const CodemodeSettings = Schema.Struct({
+  searchInside: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Experiment: in tool mode `codemode`, a program finds its tools with `search` and the prompt leaves out their declarations. Default off.',
+  }),
   /** Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent. */
   toolMode: Schema.optionalKey(ToolMode).annotate({
     description: 'Tool mode of agents without an entry in `agents`. Default `tools`: code mode is opt-in per agent.',

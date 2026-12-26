@@ -47,6 +47,19 @@ const hybridPrompt = (options: { readonly deferred: boolean; readonly backend: C
     ...(options.deferred ? ['', deferredNote] : []),
   ].join('\n')
 
+/** `codemode` with `searchInside`: names only; a program asks `search` for the declarations of what it needs. */
+const searchPrompt = (options: { readonly offered: ReadonlyArray<string>; readonly backend: CodemodeBackend }) =>
+  [
+    `${marker} (search inside)`,
+    '',
+    `Work through \`${runTool}\`: write the body of an async ${options.backend === 'psychoscript' ? 'plain JavaScript function (no type annotations)' : 'TypeScript function'} that calls \`tools.<namespace>.<name>(input)\`. No tool is described here: first run \`return await search("a few words")\`, which answers the TypeScript declarations of the best matches, then call them; what you found once you need not search again. One program can make many calls: loop, branch, run independent calls with \`Promise.all\`, and \`return\` only the small JSON result you need. A failed call throws \`OperationError\` (\`tag\`, \`data\` with the hint). No imports, timers, files, network or processes except through \`tools\`. Every call keeps your permissions; one that needs approval pauses the program and it resumes without repeating finished calls.`,
+    '',
+    `Always there: ${options.offered.join(', ')}. More are found with \`search\`.`,
+  ].join('\n')
+
+const searchRunDescription =
+  'Runs a short program in a sandbox. Inside it, `search("words")` answers the declarations of matching tools and `tools.<namespace>.<name>(input)` calls one. Loop, filter and aggregate in code and return only what you need. Runs only when the user asked for the work it performs.'
+
 const hybridRunNote =
   ' Use it instead of more than 5 independent reads or queries: one program calls them all and returns only the aggregate. Never edit files inside it: edits stay plain tool calls.'
 
@@ -58,6 +71,7 @@ const hybridRunNote =
  * unchanged in every mode.
  */
 export const toolModeContribution = (settings: {
+  readonly searchInside: boolean
   readonly toolMode: ToolMode
   readonly agents: Readonly<Record<string, ToolMode>>
   /** A thread's own tool mode (`codemode.toolMode` set with `config.set --thread`); it wins over the agent's and the default. */
@@ -88,6 +102,14 @@ export const toolModeContribution = (settings: {
       if (request.system?.includes(marker) === true) return request
       const names = new Set(others.map(tool => tool.name))
       const deferred = names.has(toolNameOf('tools.search'))
+      if (mode === 'codemode' && settings.searchInside) {
+        const kernel = yield* Kernel
+        const offered = (yield* kernel.operations).filter(operation => names.has(toolNameOf(operation.id)) && operation.id !== 'tools.search')
+        const system = [request.system, searchPrompt({ offered: offered.map(operation => operation.id).sort(), backend: settings.backend })]
+          .filter(part => part !== undefined && part.length > 0)
+          .join('\n\n---\n\n')
+        return { ...request, system, tools: [{ ...run, description: searchRunDescription }] }
+      }
       if (mode === 'hybrid') {
         const system = [request.system, hybridPrompt({ deferred, backend: settings.backend })]
           .filter(part => part !== undefined && part.length > 0)

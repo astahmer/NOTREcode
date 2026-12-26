@@ -38,7 +38,7 @@ export const codemodePlugin = (settings: CodemodeSettings = {}, options: Codemod
       const journal = yield* makeJournal({ retentionMs: settings.journalRetentionMs ?? 7 * 24 * 60 * 60 * 1000 })
       // Resuming a parked program issues the grant for its pending call; without the issuer it stays parked.
       const approvals = Option.getOrUndefined(yield* claimApprovalIssuer)
-      const runner = makeProgramRunner({ sandbox, journal, limits, approvals })
+      const runner = makeProgramRunner({ sandbox, journal, limits, approvals, searchInside: settings.searchInside ?? false })
 
       const run = contribute(codeRun).impl({ name: 'sandbox', strength: 'default', run: runner.run })
       const declarationsOf = declarationsCache()
@@ -71,6 +71,7 @@ export const codemodeToolModePlugin = (
     version: '0.1.0',
     setup: Effect.sync(() => [
       toolModeContribution({
+        searchInside: settings.searchInside ?? false,
         toolMode: settings.toolMode ?? 'tools',
         agents: settings.agents ?? {},
         threadMode: options.threadMode,

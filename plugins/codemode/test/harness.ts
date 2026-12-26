@@ -8,6 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
 import { builtin, local, type Runtime } from '@notrecode/runtime'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
@@ -125,15 +126,48 @@ export const fixtures = (ledger: Ledger) =>
     ]),
   })
 
+/** An operation whose answer has a type far longer than a search spells out beside a better match. */
+export const mathReport = defineOperation({
+  id: 'math.report',
+  kind: 'query',
+  description: 'Reports on numbers. Long.',
+  input: Schema.Struct({}),
+  output: Schema.Struct(Object.fromEntries(Array.from({ length: 400 }, (_, index) => [`measuredColumnNumber${index}`, Schema.String]))),
+})
+
+/** Marks these operations as exposed, as the MCP plugin does for a whole installation. */
+const exposing = (operations: ReadonlyArray<string>) =>
+  definePlugin({
+    id: 'exposing',
+    version: '1.0.0',
+    operations: [toolsExposed],
+    setup: Effect.succeed([
+      contribute(toolsExposed).impl({ name: 'marked', run: () => Effect.succeed(operations.map(operation => ({ _tag: 'Tool' as const, operation }))) }),
+    ]),
+  })
+
 /** A bare kernel with code mode, the fixtures and an in-memory SQLite journal. */
 /** The test is the composition root: it approves as the human, and code mode resumes with grants from the same issuer. */
 export const approvals = makeApprovalIssuer()
 
-export const kernelLayer = (options: { readonly ledger: Ledger; readonly settings?: CodemodeSettings }) =>
-  layer([codemode(options.settings), fixtures(options.ledger)], { approvalIssuer: approvals, approvalIssuers: ['codemode'] }).pipe(
-    Layer.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)),
-    Layer.orDie,
-  )
+export const kernelLayer = (options: {
+  readonly ledger: Ledger
+  readonly settings?: CodemodeSettings
+  readonly exposed?: ReadonlyArray<string>
+  readonly extra?: Plugin
+}) =>
+  layer(
+    [
+      codemode(options.settings),
+      fixtures(options.ledger),
+      ...(options.exposed === undefined ? [] : [exposing(options.exposed)]),
+      ...(options.extra === undefined ? [] : [options.extra]),
+    ],
+    {
+      approvalIssuer: approvals,
+      approvalIssuers: ['codemode'],
+    },
+  ).pipe(Layer.provide(Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)), Layer.orDie)
 
 /** A fresh installation home and workspace directory. */
 export const scratch = Effect.gen(function* () {

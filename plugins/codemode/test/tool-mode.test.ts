@@ -77,6 +77,36 @@ describe('tool modes', () => {
     10_000,
   )
 
+  it.live('search inside offers one executor without embedding declarations', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      let request: ModelRequest | undefined
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { agents: [{ id: 'coder', model, tools }] },
+          codemode: { toolMode: 'codemode', searchInside: true },
+          turns: [
+            seen => {
+              request = seen
+              return { text: ['ok'] }
+            },
+          ],
+        },
+        Effect.asVoid(turn('coder')),
+      )
+      assert.deepStrictEqual(
+        request?.tools?.map(tool => tool.name),
+        ['codemode_run'],
+      )
+      assert.include(request?.system ?? '', 'await search(')
+      assert.include(request?.system ?? '', 'Always there: fs.grep, fs.read.')
+      assert.notInclude(request?.tools?.[0]?.description ?? '', '`api`', 'the description names what the program really has')
+      assert.notInclude(request?.system ?? '', 'declare namespace')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.live(
     'hybrid keeps the tools, offers codemode_run for batches of reads and leaves the typed api out of the prompt',
     () =>
