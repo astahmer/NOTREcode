@@ -338,7 +338,11 @@ describe('the branch map edge chips', () => {
     ...inputFor(snapshotOf([branch('live', 'working', 3, 2), branch('next', 'question', 5, 1)]), 'landscape'),
     selected: 'live',
   }
-  for (const [action, id] of [['switch', 'next'], ['close', ''], ['next waiting', 'next']] as const) {
+  for (const [action, id] of [
+    ['switch', 'next'],
+    ['close', ''],
+    ['next waiting', 'next'],
+  ] as const) {
     it(`allows ${action} with details open`, () => {
       withCanvas(details, ({ viewport, events }) => {
         if (action === 'next waiting') viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'n' }))
@@ -348,7 +352,10 @@ describe('the branch map edge chips', () => {
           target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
           viewport.dispatchEvent(new PointerEvent('pointerup'))
         }
-        assert.deepEqual(events.filter(event => event._tag === 'Selected'), [{ _tag: 'Selected', id }])
+        assert.deepEqual(
+          events.filter(event => event._tag === 'Selected'),
+          [{ _tag: 'Selected', id }],
+        )
       })
     })
   }
@@ -364,7 +371,10 @@ describe('the branch map edge chips', () => {
         viewport.dispatchEvent(new PointerEvent('pointerup'))
         flush(performance.now())
         assert.equal(transform(), before)
-        assert.deepEqual(events.filter(event => event._tag === 'Selected'), [])
+        assert.deepEqual(
+          events.filter(event => event._tag === 'Selected'),
+          [],
+        )
       })
     })
   }

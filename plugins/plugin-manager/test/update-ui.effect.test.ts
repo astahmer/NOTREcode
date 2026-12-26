@@ -212,7 +212,8 @@ describe('Update NOTREcode', () => {
         .expect(latest)
         .toHaveText(`Latest fetched yxvllqnt ${TextKit.age({ now, at: now - 3 * 60 * 60_000, style: 'detail' })}`)
       const unknown = yield* panel()
-      unknown.resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ unavailable: 'Not fetched' }), now }))
+      unknown
+        .resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ unavailable: 'Not fetched' }), now }))
         .expect(latest)
         .toHaveText('Latest fetched unknown')
     }),
