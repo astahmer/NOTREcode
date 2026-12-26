@@ -556,6 +556,8 @@ const moreMenu = BranchMapDef.fragment((h, model: BranchMapModel) => {
 const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
   const branches = branchesOf(model)
   const parked = parkedCount(model)
+  const locked = branches.some(branch => branch.id === model.selected)
+  const reason = 'Close branch details to zoom or fit the map'
   return h.div
     .attr('data-branch-map-bar', '')
     .class(styles.bar)
@@ -609,21 +611,27 @@ const bar = BranchMapDef.fragment((h, model: BranchMapModel) => {
         .children(
           h.button
             .attr('type', 'button')
-            .attr('aria-label', 'Zoom out')
+            .disabled(locked)
+            .attr('aria-label', locked ? `Zoom out. ${reason}` : 'Zoom out')
+            .attr('data-tip', locked ? reason : 'Zoom out')
             .class(`${buttonClasses.ghostSm} ${styles.wideOnly}`)
             .on('click', BranchMapMessage.ClickedZoom({ kind: 'zoomOut' }))
             .children('−'),
           h.span.attr('data-branch-map-zoom', '').class(styles.zoom).children(`${model.zoom}%`),
           h.button
             .attr('type', 'button')
-            .attr('aria-label', 'Zoom in')
+            .disabled(locked)
+            .attr('aria-label', locked ? `Zoom in. ${reason}` : 'Zoom in')
+            .attr('data-tip', locked ? reason : 'Zoom in')
             .class(`${buttonClasses.ghostSm} ${styles.wideOnly}`)
             .on('click', BranchMapMessage.ClickedZoom({ kind: 'zoomIn' }))
             .children('+'),
           h.button
             .attr('type', 'button')
             .attr('data-branch-map-fit', '')
-            .attr('data-tip', 'Fit the map (0)')
+            .disabled(locked)
+            .attr('aria-label', locked ? `Fit. ${reason}` : 'Fit')
+            .attr('data-tip', locked ? reason : 'Fit the map (0)')
             .class(buttonClasses.ghostSm)
             .on('click', BranchMapMessage.ClickedZoom({ kind: 'fit' }))
             .children('Fit'),

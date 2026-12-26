@@ -241,6 +241,44 @@ describe('the branch map edge chips', () => {
     })
   })
 
+  it('flies to an edge label on click but not drag while details are open', () => {
+    const snapshot = snapshotOf([branch('only', 'working', 3, 2)])
+    const camera = cameraAt('landscape', tipOf(snapshot, 'only'), targetFor.left)
+    withCanvas({ ...inputFor(snapshot, 'landscape', camera), selected: 'only' }, ({ host, flush }) => {
+      const button = host.querySelector<HTMLButtonElement>('[data-branch-map-chip]')
+      assert.isNotNull(button)
+      const transform = () => host.querySelector('svg g[transform]')?.getAttribute('transform')
+      const before = transform()
+      button.dispatchEvent(new PointerEvent('pointerdown'))
+      button.dispatchEvent(new PointerEvent('pointermove', { clientX: 10 }))
+      button.dispatchEvent(new MouseEvent('click', { detail: 1 }))
+      flush(performance.now() + 500)
+      assert.equal(transform(), before)
+      button.click()
+      flush(performance.now() + 500)
+      assert.notEqual(transform(), before)
+    })
+  })
+
+  it('zooms a grouped pill on click but not drag while details are open', () => {
+    const snapshot = snapshotOf(Array.from({ length: 100 }, (_, index) => branch(String(index), 'working', 3, 2)))
+    withCanvas({ ...inputFor(snapshot, 'landscape'), selected: '0' }, ({ host, viewport, flush }) => {
+      const pill = host.querySelector('[data-pill]')
+      assert.isNotNull(pill)
+      const transform = () => host.querySelector('svg g[transform]')?.getAttribute('transform')
+      const before = transform()
+      pill.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      viewport.dispatchEvent(new PointerEvent('pointermove', { clientX: 10 }))
+      viewport.dispatchEvent(new PointerEvent('pointerup'))
+      flush(performance.now())
+      assert.equal(transform(), before)
+      pill.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      viewport.dispatchEvent(new PointerEvent('pointerup'))
+      flush(performance.now())
+      assert.notEqual(transform(), before)
+    })
+  })
+
   it('puts every edge chip in the corner of its live side, keeps its edge and arrow, and leaves the canvas full', () => {
     for (const orientation of ['landscape', 'portrait'] as const)
       for (const edge of edges) {
@@ -294,6 +332,62 @@ describe('the branch map edge chips', () => {
           `${orientation} names today`,
         )
       })
+  })
+
+  const details = {
+    ...inputFor(snapshotOf([branch('live', 'working', 3, 2), branch('next', 'question', 5, 1)]), 'landscape'),
+    selected: 'live',
+  }
+  for (const [action, id] of [['switch', 'next'], ['close', ''], ['next waiting', 'next']] as const) {
+    it(`allows ${action} with details open`, () => {
+      withCanvas(details, ({ viewport, events }) => {
+        if (action === 'next waiting') viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'n' }))
+        else {
+          const target = id === '' ? viewport : viewport.querySelector('[data-hit="next"]')
+          assert.isNotNull(target)
+          target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+          viewport.dispatchEvent(new PointerEvent('pointerup'))
+        }
+        assert.deepEqual(events.filter(event => event._tag === 'Selected'), [{ _tag: 'Selected', id }])
+      })
+    })
+  }
+
+  for (const alreadyOpen of [true, false]) {
+    it(`discards a drag without selecting when details ${alreadyOpen ? 'are open' : 'open mid-drag'}`, () => {
+      withCanvas({ ...details, selected: alreadyOpen ? 'live' : '' }, ({ host, viewport, update, events, flush }) => {
+        const transform = () => host.querySelector('svg g[transform]')?.getAttribute('transform')
+        const before = transform()
+        viewport.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }))
+        if (!alreadyOpen) update(details)
+        viewport.dispatchEvent(new PointerEvent('pointermove', { clientX: 50, clientY: 40 }))
+        viewport.dispatchEvent(new PointerEvent('pointerup'))
+        flush(performance.now())
+        assert.equal(transform(), before)
+        assert.deepEqual(events.filter(event => event._tag === 'Selected'), [])
+      })
+    })
+  }
+
+  it('holds the camera through drawer gestures and restores zoom on close', () => {
+    const input = inputFor(snapshotOf([branch('live', 'working', 3, 2)]), 'landscape')
+    withCanvas(input, ({ host, viewport, flush, update }) => {
+      const zoom = () => {
+        viewport.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -40 }))
+        flush(performance.now())
+      }
+      update({ ...input, selected: 'live' })
+      const transform = () => host.querySelector('svg g[transform]')?.getAttribute('transform')
+      const before = transform()
+      zoom()
+      viewport.dispatchEvent(new KeyboardEvent('keydown', { key: '+' }))
+      flush(performance.now())
+      assert.deepEqual(transform(), before)
+      update(input)
+      assert.deepEqual(transform(), before)
+      zoom()
+      assert.notDeepEqual(transform(), before)
+    })
   })
 
   it('stops a wheel pan or zoom-out at the map instead of drifting into empty space', () => {

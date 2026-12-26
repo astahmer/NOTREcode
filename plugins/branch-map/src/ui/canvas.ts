@@ -332,6 +332,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
 
   let chipKey = ''
   let countsKey = ''
+  const drawerOpen = () => input.selected !== '' && byId.has(input.selected)
   const flyToChip = (chip: EdgeChip) => {
     const middle = middleOf(chip.ids[0] ?? '')
     if (middle === undefined) return
@@ -377,7 +378,20 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
               cursor: 'pointer',
               whiteSpace: 'nowrap',
             })
-            button.addEventListener('click', () => flyToChip(chip))
+            // A drag ending on the same button can still produce a native click.
+            let press: Point | null = null
+            let dragged = false
+            button.addEventListener('pointerdown', event => {
+              press = [event.clientX, event.clientY]
+              dragged = false
+            })
+            button.addEventListener('pointermove', event => {
+              if (press !== null && Math.abs(event.clientX - press[0]) + Math.abs(event.clientY - press[1]) > 3) dragged = true
+            })
+            button.addEventListener('click', event => {
+              press = null
+              if (!dragged || event.detail === 0) flyToChip(chip)
+            })
             return button
           }),
       )
@@ -877,6 +891,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
   }
 
   const handleRequest = (request: CanvasInput['request']) => {
+    if (drawerOpen() && request.kind !== 'focus') return
     if (request.kind === 'fit') flyTo(fitAll())
     if (request.kind === 'zoomIn' || request.kind === 'zoomOut') {
       const { width, height } = size()
@@ -907,6 +922,11 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
     if (previous.snapshot !== input.snapshot || reoriented) relayout()
     if (!placed || reoriented) place()
+    if (drawerOpen() && previous.selected !== input.selected) {
+      pan = null
+      miniDrag = null
+      viewport.style.cursor = 'default'
+    } else if (!drawerOpen() && pan === null) viewport.style.cursor = 'grab'
     if (input.request.nonce !== previous.request.nonce) handleRequest(input.request)
     schedule()
   }
@@ -928,6 +948,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     'wheel',
     event => {
       event.preventDefault()
+      if (drawerOpen()) return
       const box = viewport.getBoundingClientRect()
       camera = held(
         event.ctrlKey || event.metaKey
@@ -946,9 +967,13 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const target = event.target instanceof Element ? event.target : null
     const hit = target?.closest('[data-hit]')?.getAttribute('data-hit') ?? ''
     const pill = target?.closest('[data-pill]')?.getAttribute('data-pill') ?? ''
+    if (drawerOpen() && pan !== null) {
+      pan.moved = true
+      return
+    }
     pan = { x: event.clientX, y: event.clientY, moved: false, hit, pill }
     viewport.setPointerCapture(event.pointerId)
-    viewport.style.cursor = 'grabbing'
+    if (!drawerOpen()) viewport.style.cursor = 'grabbing'
   })
   listen(viewport, 'pointermove', event => {
     if (pan === null) {
@@ -963,18 +988,22 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     const dx = event.clientX - pan.x
     const dy = event.clientY - pan.y
     if (Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true
-    if (!pan.moved) return
+    if (drawerOpen() || !pan.moved) return
     camera = held({ ...camera, x: camera.x + dx, y: camera.y + dy })
     pan.x = event.clientX
     pan.y = event.clientY
     movedByHand()
     schedule()
   })
+  listen(viewport, 'pointercancel', () => {
+    pan = null
+    viewport.style.cursor = drawerOpen() ? 'default' : 'grab'
+  })
   listen(viewport, 'pointerup', () => {
     // oxlint-disable-next-line antislop/no-passthrough-variable -- the drag ends on the next line; the release reads where it started.
     const released = pan
     pan = null
-    viewport.style.cursor = 'grab'
+    viewport.style.cursor = drawerOpen() ? 'default' : 'grab'
     if (released === null || released.moved) return
     if (released.hit !== '') {
       focus = released.hit
@@ -995,6 +1024,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     schedule()
   })
   listen(mini, 'pointerdown', event => {
+    if (drawerOpen()) return
     event.stopPropagation()
     const inside =
       event.offsetX >= miniRect.x && event.offsetX <= miniRect.x + miniRect.w && event.offsetY >= miniRect.y && event.offsetY <= miniRect.y + miniRect.h
@@ -1033,6 +1063,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     if (direction !== undefined) {
       event.preventDefault()
       if (event.shiftKey) {
+        if (drawerOpen()) return
         camera = held({ ...camera, x: camera.x - direction[0] * 120, y: camera.y - direction[1] * 120 })
         movedByHand()
         return schedule()
@@ -1057,7 +1088,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
     }
     if (event.key === '+' || event.key === '=') return handleRequest({ kind: 'zoomIn', id: '', nonce: 0 })
     if (event.key === '-') return handleRequest({ kind: 'zoomOut', id: '', nonce: 0 })
-    if (event.key === '0') return flyTo(fitAll())
+    if (!drawerOpen() && event.key === '0') return flyTo(fitAll())
     if (event.key === 'n' || event.key === 'N') {
       const next = nextWaiting({ branches, now: now(), current: focus, backward: event.shiftKey })
       if (next === undefined) return announce('Nothing waits on you.')
@@ -1074,7 +1105,7 @@ export const attachCanvas = (host: HTMLElement, initial: CanvasInput, emit: (eve
       if (branch !== undefined) announce(`Details of ${branch.name} open. O opens the thread.`)
       return
     }
-    if (event.key === 'f' || event.key === 'F') {
+    if (!drawerOpen() && (event.key === 'f' || event.key === 'F')) {
       const middle = middleOf(focus)
       if (middle !== undefined) flyTo(centerOn(input.orientation, size(), middle, 1.8))
       return

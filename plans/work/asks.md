@@ -105,7 +105,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] The branch map parks everything even while threads and subagents are active ^vfhqzw67 state:open seen:#1797529578000
 - [ ] Opening the subagent of a subthread does not work ^qqr0hvsg state:open seen:#1797529578000
 - [ ] Branch map: explain the unclear display option, and show where main and main@origin sit ^2q31sjn6 state:open seen:#1797529578000
-- [ ] Branch map: with the details drawer open, the map can still be dragged and zoomed behind it ^5rnmcjta state:open seen:#1797529578000
+- [ ] Branch map: with the details drawer open, the map can still be dragged and zoomed behind it ^5rnmcjta state:built seen:#1797529578000
 - [ ] Branch map: Fit with the parked branches hidden gives a useless view ^p3qsmrr8 state:open seen:#1797529578000
 - [ ] Branch map: the drag bounds hide the full text of workspaces and bookmarks ^czgw8m72 state:open seen:#1797529578000
 - [ ] Land or drop every branch older than two days ^ss5t731y state:open seen:#1797529578000
