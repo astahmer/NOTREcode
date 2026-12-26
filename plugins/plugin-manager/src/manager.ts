@@ -619,7 +619,12 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         placement === 'local' || status !== 'enabled'
           ? loadingDiagnostics
           : [...loadingDiagnostics, `declares placement ${placement}; this notrecode runs it local (no ${placement} loader yet: plans/14 K6)`]
-      const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
+      const fallback = known.kind === 'builtin' || status !== 'enabled' ? null : collected.active.importsFallback
+      const diagnostics = [
+        ...(revertedNote === undefined ? [] : [revertedNote]),
+        ...placed,
+        ...(fallback === null ? [] : [`${fallback.reason}. ${fallback.hint}`]),
+      ]
       const wanted = checked === 'all' ? stepsOf(known) : stepsOf(known).filter(step => step.optional !== true)
       const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, wanted, state) : []
       const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []

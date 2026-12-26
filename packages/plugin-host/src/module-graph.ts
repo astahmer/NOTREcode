@@ -1,4 +1,6 @@
-import { Effect, Schema, Scope } from 'effect'
+import { checkoutOf } from '@notrecode/kernel/checkout'
+import { Effect, FileSystem, Option, Path, Schema, Scope } from 'effect'
+import type * as Vite from 'vite'
 import { ImportTree } from './closure.ts'
 
 /**
@@ -51,7 +53,51 @@ export interface ModuleGraphOptions {
    * after it was loaded, when an update may have changed or removed those files.
    */
   readonly revision?: (() => ModuleRevision | undefined) | undefined
+  /** The Vite to load with (`loadVite`). Default: the one Node finds from this package, which a bundle may not have. */
+  readonly vite?: ViteModule | undefined
 }
+
+/** The two entry points of Vite a graph needs. */
+export type ViteModule = Pick<typeof Vite, 'createServer' | 'createServerModuleRunner'>
+
+/** This process can reach no Vite, so plugin files load without following their imports; the hint is the one next step. */
+export class ViteMissing extends Schema.TaggedError<ViteMissing>()('ViteMissing', { reason: Schema.String, hint: Schema.String }) {}
+
+const isVite = (found: Partial<ViteModule>): found is ViteModule =>
+  typeof found.createServer === 'function' && typeof found.createServerModuleRunner === 'function'
+
+/** The Vite an import gives, or none when it fails or has no module runner. */
+const viteFrom = (load: () => Promise<Partial<ViteModule>>) => Effect.tryPromise(load).pipe(Effect.option, Effect.map(Option.filter(isVite)))
+
+/** What Vite's own manifest says about its entry. */
+const ViteManifest = Schema.fromJsonString(Schema.Struct({ exports: Schema.Struct({ '.': Schema.String }) }))
+
+const missing = "plugins.imports is 'closure', but this notre has no Vite, so it loads plugin files as 'file' does: a changed import needs a restart"
+
+/**
+ * The Vite plugin files load through. No bundle carries it (`tooling/build-externals.ts`), but a bundle built in a
+ * checkout runs from inside it, where this package's own copy is installed: it is taken from there. One that is too old to
+ * have a module runner counts as none.
+ */
+export const loadVite: Effect.Effect<ViteModule, ViteMissing, FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
+  const own = yield* viteFrom(() => import('vite'))
+  if (Option.isSome(own)) return own.value
+  const checkout = yield* checkoutOf(import.meta.url)
+  if (checkout === null) return yield* new ViteMissing({ reason: missing, hint: 'Run `notre config set plugins.imports file` to keep it that way.' })
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(checkout, 'packages/plugin-host/node_modules/vite')
+  const installed = yield* fs.readFileString(path.join(directory, 'package.json')).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(ViteManifest)),
+    Effect.flatMap(manifest => path.toFileUrl(path.join(directory, manifest.exports['.']))),
+    Effect.map(url => url.href),
+    Effect.option,
+    Effect.flatMap(Option.match({ onNone: () => Effect.succeed(Option.none<ViteModule>()), onSome: href => viteFrom(() => import(href)) })),
+  )
+  if (Option.isSome(installed)) return installed.value
+
+  return yield* new ViteMissing({ reason: missing, hint: `Run \`pnpm install\` in ${checkout}, then restart notre.` })
+}).pipe(Effect.withSpan('vite find'))
 
 /** One revision of the files a graph loads (`SourceRevision` in `@notrecode/host/source-revision`). */
 export interface ModuleRevision {
@@ -96,6 +142,8 @@ export const makeModuleGraph = Effect.fn('module graph make')(function* (
 ): Effect.fn.Return<ModuleGraph, ModuleGraphFailed, Scope.Scope> {
   const shared = {
     root: options.root,
+    // A `vite.config` beside plugin files is that project's own build: it must not change how its plugin loads here.
+    configFile: false as const,
     cacheDir: options.cacheDir,
     appType: 'custom' as const,
     logLevel: 'silent' as const,
@@ -103,22 +151,23 @@ export const makeModuleGraph = Effect.fn('module graph make')(function* (
     server: { middlewareMode: true, watch: null },
   }
   const plugins = options.revision === undefined ? [] : [fromRevision(options.revision)]
-  const configuration =
-    options.externalPackages === true ? { ...shared, plugins, configFile: false as const, ssr: { external: true as const } } : { ...shared, plugins }
-  const vite = yield* Effect.tryPromise({
-    try: () => import('vite'),
-    catch: failure =>
-      new ModuleGraphFailed({
-        reason: `plugins.imports is 'closure', which loads plugin files through Vite, and Vite could not be imported: ${failure instanceof Error ? failure.message : String(failure)}`,
-        hint: "Install the workspace dependencies (`pnpm install`) and run notrecode from its checkout, or set plugins.imports to 'file'.",
-      }),
-  })
+  const configuration = options.externalPackages === true ? { ...shared, plugins, ssr: { external: true as const } } : { ...shared, plugins }
+  const vite: ViteModule =
+    options.vite ??
+    (yield* Effect.tryPromise({
+      try: () => import('vite'),
+      catch: failure =>
+        new ModuleGraphFailed({
+          reason: `plugins.imports is 'closure', which loads plugin files through Vite, and Vite could not be imported: ${failure instanceof Error ? failure.message : String(failure)}`,
+          hint: "Install the workspace dependencies (`pnpm install`) and run notrecode from its checkout, or set plugins.imports to 'file'.",
+        }),
+    }))
   const server = yield* Effect.tryPromise({
     try: () => vite.createServer(configuration),
     catch: failure =>
       new ModuleGraphFailed({
         reason: `Vite could not serve the plugin directory ${options.root}: ${failure instanceof Error ? failure.message : String(failure)}`,
-        hint: "Fix what Vite refused (a permission, a config file it reads there), or set plugins.imports to 'file'.",
+        hint: "Fix what Vite refused (often a permission), or set plugins.imports to 'file'.",
       }),
   })
   yield* Effect.addFinalizer(() => Effect.promise(() => server.close()).pipe(Effect.ignore))

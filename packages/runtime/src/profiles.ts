@@ -534,7 +534,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // The plugin manager's view of this composition root; `apply` is bound once the kernel (and host) exist.
       const platform = yield* Effect.context<FileSystem.FileSystem | Path.Path>()
       const ownIds = () => [ownPlugin.id, ...extraPlugins.map(plugin => plugin.id)]
-      const activeRef = yield* Ref.make<Omit<ActivePlugins, 'reverted'>>({
+      const activeRef = yield* Ref.make<Omit<ActivePlugins, 'reverted' | 'importsFallback'>>({
         builtin: builtins.ids,
         members: builtins.members,
         definitions: builtins.definitions,
@@ -593,8 +593,13 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         active: Effect.gen(function* () {
           const active = yield* Ref.get(activeRef)
           const probation = yield* Ref.get(probationRef)
+          const hosting = yield* Ref.get(hostRef)
 
-          return { ...active, reverted: Option.isSome(probation) ? yield* probation.value.reverted : {} }
+          return {
+            ...active,
+            reverted: Option.isSome(probation) ? yield* probation.value.reverted : {},
+            importsFallback: Option.isSome(hosting) ? yield* hosting.value.importsFallback : null,
+          }
         }),
         settingsOf: id => Effect.map(Ref.get(installedSettings), settings => settings[id]?.config),
         prepareSource: directory => Effect.asVoid(preparePluginApiSource(directory)),

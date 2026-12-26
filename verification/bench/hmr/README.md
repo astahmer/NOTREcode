@@ -194,8 +194,13 @@ serves it, 15 saves per case, one run before and one after the history kept help
 | 10            | the helper | 2648 (2301 to 3401) ms | 2369 (2092 to 2836) ms | 1                    | 10 → 208                                               |
 
 The ranges overlap in every case, in both directions, so no difference in time is shown. A version with a helper adds the
-helper once and one short list of hashes per plugin; a plugin without helpers adds nothing. Where the 2 seconds of a save
-go, before and after alike, was not measured.
+helper once and one short list of hashes per plugin; a plugin without helpers adds nothing.
+
+**The 2 seconds are the bench's own.** Its plugin files import `effect` and the kernel by file URL, so Vite reads both as
+the plugin's source: 265 modules per save, 262 of them from `node_modules`. A plugin that imports them by package name, as
+the guide says, gets the running copies. Measured that way the same day on the same host, median of a save: `closure`
+42.8 ms with 1 plugin and 54.8 ms with 10; `file` 38.6 ms and 40.5 ms. So the table compares before with after; it does
+not say what a save costs.
 
 ## A reload says what it replaced (2026-12-23)
 
