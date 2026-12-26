@@ -221,6 +221,9 @@ export const makePluginHistory = Effect.fn('plugin history make')(function* (opt
       )
     })
 
+  /** The kept content of one plugin file version. */
+  const textOf = (contentHash: string) => fs.readFileString(blobOf(contentHash))
+
   /** Every file one version is made of, absolute → text; `None` when the history never kept its helpers. */
   const textsOf = (version: PluginVersion) =>
     Effect.gen(function* () {
@@ -410,6 +413,7 @@ export const makePluginHistory = Effect.fn('plugin history make')(function* (opt
     manifestOf,
     graphsOf,
     helpersOf,
+    textOf,
     textsOf,
     identityOf,
     store,

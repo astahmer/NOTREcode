@@ -33,7 +33,7 @@ export const explode = defineOperation({
   output: Schema.String,
 })
 
-/** Its default implementation is a bug: a defect from a plugin that never reloads. */
+/** Its default implementation is a bug that throws before it returns an Effect: a defect from a plugin that never reloads. */
 export const crash = defineOperation({
   id: 'demo.crash',
   kind: 'query',
@@ -52,7 +52,13 @@ export const basePlugin = definePlugin({
     contribute(ticker).impl({ name: 'default', strength: 'default', run: () => Stream.concat(Stream.make('tick'), Stream.never) }),
     contribute(born).impl({ name: 'default', strength: 'default', run: () => Effect.succeed(0) }),
     contribute(explode).impl({ name: 'default', strength: 'default', run: () => Effect.succeed('calm') }),
-    contribute(crash).impl({ name: 'default', strength: 'default', run: () => Effect.die(new Error('base bug')) }),
+    contribute(crash).impl({
+      name: 'default',
+      strength: 'default',
+      run: () => {
+        throw new Error('base bug')
+      },
+    }),
   ]),
 })
 
