@@ -1,21 +1,21 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ palette ────────────────────────────────────────────────────────────────┐ │
 │ │ › thr                                                                    │ │
-│ │ › threads.list       One page of threads, most recently updated first.   │ │
-│ │   threads.rename     Rename a thread.                                    │ │
-│ │   New thread         ctrl+n                                              │ │
-│ │   Search threads     ctrl+f                                              │ │
-│ │   Open Holds         /holds · threads.archiveHolds                       │ │
-│ │   Open Purge         /purge · threads.purgeable                          │ │
-│ │   Open Changes       /review · reviews.threadDiff                        │ │
-│ │   todos.get          The plan of a thread.                               │ │
-│ │   Open Side chat     /side · threads.side.open                           │ │
-│ │   Open Subscriptions /subscriptions · threads.subscriptions              │ │
-│ │   Open Pull requests /pr · thread.pullRequest.list                       │ │
-│ │   agent.mode         Set the working mode of the next turns.             │ │
-│ │   Open Subagents     /subagents · agent.children                         │ │
-│ │   Open Federation    /federation · shares.list                           │ │
-│ │   Open Watchtower    /watchtower · watchtower.featuremap                 │ │
+│ │ › threads.list            One page of threads, most recently updated fi… │ │
+│ │   threads.rename          Rename a thread.                               │ │
+│ │   New thread              ctrl+n                                         │ │
+│ │   Search threads          ctrl+f                                         │ │
+│ │   Open Holds              /holds · threads.archiveHolds                  │ │
+│ │   Open Purge              /purge · threads.purgeable                     │ │
+│ │   Open Changes            /review · reviews.threadDiff                   │ │
+│ │   todos.get               The plan of a thread.                          │ │
+│ │   Open Rights and changes /rights · approvals.allowed                    │ │
+│ │   Open Side chat          /side · threads.side.open                      │ │
+│ │   Open Subscriptions      /subscriptions · threads.subscriptions         │ │
+│ │   Open Pull requests      /pr · thread.pullRequest.list                  │ │
+│ │   agent.mode              Set the working mode of the next turns.        │ │
+│ │   Open Subagents          /subagents · agent.children                    │ │
+│ │   Open Federation         /federation · shares.list                      │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ new thread · enter sends ───────────────────────────┐
