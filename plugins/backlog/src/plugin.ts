@@ -9,6 +9,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
+import { usageCopyRows, usageCorrectCopies, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestChanges } from '@notrecode/reviews/contracts'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { workspacesIntegrate } from '@notrecode/workspace/contracts'
@@ -364,6 +365,27 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
                     }),
                     Effect.orElseSucceed(() => input),
                   ),
+          }),
+        ),
+        whenLoaded(
+          contribute(usageCopyRows).finalize({
+            name: 'receipts',
+            map: ({ rows }) =>
+              backlog.receiptCount.pipe(
+                Effect.mapError(({ message, hint }) => new UsageStoreError({ reason: message, hint })),
+                Effect.map(receipts => ({ rows: rows + receipts })),
+              ),
+          }),
+        ),
+        whenLoaded(
+          contribute(usageCorrectCopies).finalize({
+            name: 'receipts',
+            // A failure is the caller's: it leaves the call uncorrected too.
+            map: call =>
+              backlog.correctReceipts(call).pipe(
+                Effect.mapError(({ message, hint }) => new UsageStoreError({ reason: message, hint })),
+                Effect.as(call),
+              ),
           }),
         ),
         // Item runs always end in a review unless config says `reviewMode: off`: the gate is raised for their threads only.

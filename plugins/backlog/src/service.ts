@@ -1,7 +1,7 @@
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { type UsageCorrection, usageReport } from '@notrecode/runtime-contracts/usage'
 import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
@@ -1257,6 +1257,15 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
       yield* PubSub.publish(changes, { _tag: 'Changed', id: latest.id, revision: latest.revision, removed: false })
     }).pipe(Effect.catchCause(cause => Effect.logWarning('backlog: the receipt was not recorded', { cause: String(cause) })))
 
+  /** The receipts that counted a call whose amounts were corrected; a removed item's are gone with it. */
+  const correctReceipts = (call: UsageCorrection) =>
+    Effect.gen(function* () {
+      for (const id of yield* store.correctReceipts(call)) {
+        const latest = yield* load(id)
+        yield* PubSub.publish(changes, { _tag: 'Changed', id, revision: latest.revision, removed: false })
+      }
+    })
+
   const receipts = (items: ReadonlyArray<Item>, attempt: { readonly runId: string; readonly threadId: string }) =>
     Effect.forEach(items, item => receipt(item, attempt.runId, attempt.threadId), { discard: true })
 
@@ -1728,6 +1737,8 @@ export const makeBacklog = Effect.fn('backlog make')(function* (options: Backlog
     commit,
     record,
     load,
+    correctReceipts,
+    receiptCount: store.receiptCount,
     nextId,
     list,
     get,

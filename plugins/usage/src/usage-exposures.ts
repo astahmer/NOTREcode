@@ -203,7 +203,46 @@ export const entries: ReadonlyArray<Exposure> = [
     },
   },
 
+  {
+    _tag: 'Tool',
+    operation: 'usage.correct',
+    render: {
+      _tag: 'Table',
+      rows: 'calls',
+      columns: [
+        { label: 'AT', value: '{at|time}' },
+        { label: 'THREAD', value: '{thread}' },
+        { label: 'FAULT', value: '{fault}' },
+        { label: 'FROM', value: '{from.costMicros|dollars}' },
+        { label: 'TO', value: '{to.costMicros|dollars}' },
+        { label: 'PROOF', value: '{proof}' },
+      ],
+      after: [
+        {
+          status:
+            '{changed} of {calls|count} call(s) of {days} changed · {before.costMicros|dollars} -> {after.costMicros|dollars} · longest step {longestHoldMs} ms',
+        },
+        { when: '{dryRun}', lines: ['Nothing was changed: add --apply to change them'] },
+        {
+          when: '{stopped}',
+          lines: ['Stopped: a step took {longestHoldMs} ms, longer than 200. Run it again in a calmer moment: it goes on with the calls that are left'],
+        },
+        '{copyRows} backlog receipt(s) searched for each changed call (10,000 at most)',
+        { when: '{left|count|unless:0}', lines: ['{left|count} call(s) stayed as they are; --json says why'] },
+        { when: '{unsure|unless:0}', lines: ['{unsure} more call(s) may be wrong without proof and stay as they are: notre usage check {days}'] },
+        {
+          when: '{unread|count|unless:0}',
+          lines: ['{unread|count} archived thread(s) have their messages in a file, so nothing in them is proven: open one and run it again'],
+        },
+      ],
+    },
+  },
+
   { _tag: 'Internal', operation: 'usage.watchThread', reason: 'subscription: the line under the message box follows it; usage.thread is the exposed read' },
+
+  { _tag: 'Internal', operation: 'usage.copyRows', reason: 'asked by usage.correct before it starts; its answer shows the count' },
+
+  { _tag: 'Internal', operation: 'usage.correctCopies', reason: 'asked by usage.correct for each call it changes; usage.correct is the exposed way' },
 
   { _tag: 'Internal', operation: 'usage.record', reason: 'model adapters record each call; usage.report is the exposed read' },
 ]

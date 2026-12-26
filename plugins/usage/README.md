@@ -52,3 +52,11 @@ Until 26 December 2026 three faults stored a Claude Code session's total as if o
 - **Speed proves nothing.** A call's time starts at the turn's previous result, so many right calls look too fast for a model, and a wrong one can look slow enough.
 - **An archived thread whose messages are in a file is not opened**, because that writes them back. The answer names it, and without its messages nothing in it is proven.
 - It reads at most 200 calls or 100 messages at a time, off an index, and only while the server has nothing else to do.
+
+`notre usage correct 2026-12-24` lists the proven ones with the amounts they should have; with `--apply` it changes them, one call per step with a pause after each.
+
+- **All or nothing.** A step changes the call, the sums of its hour and thread, its budget and its backlog receipts in one transaction. A call stays as it is, and the answer says why, when one of these cannot follow, when a pool lease ran at its time, or when it is in the usage archive.
+- **Nothing is lost.** `usage_corrections` keeps the old amounts, the fault and the proof. `--put-back --apply` gives a day or month its old amounts again.
+- **It can be stopped.** A corrected call is no longer wrong, so the next run finds what is left and a run after that changes nothing.
+- **It stops by itself** when one step holds the server longer than 200 ms, and does not start when the backlog has more than 10,000 receipts, which it searches for every call. The list shows both figures.
+- `likely` and `unclear` calls are never changed. What caused a corrected call's cache misses is dropped, because it was told for the whole total.

@@ -225,3 +225,46 @@ export const usageReport = defineOperation({
   output: UsageReport,
   error: UsageStoreError,
 })
+
+const CopiedAmounts = Schema.Struct({ inputTokens: Count, outputTokens: Count, costMicros: Count })
+
+/** A stored call whose amounts change, with what a plugin that keeps a copy of them needs to find it. */
+export const UsageCorrection = Schema.Struct({
+  /** The stored call's id. */
+  id: Count,
+  at: Count,
+  run: Schema.NullOr(Schema.String),
+  thread: Schema.String,
+  participant: Schema.String,
+  model: Schema.String,
+  from: CopiedAmounts,
+  to: CopiedAmounts,
+})
+export type UsageCorrection = typeof UsageCorrection.Type
+
+/**
+ * `usage.copyRows`: how many rows the plugins search through, without an index, to correct their copies of one call. Each adds
+ * its own in a `finalize`; `usage.correct` refuses to start when they are too many to search for every call.
+ */
+export const usageCopyRows = defineOperation({
+  id: 'usage.copyRows',
+  kind: 'query',
+  description: 'Count the rows other plugins search through to correct what they keep of one stored model call. Asked by `usage.correct` before it starts.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ rows: Count }),
+  error: UsageStoreError,
+})
+
+/**
+ * `usage.correctCopies`: the call and its copies change together or not at all. A plugin that keeps figures made from
+ * `usage.record` corrects them in a `finalize` of this; `usage.correct` runs it inside its transaction, so a failure leaves
+ * the call as it was too.
+ */
+export const usageCorrectCopies = defineOperation({
+  id: 'usage.correctCopies',
+  kind: 'mutation',
+  description: 'Correct what other plugins keep of one stored model call whose amounts change. Runs only when `usage.correct` asks for it.',
+  input: UsageCorrection,
+  output: UsageCorrection,
+  error: UsageStoreError,
+})

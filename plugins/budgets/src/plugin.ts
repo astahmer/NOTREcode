@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { usageRecord } from '@notrecode/runtime-contracts/usage'
+import { usageCorrectCopies, usageRecord, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { runsStart } from '@notrecode/runs'
 import { Clock, Effect, Option, PubSub, Ref, type Schema, Stream } from 'effect'
 import {
@@ -163,6 +163,16 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
                     ),
                     entry,
                   ),
+          }),
+          contribute(usageCorrectCopies).finalize({
+            name: 'spend',
+            // A failure is the caller's: it leaves the call uncorrected too.
+            map: call =>
+              engine.correctSpend(call).pipe(
+                Effect.mapError(({ message, hint }) => new UsageStoreError({ reason: message, hint })),
+                Effect.tap(changed => (changed ? drawnChanged : Effect.void)),
+                Effect.as(call),
+              ),
           }),
         ].map(whenLoaded),
         contributeEach({

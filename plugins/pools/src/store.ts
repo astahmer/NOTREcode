@@ -249,6 +249,12 @@ export const makeStore = Effect.gen(function* () {
         Effect.map(rows => rows.map(toPool)[0]),
         Effect.mapError(failed('read the pool')),
       ),
+    /** Whether a lease, over by now or not, ran at this time. */
+    leasedAt: (at: number) =>
+      sql`SELECT 1 FROM pool_leases WHERE issued_at <= ${at} AND expires_at >= ${at} LIMIT 1`.pipe(
+        Effect.map(found => found.length > 0),
+        Effect.mapError(failed('look for leases')),
+      ),
     /** A pool coordinated elsewhere that a participant here joined, as its coordinator described it. */
     putRemote: (pool: Pool, at: number) =>
       sql`INSERT INTO pool_remotes (resource, pool, joined_at) VALUES (${pool.resource}, ${encodeJson(Pool, pool)}, ${at})

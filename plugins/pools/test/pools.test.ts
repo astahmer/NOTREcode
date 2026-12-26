@@ -5,6 +5,7 @@ import { accountsAdd, accountsObserveRateLimits } from '@notrecode/ai-accounts/c
 import { KeyIdentities } from '@notrecode/federation'
 import { fleetPlugin } from '@notrecode/fleet'
 import { modelsInvoke } from '@notrecode/models/contracts'
+import { usageCorrectCopies } from '@notrecode/runtime-contracts/usage'
 import { toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
@@ -68,6 +69,22 @@ describe('pools', () => {
         ],
       )
       assert.lengthOf(yield* kernel.invoke(poolsReceipts, { pool: 'team' }).pipe(as(alice)), 1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('a call made while a lease ran stays uncorrected: its count names no call and its receipts are signed', () =>
+    Effect.gen(function* () {
+      const kernel = yield* localInstallation()
+      yield* kernel.invoke(poolsCreate, { id: 'team' }).pipe(as(alice))
+      yield* kernel.invoke(poolsOffer, { pool: 'team', offer: scriptedOffer }).pipe(as(alice))
+      yield* TestClock.adjust('1 hour')
+      const lease = yield* kernel.invoke(poolsLease, { pool: 'team', need: modelNeed, ttlMs: 60_000 }).pipe(as(alice))
+      const amounts = { inputTokens: 1, outputTokens: 1, costMicros: 1 }
+      const correct = (at: number) =>
+        kernel.invoke(usageCorrectCopies, { id: 1, at, run: null, thread: 't1', participant: 'alice', model: 'opus', from: amounts, to: amounts })
+      yield* correct(lease.expiresAt - 60_001)
+      yield* correct(lease.expiresAt + 1)
+      assert.include(failureOf(yield* Effect.exit(correct(lease.expiresAt - 1))), 'a pool lease ran at its time')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

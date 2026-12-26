@@ -662,6 +662,8 @@ export const builtinContributors: Contributors = {
   "tui.pair": ["mcp","self-improve"],
   "ui.contributions": ["agent-loop","agent-mail","agent-plan","agent-presets","agent-toolkit","agents","ai-accounts","annotations","artifacts","backup","branch-map","catch-up","checkpoints","code-intel","code-viewer","comments","compositions","config","decide","delegation","diagrams","disk","doctor","drafts","fork-sync","goals","handoff","health","host-monitor","host-open","inbox","instructions","integration-queue","invites","keep-awake","launcher","leftovers","mcp","members","memory","models","notification-routing","notreui","participants","plans","processes","project-scripts","reviews","secret-stores","self-improve","server-clients","sessions","side-chat","skills","starters","terminal","themes","thread-notify","threads","timestamps","tools","triggers","usage","watchtower","web-app","web-auth","web-tools","workflows","workspace","workstream"],
   "usage.archive": ["mcp","self-improve"],
+  "usage.correct": ["mcp","self-improve"],
+  "usage.correctCopies": ["mcp","self-improve"],
   "usage.import": ["mcp","self-improve"],
   "usage.putBack": ["mcp","self-improve"],
   "usage.record": ["mcp","self-improve"],
