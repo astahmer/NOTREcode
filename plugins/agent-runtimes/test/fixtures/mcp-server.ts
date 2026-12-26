@@ -4,6 +4,7 @@ import { makeHttpApp, mcpPlugin } from '@notrecode/mcp'
 import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
 import { Config, Effect, FileSystem, Path } from 'effect'
 import { HttpServer } from 'effect/http'
+import { withHealth } from '../../../mcp/test/fixtures/health.ts'
 import { journalPlugin } from '../../../mcp/test/fixtures/journal.ts'
 import { services } from '../../../mcp/test/harness.ts'
 
@@ -31,7 +32,7 @@ const program = Effect.gen(function* () {
   const tokens = layerStaticTokens(new Map([[password, { participant: owner, scope: {}, owner: true }]]))
   const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(Effect.provide(tokens))
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
-  yield* server.serve(app)
+  yield* server.serve(withHealth(password, app))
   const served = path.join(home, 'servers', 'served.json')
   yield* fs.writeFileString(`${served}.next`, JSON.stringify({ url: HttpServer.formatAddress(server.address), pid: process.pid, password }))
   yield* fs.rename(`${served}.next`, served)

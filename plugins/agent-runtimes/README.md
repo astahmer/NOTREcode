@@ -724,9 +724,9 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
     lost and that the agent should check first. A waiting call its client cancelled, or whose client went away, is dropped
     and never reaches the next server. Nothing is sent while the recorded server's process does not run.
     The owner token is in none of this: the keeper makes one password per session, hands it to its CLI in
-    `NOTRECODE_MCP_PASS` and takes nothing else on that address, and sends the server the password that server recorded. A
-    program that takes the port of a killed keeper or server can read a request and answer it falsely, but what it reads
-    opens nothing. A keeper that cannot listen leaves the server's own address in place; that session sends the server's
+    `NOTRECODE_MCP_PASS` and takes nothing else on that address, and sends the server the password that server recorded,
+    once the server has proved that it holds it. A program that takes the port of a killed keeper can read a request and
+    answer it falsely, but what it reads opens nothing. A keeper that cannot listen leaves the server's own address in place; that session sends the server's
     password itself, and has to reconnect after a restart.
     Sessions started by an older build keep the server's address until they end.
 

@@ -1,4 +1,5 @@
 import { Host } from '@notrecode/host'
+import { HealthProof } from '@notrecode/transport/health'
 import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
 import { Headers, HttpClient, HttpClientRequest, type HttpClientResponse, HttpMethod, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ForwardedCaller, forwardedCallerHeader } from './forward.ts'
@@ -13,8 +14,8 @@ import { decodeRpc, HeldRequests, ReadOnlyTools, type RpcId, type RpcMessage, Un
  * born during a restart had no NOTREcode tools until it ended (2026-12-23).
  *
  * Neither side sends the owner's token. The CLI holds `pass`, which only this address takes, and the server is sent the
- * password its record names, which only that server process takes. So a program that takes the port a dead keeper or a dead
- * server left reads a password that opens nothing.
+ * password its record names, which only that server process takes, once it has proved that it holds it. So a program that
+ * takes the port a dead keeper left reads a password that opens nothing, and one on a dead server's port is sent nothing.
  */
 
 /** Set per connection, or recomputed for this one. `accept-encoding` stays out so that the body can be read here. */
@@ -37,6 +38,8 @@ const dropped = new Set([
 const passing = (headers: Headers.Headers): Headers.Headers => Headers.removeMany(headers, dropped)
 
 const decodeServed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ url: Schema.String, pid: Schema.Int, password: Schema.String })))
+
+const decodeProof = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ proof: Schema.String })))
 
 /** What a session asks first, kept for one that starts while no server answers. A page after the first is never kept. */
 const kept = new Set(['server/discover', 'tools/list', 'prompts/list', 'resources/list', 'resources/templates/list'])
@@ -154,11 +157,35 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   const address = Effect.gen(function* () {
     const served = yield* fs.readFileString(servedFile).pipe(Effect.map(decodeServed), Effect.orElseSucceed(Option.none))
     if (Option.isNone(served) || !URL.canParse(served.value.url) || !(yield* host.isAlive(served.value.pid)))
-      return Option.none<{ readonly url: string; readonly password: string }>()
+      return Option.none<{ readonly origin: string; readonly password: string }>()
     const url = new URL(served.value.url)
     if (url.hostname === '0.0.0.0' || url.hostname === '[::]') url.hostname = '127.0.0.1'
 
-    return Option.some({ url: `${url.origin}/mcp`, password: served.value.password })
+    return Option.some({ origin: url.origin, password: served.value.password })
+  })
+
+  /** The server that proved itself last, by address and password: one that restarts has another password. */
+  let proven: string | undefined
+  /**
+   * The recorded server, once what answers there has shown that it holds the recorded password. Anything else counts as no
+   * server: another program on the port, or a successor that has not recorded itself yet.
+   */
+  const provenAddress = Effect.gen(function* () {
+    const server = yield* Effect.fromOption(yield* address)
+    const name = `${server.origin} ${server.password}`
+    if (proven === name) return server
+    const nonce = yield* HealthProof.nonce
+    const proof = yield* client.get(`${server.origin}/health?nonce=${nonce}`).pipe(
+      Effect.flatMap(response => response.text),
+      Effect.timeout('5 seconds'),
+      Effect.option,
+      Effect.map(Option.flatMap(decodeProof)),
+    )
+    const holds = Option.isSome(proof) && (yield* HealthProof.holds({ secret: server.password, nonce, proof: proof.value.proof }))
+    if (!holds) return yield* Effect.fromOption(Option.none<typeof server>())
+    proven = name
+
+    return server
   })
 
   const readAnswers = fs.readFileString(answersFile).pipe(
@@ -189,14 +216,17 @@ export const forwardHttp = Effect.fn('mcp forward http')(function* (options: For
   })
 
   const send = Effect.fn('mcp forward http send')(function* (request: HttpServerRequest.HttpServerRequest, body: string | undefined) {
-    const server = yield* Effect.fromOption(yield* address)
+    const server = yield* provenAddress
     const query = request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''
     const headers = Headers.set(passing(request.headers), 'authorization', `Bearer ${server.password}`)
     const method = HttpMethod.isHttpMethod(request.method) ? request.method : 'GET'
-    const made = HttpClientRequest.make(method)(`${server.url}${query}`, { headers })
-    const response = yield* client.execute(body === undefined ? made : HttpClientRequest.bodyText(made, body, headers['content-type'] ?? 'application/json'))
+    const made = HttpClientRequest.make(method)(`${server.origin}/mcp${query}`, { headers })
+    const response = yield* client
+      .execute(body === undefined ? made : HttpClientRequest.bodyText(made, body, headers['content-type'] ?? 'application/json'))
+      .pipe(Effect.tapError(() => Effect.sync(() => (proven = undefined))))
     if (response.status !== 401) return response
-    // A server that has just taken the port over, and has not recorded its password yet: it ran nothing.
+    // Another server took the port over since the proof, and has not recorded its password yet: it ran nothing.
+    proven = undefined
     yield* Effect.ignore(response.text)
     return yield* Effect.fromOption(Option.none<HttpClientResponse.HttpClientResponse>())
   })

@@ -8,6 +8,7 @@ import { HttpClient, HttpClientRequest, HttpServer, HttpServerRequest } from 'ef
 import { forwardHttp, type ForwardHttpOptions } from '../src/forward-http.ts'
 import { forwardedCallerHeader } from '../src/forward.ts'
 import { makeHttpApp, mcpPlugin } from '../src/index.ts'
+import { withHealth } from './fixtures/health.ts'
 import { journalPlugin } from './fixtures/journal.ts'
 import { services } from './harness.ts'
 
@@ -75,13 +76,15 @@ const installation = (options: Partial<Omit<ForwardHttpOptions, 'home' | 'pass'>
     let started = 0
     /**
      * A server that takes only the password it minted, recorded under this process's pid; `recorded` changes what the
-     * record says, as the one of a server that died does. `received` is every credential it was sent.
+     * record says, as the one of a server that died does. `received` is every credential it was sent, `paths` every path
+     * it was asked. `impostor` answers `/health` as any other program would: without a proof.
      */
-    const start = (plugin: ReturnType<typeof journalPlugin>, recorded: { readonly pid?: number; readonly password?: string } = {}) =>
+    const start = (plugin: ReturnType<typeof journalPlugin>, recorded: { readonly pid?: number; readonly password?: string } = {}, impostor = false) =>
       Effect.gen(function* () {
         const scope = yield* Effect.acquireRelease(Scope.make(), each => Scope.close(each, Exit.void))
         const password = `server-password-${++started}`
-        const received: Array<string | undefined> = []
+        const received: Array<string> = []
+        const paths: Array<string> = []
         const url = yield* Effect.gen(function* () {
           const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false, callerWrites: 'guards' }), plugin])
           const app = yield* makeHttpApp({ kernel, onBehalfOf: owner, path: '/mcp' }).pipe(
@@ -90,8 +93,11 @@ const installation = (options: Partial<Omit<ForwardHttpOptions, 'home' | 'pass'>
           const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', gracefulShutdownTimeout: '1 millis' })
           yield* server.serve(
             Effect.andThen(
-              Effect.map(HttpServerRequest.HttpServerRequest, request => received.push(request.headers.authorization)),
-              app,
+              Effect.map(HttpServerRequest.HttpServerRequest, request => {
+                paths.push(request.url.split('?')[0] ?? '')
+                if (request.headers.authorization !== undefined) received.push(request.headers.authorization)
+              }),
+              withHealth(impostor ? 'a guess' : password, app),
             ),
           )
 
@@ -101,7 +107,7 @@ const installation = (options: Partial<Omit<ForwardHttpOptions, 'home' | 'pass'>
           fs.writeFileString(served, JSON.stringify({ url, pid: host.pid, password, ...says }))
         yield* record(recorded)
 
-        return { password, received, record, stop: Scope.close(scope, Exit.void) }
+        return { password, received, paths, record, stop: Scope.close(scope, Exit.void) }
       })
 
     /** Another session's forwarder on the same home. */
@@ -382,6 +388,34 @@ describe('the MCP address a session keeps', () => {
     ),
   )
 
+  it.live('a program that answers at the address of a server still recorded as running is sent no password and no call', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation({ callWait: '1 second' })
+        const session = yield* home.session
+        const other = yield* home.start(says('other program'), {}, true)
+        assert.include(textOf(yield* session.call(1, 'journal.write')), 'was never sent')
+        assert.deepStrictEqual(other.received, [])
+        assert.deepStrictEqual(new Set(other.paths), new Set(['/health']))
+        yield* home.start(says('alive'))
+        assert.strictEqual(textOf(yield* session.call(2, 'journal.read')), '"alive"')
+      }),
+    ),
+  )
+
+  it.live('a server proves itself once, not before every call', () =>
+    run(
+      Effect.gen(function* () {
+        const home = yield* installation()
+        const session = yield* home.session
+        const server = yield* home.start(says('first'))
+        yield* session.call(1, 'journal.read')
+        yield* session.call(2, 'journal.read')
+        assert.deepStrictEqual(server.paths, ['/health', '/mcp', '/mcp'])
+      }),
+    ),
+  )
+
   it.live('a write refused by a server whose password is not recorded yet runs once, when it is', () =>
     run(
       Effect.gen(function* () {
@@ -394,6 +428,7 @@ describe('the MCP address a session keeps', () => {
         const pending = yield* Effect.forkChild(session.call(1, 'journal.write'))
         yield* home.waiting
         assert.strictEqual(written, 0)
+        assert.deepStrictEqual(server.received, [], 'the password of the server before is not sent to this one')
         yield* server.record()
         assert.strictEqual(textOf(yield* Fiber.join(pending)), '"write 1"')
         assert.strictEqual(written, 1)

@@ -135,8 +135,10 @@ reached a server is sent to the next one; one whose answer was lost is sent agai
 away from while it waited is dropped, because the agent may have made the call again. Both use a recorded server only while
 its process runs, because any program may listen on the port a dead server left. The stdio one sends the owner's token. The
 keeper's address never does: its CLI sends a password that only this address takes, and it sends the server the password that
-server minted when it started and recorded in `servers/served.json` (mode 0600). A 401 means that the record is not the
-running server's yet: the request ran nowhere, so it is sent again once the record changes.
+server minted when it started and recorded in `servers/served.json` (mode 0600). It sends nothing before that server has
+proved on `/health?nonce=` that it holds this password, asked once per recorded server; without a proof the request waits
+as if no server ran. A 401 after that means that the record is not the running server's yet: the request ran nowhere, so
+it is sent again once the record changes.
 
 ## Tool surface: what a client's context pays
 
