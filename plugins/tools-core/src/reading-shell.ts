@@ -26,14 +26,14 @@ const prelude = (temporary: string) =>
 const unavailable = (command: string, reason: string) =>
   new ShellFailure({
     command,
-    message: `this thread only reads, and a command is kept from writing by the OS sandbox, which cannot run here (${reason}); the command did not run.`,
+    message: `this thread only reads (its setting, or plan mode), and a command is kept from writing by the OS sandbox, which cannot run here (${reason}); the command did not run.`,
     hint: 'Read with the file tools (read, search, list) instead. Commands work in such a thread on macOS, and on Linux x86-64 with bubblewrap installed; only a person can let the thread write.',
   })
 
 const refusedWrite = /Operation not permitted|Read-only file system|EROFS|EPERM|Permission denied/iu
 
 const writeHint =
-  'only-reads: this thread only reads. Its commands can write in $TMPDIR and nowhere else, and reach no network and no local service. Say what you would change; only a person can let this thread write.'
+  'only-reads: this thread only reads (its setting, or plan mode). Its commands can write in $TMPDIR and nowhere else, and reach no network and no local service. Say what you would change; only a person can let this thread write.'
 
 /** A refused write names the rule, once. Nothing else about the output changes. */
 const report = (output: ShellRunResult): ShellRunResult =>

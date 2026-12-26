@@ -46,7 +46,7 @@ import { type SessionLine, SessionLines } from './session-lines.ts'
 import { type SessionReading, SessionReadings } from './session-reading.ts'
 import { ClaudeSessions, type CommandMovement, type StartLock, unknownRequest } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'
-import { readingHold } from './reading-hold.ts'
+import { type HeldBy, readingHold } from './reading-hold.ts'
 import type { KeeperRecord } from './keeper/wire.ts'
 import type { OpenAsk } from './keeper/open-asks.ts'
 import { terminalEvents } from './protocol-commandcode.ts'
@@ -585,8 +585,8 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
   readonly editsAllowed?: boolean
   /** What the turn is kept away from (`ExternalProtocolArgs.isolation`); nothing when null or absent. */
   readonly isolation?: ExternalProtocolArgs['isolation']
-  /** The thread only reads: the CLI starts held to it (`readingHold`), or not at all. `by`: the thread whose setting says so. */
-  readonly onlyReads?: { readonly threadId: string; readonly by: string } | undefined
+  /** The thread only reads: the CLI starts held to it (`readingHold`), or not at all. */
+  readonly onlyReads?: { readonly threadId: string; readonly held: HeldBy } | undefined
   /** The way out a turn names when its CLI died while it waited on an answer: the fresh turn on this thread and agent. */
   readonly freshTurnHint?: string | undefined
   /** The reasoning effort the turn asks for (`ExternalProtocolArgs.effort`); the CLI's own default when null or absent. */
@@ -1115,11 +1115,12 @@ export const runExternalProcess = <E>(
           if (resumesCut) yield* KeeperClient.finish({ home: keeper.home, runId: keeperId })
           const found = resumesCut ? Option.none<KeeperRecord>() : running
           // A CLI started before the thread was held can still write. A turn already in it ends there; no other joins it.
+          const readsFromNow = request.onlyReads?.held.why === 'plan' ? 'this thread is in plan mode from now on' : 'this thread only reads from now on'
           const writes = hold !== null && session?.resume === undefined && Option.exists(found, each => each.onlyReads !== true)
           const working = Option.exists(found, each => each.answering === true || (each.background?.tasks ?? 0) > 0)
           if (writes && wake === undefined && working)
             return yield* new ExternalAgentFailure({
-              message: 'this thread only reads from now on, but a command started before that still runs and can write, so this turn was not started',
+              message: `${readsFromNow}, but a command started before that still runs and can write, so this turn was not started`,
               hint: 'Send the message again once the command has ended.',
             })
           // The live session runs on another account than this turn leased: it takes the turn while that account still
@@ -1153,7 +1154,7 @@ export const runExternalProcess = <E>(
           if (wake !== undefined && writes)
             return {
               exitCode: null,
-              signal: 'this thread only reads from now on, so the session its background command reported to was stopped: send a message to go on',
+              signal: `${readsFromNow}, so the session its background command reported to was stopped: send a message to go on`,
             }
           if (wake !== undefined && Option.isNone(warm))
             return { exitCode: null, signal: `${deliveryUncertain}: the warm session ended before its background work reported` }

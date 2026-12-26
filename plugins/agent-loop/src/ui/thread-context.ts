@@ -5,11 +5,13 @@ import { agentEvents, isAgentProgress } from '../contracts.ts'
 import { agentContext } from '../context-contracts.ts'
 import { agentMode, agentPlanApprove } from '../mode-contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
+import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { makePanelChannels } from '@notrecode/web-plugin/panel-channel'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -201,11 +203,14 @@ class SetQuotaResume extends Command.Service<SetQuotaResume>()('thread-context/S
   )
 }
 
-/** `/plan` from the composer's menu switched this thread's mode: the chip reads the context again. */
-const commandsRan = (threadId: string) =>
-  composerRequests.pipe(
-    Stream.filter(request => request._tag === 'Ran' && request.threadId === threadId && request.operation === 'agent.mode'),
-    Stream.map(() => ThreadContextMessage.Refresh()),
+/** This thread's mode was switched, by `/plan` from the composer's menu or anywhere else (the CLI, another tab): the chip reads the context again. */
+const modeChanges = (threadId: string) =>
+  Stream.merge(
+    composerRequests.pipe(
+      Stream.filter(request => request._tag === 'Ran' && request.threadId === threadId && request.operation === 'agent.mode'),
+      Stream.map(() => ThreadContextMessage.Refresh()),
+    ),
+    changeSignals({ watch: [], settings: key => key === OnlyReads.planKey }).pipe(Stream.map(() => ThreadContextMessage.Refresh())),
   )
 
 const finishedTurns = (threadId: string) =>
@@ -576,7 +581,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       Subscription.make('facts', threadHeaderChannels.of($.props.panel).changes.pipe(Stream.map(facts => ThreadContextMessage.Received({ facts })))),
       threadId === '' ? false : Subscription.make('reports', threadId, reportsOf),
       threadId === '' || $.props.part !== 'meter' ? false : Subscription.make('turns', threadId, finishedTurns),
-      threadId === '' || $.props.part !== 'meter' ? false : Subscription.make('commands', threadId, commandsRan),
+      threadId === '' || $.props.part !== 'meter' ? false : Subscription.make('mode', threadId, modeChanges),
     ]
   },
   update: {

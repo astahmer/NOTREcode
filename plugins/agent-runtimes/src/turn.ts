@@ -79,7 +79,7 @@ import { liveGoalRounds } from '@notrecode/agent-loop/contracts'
 import { SubagentLaunches, SubagentThreads } from './subagent-threads.ts'
 import { gatewayCalls } from './gateway-calls.ts'
 import { McpGatewayServers } from './mcp-gateway.ts'
-import { cannotHold } from './reading-hold.ts'
+import { cannotHold, planningNote } from './reading-hold.ts'
 import { publishAgentOsc } from './notification.ts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { type CliCacheWarmer, pingSpend } from './cli-cache-warm.ts'
@@ -689,7 +689,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return ApprovalModes.stricter(installed.mode, set.mode)
         })
       : 'restricted'
-    /** The thread, or one above it, only reads, whatever its mode says; an isolated turn without tools has nothing to write with. */
+    /** The thread, or one above it, only reads, whatever its approval mode says, or it is in plan mode; an isolated turn without tools has nothing to write with. */
     const hold = yield* OnlyReads.holdOf(input.threadId, threadsAncestry)
     const held = isolation !== 'no-tools' && hold.state !== 'free'
     const writes = isolation !== 'no-tools' && !held
@@ -2542,7 +2542,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               })
         yield* Ref.set(sessionInstructions, { state: handedOver.state, marked: !handedOver.changed })
         const opening = [handedOver.message, continuation].filter(text => text !== null)
-        const withContinuation = (text: string) => [...opening, text].join('\n\n')
+        // After the message, so one that starts with a command of the CLI still does. A wake turn sends nothing.
+        const closing = held && hold.why === 'plan' && hold.state === 'held' && input.wake === undefined ? [planningNote] : []
+        const withContinuation = (text: string) => [...opening, text, ...closing].join('\n\n')
         const appended = [input.instructions ?? '', handedOver.system ?? ''].filter(text => text !== '').join('\n\n---\n\n')
         yield* runOn(leased.account)
         yield* Ref.set(currentHost, leased.host ?? 'local')
@@ -2627,7 +2629,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               askCall,
               editsAllowed: mode === 'auto-edit',
               isolation: isolation ?? null,
-              onlyReads: held ? { threadId: input.threadId, by: hold.by } : undefined,
+              onlyReads: held ? { threadId: input.threadId, held: hold } : undefined,
               freshTurnHint: ExternalReceipt.freshTurnHint({ threadId: input.threadId, agent: input.agent }),
               exportDir,
               // A worker's snapshot has none of the projects this machine's person added.
@@ -2648,7 +2650,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 again: failed.length > 0,
               }),
             }
-            const unheld = held ? cannotHold({ by: hold.by, protocol: request.protocol, local, isolated: isolation !== undefined }) : undefined
+            const unheld = held ? cannotHold({ held: hold, protocol: request.protocol, local, isolated: isolation !== undefined }) : undefined
             if (unheld !== undefined) return yield* unheld
             if (!local && deps.protocol.promptOnSession === true)
               return yield* new ExternalAgentFailure({

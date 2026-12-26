@@ -7,7 +7,9 @@ import { openSession, platform, seeGone, seeVisible, type Viewport } from '@notr
  * the real page, on the thread and on the subagent's own: "Only reads: pending" with that agent, "Stop it now", and "on"
  * once its CLI ended. The runtime runs the stand-in `fake-claude-warm.mjs`, whose turns wait at a gate file.
  *
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/agent-loop/artifacts/only-reads/{pending,below,on}-{desktop,phone}.webp`.
+ * Then the same for a thread the person puts in plan mode in the middle of its own turn.
+ *
+ * `NOTRECODE_SCREENSHOTS=1` writes `plugins/agent-loop/artifacts/only-reads/{pending,below,on,plan}-{desktop,phone}.webp`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -19,6 +21,7 @@ const Created = Schema.Struct({ id: Schema.String })
 const notice = '[data-notice="only-reads"]'
 const stop = `${notice} [data-notice-action]`
 const on = '[data-only-reads-line]'
+const chip = '[data-mode="plan"]'
 
 const linesOf = (file: string) =>
   Effect.gen(function* () {
@@ -127,12 +130,27 @@ describe('web: a thread that only reads says who can still change files', () => 
             yield* seeGone(page, notice)
             assert.match(yield* textOf(on), /Only reads: on\..*1 agent stopped: check the last changes\./u)
             yield* shoot('on')
+
+            const planning = yield* create('Plan the receipt page')
+            yield* say(planning.id, 'Plan the receipt page')
+            yield* invoke('agent.run', { threadId: planning.id, agent: 'claude-code' })
+            yield* show(planning.id)
+            yield* seeVisible(page, '#messages :text("echo: Plan the receipt page")', 30_000)
+            yield* invoke('agent.mode', { threadId: planning.id, mode: 'plan' })
+            yield* seeVisible(page, notice, 30_000)
+            assert.match(yield* textOf(notice), /Plan mode: pending\. 1 agent started earlier and can still change files/u)
+            yield* seeVisible(page, chip, 30_000)
+            yield* shoot('plan')
+            yield* Effect.promise(() => page.locator(stop).click())
+            // From then on the composer's Plan chip says it: no second line repeats it.
+            yield* seeGone(page, notice)
+            yield* seeVisible(page, chip)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server and Chromium, then two pages that each wait for a CLI to start and to end.
-      180_000,
+      // Justified: one dev server and Chromium, then two pages that each wait for two CLIs to start and to end.
+      240_000,
     )
   })
 })

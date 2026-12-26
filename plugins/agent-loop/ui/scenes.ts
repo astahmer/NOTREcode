@@ -157,6 +157,7 @@ const stillWriting: OnlyReadsReport = {
   threadId: 't-1',
   state: 'pending',
   by: 't-1',
+  why: 'setting',
   writers: [{ runId: 'r-2', threadId: 't-2', agent: 'claude-code', kind: 'turn', startedAt: at - 240_000, label: null, title: 'Try the new form' }],
 }
 

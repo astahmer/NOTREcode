@@ -12,6 +12,15 @@ import { configResolve } from './config-resolve.ts'
  */
 const key = 'approvals.onlyReads'
 
+/**
+ * A thread in plan mode only reads too, whatever runs its turns. Only the thread's own mode counts: its subagents and its
+ * forks have their own, as the page shows them.
+ */
+const planKey = 'agent-loop.mode'
+
+/** What a planning thread may still change, beside running commands that cannot write: asking the person, and its plan. */
+const planning: ReadonlySet<string> = new Set(['questions.ask', 'todos.write'])
+
 /** `unknown`: the thread's settings could not be read. It refuses like `held`: a lock that cannot be checked stays shut. */
 type OnlyReadsState = 'free' | 'held' | 'unknown'
 
@@ -30,6 +39,8 @@ type AncestryRead = OperationDef<
 interface Hold {
   readonly state: OnlyReadsState
   readonly by: string
+  /** `plan`: the thread is in plan mode. The setting is named first when both hold it. */
+  readonly why: 'setting' | 'plan'
   /** `unknown` because the way up breaks off at a thread nothing is known of, not because a setting is damaged. */
   readonly cut?: true
 }
@@ -76,10 +87,10 @@ const ownState = (threadId: string): Effect.Effect<OnlyReadsState | 'let-write',
 const copies = new Set(['fork', 'import'])
 
 /**
- * Whether a thread only reads: its own setting, else that of any thread above it, read at each call. Nothing is copied
+ * What the setting says of a thread: its own, else that of any thread above it, read at each call. Nothing is copied
  * down, so a thread below gets back what it had itself once the one above may write again.
  */
-const holdOf = (threadId: string, above: AncestryRead): Effect.Effect<Hold, never, Kernel> =>
+const settingOf = (threadId: string, above: AncestryRead): Effect.Effect<Omit<Hold, 'why'>, never, Kernel> =>
   Effect.gen(function* () {
     let own = yield* ownState(threadId)
     if (own === 'held' || own === 'unknown') return { state: own, by: threadId }
@@ -110,11 +121,43 @@ const holdOf = (threadId: string, above: AncestryRead): Effect.Effect<Hold, neve
     ),
   )
 
+/** What the thread's mode says of it. */
+const modeOf = (threadId: string): Effect.Effect<OnlyReadsState, never, Kernel> =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    // Without the plugin that has modes, or without settings, no thread is in one.
+    for (const needed of ['agent.mode', configResolve.id]) if (Option.isNone(yield* Effect.option(kernel.operation(needed)))) return 'free' as const
+    const { value } = yield* kernel.invoke(configResolve, { key: planKey, threadId }).pipe(withInvocation(reader))
+    if (value === null || value === 'build') return 'free' as const
+
+    return value === 'plan' ? ('held' as const) : ('unknown' as const)
+  }).pipe(
+    Effect.catchCause(cause =>
+      Effect.as(Effect.logWarning(`${planKey} of thread ${threadId} could not be read; its changes are refused`, cause), 'unknown' as const),
+    ),
+  )
+
+/** Whether a thread only reads, read at each call: its setting or one above it says so, or it is in plan mode. */
+const holdOf = Effect.fn('only-reads hold')(function* (threadId: string, above: AncestryRead): Effect.fn.Return<Hold, never, Kernel> {
+  const setting = yield* settingOf(threadId, above)
+  if (setting.state !== 'free') return { ...setting, why: 'setting' }
+
+  return { state: yield* modeOf(threadId), by: threadId, why: 'plan' }
+})
+
 const stateOf = (threadId: string | undefined, above: AncestryRead): Effect.Effect<OnlyReadsState, never, Kernel> =>
   threadId === undefined ? Effect.succeed('free') : Effect.map(holdOf(threadId, above), hold => hold.state)
 
+/** What the model reads when it tries a change in plan mode. */
+const planRefusal = (operationId: string) =>
+  `plan mode is read-only, so ${operationId} was not run. Describe this change in your plan instead; the user approves the plan (agent.plan.approve, or /plan off) to switch to build mode and carry it out.`
+
 const reasonOf = (options: { readonly hold: Hold; readonly threadId: string; readonly operationId: string }) => {
-  const { by, state } = options.hold
+  const { by, state, why } = options.hold
+  if (why === 'plan')
+    return state === 'held'
+      ? planRefusal(options.operationId)
+      : `the mode of this thread could not be read, so ${options.operationId} was not run: the thread may be in plan mode. Ask the user to check \`notre config get ${planKey} --thread ${by}\`.`
   const inherited = by !== options.threadId
   if (state === 'held')
     return `this thread only reads${inherited ? `, because thread ${by} above it does` : ''}, so ${options.operationId} was not run. Answer with what you found, or say what you would change; only a person can let this thread write (\`notre config set ${key} false --thread ${by}\`).`
@@ -140,15 +183,16 @@ const refusal = Effect.fn('only-reads check')(function* (call: {
   if (call.threadId === undefined) return undefined
   const hold = yield* holdOf(call.threadId, call.above)
   if (hold.state === 'free' || (hold.state === 'held' && operationId === call.apart.sandboxed)) return undefined
+  if (hold.state === 'held' && hold.why === 'plan' && planning.has(operationId)) return undefined
 
   return reasonOf({ hold, threadId: call.threadId, operationId })
 })
 
 /** What a wrapped CLI tells its agent about a refused call. No thread id: Codex trusts a hook by its text, once for all threads. */
 const cliRefusal =
-  'This thread only reads, so this call was not run. Answer with what you found, or say what you would change; only a person can let this thread write.'
+  'This thread only reads (its setting, or plan mode), so this call was not run. Answer with what you found, or say what you would change; only a person can let this thread write.'
 
 const cliShellHint =
-  'This thread only reads: commands run in a sandbox that refuses every write outside their temporary folder ($TMPDIR). Do not look for another way; say what you would change.'
+  'This thread only reads (its setting, or plan mode): commands run in a sandbox that refuses every write outside their temporary folder ($TMPDIR). Do not look for another way; say what you would change.'
 
-export const OnlyReads = { key, holdOf, stateOf, refusal, cliRefusal, cliShellHint } as const
+export const OnlyReads = { key, planKey, holdOf, stateOf, refusal, planRefusal, cliRefusal, cliShellHint } as const

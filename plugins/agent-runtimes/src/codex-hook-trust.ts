@@ -134,7 +134,7 @@ const holds = (launch: CodexLaunch, hooks: ReadonlyArray<typeof HookEntry.Type>)
 
 const unheld = (adopted: boolean) =>
   new ExternalAgentFailure({
-    message: 'this thread only reads, and Codex would skip the hook that refuses writes, so the turn was not started',
+    message: 'this thread only reads (its setting, or plan mode), and Codex would skip the hook that refuses writes, so the turn was not started',
     hint: adopted
       ? 'This Codex home is your own, and notrecode may not record its trust there: `notre config set agent-runtimes.codexHookTrust allHomes` lets it. Or use an account notrecode signed in.'
       : 'Its configuration switches session hooks off (`features.hooks`, or a managed policy). Pick another account or model for this thread.',

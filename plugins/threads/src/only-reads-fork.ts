@@ -7,7 +7,7 @@ import { threadsAncestry } from './ancestry-contracts.ts'
 import { threadsFork } from './contracts.ts'
 
 /**
- * A fork of a thread that only reads only reads too. It is part of the plugin that forks, not of the config or the tools
+ * A fork of a thread that only reads only reads too; one of a thread in plan mode starts in its own mode. It is part of the plugin that forks, not of the config or the tools
  * plugin: a fork made while either is off must not come out able to write.
  */
 export const onlyReadsFork = Effect.gen(function* () {
@@ -18,10 +18,11 @@ export const onlyReadsFork = Effect.gen(function* () {
     contribute(threadsFork).admit({
       name: 'only-reads-known',
       guard: input =>
-        Effect.map(OnlyReads.stateOf(input.threadId, threadsAncestry), state => {
+        Effect.map(OnlyReads.holdOf(input.threadId, threadsAncestry), ({ state, why }) => {
           if (state === 'unknown')
             return Verdict.deny('the settings of this thread could not be read, so nobody can say whether its fork may write. Fix them, then fork again.')
-          if (state === 'held' && Option.isNone(live)) return Verdict.deny('this thread only reads, and its fork could not be set to only read here.')
+          if (state === 'held' && why === 'setting' && Option.isNone(live))
+            return Verdict.deny('this thread only reads, and its fork could not be set to only read here.')
 
           return Verdict.allow
         }),
@@ -30,10 +31,10 @@ export const onlyReadsFork = Effect.gen(function* () {
       name: 'only-reads-copied',
       wrap: next => input =>
         Effect.gen(function* () {
-          const state = yield* OnlyReads.stateOf(input.threadId, threadsAncestry)
+          const { state, why } = yield* OnlyReads.holdOf(input.threadId, threadsAncestry)
           const child = yield* next(input)
           // `unknown` here means the settings broke between the guard and this line: the copy is held, never let free.
-          if (state === 'free' || Option.isNone(live)) return child
+          if (state === 'free' || (state === 'held' && why === 'plan') || Option.isNone(live)) return child
           yield* live.value.holdReads(child.id).pipe(
             Effect.mapError(
               error =>

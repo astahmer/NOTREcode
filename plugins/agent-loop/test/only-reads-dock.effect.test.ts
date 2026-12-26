@@ -29,8 +29,11 @@ const writer = (over: Partial<Writer> = {}): Writer => ({
   ...over,
 })
 
-const reported = (state: OnlyReadsReport['state'], writers: ReadonlyArray<Writer> = [], options: { readonly at?: number; readonly by?: string } = {}) =>
-  OnlyReadsMessage.Loaded({ report: { threadId: 't1', state, by: options.by ?? 't1', writers }, now: options.at ?? now })
+const reported = (
+  state: OnlyReadsReport['state'],
+  writers: ReadonlyArray<Writer> = [],
+  options: { readonly at?: number; readonly by?: string; readonly why?: OnlyReadsReport['why'] } = {},
+) => OnlyReadsMessage.Loaded({ report: { threadId: 't1', state, by: options.by ?? 't1', why: options.why ?? 'setting', writers }, now: options.at ?? now })
 
 const reading = (held: boolean, pending: boolean, asked = 0) => Subscription.keyOf('report', [held, pending, asked])
 
@@ -107,6 +110,20 @@ describe('the notice of a thread that only reads', () => {
         /1 background command started earlier and can still change files: pnpm build \(claude-code\) in this thread.*It ends on its own\./u,
       )
       s.expect(stop).toBeAbsent()
+    }),
+  )
+
+  it.effect('in plan mode says who can still change files until nobody can, then leaves it to the Plan chip', () =>
+    Effect.gen(function* () {
+      const s = yield* scene
+      s.subscription(reading(false, false), reported('pending', [writer()], { why: 'plan' }))
+      s.expect(notice).toHaveText(/Plan mode: pending\. 1 agent started earlier and can still change files/u)
+      s.expect(stop).toHaveText('Stop it now')
+      s.subscription(reading(true, true), reported('on', [], { why: 'plan' }))
+      s.expect(dock).toHaveAttribute('data-empty', 'true')
+      s.expect(line).toBeAbsent()
+      s.subscription(reading(true, false), reported('unknown', [], { why: 'plan' }))
+      s.expect(notice).toHaveText(/Plan mode: unknown\..*agent-loop\.mode/u)
     }),
   )
 

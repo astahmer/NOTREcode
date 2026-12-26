@@ -871,6 +871,8 @@ turn that had opened a new session would have posted a second marker with anothe
     A thread that only reads (`approvals.onlyReads`) keeps these modes, so its cached context stays valid, and is held by
     hooks that refuse every tool not known to read and by a sandboxed shell. A `claude` started before the switch is
     replaced on the next turn; while a command it started still runs, the turn is refused and says so.
+    A thread in plan mode (`agent-loop.mode`) is held the same way, on Claude and Codex. Its turn is told to answer with a plan,
+    and can still ask the person and write its todos. A CLI that cannot be held (Copilot, Vibe, pi, opencode, any CLI on another machine) does not start, and the thread says why.
     The same holds, on Claude and Codex, for a thread below one that only reads (a subagent, at any depth). A turn already
     running when the switch is made keeps the CLI's own tools (its edits and its shell) until it ends: only NOTREcode's own
     tools refuse at once. `agent.onlyReads` lists such a turn (its journal says how its CLI started), and so does a

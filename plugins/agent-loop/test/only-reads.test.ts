@@ -5,9 +5,9 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsApprove } from '@notrecode/runs'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsLink } from '@notrecode/threads/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsFork, threadsLink } from '@notrecode/threads/contracts'
 import { Effect, Ref } from 'effect'
-import { agentOnlyReads, agentRun } from '../src/index.ts'
+import { agentMode, agentOnlyReads, agentRun } from '../src/index.ts'
 import { type AgentWriter, agentWriters } from '../src/only-reads-contracts.ts'
 import { fixtureApproval, type RecordedCall, scratch, session } from './harness.ts'
 
@@ -245,7 +245,17 @@ describe('a thread that only reads', () => {
             assert.deepStrictEqual([middle.state, middle.by, middle.writers.map(each => each.title)], ['pending', lead.id, ['below']])
             assert.strictEqual((yield* report(other.id)).state, 'off')
             yield* Ref.set(rows, [row(other.id, 3)])
-            assert.deepInclude(yield* report(lead.id), { state: 'on', writers: [] })
+            assert.deepInclude(yield* report(lead.id), { state: 'on', why: 'setting', writers: [] })
+            // Plan mode holds the thread itself, not the ones it started.
+            yield* hold(lead.id, false)
+            yield* kernel.invoke(agentMode, { threadId: lead.id, mode: 'plan' })
+            yield* Ref.set(rows, [row(lead.id, 1), row(below.id, 2)])
+            const planning = yield* report(lead.id)
+            assert.deepStrictEqual([planning.state, planning.why, planning.writers.map(each => each.title)], ['pending', 'plan', ['lead']])
+            assert.strictEqual((yield* report(sub.id)).state, 'off')
+            // Its fork starts in its own mode, and is not left only reading.
+            const fork = yield* kernel.invoke(threadsFork, { threadId: lead.id })
+            assert.strictEqual((yield* report(fork.id)).state, 'off')
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

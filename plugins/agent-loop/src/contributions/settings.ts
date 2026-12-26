@@ -5,10 +5,11 @@ import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option } from 'effect'
 import { AgentLoopFailure, agentRun } from '../contracts.ts'
 import { Conversation } from '../history.ts'
+import { LastTurn, nextTurnOf } from '../last-turn.ts'
 import { agentMode, agentPlanApprove, PlanNotFound, TurnActive } from '../mode-contracts.ts'
 import { ThreadSettings } from '../thread-settings.ts'
-import { runErrorTags, runsFailure } from './run-common.ts'
-import type { ContributionDomain } from './sources.ts'
+import { activeStates, runErrorTags, runsFailure } from './run-common.ts'
+import type { AgentLoopSources, ContributionDomain } from './sources.ts'
 import { Turns } from './turns.ts'
 
 /** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
@@ -28,6 +29,31 @@ const setThreadMode = Effect.fnUntraced(function* (threadId: string, mode: 'buil
   yield* kernel
     .invokeEncoded('config.set', { key: 'agent-loop.mode', value: mode, scope: 'thread', thread: threadId })
     .pipe(Effect.mapError(error => new AgentLoopFailure({ message: `saving the thread mode failed: ${error._tag}`, hint })))
+})
+
+/**
+ * Whose plan is approved: the agent named, else the one that ran the thread's last turn. A runtime that wraps a CLI
+ * (Claude Code, Codex) writes under its own name and builds the plan itself, unless the thread's model moved to another.
+ */
+const plannerOf = Effect.fn('planner of')(function* (
+  sources: AgentLoopSources,
+  input: { readonly threadId: string; readonly agent?: string | undefined; readonly model?: string | undefined },
+) {
+  const overrides = yield* ThreadSettings.overrides(input.threadId)
+  const last = Option.getOrUndefined(yield* LastTurn.of(input.threadId))
+  const running = last !== undefined && activeStates.some(state => state === last.state) ? last.runId : undefined
+  const isRuntime = input.agent !== undefined && (yield* LastTurn.kinds).includes(`agent.external.${input.agent}`)
+  const runtime = isRuntime || input.agent === undefined ? nextTurnOf(input.threadId, last, isRuntime ? input.agent : null).agent : undefined
+  if (runtime === undefined) {
+    const agent = yield* sources.settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
+
+    return { id: agent.id, participantId: agent.participantId, builder: agent.id, running }
+  }
+  const model =
+    input.model ?? Option.match(overrides.route, { onNone: () => Option.getOrUndefined(overrides.model), onSome: (route): string | undefined => route.model })
+  const moved = !isRuntime && model !== undefined && !model.startsWith(`${runtime}/`)
+
+  return { id: runtime, participantId: `agent:${runtime}`, builder: moved ? undefined : runtime, running }
 })
 
 /**
@@ -62,12 +88,13 @@ export const settingsDomain: ContributionDomain = {
             const kernel = yield* Kernel
             yield* kernel.invoke(threadsGet, { thread: input.threadId })
             const overrides = yield* ThreadSettings.overrides(input.threadId)
-            const agent = yield* sources.settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
-            const running = yield* Turns.runningTurn(sources, input.threadId)
-            if (Option.isSome(running))
+            const agent = yield* plannerOf(sources, input)
+            const native = Option.getOrUndefined(yield* Turns.runningTurn(sources, input.threadId))
+            const running = native?.runId ?? agent.running
+            if (running !== undefined)
               return yield* new TurnActive({
                 thread: input.threadId,
-                runId: running.value.runId,
+                runId: running,
                 hint: 'The planning turn is still running: wait for its plan (agent.events), or stop it with agent.interrupt, then approve.',
               })
             const newest = yield* MessagePages.upTo(page => kernel.invoke(messagesList, page), {
@@ -97,7 +124,7 @@ export const settingsDomain: ContributionDomain = {
             if (input.run === false) return { threadId: input.threadId, mode: 'build' as const, planSeq: plan.seq, messageSeq: message.seq, runId: null }
             const started = yield* kernel.invoke(agentRun, {
               threadId: input.threadId,
-              agent: agent.id,
+              ...(agent.builder === undefined ? {} : { agent: agent.builder }),
               ...(input.model === undefined ? {} : { model: input.model }),
             })
 

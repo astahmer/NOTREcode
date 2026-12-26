@@ -260,9 +260,7 @@ const unknownToolName = (toolName: string) => (toolName === '' ? 'a tool without
 
 const planRefusal = (operationId: string): ToolOutcome => ({
   _tag: 'Done',
-  output: {
-    error: `plan mode is read-only, so ${operationId} was not run. Describe this change in your plan instead; the user approves the plan (agent.plan.approve, or /plan off) to switch to build mode and carry it out.`,
-  },
+  output: { error: OnlyReads.planRefusal(operationId) },
   isError: true,
 })
 

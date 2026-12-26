@@ -43,12 +43,14 @@ export const onlyReadsDomain: ContributionDomain = {
         strength: 'default',
         run: Effect.fn('agent only reads')(function* ({ threadId }) {
           const hold = yield* OnlyReads.holdOf(threadId, threadsAncestry)
-          if (hold.state === 'free') return { threadId, state: 'off' as const, by: hold.by, writers: [] }
+          if (hold.state === 'free') return { threadId, state: 'off' as const, by: hold.by, why: hold.why, writers: [] }
           const kernel = yield* Kernel
           const everywhere = yield* kernel.invoke(agentWriters, {}).pipe(withInvocation(reader), Effect.mapError(dependencyFailure('agent.writers')))
           const threads = [...new Set(everywhere.map(each => each.threadId))]
           const held = new Set(
-            yield* Effect.filter(threads, other => reaches(threadId, other), { concurrency: 8 }).pipe(Effect.mapError(dependencyFailure('threads.ancestry'))),
+            yield* Effect.filter(threads, other => (hold.why === 'plan' ? Effect.succeed(other === threadId) : reaches(threadId, other)), {
+              concurrency: 8,
+            }).pipe(Effect.mapError(dependencyFailure('threads.ancestry'))),
           )
           const writers = everywhere.filter(each => held.has(each.threadId)).toSorted((a, b) => a.startedAt - b.startedAt)
           // As the caller: an agent in a thread they may not read is counted, without the thread's title or its label.
@@ -66,6 +68,7 @@ export const onlyReadsDomain: ContributionDomain = {
             threadId,
             state,
             by: hold.by,
+            why: hold.why,
             writers: writers.map(each => {
               const title = titles.get(each.threadId) ?? null
 

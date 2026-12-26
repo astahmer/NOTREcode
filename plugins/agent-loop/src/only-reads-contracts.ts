@@ -33,9 +33,12 @@ export const OnlyReadsReport = Schema.Struct({
   threadId: Schema.String,
   state: Schema.Literals(['off', 'pending', 'on', 'unknown']).annotate({
     description:
-      '`off`: the thread may change files. `pending`: it only reads, and an agent started earlier can still change files. `on`: no listed agent can. `unknown`: the setting could not be read, so changes are refused.',
+      '`off`: the thread may change files. `pending`: it only reads or is in plan mode, and an agent started earlier can still change files. `on`: no listed agent can. `unknown`: the setting could not be read, so changes are refused.',
   }),
   by: Schema.String.annotate({ description: 'The thread whose setting decides: this one, or one it was started from.' }),
+  why: Schema.Literals(['setting', 'plan']).annotate({
+    description: 'What makes it only read: the setting `approvals.onlyReads`, or `plan`, its plan mode. Says nothing while `off`.',
+  }),
   writers: Schema.Array(
     Schema.Struct({
       ...AgentWriter.fields,
@@ -53,7 +56,7 @@ export const agentOnlyReads = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Whether a thread only reads (`approvals.onlyReads`), and which agents, in it or in the threads it started, began earlier and can still change files. A command an agent left running is listed only while its Claude Code session reports it; others may still write unseen. Stops nothing: only a person stops them, on the page. Read-only.',
+    'Whether a thread only reads (`approvals.onlyReads`, or plan mode), and which agents, in it or in the threads it started, began earlier and can still change files. A command an agent left running is listed only while its Claude Code session reports it; others may still write unseen. Stops nothing: only a person stops them, on the page. Read-only.',
   input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id to ask about.' }) }),
   output: OnlyReadsReport,
   error: AgentLoopFailure,

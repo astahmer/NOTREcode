@@ -116,6 +116,7 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    refusal names the thread that decides, while `notre config get approvals.onlyReads --thread <subagent>` shows only the
    subagent's own value. A command already running finishes.
    Only a person changes the setting. If the setting cannot be read, on the thread or on one above it, changes are refused.
+   A thread in plan mode is held the same way; it can still ask the person and write its todos.
    `shell.readingProgram` gives an external CLI the same shell.
 7. **The OS sandbox is a contribution, not a fork of the spawn.** `sandboxContributions` rewrites `shell.run`'s input in
    the `prepare` phase (`band: 'policy'`) into that platform's mechanism, so `shell.ts` is untouched and a third-party
