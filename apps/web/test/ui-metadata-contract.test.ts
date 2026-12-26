@@ -12,6 +12,7 @@ import { leftoversPanel, leftoversSettingsSection, threadCleanupCard } from '@no
 import { poolsPanel } from '@notrecode/pools/ui-metadata'
 import * as processes from '@notrecode/processes/ui-metadata'
 import { promptsPanel } from '@notrecode/prompt-stash/ui-metadata'
+import { usagePhonePlace } from '@notrecode/usage/ui-metadata'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
 import * as triggers from '@notrecode/triggers/ui-metadata'
 import * as workstream from '@notrecode/workstream/ui-metadata'
@@ -58,6 +59,9 @@ const launchers = [
   ['webmcp', pairLauncher],
 ] as const
 
+/** What plugins put in a phone's bottom bar. */
+const phonePlaces = [usagePhonePlace]
+
 describe('ui-metadata entries', () => {
   it('are every ui-metadata entry the hand-written plugins ship, decoded by the contract', () => {
     for (const [plugin, entry] of entries) {
@@ -84,6 +88,16 @@ describe('ui-metadata entries', () => {
       assert.strictEqual(entry.plugin, plugin)
       assert.strictEqual(entry.slot, 'shell.rail-foot')
       assert.match(entry.source.command, /^page\./u, `${plugin}'s launcher runs a page command`)
+    }
+  })
+
+  it('decode the phone bar’s places as command items with one short word each', () => {
+    for (const entry of phonePlaces) {
+      const decoded = Schema.decodeUnknownSync(UiContribution)(JSON.parse(JSON.stringify(entry)))
+      assert.deepStrictEqual(decoded, entry, entry.id)
+      assert.strictEqual(entry.slot, 'shell.phone-bar')
+      assert.isAtMost(entry.title.length, 8, 'six places share 360 px: a longer word is cut off')
+      assert.isAbove(entry.requires.length, 0, 'a page it is refused to has no place for it')
     }
   })
 

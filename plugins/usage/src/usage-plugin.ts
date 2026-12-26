@@ -34,7 +34,7 @@ import { UsageCheck } from './usage-check.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { UsageHours } from './usage-hours.ts'
 import { UsageRefill } from './usage-refill.ts'
-import { threadMeter, usageCommand, usagePanel, usageSettingsLink } from './ui-metadata.ts'
+import { threadMeter, usageCommand, usagePanel, usagePhonePlace, usageSettingsLink } from './ui-metadata.ts'
 import { type UsageCall, type UsageSpeedSums, UsageStore, type UsageTimingSums } from './usage-store.ts'
 import { UsageThreadSums } from './usage-thread-sums.ts'
 import { type TurnTimes, UsageTurns } from './usage-turns.ts'
@@ -578,7 +578,7 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
                 ),
             }),
         }),
-        contributeUi({ plugin: 'usage', entries: [usagePanel, usageSettingsLink, threadMeter, usageCommand] }),
+        contributeUi({ plugin: 'usage', entries: [usagePanel, usagePhonePlace, usageSettingsLink, threadMeter, usageCommand] }),
       ]
     }),
   })

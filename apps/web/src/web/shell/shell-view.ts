@@ -195,6 +195,22 @@ export const makeShellView = (options: ShellViewOptions) => {
       command: item => ShellChrome.commandButton(h, item, { ...options, badge: badgeOf(model, openedKind(item)) }),
     })
 
+  /** The places of the phone's bottom bar (`shell.phone-bar`): the shell's own and the plugins' command items, in rank order. */
+  const phoneBar = (h: H, model: ShellModel) => {
+    const bar = {
+      known: (kind: string) => registry.kind(kind) !== undefined,
+      badge: (kind: string) => badgeOf(model, kind),
+      active: Layouts.activePanel(model.panels.layout)?.kind,
+    }
+    return region(h, model, {
+      name: ShellRegions.phoneBar,
+      input: {},
+      key: 'phone-bar',
+      core: PhoneNav.places(h, model, bar),
+      command: item => PhoneNav.command(h, model, { ...bar, item, kind: openedKind(item) }),
+    })
+  }
+
   /** A pick in a project region opens what it names through the page command, so the phone's menu makes way for it (`PressedCommand`). */
   const openThroughCommand = (_item: string, event: Schema.Json) => {
     const open = openRequest(event)
@@ -979,7 +995,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 railBeside: side => (side === 'left' && model.pluginsLoaded ? railProjectApps(h, model) : null),
               }),
             ),
-          // The phone's bottom bar: Threads, Inbox, New, Search, More (research/mobile-nav-2026-12-15.md).
+          // The phone's bottom bar and the toast over it (research/mobile-nav-2026-12-15.md).
           region(h, model, {
             name: ShellRegions.phoneNav,
             input: {},
@@ -993,8 +1009,7 @@ export const makeShellView = (options: ShellViewOptions) => {
               'core:phone-nav': () =>
                 model.panels.phone && model.panels.zen === null
                   ? PhoneNav.view(h, model, {
-                      known: kind => registry.kind(kind) !== undefined,
-                      badge: kind => badgeOf(model, kind),
+                      places: phoneBar(h, model),
                       active: Layouts.activePanel(model.panels.layout)?.kind,
                       shellActions: options.shellActions,
                     })

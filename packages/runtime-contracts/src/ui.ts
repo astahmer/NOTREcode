@@ -28,10 +28,12 @@ export const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(\
 export type SlotName = typeof SlotName.Type
 
 /** One place a plugin can put UI: its name, the params each item gets as `IslandParams`, and where it draws. */
-interface SlotCatalogEntry {
+export interface SlotCatalogEntry {
   readonly name: string
   readonly params: ReadonlyArray<string>
   readonly what: string
+  /** The page's own items there, for a slot a person arranges by name (Page regions); a plugin's come from its declaration. */
+  readonly items?: ReadonlyArray<{ readonly id: string; readonly title: string; readonly rank: number; readonly hiddenByDefault?: true }>
 }
 
 /**
@@ -56,7 +58,18 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: 'Beside the left rail (a second 60 px column): the apps of the scoped project. Desktop only: a phone draws no second column. Nothing is drawn while no item fills it.',
   },
   { name: 'shell.phone-lead', params: [], what: "A strip over the phone's shown panel (the scoped project's chip); nothing is drawn while no item fills it." },
-  { name: 'shell.phone-nav', params: [], what: "The phone's bottom bar: Threads, Inbox, New, Search, More." },
+  { name: 'shell.phone-nav', params: [], what: "The row of the phone's bottom bar, with the page's toast over it." },
+  {
+    name: 'shell.phone-bar',
+    params: [],
+    what: "The places of the phone's bottom bar: Threads, Inbox, Search and the plugins' Command items, each drawn as a glyph over its title (keep it to one short word). More always ends the bar.",
+    items: [
+      { id: 'core:threads', title: 'Threads', rank: 100 },
+      { id: 'core:inbox', title: 'Inbox', rank: 200 },
+      { id: 'core:search', title: 'Search', rank: 900 },
+      { id: 'core:settings', title: 'Settings', rank: 950, hiddenByDefault: true },
+    ],
+  },
   { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
   { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },
   { name: 'shell.overlays', params: [], what: 'Settings, the palette, the shortcuts sheet, menus and the page dialog.' },

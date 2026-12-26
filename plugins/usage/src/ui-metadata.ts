@@ -20,6 +20,20 @@ export const usagePanel = {
   source: { _tag: 'Island', module: '@notrecode/usage/ui/usage' },
 } satisfies UiContribution
 
+/** Usage in one tap on a phone: a place of its bottom bar. Settings › Page regions hides or moves it. */
+export const usagePhonePlace = {
+  _tag: 'SlotItem',
+  plugin: 'usage',
+  slot: 'shell.phone-bar',
+  id: 'usage',
+  title: 'Usage',
+  icon: 'chart',
+  rank: 400,
+  // What the panel reads first: a page it is refused to (a guest's) has no place for it either.
+  requires: ['usage.dashboard'],
+  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'usage' } },
+} satisfies UiContribution
+
 /** `/usage`: the Usage panel on the page; a terminal prints the report by participant (`--group-by thread|model`). */
 export const usageCommand = {
   _tag: 'ComposerCommand',

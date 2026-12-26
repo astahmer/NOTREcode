@@ -616,6 +616,7 @@ const slotWords = {
   'sidebar.sections': 'Sidebar',
   'palette.actions': 'Command palette',
   'shell.rail-foot': 'Rail foot',
+  'shell.phone-bar': "Phone's bottom bar",
   'shell.notices': 'Notices',
   'shell.overlays': 'Overlays',
 } satisfies Record<string, string>

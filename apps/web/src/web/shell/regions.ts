@@ -14,6 +14,7 @@ import type { CommandItem } from './chrome.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 import { type RegionLayout, ShellMessage, type ShellModel } from './shell-model.ts'
 import { StatusItems } from './status-items.ts'
+import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { type composerPopoverSlot, threadCoreItems, type ThreadRegionName } from '@notrecode/threads/web/thread-regions'
 
 /**
@@ -94,8 +95,13 @@ export const ShellRegions = {
    */
   railProjectApps: 'shell.rail-project-apps',
   phoneLead: 'shell.phone-lead',
-  /** The phone's bottom bar (Threads, Inbox, New, Search, More): the shell's own, drawn only at phone width. */
+  /** The row a phone's bottom bar stands in, with the page's toast over it: drawn only at phone width. */
   phoneNav: 'shell.phone-nav',
+  /**
+   * The places of the phone's bottom bar: the shell's Threads, Inbox and Search, and the plugins' command items between
+   * them. More is no item: it leads to whatever a person took off the bar, so it always stands at the bar's end.
+   */
+  phoneBar: 'shell.phone-bar',
   phoneLanding: 'shell.phone-landing',
   overlays: 'shell.overlays',
   /** DSH's status bar: plugins' status items across the window's bottom (accounts, keep-awake, portals…). */
@@ -115,13 +121,18 @@ type RegionName = ShellRegionName | ThreadRegionName | typeof composerPopoverSlo
  */
 type ShellSlotItem = Omit<Extract<UiContribution, { readonly _tag: 'SlotItem' }>, 'source'>
 
-const coreItem = (slot: RegionName, id: string, rank: number, when?: ShellSlotItem['when']): ShellSlotItem => ({
+const coreItem = (
+  slot: RegionName,
+  id: string,
+  rank: number,
+  options: { readonly when?: NonNullable<ShellSlotItem['when']>; readonly hiddenByDefault?: true } = {},
+): ShellSlotItem => ({
   _tag: 'SlotItem',
   plugin: 'core',
   slot,
   id,
   rank,
-  ...(when === undefined ? {} : { when }),
+  ...options,
 })
 
 /**
@@ -148,12 +159,19 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.railFoot, 'core:settings', 600),
   coreItem(ShellRegions.railFoot, 'core:connection', 700),
   coreItem(ShellRegions.phoneNav, 'core:phone-nav', 100),
+  // The phone bar's own places. The plugins' take the ranks between Inbox and Search (Usage 400), and Settings is offered
+  // hidden: Page regions adds it. Page regions names them from the slot's
+  // catalog entry (`slotCatalog`, `items`).
+  coreItem(ShellRegions.phoneBar, 'core:threads', 100),
+  coreItem(ShellRegions.phoneBar, 'core:inbox', 200),
+  coreItem(ShellRegions.phoneBar, 'core:search', 900),
+  coreItem(ShellRegions.phoneBar, 'core:settings', 950, { hiddenByDefault: true }),
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),
   // The bar's own item among the plugins' (`statusbar.items`): `notre serve --hot`'s one word and glyph, last in the bar
   // (the plugins' items rank 0) so nothing sits to its right and a state that grows or shrinks moves nothing. It draws
   // only while this server live-updates, which is the `when` the bar's region hands it, so a server without `--hot` leaves
   // the bar to the plugins and the page carries no empty box.
-  coreItem(StatusItems.slot, 'core:hot', 900, [{ param: 'hot', equals: 'true' }]),
+  coreItem(StatusItems.slot, 'core:hot', 900, { when: [{ param: 'hot', equals: 'true' }] }),
   coreItem(ShellRegions.overlays, 'core:settings', 100),
   coreItem(ShellRegions.overlays, 'core:palette', 200),
   coreItem(ShellRegions.overlays, 'core:shortcuts', 300),
@@ -221,7 +239,7 @@ export interface RegionOptions {
   readonly core: Readonly<Record<string, () => Content | null>>
   /**
    * How this region draws a plugin's command item (`SlotItem.command`, a control with no code of its own): the rail
-   * foot's 30 px square, the phone menu's row. A region with none draws no command item.
+   * foot's 30 px square, the phone menu's row, the phone bar's place. A region with none draws no command item.
    */
   readonly command?: (item: CommandItem) => Content
   /**
@@ -256,7 +274,10 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
     const folded = (item: { readonly folds?: boolean }) => input.folds === undefined || (item.folds === true) === input.folds
     // An item whose `when` does not hold for this region's input, core or plugin, takes no wrapper either.
     const core = [...coreRegionItems, ...threadCoreItems].filter(item => item.slot === input.name && slotWhenHolds({ when: item.when, params }))
-    const items = registry.slotItems(input.name).filter(item => slotWhenHolds({ when: item.when, params }))
+    // A command item has no code of its own to stand aside: one whose operations nobody serves here takes no place.
+    const items = registry
+      .slotItems(input.name)
+      .filter(item => slotWhenHolds({ when: item.when, params }) && (item.command === undefined || pageOperations.serves(item.requires)))
     const settled = arranged(resolveSlot([...core, ...items]).ordered, model.regionLayout[input.name])
     const pick = input.pick
     const picked =
