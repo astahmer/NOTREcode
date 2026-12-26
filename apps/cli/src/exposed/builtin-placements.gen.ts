@@ -127,7 +127,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"cli-repl","enabled":true,"conditional":false,"people":false,"operations":[]},
   {"id":"comments","enabled":true,"conditional":false,"people":true,"operations":["comments.*"]},
   {"id":"keep-awake","enabled":true,"conditional":false,"people":false,"operations":["keepAwake.status"]},
-  {"id":"starters","enabled":false,"conditional":false,"people":false,"operations":["starters.list"]},
+  {"id":"starters","enabled":true,"conditional":false,"people":false,"operations":["starters.list"]},
   {"id":"side-chat","enabled":true,"conditional":false,"people":false,"operations":["threads.side.*"]},
   {"id":"leftovers","enabled":true,"conditional":false,"people":false,"operations":["leftovers.list","leftovers.preview","leftovers.inspect","leftovers.land","leftovers.abandon","leftovers.rescue","leftovers.openSaved","leftovers.lastCleanup","leftovers.remove"]},
   {"id":"activity","enabled":true,"conditional":false,"people":false,"operations":["activity.list","activity.scan"]},

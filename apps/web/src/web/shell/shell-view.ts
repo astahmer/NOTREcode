@@ -469,7 +469,13 @@ export const makeShellView = (options: ShellViewOptions) => {
           // count from `runId`, and it and the dock their `panel` (`threadRegionExtra`).
           input:
             threadId === ''
-              ? { threadId, agent: ThreadViewPart.roleOf(threadView), ...seat }
+              ? {
+                  threadId,
+                  agent: ThreadViewPart.roleOf(threadView),
+                  // The folder picked for the new thread: what a suggestion above the composer is about.
+                  ...(name === ThreadRegions.composer ? { project: threadView.project } : {}),
+                  ...seat,
+                }
               : {
                   threadId,
                   agent: ThreadViewPart.roleOf(threadView),
@@ -478,12 +484,15 @@ export const makeShellView = (options: ShellViewOptions) => {
                   ...threadRegionExtra({ name, runId: threadView.runId, panel }),
                 },
           // The first-run card is the empty page's one prompt: while it is on screen the starter tasks wait (VISION §2.13),
-          // and a remote view keeps neither — the starters are what the card hands over to (`firstRun` gates their item).
+          // and on a page from another machine (every phone) they wait for the host's missing step, which that line reports too.
+          // `phone` and `host` (the paired server the thread will run on) are for `when` too: neither mounts an item anew.
           // A new thread is a draft until its first send: what only a thread with turns draws stays out (`threadScope`).
           when:
             threadId === ''
               ? {
-                  firstRun: setup !== 'host' && !model.firstRun.open ? 'done' : 'open',
+                  firstRun: model.firstRun.open ? 'open' : 'done',
+                  phone: String(model.panels.phone),
+                  host: threadView.start.host,
                   ...(threadView.sending === null ? { [threadScope.param]: threadScope.draft } : {}),
                 }
               : regionWhen(name),

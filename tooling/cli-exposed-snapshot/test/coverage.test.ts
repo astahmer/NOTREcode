@@ -24,6 +24,7 @@ describe('the exposed snapshot covers every enabled built-in', () => {
         requireBuiltinOperations({
           placements: [placement('web-tools', ['web.*']), placement('threads', ['threads.*'])],
           operations: [exposed('threads.list', 'threads')],
+          registered: [],
         }),
       )
       assert.isTrue(error instanceof BuiltinOperationsMissing)
@@ -37,6 +38,7 @@ describe('the exposed snapshot covers every enabled built-in', () => {
     const missing = missingBuiltinOperations({
       placements: [placement('web-tools', ['web.*']), placement('web-auth', ['web.*'])],
       operations: [exposed('web.login', 'web-auth'), exposed('web.open', 'web-auth')],
+      registered: [],
     })
     assert.deepStrictEqual(
       missing.map(entry => entry.id),
@@ -48,12 +50,25 @@ describe('the exposed snapshot covers every enabled built-in', () => {
     const missing = missingBuiltinOperations({
       placements: [placement('web-tools', ['web.*'], false), placement('threads', [])],
       operations: [],
+      registered: [],
     })
     assert.deepStrictEqual(missing, [])
   })
 
+  it('asks no command of a plugin that serves the owner’s page alone, and still misses one that lost its commands', () => {
+    const missing = (registered: ReadonlyArray<{ readonly id: string; readonly exposure?: ReadonlyArray<string> }>) =>
+      missingBuiltinOperations({ placements: [placement('starters', ['starters.list'])], operations: [], registered }).map(entry => entry.id)
+    assert.deepStrictEqual(missing([{ id: 'starters.list', exposure: ['ui'] }]), [])
+    assert.deepStrictEqual(missing([{ id: 'starters.list', exposure: ['ui', 'default'] }]), ['starters'])
+    assert.deepStrictEqual(missing([{ id: 'starters.list' }]), ['starters'], 'one that names no audience proves nothing')
+    assert.deepStrictEqual(missing([]), ['starters'], 'nor does one the boot never registered')
+  })
+
   it('counts an operation with no origin by the prefix it sits under', () => {
-    assert.deepStrictEqual(missingBuiltinOperations({ placements: [placement('web-tools', ['web.*'])], operations: [exposed('web.fetch')] }), [])
+    assert.deepStrictEqual(
+      missingBuiltinOperations({ placements: [placement('web-tools', ['web.*'])], operations: [exposed('web.fetch')], registered: [] }),
+      [],
+    )
   })
 
   it.effect('passes a snapshot every enabled plugin contributed to', () =>
@@ -61,6 +76,7 @@ describe('the exposed snapshot covers every enabled built-in', () => {
       yield* requireBuiltinOperations({
         placements: [placement('web-tools', ['web.*']), placement('threads', ['threads.*'])],
         operations: [exposed('web.fetch', 'web-tools'), exposed('threads.list', 'threads')],
+        registered: [],
       })
     }),
   )

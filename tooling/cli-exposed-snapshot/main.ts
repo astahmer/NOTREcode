@@ -207,9 +207,13 @@ const snapshot = Effect.gen(function* () {
           hint: 'Fix the error it names, then rerun node tooling/cli-exposed-snapshot/main.ts.',
         }),
     })
-    const { operations, contributors } = yield* withCliRuntime(({ kernel }) => exposedManifest.record(kernel, Effect.succeed(compared)))
+    const { operations, contributors, registered } = yield* withCliRuntime(({ kernel }) =>
+      Effect.all({ recorded: exposedManifest.record(kernel, Effect.succeed(compared)), registered: kernel.operations }).pipe(
+        Effect.map(({ recorded, registered }) => ({ ...recorded, registered: registered.map(({ id, exposure }) => ({ id, exposure })) })),
+      ),
+    )
 
-    return { operations: operations.map(projectedOf), contributors }
+    return { operations: operations.map(projectedOf), contributors, registered }
   }).pipe(
     Effect.provide(Layer.mergeAll(output.layer, environment(home, project))),
     Effect.ensuring(Effect.ignore(fs.remove(home, { recursive: true }))),
@@ -223,10 +227,10 @@ const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const check = args.includes('--check')
   const root = args.find(arg => !arg.startsWith('-')) ?? path.resolve(import.meta.dirname, '../..')
-  const { operations, contributors } = yield* snapshot
+  const { operations, contributors, registered } = yield* snapshot
   const placements = yield* placementsOf
   // A boot that lost an enabled plugin's operations writes a table where its commands vanish, and every regen copies it.
-  yield* requireBuiltinOperations({ operations, placements })
+  yield* requireBuiltinOperations({ operations, placements, registered })
   yield* requireComparedSets({ operations, compared })
   const files = [
     { relative: cliExposedFile, text: renderOperations(operations) },

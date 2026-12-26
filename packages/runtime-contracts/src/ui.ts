@@ -105,8 +105,8 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   },
   {
     name: 'thread.composer',
-    params: ['threadId', 'reader', 'firstRun'],
-    what: 'The composer card; `reader` is `comment` or `view` for a person who may not send, whose line (`core:reader`) an item may replace. `firstRun` (for `when` only, a new thread): `done` once the first-run card handed over, else `open`.',
+    params: ['threadId', 'reader', 'firstRun', 'project', 'phone', 'host'],
+    what: 'The composer card; `reader` is `comment` or `view` for a person who may not send, whose line (`core:reader`) an item may replace. `firstRun` (for `when` only, a new thread): `done` once the first-run card handed over, else `open`. A new thread also hands `project` (the picked folder, empty for the server’s own) and, for `when` only, `phone` (`true` on a phone) and `host` (the paired server it will run on, empty for this one).',
   },
   { name: 'thread.composer.attachments', params: ['threadId'], what: "The composer card's attachment row, above the draft." },
   {

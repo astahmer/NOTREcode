@@ -2,25 +2,34 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
+import { StarterScreens } from './screens.ts'
 
-/** What `plugins.builtin.starters.config` holds: nothing yet, and a Schema so the entry is configurable like any other. */
-const StartersConfig = Schema.Struct({})
+/** What `plugins.builtin.starters.config` holds. */
+const StartersConfig = Schema.Struct({
+  screens: Schema.optionalKey(StarterScreens).annotate({
+    title: 'Where they show',
+    description:
+      '`phone` (default): above the message box of a new thread on a phone, read by your own page only. `everywhere`: on a wide page and in the terminal too, and `starters.list` becomes a tool for agents, MCP and the `notre starters` command.',
+  }),
+})
+type StartersConfig = typeof StartersConfig.Type
 
 /**
- * Three starter tasks for an empty thread (VISION §2.14), from the project the installation runs for: its README,
- * package scripts, test files and open TODOs. Off by default: a new thread's composer draws no suggestion row above it,
- * and an owner who wants the rows turns the plugin on (`plugins.builtin.starters.enabled`).
+ * Three starter tasks for an empty thread (VISION §2.14), from its project: the README, package scripts, test files and
+ * open TODOs. On by default for a phone's new thread, where typing costs most: the read is bounded, and costs no token,
+ * model or process. A wide page and the terminal draw none until `screens` says `everywhere`.
  */
 export const startersBuiltin = {
   id: 'starters',
   description:
-    'Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent.',
-  enabledByDefault: false,
+    'Three starter tasks for an empty thread, derived from its project: the README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent.',
+  enabledByDefault: true,
   config: StartersConfig,
   manifest: { tags: ['ui', 'agents'] as const, area: 'general' as const, capabilities: { operations: ['starters.list'], permissions: ['fs'] as const } },
-  load: async () => {
+  load: async (config: StartersConfig) => {
     const [{ startersPlugin }, { startersExposureEntries }] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
-    const plugin = startersPlugin()
+    const screens = config.screens ?? 'phone'
+    const plugin = startersPlugin({ screens })
     return [
       definePlugin({
         id: 'starters',
@@ -29,7 +38,10 @@ export const startersBuiltin = {
         setup: Effect.gen(function* () {
           const active = yield* (yield* PluginControl).active
 
-          return [...(yield* plugin.setup), ...(active.builtin.includes('mcp') ? [exposeTools({ name: 'starters', entries: startersExposureEntries })] : [])]
+          return [
+            ...(yield* plugin.setup),
+            ...(screens === 'everywhere' && active.builtin.includes('mcp') ? [exposeTools({ name: 'starters', entries: startersExposureEntries })] : []),
+          ]
         }),
       }),
     ]

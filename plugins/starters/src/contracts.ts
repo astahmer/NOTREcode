@@ -22,7 +22,7 @@ export const StarterTask = Schema.Struct({
 })
 export type StarterTask = typeof StarterTask.Type
 
-/** The project could not be read: a real configuration problem, not "no project", which answers an empty list. */
+/** The project could not be read, or is none this server knows: not "no project", which answers an empty list. */
 export class StartersProjectNotFound extends Schema.TaggedError<StartersProjectNotFound>()('StartersProjectNotFound', {
   project: Schema.String,
   hint: Schema.String,
@@ -31,10 +31,15 @@ export class StartersProjectNotFound extends Schema.TaggedError<StartersProjectN
 export const startersList = defineOperation({
   id: 'starters.list',
   kind: 'query',
-  exposure: ['default'],
+  // The owner's own page and nobody else: no agent tool, no paired token, no guest. `screens: 'everywhere'` widens it.
+  exposure: ['ui'],
   description:
-    'Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt that picking it writes to a composer; nothing is sent. Empty without a project. Read-only, and cheap: the files it reads are bounded and node_modules, .git, dist and the like are skipped.',
-  input: Schema.Struct({}),
+    'Three starter tasks for an empty thread, derived from a project: its README, package scripts, test files and open TODOs. Each task is a title and the prompt that picking it writes to a composer; nothing is sent. Empty without a project. Read-only, and cheap: the files it reads are bounded and node_modules, .git, dist and the like are skipped.',
+  input: Schema.Struct({
+    project: Schema.optionalKey(Schema.String).annotate({
+      description: 'The project to read, one that `projects.list` knows; any other folder is refused. Default: the project this installation runs for.',
+    }),
+  }),
   output: Schema.Struct({
     /** The project the tasks are about; null when the installation runs without one. */
     project: Schema.NullOr(Schema.String),

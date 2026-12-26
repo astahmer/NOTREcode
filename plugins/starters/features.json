@@ -4,7 +4,7 @@
     {
       "id": "starter-tasks",
       "title": "Three starter tasks for an empty thread",
-      "summary": "An empty thread offers three tasks drawn from the project it belongs to, and picking one fills the composer without sending it. The rows are the project's own words: the command that checks it (its test or verify script, run through the package manager its lockfile names), the first open TODO with its file and line, and its README's title. A project that says nothing about itself still gets three rows (map the project, fix one real bug, write how to verify a change). The plugin's own composer slot item draws them above the composer of an empty thread, loading the chunk only when such a thread exists, and the terminal draws the same three above its composer, taking Ctrl+1..Ctrl+3 or a click. While the first-run card is on screen the rows wait, so the empty page asks one thing at a time. Nothing is ever sent by picking a task, no path is named by the caller, and the read is bounded (400 directories, 2 000 files, 4 MB) and skips node_modules, .git, dist and the other generated folders.",
+      "summary": "On a phone, and on every screen once its setting says so, an empty thread offers three tasks drawn from the project it belongs to, and picking one fills the composer without sending it. The rows are the project's own words: the command that checks it (its test or verify script, run through the package manager its lockfile names), the first open TODO of its code with its file and line, and its README's title. A project that says nothing about itself still gets three rows (map the project, fix one real bug, write how to verify a change). The plugin's own composer slot item draws them above the composer of an empty thread, loading the chunk only when such a thread exists, and the terminal draws the same three above its composer, taking Ctrl+1..Ctrl+3 or a click. While the first-run card is on screen the rows wait, so the empty page asks one thing at a time. Nothing is ever sent by picking a task, only a project the server knows is read, by the owner's own page unless the setting opens it, and the read is bounded (400 directories, 2 000 files, 4 MB) and skips node_modules, .git, dist and the other generated folders.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["starters.list"],
       "vision": ["2.13", "2.14"],
@@ -55,9 +55,14 @@
           "test": "ctrl+1 and ctrl+2 put the prompt in the composer without sending, carets at the end"
         },
         {
+          "kind": "system",
+          "file": "plugins/starters/test/phone-starters.system.test.ts",
+          "test": "three 44 px rows above the message box fill it on a press and send nothing; a wide page draws none"
+        },
+        {
           "kind": "screenshot",
-          "desktop": "plugins/starters/artifacts/starter-tasks-desktop-light-02-tasks.png",
-          "phone": "plugins/starters/artifacts/starter-tasks-phone-light-02-tasks.png"
+          "desktop": "plugins/starters/artifacts/phone-starters/new-thread-desktop-light.webp",
+          "phone": "plugins/starters/artifacts/phone-starters/new-thread-phone-light.webp"
         }
       ]
     }

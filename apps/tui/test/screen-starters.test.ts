@@ -58,10 +58,10 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
 /**
- * Every built-in the TUI boots but the one this session never needs, plus starters: off by default, and the plugin this
- * screen belongs to.
+ * Every built-in the TUI boots but the one this session never needs, with starters on every screen: by default the plugin
+ * this screen belongs to answers a phone's page alone.
  */
-const config = { plugins: { builtin: { inbox: { enabled: false }, starters: { enabled: true } } } }
+const config = { plugins: { builtin: { inbox: { enabled: false }, starters: { enabled: true, config: { screens: 'everywhere' } } } } }
 
 describe('the starters screen', () => {
   live(

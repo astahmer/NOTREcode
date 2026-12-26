@@ -1,3 +1,3 @@
 {
-  "test/builtin.test.ts": ["starters.list","tools.exposed"]
+  "test/builtin.test.ts": ["starters.list","tools.exposed","ui.contributions"]
 }

@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
+import { Component } from '@effect/ui'
+import { BrowserHost } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@notrecode/web-plugin'
-import { Effect } from 'effect'
-import type { StarterTask } from '../src/contracts.ts'
+import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { startersList, type StarterTask } from '../src/contracts.ts'
 import { startersSlot } from '../src/ui-metadata.ts'
 import startersIsland, { LoadStarters, Starters, StartersMessage, StartersNoDeps } from '../src/ui/starters.ts'
 
@@ -23,16 +26,57 @@ const tasks: ReadonlyArray<StarterTask> = [
 const rows = Locator.attr('data-starter')
 const list = Locator.attr('data-part', 'starters')
 
+/** The island on its own element with the shell's `params`, once it has its answer; each read's input lands in `asked`. */
+const drawn = Effect.fn('starter tasks drawn')(function* (options: { readonly asked: Array<unknown>; readonly params: Readonly<Record<string, string>> }) {
+  const element = yield* Effect.acquireRelease(
+    Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+    created => Effect.sync(() => created.remove()),
+  )
+  const client = KernelClient.of({
+    participant: { id: 'local', kind: 'human' },
+    invoke: (operation, input) =>
+      Effect.suspend(() => {
+        if (operation.id !== startersList.id) return Effect.die(`no ${operation.id} in this test`)
+        options.asked.push(input)
+        return Schema.decodeUnknownEffect(operation.output)({ project: '/dev/widget', tasks, unreadable: 0 }).pipe(Effect.orDie)
+      }),
+    invokeById: operation => Effect.die(`no ${operation} in this test`),
+    stream: operation => Stream.die(`no ${operation.id} in this test`),
+    generations: Stream.empty,
+    status: Stream.empty,
+    nextAttempt: Stream.empty,
+    retryNow: Effect.void,
+    protocol: Effect.succeed(2),
+    backlog: Effect.succeed({ streams: 0, queued: 0 }),
+  })
+  yield* BrowserHost.mountEffect(Starters.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(options.params))])), {}, element, {
+    head: false,
+  }).pipe(Effect.provideService(KernelClient, client))
+  yield* Effect.callback<void>(resume => {
+    const holds = () => element.querySelectorAll('[data-starter]').length === tasks.length
+    if (holds()) return resume(Effect.void)
+    const observer = new MutationObserver(() => {
+      if (holds()) resume(Effect.void)
+    })
+    observer.observe(element, { subtree: true, childList: true })
+    return Effect.sync(() => observer.disconnect())
+  })
+})
+
 describe('the starter tasks', () => {
   it('fill the composer region of a new thread only once its first-run card is gone, from the plugin’s island', () => {
-    assert.strictEqual(startersSlot.slot, 'thread.composer')
-    assert.deepStrictEqual(startersSlot.when, [
+    const slot = startersSlot('phone')
+    assert.strictEqual(slot.slot, 'thread.composer')
+    const everywhere = [
       { param: 'threadId', equals: '' },
       { param: 'firstRun', equals: 'done' },
-    ])
-    assert.deepStrictEqual(startersSlot.after, ['core:notices'])
-    assert.deepStrictEqual(startersSlot.before, ['core:composer'])
-    assert.deepStrictEqual(startersSlot.source, { _tag: 'Island', module: '@notrecode/starters/ui/starters' })
+      { param: 'host', equals: '' },
+    ]
+    assert.deepStrictEqual(slot.when, [...everywhere, { param: 'phone', equals: 'true' }], 'a wide page loads none of it')
+    assert.deepStrictEqual(startersSlot('everywhere').when, everywhere)
+    assert.deepStrictEqual(slot.after, ['core:notices'])
+    assert.deepStrictEqual(slot.before, ['core:composer'])
+    assert.deepStrictEqual(slot.source, { _tag: 'Island', module: '@notrecode/starters/ui/starters' })
     assert.strictEqual(startersIsland.component, Starters)
   })
 
@@ -49,6 +93,15 @@ describe('the starter tasks', () => {
         IslandEvents.RunCommand({ command: 'composer.type', input: { text: 'src/queue.ts:2: queue drains twice on restart.' } }),
       )
     }),
+  )
+
+  it.effect('are about the folder picked for the thread, and the server’s own when none is', () =>
+    Effect.gen(function* () {
+      const asked: Array<unknown> = []
+      yield* drawn({ asked, params: { threadId: '', project: '/dev/widget' } })
+      yield* drawn({ asked, params: { threadId: '', project: '' } })
+      assert.deepStrictEqual(asked, [{ project: '/dev/widget' }, {}])
+    }).pipe(Effect.scoped),
   )
 
   it.effect('a refused or empty read draws nothing: a missing suggestion is not a failure', () =>

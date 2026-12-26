@@ -32,14 +32,34 @@ const servedBy = (operation: ExposedOperation, placement: BuiltinPlacement, plac
   return placement.operations.some(prefix => covers(prefix, operation.operation))
 }
 
+/** An operation the boot registered, with the audiences its definition names. */
+export interface RegisteredOperation {
+  readonly id: string
+  readonly exposure?: ReadonlyArray<string> | undefined
+}
+
+/**
+ * Whether every operation the boot registered for a placement is for the owner's own page (`exposure: ['ui']`): such a
+ * plugin has no command to lose. One it registered for anybody else, or none registered at all, is no such proof.
+ */
+const pageOnly = (placement: BuiltinPlacement, registered: ReadonlyArray<RegisteredOperation>): boolean => {
+  const own = registered.filter(operation => placement.operations.some(prefix => covers(prefix, operation.id)))
+  return own.length > 0 && own.every(({ exposure = [] }) => exposure.length > 0 && exposure.every(audience => audience === 'ui'))
+}
+
 /** The enabled built-ins that declare operations and contributed none of them, in catalogue order. */
 export const missingBuiltinOperations = (options: {
   readonly placements: ReadonlyArray<BuiltinPlacement>
   readonly operations: ReadonlyArray<ExposedOperation>
+  readonly registered: ReadonlyArray<RegisteredOperation>
 }): ReadonlyArray<BuiltinPlacement> => {
   const placedIds = new Set(options.placements.map(placement => placement.id))
   return options.placements.filter(
-    placement => placement.enabled && placement.operations.length > 0 && !options.operations.some(operation => servedBy(operation, placement, placedIds)),
+    placement =>
+      placement.enabled &&
+      placement.operations.length > 0 &&
+      !options.operations.some(operation => servedBy(operation, placement, placedIds)) &&
+      !pageOnly(placement, options.registered),
   )
 }
 
@@ -47,6 +67,7 @@ export const missingBuiltinOperations = (options: {
 export const requireBuiltinOperations = (options: {
   readonly placements: ReadonlyArray<BuiltinPlacement>
   readonly operations: ReadonlyArray<ExposedOperation>
+  readonly registered: ReadonlyArray<RegisteredOperation>
 }): Effect.Effect<void, BuiltinOperationsMissing> => {
   const missing = missingBuiltinOperations(options)
   if (missing.length === 0) return Effect.void

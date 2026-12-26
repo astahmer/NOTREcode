@@ -136,8 +136,11 @@ describe('the preview groups draw a screen, not a dump', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const path = yield* Path.Path
-        // The starters are off by default, and this is the plugin's own screen: the home turns the plugin on.
-        yield* dirs.writeFile(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { starters: { enabled: true } } } }))
+        // The starters answer the owner's page alone by default: `everywhere` gives the CLI its screen.
+        yield* dirs.writeFile(
+          path.join(dirs.home, 'config.json'),
+          JSON.stringify({ plugins: { builtin: { starters: { enabled: true, config: { screens: 'everywhere' } } } } }),
+        )
         yield* seedManifest(dirs)
         const tasks = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['starters'] })
         assert.isTrue(tasks.success, tasks.output)

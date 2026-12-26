@@ -1,9 +1,14 @@
+import { UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import type { Body } from '@notrecode/docklayout/ui/body'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { Effect, Schema } from 'effect'
 import { EmptyActions } from '../src/web/empty-actions.ts'
+import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { appeared } from './fixtures/appeared.ts'
-import { bootShell } from './fixtures/shell-root.ts'
+import { bootShell, shellRegistry } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
 
 /**
@@ -13,6 +18,34 @@ import { bootShell } from './fixtures/shell-root.ts'
  * that runs the installation keeps the card and the starter tasks behind it, and another machine's browser gets the
  * host's slot, whose island names the command only the host can run.
  */
+const ProbeMessage = UiSchema.TaggedEnum({ Drew: {} })
+
+/** A plugin's island that draws `text`, and says on its first draw what `reports` holds. */
+const probe = (text: string, reports?: { readonly open: boolean; readonly dismissed: boolean }): Body<ShellBodyRequirements> => ({
+  component: Html.component({ name: 'Probe', model: Schema.Null, message: ProbeMessage, events: IslandEvents }).make({
+    init: $ => (reports === undefined ? $.set(null) : $.set(null).emit(IslandEvents.FirstRunChanged(reports))),
+    update: { Drew: $ => $ },
+    view: h => h.span.attr('data-probe', '').children(text),
+  }),
+  events: IslandEvents,
+})
+
+/** A page whose setup slot reports `open`, with one item that waits for `firstRun` to be done above the message box. */
+const pageReporting = (open: boolean) => {
+  const registry = shellRegistry()
+  registry.registerSlotItem({ slot: 'shell.first-run', id: 'demo.setup', body: () => Promise.resolve(probe('setup', { open, dismissed: false })) })
+  registry.registerSlotItem({
+    slot: 'thread.composer',
+    id: 'demo.tasks',
+    when: [
+      { param: 'threadId', equals: '' },
+      { param: 'firstRun', equals: 'done' },
+    ],
+    body: () => Promise.resolve(probe('tasks')),
+  })
+  return bootShell({ registry })
+}
+
 describe('web: the first-run card belongs to the machine, not to the transport', () => {
   it('`notre serve` on 127.0.0.1 draws the card; a page reached from another machine does not', () => {
     assert.strictEqual(EmptyActions.setupPrompt({ threadId: '', remote: false }), 'card', 'the link `notre serve` prints is this machine’s own page')
@@ -69,6 +102,31 @@ describe('web: the first-run card belongs to the machine, not to the transport',
         }),
       ),
       // The scene boots one page the test's Scope owns; `served` and `remote` are the page's boot state, restored after.
+      Effect.scoped,
+    ),
+  )
+
+  // Every phone is a page from another machine. Before 2026-12-26 the shell read "setup is open" there whatever the host
+  // had reported, so a phone's new thread never drew the starter tasks.
+  it.effect('a page from another machine draws what waits for setup once the host has finished it, and not before', () =>
+    Effect.gen(function* () {
+      yield* Effect.sync(() => {
+        viewer.served = true
+        viewer.remote = true
+      })
+      const finished = yield* pageReporting(false)
+      yield* appeared(finished.element, '[data-ui-item="demo.tasks"] [data-probe]', 'tasks')
+
+      const missing = yield* pageReporting(true)
+      yield* appeared(missing.element, '[data-probe]', 'setup')
+      assert.isNull(missing.element.querySelector('[data-ui-item="demo.tasks"] [data-probe]'), 'the missing step is the page’s one prompt')
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          viewer.served = false
+          viewer.remote = false
+        }),
+      ),
       Effect.scoped,
     ),
   )

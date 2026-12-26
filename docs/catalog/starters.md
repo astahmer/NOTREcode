@@ -4,7 +4,9 @@ readme: plugins/starters/README.md
 
 An empty thread offers three starter tasks for the project it belongs to, and picking one fills the composer without
 sending it. The tasks come from what the project already says about itself: the command that checks it, the `TODO`s it
-admits, and its README. Off by default: `notre plugins enable starters` turns the rows on.
+admits, and its README. On by default for a phone, where typing costs most; the setting **Where they show**
+(`everywhere`) adds the wide page, the terminal, `notre starters` and the agents' tool, and `notre plugins disable starters`
+turns the rows off.
 
 ## Use cases
 

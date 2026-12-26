@@ -53,7 +53,7 @@ const skippedDirectories: ReadonlySet<string> = new Set([
   'artifacts',
 ])
 
-/** Files a TODO is read from: source, docs and scripts. A binary or a lockfile cannot hold a useful one. */
+/** Files a TODO is read from: code only. A document, a plan or a research note writes about TODOs, and none of it is a task. */
 const scannedExtensions: ReadonlySet<string> = new Set([
   '.ts',
   '.tsx',
@@ -61,8 +61,6 @@ const scannedExtensions: ReadonlySet<string> = new Set([
   '.jsx',
   '.mjs',
   '.cjs',
-  '.md',
-  '.mdx',
   '.py',
   '.go',
   '.rs',
@@ -115,11 +113,15 @@ const Manifest = Schema.Struct({
 const decodeManifest = Schema.decodeUnknownOption(Schema.fromJsonString(Manifest))
 
 const testFileNames = /\.(?:test|spec)\.[a-z]+$/u
-const todoLine = /\b(?:TODO|FIXME)\b[\s:]*(.*)$/u
+/** A TODO someone left: it opens a comment. The word inside a sentence or a string is no task. */
+const todoLine = /(?:^|\s)(?:\/\/+|\/?\*+|#+|--|<!--)\s*(?:TODO|FIXME)\b(?:\([^)]*\))?[\s:]*(.*)$/u
 
 const todoText = (line: string) => {
   const match = todoLine.exec(line)
-  const text = (match?.[1] ?? '').replace(/^[-\u2013\u2014:]+\s*/u, '').replace(/\s*(?:\*\/|-->)?\s*$/u, '')
+  const written = (match?.[1] ?? '').replace(/^[-\u2013\u2014:]+\s*/u, '').trimEnd()
+  // The comment's end goes by plain string steps: one pattern for it takes minutes on a line with a long run of spaces.
+  const end = ['*/', '-->'].find(mark => written.endsWith(mark)) ?? ''
+  const text = written.slice(0, written.length - end.length).trimEnd()
   return text.length === 0 ? line.trim() : text
 }
 

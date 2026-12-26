@@ -1,7 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schema } from 'effect'
 import { startersList, StarterTask } from '../contracts.ts'
@@ -23,9 +23,11 @@ export class LoadStarters extends Command.Service<LoadStarters>()('starters/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      // The folder picked for this thread; `''` is the server's own.
+      const project = (yield* IslandParams)['project'] ?? ''
 
       return () =>
-        client.invoke(startersList, {}).pipe(
+        client.invoke(startersList, project === '' ? {} : { project }).pipe(
           Effect.match({
             onSuccess: answer => StartersMessage.Loaded({ tasks: answer.tasks }),
             onFailure: () => StartersMessage.Failed(),
@@ -47,7 +49,7 @@ const styles = {
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'lg',
+    borderRadius: 'md',
     backgroundColor: 'bg-raised',
     color: 'fg-muted',
     font: 'inherit',

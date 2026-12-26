@@ -2685,7 +2685,6 @@
     "reviews": ["threads"],
     "secrets": ["mcp"],
     "side-chat": ["threads"],
-    "starters": ["mcp"],
     "swarm": ["runs"],
     "thread-titles": ["threads"],
     "toolchain": ["mcp"],
