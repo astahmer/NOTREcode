@@ -1020,11 +1020,11 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
   })
 
   /**
-   * A file whose save can change what serves: a plugin file always, and with `imports: 'closure'` any `.ts` beside one,
-   * since a plugin's helpers are part of its version. The hash decides whether the file is in a plugin's graph at all,
-   * so an edit that matters to no plugin reloads nothing.
+   * A file whose save can change what serves: a plugin file always, and with `imports: 'closure'` any TypeScript or
+   * JavaScript file beside one, since a plugin's helpers are part of its version. The hash decides whether the file is in
+   * a plugin's graph at all, so an edit that matters to no plugin reloads nothing.
    */
-  const watchedFile = (name: string) => isPluginFile(name) || (followsImports && /\.(?:ts|tsx|mts)$/u.test(name) && !name.startsWith('.'))
+  const watchedFile = (name: string) => isPluginFile(name) || (followsImports && /\.(?:ts|tsx|mts|js|mjs)$/u.test(name) && !name.startsWith('.'))
 
   /**
    * With `imports: 'closure'` a plugin laid out as a package keeps its helpers in subdirectories (`src/`) and its built
