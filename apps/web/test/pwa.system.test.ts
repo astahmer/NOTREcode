@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { goOffline, openSession, platform, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The installable app: the manifest and its icons, the service worker registered and controlling the page, the shell
@@ -97,7 +97,7 @@ describe('installable app (PWA)', () => {
             assert.notInclude(cached, token ?? 'no token', 'the transport token is never cached')
 
             // Offline, the shell still starts: the cached page with its offline notice.
-            yield* Effect.promise(() => page.context().setOffline(true))
+            yield* goOffline(page)
             yield* Effect.promise(() => page.reload().catch(() => undefined))
             yield* Effect.promise(() => page.locator('[data-offline-shell]').waitFor({ timeout: 0 }))
             yield* paths.shoot(page, `pwa-${viewport.name}-01-offline.png`)

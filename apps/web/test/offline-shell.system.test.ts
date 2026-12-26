@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { openSession, platform, type Viewport } from '@notrecode/web-testing'
+import { goOffline, openSession, platform, type Viewport } from '@notrecode/web-testing'
 
 /**
  * The offline shell: an installed notrecode opens without a network, and holds no secret while it does.
@@ -155,7 +155,7 @@ describe('offline shell', () => {
             assert.include(shell.body, 'data-offline-shell', 'the cached shell draws the offline state')
 
             // Offline: the shell still draws, names the one next step, and claims no connection it does not have.
-            yield* Effect.promise(() => page.context().setOffline(true))
+            yield* goOffline(page)
             yield* Effect.promise(() => page.reload().catch(() => undefined))
             yield* Effect.promise(() => page.locator(offlineShell).waitFor({ timeout: 0 }))
             const offline = yield* Effect.promise(() => page.locator(offlineShell).innerText())
