@@ -101,6 +101,12 @@ rendering empty. A hand-fired trigger is checked against the `--data` it is give
 inverts one condition. `triggers.history` records the first failing test as the reason a fire was filtered, and a test fire
 reports what `where` would have skipped.
 
+A `matches` pattern is matched in time that grows with the text only ([re2js](https://github.com/le0pard/re2js)), so no pattern can hold
+up the server. In return it cannot look ahead or behind (`(?!…)`, `(?<=…)`) or repeat an earlier group (`\1`): saving one is
+refused, naming that part and what to write instead (often a second condition with `not: true`). A leading `(?i)` ignores
+case. A trigger saved earlier with such a pattern stays in the list, switched on, with the reason in `problem`: it cannot
+fire until its `where` is changed.
+
 ## Use
 
 ```sh

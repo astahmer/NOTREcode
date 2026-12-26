@@ -1,8 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Ref, type Schema } from 'effect'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { SqlClient } from 'effect/sql'
 import type { WhereClause } from '../src/contracts.ts'
-import { triggersCreate, triggersFire, triggersGet } from '../src/index.ts'
+import { triggersCreate, triggersFire, triggersGet, triggersList } from '../src/index.ts'
 import { Template } from '../src/template.ts'
 import { as, boot, type Recorded, scratch } from './harness.ts'
 
@@ -10,12 +12,12 @@ type Json = typeof Schema.Json.Type
 
 const event: Json = { key: null, subject: null, summary: 's', data: { state: 'failed', branch: 'main' } }
 
-const check = (clauses: ReadonlyArray<WhereClause>) => Template.matchesAll(clauses, event)
+const check = (clauses: ReadonlyArray<WhereClause>) => Effect.runPromise(Template.matchesAll(clauses, event))
 
 describe('where: compound conditions', () => {
-  it('any: one matching branch is enough', () => {
+  it('any: one matching branch is enough', async () => {
     assert.deepStrictEqual(
-      check([
+      await check([
         {
           any: [
             { path: 'data.state', equals: 'completed' },
@@ -30,28 +32,28 @@ describe('where: compound conditions', () => {
     )
   })
 
-  it('any: none matching fails with every branch reason', () => {
-    const result = check([{ any: [{ path: 'data.state', equals: 'completed' }] }])
+  it('any: none matching fails with every branch reason', async () => {
+    const result = await check([{ any: [{ path: 'data.state', equals: 'completed' }] }])
     assert.isFalse(result.ok)
     assert.match(result.failed ?? '', /none of/)
   })
 
-  it('not: inverts one condition', () => {
-    const held = check([{ path: 'data.branch', equals: 'main', not: true }])
+  it('not: inverts one condition', async () => {
+    const held = await check([{ path: 'data.branch', equals: 'main', not: true }])
     assert.isFalse(held.ok)
     assert.match(held.failed ?? '', /data\.branch: not .* failed/)
-    assert.deepStrictEqual(check([{ path: 'data.branch', equals: 'dev', not: true }]), { ok: true, failed: null })
+    assert.deepStrictEqual(await check([{ path: 'data.branch', equals: 'dev', not: true }]), { ok: true, failed: null })
   })
 
-  it('mixed: plain conditions still AND with any groups', () => {
-    assert.deepStrictEqual(check([{ path: 'data.branch', equals: 'main' }, { any: [{ path: 'data.state', equals: 'failed' }] }]), {
+  it('mixed: plain conditions still AND with any groups', async () => {
+    assert.deepStrictEqual(await check([{ path: 'data.branch', equals: 'main' }, { any: [{ path: 'data.state', equals: 'failed' }] }]), {
       ok: true,
       failed: null,
     })
-    assert.isFalse(check([{ path: 'data.branch', equals: 'dev' }, { any: [{ path: 'data.state', equals: 'failed' }] }]).ok)
+    assert.isFalse((await check([{ path: 'data.branch', equals: 'dev' }, { any: [{ path: 'data.state', equals: 'failed' }] }])).ok)
   })
 
-  it('shared clauses: numbers, ages and quantifiers over a list filter an event', () => {
+  it('shared clauses: numbers, ages and quantifiers over a list filter an event', async () => {
     const suite: Json = {
       key: null,
       subject: null,
@@ -60,23 +62,25 @@ describe('where: compound conditions', () => {
     }
     const now = Date.parse('2026-12-19T12:00:00Z')
     assert.deepStrictEqual(
-      Template.matchesAll(
-        [
-          { path: 'data.failed', gt: 1 },
-          { count: 'data.checks', where: [{ path: 'state', equals: 'failed' }], equals: 2 },
-        ],
-        suite,
+      await Effect.runPromise(
+        Template.matchesAll(
+          [
+            { path: 'data.failed', gt: 1 },
+            { count: 'data.checks', where: [{ path: 'state', equals: 'failed' }], equals: 2 },
+          ],
+          suite,
+        ),
       ),
       {
         ok: true,
         failed: null,
       },
     )
-    const each = Template.matchesAll([{ each: 'data.checks', where: [{ path: 'state', equals: 'passed' }] }], suite)
+    const each = await Effect.runPromise(Template.matchesAll([{ each: 'data.checks', where: [{ path: 'state', equals: 'passed' }] }], suite))
     assert.isFalse(each.ok)
     assert.match(each.failed ?? '', /data\.checks\.1: state is failed, not passed/)
-    assert.isTrue(Template.matchesAll([{ path: 'data.finishedAt', olderThan: '2 hours' }], suite, now).ok)
-    assert.isFalse(Template.matchesAll([{ path: 'data.finishedAt', olderThan: '2 hours' }], suite).ok)
+    assert.isTrue((await Effect.runPromise(Template.matchesAll([{ path: 'data.finishedAt', olderThan: '2 hours' }], suite, now))).ok)
+    assert.isFalse((await Effect.runPromise(Template.matchesAll([{ path: 'data.finishedAt', olderThan: '2 hours' }], suite))).ok)
   })
 })
 
@@ -180,6 +184,38 @@ describe('steps: one fire, several actions in order', () => {
         (yield* Ref.get(calls)).map(call => call.note),
         ['failed'],
       )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a pattern that cannot run is refused with what to write; one saved before stays on, lets no event through and says why', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const spec = (matches: string) => ({
+        name: 'no drafts',
+        source: { type: 'script', config: { command: 'printf "%s\\n" started' } },
+        where: [{ path: 'data.title', matches, not: true }],
+        action: { _tag: 'Invoke' as const, operation: 'fixture.record', input: { note: 'ran' } },
+      })
+      const refused = yield* Effect.flip(as(kernel.invoke(triggersCreate, spec('^(?!draft)'))))
+      assert.match(refused.message, /^where\.data\.title: .*`\(\?!` looks ahead or behind/u)
+
+      const trigger = yield* as(kernel.invoke(triggersCreate, spec('^draft')))
+      assert.isNull((yield* kernel.invoke(triggersGet, { id: trigger.id })).problem)
+      const saved = JSON.stringify([{ path: 'data.title', matches: '^(?!draft)', not: true }])
+      yield* Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`UPDATE triggers SET conditions = ${saved} WHERE id = ${trigger.id}`).pipe(
+        Effect.provide(SqlitePlatform.node({ filename: db })),
+      )
+      const dry = yield* kernel.invoke(triggersFire, { id: trigger.id, data: { title: 'draft: x' }, dryRun: true })
+      assert.match(dry.reason, /where would skip it: data\.title: .*looks ahead or behind/u)
+      const triggers = yield* kernel.invoke(triggersList, {})
+      assert.deepStrictEqual(
+        triggers.map(listed => [listed.id, listed.enabled, listed.nextAt]),
+        [[trigger.id, true, null]],
+        'it is neither deleted nor switched off',
+      )
+      assert.match(triggers[0]?.problem ?? '', /^where\.data\.title: .*`not: true`/u)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

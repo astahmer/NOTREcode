@@ -41,6 +41,7 @@ const wait = (over: Partial<ListedTrigger> = {}): ListedTrigger => ({
   title: 'check the deploy',
   nextAt: now + 17 * 60_000,
   nextText: 'in 17m',
+  problem: null,
   ...over,
 })
 

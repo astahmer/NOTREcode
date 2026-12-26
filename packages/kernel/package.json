@@ -12,6 +12,7 @@
     "./bounded-output": "./src/bounded-output.ts",
     "./checkout": "./src/checkout.ts",
     "./clause": "./src/clause.ts",
+    "./clause-reader": "./src/clause-reader.ts",
     "./codecs": "./src/codecs.ts",
     "./command-to-completion": "./src/command-to-completion.ts",
     "./contribution": "./src/contribution.ts",
@@ -30,6 +31,7 @@
     "./notices": "./src/notices.ts",
     "./operation": "./src/operation.ts",
     "./operation-kind": "./src/operation-kind.ts",
+    "./pattern": "./src/pattern.ts",
     "./pin": "./src/pin.ts",
     "./plan": "./src/plan.ts",
     "./plan-cache": "./src/plan-cache.ts",
@@ -42,7 +44,8 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "re2js": "2.13.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:"

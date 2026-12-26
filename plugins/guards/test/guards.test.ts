@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Exit, FileSystem, Ref, type Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type GuardSpec, type QueryRead, guardsApprove, guardsCreate, guardsEval, guardsGet, guardsList, guardsReview, guardsRevise } from '../src/contracts.ts'
 import { guardsPlugin } from '../src/index.ts'
@@ -115,6 +116,23 @@ describe('guards', () => {
         .invoke(guardsCreate, { objective: 'x', reads: [{ as: 'r', op: 'fixture.prs' }], clauses: [{ path: 'r', matches: '(' }] })
         .pipe(Effect.exit)
       assert.isTrue(Exit.isFailure(pattern), 'a broken pattern is refused at create')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a saved guard whose pattern cannot run is never met: not under `not`, and not over an empty list', () =>
+    Effect.gen(function* () {
+      const { kernel, page } = yield* boot([{ title: 'ship it' }])
+      const spec: GuardSpec = { ...noDrafts, clauses: [{ path: 'item.title', matches: '^draft', not: true }] }
+      const guard = yield* kernel.invoke(guardsCreate, spec)
+      assert.strictEqual((yield* kernel.invoke(guardsEval, { id: guard.id })).status, 'met')
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`UPDATE guards_revisions SET spec = replace(spec, '^draft', '^(?!ship)') WHERE id = ${guard.id}`
+      for (const items of [[{ title: 'ship it' }], []]) {
+        yield* Ref.set(page, prs(items))
+        const verdict = yield* kernel.invoke(guardsEval, { id: guard.id })
+        assert.strictEqual(verdict.status, 'unknown', `${items.length} items`)
+        assert.match(verdict.unresolved.join('\n'), /item\.title: .*looks ahead or behind/u)
+      }
     }).pipe(Effect.provide(database)),
   )
 

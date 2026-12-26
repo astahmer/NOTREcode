@@ -21,7 +21,7 @@ A goal names one with `{ "_tag": "Guard", "guardId": "…" }` in its `doneWhen`.
 
 ## Verdict
 
-1. `unknown` when a read failed, its `complete` declaration says it is not whole (a further page, a cut list, a count short of the total), or a clause read a missing field: never `met`.
+1. `unknown` when a read failed, its `complete` declaration says it is not whole (a further page, a cut list, a count short of the total), a clause read a missing field, or its pattern cannot be run (refused when the guard is saved; an older guard says why here): never `met`.
 2. `unmet` when a violation was seen, even if another read was incomplete.
 3. With `scope`, the clauses read each element as `item`: `satisfies` is `all` (default), `none`, `any` or `{ atLeast, atMost }`. A verdict a further page could change (`any` with no witness yet, a count short of `atLeast` or under an `atMost`) is `unknown`.
 4. `olderThan` measures from `evaluatedAt`; `evidenceHash` hashes every read result.

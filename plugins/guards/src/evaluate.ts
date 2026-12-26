@@ -1,4 +1,5 @@
-import { type ClauseOutcome, Clauses } from '@notrecode/kernel/clause'
+import { Clauses } from '@notrecode/kernel/clause'
+import type { ClauseOutcome, ClauseReader } from '@notrecode/kernel/clause-reader'
 import { ContentHash } from '@notrecode/kernel/hash'
 import type { Schema } from 'effect'
 import { type Guard, type GuardStatus, maxResidual } from './contracts.ts'
@@ -125,21 +126,24 @@ const boundaryOf = (guard: Guard, outcomes: ReadonlyArray<{ readonly label: stri
  * read result is the only item.
  */
 /** Bumped when the same reads could judge differently: a memo kept under an older evaluator is never recalled. */
-export const evaluatorVersion = 1
+export const evaluatorVersion = 2
 
 export const itemReview = (input: {
   readonly guard: Guard
+  /** The guard's clauses, their patterns compiled. */
+  readonly clauses: ClauseReader
   readonly reads: ReadonlyArray<ReadResult>
   readonly now: number
   readonly clauseWords: ReadonlyArray<string>
 }) => {
-  const { guard, now } = input
+  const { guard, clauses, now } = input
   const context = contextOf(input.reads)
   const listed = guard.scope === undefined ? undefined : Clauses.readPath(context, guard.scope)
   const items: ReadonlyArray<Json> = Array.isArray(listed) ? listed : []
   const values = guard.scope === undefined ? [context] : items.map(item => ({ ...context, item }))
-  const hits = guard.clauses.map((clause, index) => {
-    const statuses = values.map(value => Clauses.check({ clauses: [clause], value, now, missing: 'unknown' }).status)
+  const perValue = values.map(value => clauses.each({ value, now, missing: 'unknown' }))
+  const hits = guard.clauses.map((_clause, index) => {
+    const statuses = perValue.map(outcomes => outcomes[index]?.status)
 
     return {
       clause: input.clauseWords[index] ?? '',
@@ -151,7 +155,7 @@ export const itemReview = (input: {
   if (guard.scope === undefined || !Array.isArray(listed)) return { hits, passing: [], boundary: null }
   const outcomes = listed.map((item: Json, index) => ({
     label: labelOf({ guard, item, index }),
-    outcome: Clauses.check({ clauses: guard.clauses, value: { ...context, item }, now, missing: 'unknown' }),
+    outcome: clauses.check({ value: { ...context, item }, now, missing: 'unknown' }),
   }))
 
   return {
@@ -170,19 +174,27 @@ export const itemReview = (input: {
  */
 export const decide = (input: {
   readonly guard: Guard
+  /** The guard's clauses, their patterns compiled. */
+  readonly clauses: ClauseReader
   readonly reads: ReadonlyArray<ReadResult>
   /** Where the operations' contracts no longer match the guard's enum coverage: the verdict cannot be `met`. */
   readonly drift: ReadonlyArray<string>
   readonly now: number
 }) => {
-  const { guard, reads, now } = input
+  const { guard, clauses, reads, now } = input
   const context = contextOf(reads)
   const incomplete = reads.flatMap(read => {
     if (read._tag === 'Failed') return [`${read.as}: ${read.op} failed: ${read.reason}`]
     return read.partial === null ? [] : [`${read.as}: ${read.op} ${read.partial}`]
   })
-  const check = (value: Json) => Clauses.check({ clauses: guard.clauses, value, now, missing: 'unknown' })
+  const check = (value: Json) => clauses.check({ value, now, missing: 'unknown' })
   const decided = ((): Decided & { readonly contradictions: ReadonlyArray<string> } => {
+    // A pattern that cannot run decides nothing, not even over an empty list: the guard is never met on it.
+    if (clauses.refused !== null) {
+      const { path, message, hint } = clauses.refused
+
+      return { status: 'unknown', residual: [], unresolved: [`${path}: ${message}. ${hint}`], sure: false, contradictions: [] }
+    }
     if (guard.scope === undefined) {
       const outcome = check(context)
       const reason = outcome.reason === null ? [] : [outcome.reason]

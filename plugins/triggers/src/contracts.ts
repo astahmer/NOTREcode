@@ -152,6 +152,10 @@ export const ListedTrigger = Schema.Struct({
   nextAt: Schema.NullOr(Schema.Number).annotate({ description: 'When a time source next fires, epoch milliseconds; null when there is no upcoming fire.' }),
   /** That next fire in the fewest words (`in 30m`, `in 2h`), null when there is none. */
   nextText: Schema.NullOr(Schema.String),
+  /** Why it cannot fire though it is on, and what to change: a pattern in its `where` that cannot run. */
+  problem: Schema.NullOr(Schema.String).annotate({
+    description: 'Why this trigger cannot fire as it is saved, and what to change; null when nothing is wrong.',
+  }),
 })
 export type ListedTrigger = typeof ListedTrigger.Type
 

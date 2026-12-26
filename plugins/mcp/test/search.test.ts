@@ -71,6 +71,33 @@ describe('tools.search', () => {
 })
 
 describe('pagination', () => {
+  it.live('a slow pattern answers, and one that cannot run says what to write instead of ranking its text as words', () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const long = tool('long.description', `${'a'.repeat(5_000)}!`)
+        const plugin = definePlugin({
+          id: 'long',
+          version: '1.0.0',
+          operations: [long],
+          setup: Effect.succeed([
+            contribute(long).impl({ name: 'ok', run: () => Effect.succeed({ ok: true }) }),
+            exposeTools({ name: 'long', entries: [{ _tag: 'Tool', operation: long.id }] }),
+          ]),
+        })
+        const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), plugin])
+        const slow = yield* kernel.invoke(toolsSearch, { query: '/^(a+)+$/' })
+        assert.deepStrictEqual([slow.tools, slow.searched], [[], 1])
+        assert.lengthOf((yield* kernel.invoke(toolsSearch, { query: '/^A+!/' })).tools, 1, 'the case is ignored without a flag')
+        assert.lengthOf((yield* kernel.invoke(toolsSearch, { query: '/^A+!/s' })).tools, 0)
+        const refused = yield* Effect.flip(kernel.invoke(toolsSearch, { query: '/^(?!long)/' }))
+        assert.strictEqual(refused._tag, 'ToolSearchRefused')
+        assert.include(refused.message, '/^(?!long)/ cannot run: `(?!` looks ahead or behind', 'the pattern as it was typed')
+        const broken = yield* Effect.flip(kernel.invoke(toolsSearch, { query: '/(/' }))
+        assert.notInclude(broken.message, '(?i)', 'the flag we add is not quoted')
+      }),
+    ).pipe(Effect.provide(services())),
+  )
+
   it.live('tools.list, tools.ids and tools.search page with cursor and nextCursor; no limit returns every match', () =>
     Effect.scoped(
       Effect.gen(function* () {

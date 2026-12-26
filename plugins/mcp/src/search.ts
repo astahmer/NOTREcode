@@ -1,6 +1,7 @@
+import { compilePattern } from '@notrecode/kernel/pattern'
 import { Effect } from 'effect'
 import { ToolCatalog } from './catalog.ts'
-import type { ToolsSearchInput } from './contracts/search.ts'
+import { ToolSearchRefused, type ToolsSearchInput } from './contracts/search.ts'
 
 /** Lowercase words of an id or a description: `mcp.github.createIssue` → `mcp github create issue`; plurals folded. */
 const tokenize = (text: string) =>
@@ -49,9 +50,18 @@ interface SearchableTool {
   readonly description: string
 }
 
+/** The tools whose id or description a `/regex/flags` query matches; without a flag the case is ignored. */
+const matchedTools = Effect.fn('tools match')(function* (tools: ReadonlyArray<SearchableTool>, source: string, flags: string) {
+  const known = [...new Set(flags)].filter(flag => 'imsu'.includes(flag))
+  // `u` asks for what the engine always does, but it is a flag: a query that names one keeps its case.
+  const inline = known.length === 0 ? 'i' : known.filter(flag => flag !== 'u').join('')
+  const pattern = yield* compilePattern(source, inline).pipe(Effect.mapError(({ message, hint }) => new ToolSearchRefused({ message, hint })))
+
+  return tools.filter(tool => pattern.test(tool.operation) || pattern.test(tool.description)).map((tool): SearchHit => ({ tool, score: 1 }))
+})
+
 /**
- * Ranks tools for a query. `select:a,b` returns exactly those ids; `/regex/` matches ids and descriptions; anything
- * else is BM25 over the id (weighted) and the description, the scheme Anthropic's tool search and dshfiles use.
+ * Ranks tools for a query. `select:a,b` returns exactly those ids; anything else is BM25 over the id (weighted) and the description, the scheme Anthropic's tool search and dshfiles use.
  */
 const searchTools = (tools: ReadonlyArray<SearchableTool>, query: string, limit: number): ReadonlyArray<SearchHit> => {
   const trimmed = query.trim()
@@ -61,15 +71,6 @@ const searchTools = (tools: ReadonlyArray<SearchableTool>, query: string, limit:
       .split(',')
       .map(id => id.trim())
     return wanted.flatMap(id => tools.filter(tool => tool.operation === id).map(tool => ({ tool, score: 1 }))).slice(0, limit)
-  }
-  const regex = /^\/(.+)\/([a-z]*)$/u.exec(trimmed)
-  if (regex !== null) {
-    const pattern = safeRegex(regex[1] ?? '', regex[2] ?? '')
-    if (pattern !== undefined)
-      return tools
-        .filter(tool => pattern.test(tool.operation) || pattern.test(tool.description))
-        .map(tool => ({ tool, score: 1 }))
-        .slice(0, limit)
   }
   const exact = tools.find(tool => tool.operation === trimmed)
   const queryTerms = tokenize(trimmed).filter(term => !stopwords.has(term))
@@ -98,14 +99,6 @@ const searchTools = (tools: ReadonlyArray<SearchableTool>, query: string, limit:
     .slice(0, limit)
 }
 
-const safeRegex = (source: string, flags: string) => {
-  try {
-    return new RegExp(source, flags.replaceAll(/[^imsu]/g, '') || 'i')
-  } catch {
-    return undefined
-  }
-}
-
 /** `tools.search`: `tools.list` with the same scope fields, ranked against the query and cut to short descriptions. */
 export const searchCatalog = Effect.fn('search catalog')(function* (input: ToolsSearchInput) {
   const { query, limit, cursor, ...scope } = input
@@ -116,8 +109,10 @@ export const searchCatalog = Effect.fn('search catalog')(function* (input: Tools
     kind: entry.operation.kind === 'query' ? 'query' : 'mutation',
     description: entry.operation.description ?? entry.operation.id,
   }))
-  const hits = searchTools(tools, query, Number.MAX_SAFE_INTEGER)
+  const [, source, flags = ''] = /^\/(.+)\/([a-z]*)$/u.exec(query.trim()) ?? []
+  const hits = source === undefined ? searchTools(tools, query, Number.MAX_SAFE_INTEGER) : yield* matchedTools(tools, source, flags)
   const page = ToolCatalog.page(hits, { limit: limit ?? 5, cursor })
+
   return {
     tools: page.items.map(hit => ({ operation: hit.tool.operation, kind: hit.tool.kind, description: shortDescription(hit.tool.description) })),
     searched: tools.length,

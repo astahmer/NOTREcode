@@ -20,6 +20,9 @@ export const ToolsSearchInput = Schema.Struct({
 })
 export type ToolsSearchInput = typeof ToolsSearchInput.Type
 
+/** A `/regex/` query that cannot run: which part, and what to write instead. */
+export class ToolSearchRefused extends Schema.TaggedError<ToolSearchRefused>()('ToolSearchRefused', { message: Schema.String, hint: Schema.String }) {}
+
 export const toolsSearch = defineOperation({
   id: 'tools.search',
   kind: 'query',
@@ -28,4 +31,5 @@ export const toolsSearch = defineOperation({
     'Finds tools by what they do: words (ranked over tool ids and descriptions), `/regex/`, or `select:id,id`. Returns ids and short descriptions, best first; an agent gets the full schemas of the matches on its next step and can call them. Use it before saying a capability is missing.',
   input: ToolsSearchInput,
   output: Schema.Struct({ tools: Schema.Array(ToolMatch), searched: Schema.Int, nextCursor: Schema.optionalKey(Schema.String) }),
+  error: ToolSearchRefused,
 })

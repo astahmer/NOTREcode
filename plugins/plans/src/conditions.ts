@@ -1,3 +1,4 @@
+import { readClauses } from '@notrecode/kernel/clause-reader'
 import type { Kernel } from '@notrecode/kernel/kernel-service'
 import { type RunControl, awaitEvent, RunScope } from '@notrecode/runs/authoring'
 import { Template } from '@notrecode/triggers'
@@ -139,6 +140,10 @@ const eventOutcome = Effect.fn('event outcome')(function* (input: {
   readonly timeout: Duration.Duration | null
   readonly stopped: Stopped | null
 }) {
+  // No delivery can meet a pattern that cannot run: the step says so now instead of waiting for one.
+  const { refused } = yield* readClauses(input.condition.where ?? [])
+  if (refused !== null) return { _tag: 'Unavailable', reason: `where.${refused.path}: ${refused.message}`, hint: refused.hint } satisfies ConditionOutcome
+
   const { stopped } = input
   const reason =
     stopped === null || stopped.error === null
@@ -168,7 +173,7 @@ const eventOutcome = Effect.fn('event outcome')(function* (input: {
     const matched =
       input.condition.where === undefined
         ? { ok: true, failed: null }
-        : Template.matchesAll(input.condition.where, { event: input.condition.name, by: outcome.by, data: outcome.data })
+        : yield* Template.matchesAll(input.condition.where, { event: input.condition.name, by: outcome.by, data: outcome.data })
     if (matched.ok) return { _tag: 'Passed', reason: `"${input.condition.name}" was delivered by ${outcome.by}`, receiptId: null } satisfies ConditionOutcome
   }
 })

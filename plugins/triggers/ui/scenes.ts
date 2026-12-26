@@ -59,6 +59,7 @@ const trigger = (input: {
   title: input.title ?? input.message ?? input.name,
   nextAt: input.nextAt ?? null,
   nextText: input.nextText ?? null,
+  problem: null,
 })
 
 const listed = [

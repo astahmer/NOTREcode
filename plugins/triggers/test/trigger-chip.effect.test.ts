@@ -80,6 +80,7 @@ describe('a trigger id in a message', () => {
         title: 'nightly-review',
         nextAt: null,
         nextText: null,
+        problem: null,
       }
       const panel = yield* Story.make(TriggersNoDeps, {})
       panel
@@ -129,6 +130,7 @@ describe('a trigger id in a message', () => {
         title: 'wake ae2be877 on timer 45m',
         nextAt: null,
         nextText: null,
+        problem: null,
       }
       const listFailure = 'triggers.list: the server failed unexpectedly'
       const panel = yield* Story.make(TriggersNoDeps, {})
