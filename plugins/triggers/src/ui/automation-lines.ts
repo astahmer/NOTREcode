@@ -42,6 +42,7 @@ const fireTone = { '✓': 'done', '✗': 'failed', '·': '' } as const
 
 const nextLine = (trigger: ListedTrigger, now: number) => {
   if (!trigger.enabled) return line('next', 'clock', 'Disabled')
+  if (trigger.problem !== null) return line('next', 'alert', `Cannot fire: ${trigger.problem}`, 'failed')
   if (trigger.nextAt === null) return line('next', 'clock', `Waits for ${trigger.summary}`, 'waiting')
   const until = TextKit.until({ now, at: trigger.nextAt })
   return line('next', 'clock', trigger.nextAt - now > dayMillis ? `Next ${until} · ${TextKit.clock({ at: trigger.nextAt, now })}` : `Next ${until}`)

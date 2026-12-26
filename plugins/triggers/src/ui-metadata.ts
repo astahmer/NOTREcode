@@ -102,7 +102,7 @@ export const threadAutomationsCard = {
   summary: ['{count}'],
   rows: {
     label: ['{title}'],
-    detail: ['{nextText}', '{summary}'],
+    detail: ['{nextText}', '{summary}', '{problem}'],
     actions: [
       { id: 'run', title: 'Run now', icon: 'play', command: 'page.triggers.run', input: { triggerId: '{id}' } },
       { id: 'cancel', title: 'Cancel', icon: 'close', command: 'page.triggers.cancel', input: { triggerId: '{id}' } },

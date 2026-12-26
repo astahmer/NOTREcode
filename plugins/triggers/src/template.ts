@@ -1,5 +1,6 @@
 import { Clauses } from '@notrecode/kernel/clause'
-import { Record, type Schema } from 'effect'
+import { readClauses } from '@notrecode/kernel/clause-reader'
+import { Effect, Record, type Schema } from 'effect'
 import type { WhereClause } from './contracts.ts'
 
 export type Json = typeof Schema.Json.Type
@@ -46,12 +47,13 @@ interface ClauseCheck {
 
 /**
  * Every entry must hold; the first failure says why. A trigger reads two-valued: a missing path fails its test, and a
- * broken regular expression fails its condition, not the trigger. `now` is what an `olderThan` measures from.
+ * pattern that cannot run holds for no event, also under `not`. `now` is what an `olderThan` measures from.
  */
-const matchesAll = (clauses: ReadonlyArray<WhereClause>, event: Json, now?: number): ClauseCheck => {
-  const outcome = Clauses.check({ clauses, value: event, missing: 'fails', ...(now === undefined ? {} : { now }) })
-  return { ok: outcome.status === 'holds', failed: outcome.reason }
-}
+const matchesAll = (clauses: ReadonlyArray<WhereClause>, event: Json, now?: number): Effect.Effect<ClauseCheck> =>
+  Effect.map(readClauses(clauses), reader => {
+    const outcome = reader.check({ value: event, missing: 'fails', ...(now === undefined ? {} : { now }) })
+    return { ok: outcome.status === 'holds', failed: outcome.reason }
+  })
 
 /**
  * The object with only the fields that hold a value. An operation input declares its optional keys `optionalKey`, which

@@ -1627,6 +1627,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
+      re2js:
+        specifier: 2.13.0
+        version: 2.13.0
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -16981,6 +16984,10 @@ packages:
   radix3@1.1.2:
     resolution: {integrity: sha512-b484I/7b8rDEdSDKckSSBA8knMpcdsXudlE/LNL639wFoHKwLbEkQFZHWEYwDC0wa0FKUcCY+GAF73Z7wxNVFA==}
 
+  re2js@2.13.0:
+    resolution: {integrity: sha512-h0k47YTLehBNpdNqdKHrufKAYnoONVmdJO48AIBKaAzQJDmi2mye7iR2TL/hz9bTuV42zc4LKbGaebJcYZWx0A==}
+    engines: {node: '>=20.0.0'}
+
   react-dom@18.3.1:
     resolution: {integrity: sha512-5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==}
     peerDependencies:
@@ -22223,6 +22230,8 @@ snapshots:
       '@jitl/quickjs-ffi-types': 0.32.0
 
   radix3@1.1.2: {}
+
+  re2js@2.13.0: {}
 
   react-dom@18.3.1(react@18.3.1):
     dependencies:

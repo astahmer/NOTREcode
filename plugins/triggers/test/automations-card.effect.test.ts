@@ -50,6 +50,7 @@ const trigger = (input: Partial<ListedTrigger> & { readonly id: string; readonly
   lastFiredAt: null,
   nextAt: now + 30 * minute,
   nextText: 'in 30m',
+  problem: null,
   ...input,
 })
 
@@ -259,6 +260,8 @@ describe('the automation hover card lines', () => {
 
   it('names a far fire by its date, a file trigger by its file, a disabled one as Disabled, and a watcher by what it waits for', () => {
     assert.match(AutomationLines.of({ trigger: digest, fires: [], now })[0]?.value ?? '', /^Next in 1d · /u)
+    const stuck = AutomationLines.of({ trigger: { ...ci, nextAt: null, nextText: null, problem: 'where.summary: why. What to write.' }, fires: [], now })
+    assert.deepInclude(stuck[0], { value: 'Cannot fire: where.summary: why. What to write.', tone: 'failed' })
     assert.deepStrictEqual(AutomationLines.of({ trigger: digest, fires: [], now }).at(-1), {
       part: 'origin',
       glyph: 'file',

@@ -1,4 +1,5 @@
 import { Clauses } from '@notrecode/kernel/clause'
+import { readClauses } from '@notrecode/kernel/clause-reader'
 import { Codecs } from '@notrecode/kernel/codecs'
 import { contribute } from '@notrecode/kernel/contribution'
 import type { WireError } from '@notrecode/kernel/errors'
@@ -109,8 +110,8 @@ const validate = Effect.fn('guard validate')(function* (spec: GuardSpec) {
     return yield* refused(unsafe.join('; '), 'Run a read-only verb first (`git log`, `jj log`, `gh pr view`, `gh api` with GET), with no global options.')
   const problems = (yield* Effect.forEach(queriesOf(spec.reads), read => readProblem(kernel, read))).filter(problem => problem !== null)
   if (problems.length > 0) return yield* refused(problems.join('; '), 'Read a loaded query operation: `notre operations` lists them with their kind.')
-  const [broken] = Clauses.brokenPatterns(spec.clauses)
-  if (broken !== undefined) return yield* refused(`${broken.path}: /${broken.matches}/ is not a valid regular expression`, 'Fix the pattern.')
+  const { refused: pattern } = yield* readClauses(spec.clauses)
+  if (pattern !== null) return yield* refused(`${pattern.path}: ${pattern.message}`, pattern.hint)
   const coverage = Coverage.problems({ spec, schemas: yield* outputSchemas(kernel, spec.reads) })
   if (coverage.length > 0)
     return yield* refused(coverage.join('; '), 'Sort every value of each enum field a clause reads in `enumCoverage`, once, as `fine` or `violating`.')
@@ -379,7 +380,9 @@ const judgeFixture = Effect.fn('guard fixture')(function* (input: {
   if (problems.length > 0) return { ...base, got: null, problem: problems.join('; ') }
   const reads = input.guard.reads.map(read => fixtureRead({ read, output: outputOf(read), now: input.now }))
 
-  return { ...base, got: decide({ guard: input.guard, reads, drift: [], now: input.now }).status, problem: null }
+  const clauses = yield* readClauses(input.guard.clauses)
+
+  return { ...base, got: decide({ guard: input.guard, clauses, reads, drift: [], now: input.now }).status, problem: null }
 })
 
 /** An operation the compiler may read: loaded, a query, not a guard. */
@@ -457,7 +460,9 @@ export const guardsPlugin = () =>
         const drift = Coverage.problems({ spec: guard, schemas })
         const now = yield* Clock.currentTimeMillis
 
-        return { reads, schemas, drift, verdict: decide({ guard, reads, drift, now }) }
+        const clauses = yield* readClauses(guard.clauses)
+
+        return { reads, clauses, schemas, drift, verdict: decide({ guard, clauses, reads, drift, now }) }
       })
 
       const proposal = Effect.fn('guard proposal')(function* (guard: Guard, drift: ReadonlyArray<string>) {
@@ -520,7 +525,7 @@ export const guardsPlugin = () =>
               words: Review.words(guard),
               openFields: Coverage.openFields({ spec: guard, schemas: evaluated.schemas }),
               verdict: evaluated.verdict,
-              ...itemReview({ guard, reads: evaluated.reads, now: evaluated.verdict.evaluatedAt, clauseWords }),
+              ...itemReview({ guard, clauses: evaluated.clauses, reads: evaluated.reads, now: evaluated.verdict.evaluatedAt, clauseWords }),
               compiled: yield* store.compiledOf({ id: guard.id, revision: guard.revision }),
               ...(yield* proposal(guard, evaluated.drift)),
             }

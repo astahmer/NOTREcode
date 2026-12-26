@@ -118,6 +118,20 @@ describe('the step engine', () => {
     }),
   )
 
+  scenario('an event step whose pattern cannot run parks with what to write, instead of waiting for a delivery that cannot match', kernel =>
+    Effect.gen(function* () {
+      const thread = yield* threadOf(kernel, 'a pattern no delivery meets')
+      const plan: PlanDefinition = {
+        title: 'Wait for CI',
+        steps: [{ key: 'ci', title: 'Wait for CI', condition: { _tag: 'Event', name: 'plan.ci', where: [{ path: 'data.conclusion', matches: '^(?!fail)' }] } }],
+      }
+      const started = yield* kernel.invoke(plansStart, { threadId: thread.id, plan }).pipe(withInvocation(alice))
+      yield* untilState(started.runId, 'waiting')
+      const parked = yield* parkReasonOf(started.runId, 'ci', 1)
+      assert.match(parked.reason, /where\.data\.conclusion: .*looks ahead or behind/u)
+    }),
+  )
+
   scenario(
     'a Checks step runs the declared checks and completes the plan on the receipt it produced',
     kernel =>

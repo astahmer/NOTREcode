@@ -1,4 +1,4 @@
-import { Clauses } from '@notrecode/kernel/clause'
+import { readClauses } from '@notrecode/kernel/clause-reader'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CallerOwner, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -164,11 +164,13 @@ const wakeRowTitle = (trigger: Trigger): string => {
 }
 
 /** One trigger as `triggers.list` lists it, with its own title and next fire time read at `now`. */
-const listedTrigger = (stored: StoredTrigger, now: number): ListedTrigger => {
+const listedTrigger = Effect.fnUntraced(function* (stored: StoredTrigger, now: number) {
   const trigger = stored.trigger
+  const { refused } = yield* readClauses(trigger.where)
   const nextAt = TimeSchedule.nextFireAt({
     source: trigger.source,
-    enabled: trigger.enabled,
+    // A pattern that cannot run lets no event through, so there is no next fire to announce.
+    enabled: trigger.enabled && refused === null,
     once: trigger.once,
     createdAt: trigger.createdAt,
     cursor: stored.cursor,
@@ -181,8 +183,9 @@ const listedTrigger = (stored: StoredTrigger, now: number): ListedTrigger => {
     title: reminderTitle(trigger),
     nextAt,
     nextText: nextAt === null ? null : TextKit.until({ now, at: nextAt }),
-  }
-}
+    problem: refused === null ? null : `where.${refused.path}: ${refused.message}. ${refused.hint}`,
+  } satisfies ListedTrigger
+})
 
 /** The HTTP status a webhook answers a settled fire with: accepted, deduped, rate limited, failed, and accepted for the rest. */
 const webhookStatus = {
@@ -339,12 +342,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       const validateRest = (spec: { readonly where?: Trigger['where'] | undefined; readonly action: Trigger['action'] }) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
-          const broken = Clauses.brokenPatterns(spec.where ?? [])[0]
-          if (broken !== undefined)
-            return yield* new InvalidTrigger({
-              message: `where.${broken.path}: /${broken.matches}/ is not a valid regular expression`,
-              hint: 'Fix the pattern.',
-            })
+          const { refused } = yield* readClauses(spec.where ?? [])
+          if (refused !== null) return yield* new InvalidTrigger({ message: `where.${refused.path}: ${refused.message}`, hint: refused.hint })
           type Wake = Extract<Trigger['action'], { _tag: 'Wake' }>
           const wakes: ReadonlyArray<Wake> =
             spec.action._tag === 'Steps'
@@ -1044,13 +1043,13 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
               const now = yield* Clock.currentTimeMillis
               const rows = yield* store.listed({ enabled: input.enabled, threadId: input.threadId, spentLimit: input.spentLimit ?? listedSpentTriggers })
 
-              return rows.map(stored => listedTrigger(stored, now))
+              return yield* Effect.forEach(rows, stored => listedTrigger(stored, now))
             }),
         }),
         contribute(triggersWatch).impl({ name: 'store', run: watchListed }),
         contribute(triggersGet).impl({
           name: 'store',
-          run: input => Effect.zipWith(load(input.id), Clock.currentTimeMillis, (stored, now) => listedTrigger(stored, now)),
+          run: input => Effect.flatMap(Effect.all([load(input.id), Clock.currentTimeMillis]), ([stored, now]) => listedTrigger(stored, now)),
         }),
         contribute(triggersUpdate).impl({
           name: 'store',

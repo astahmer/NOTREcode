@@ -322,6 +322,7 @@ const ownerOf = (model: TriggersModel, trigger: ListedTrigger): string => {
 
 /** The row's right side: when it fires next, how long it has waited, or when it last fired. */
 const whenOf = (model: TriggersModel, trigger: ListedTrigger): string => {
+  if (trigger.enabled && trigger.problem !== null) return 'cannot fire'
   const slot = slotOf(trigger)
   if (slot === 'scheduled') return trigger.nextText ?? ''
   if (slot === 'waiting') return `waiting ${TextKit.age({ now: model.now, at: trigger.createdAt, style: 'row' })}`
@@ -362,6 +363,7 @@ const triggerRow = TriggersDef.fragment((h, model: TriggersModel, trigger: Liste
     options.owner ? ownerOf(model, trigger) : '',
     trigger.summary,
     trigger.once ? '' : TextKit.plural({ count: trigger.fires, one: 'fire' }),
+    trigger.problem === null ? '' : `Cannot fire: ${trigger.problem}`,
   ].filter(part => part !== '')
 
   return h.li

@@ -336,7 +336,7 @@ export const makePipeline = (options: {
       const candidate = WallClock.randomId()
       const eventJson: Json = { key: event.key, subject: event.subject, summary: event.summary, data: event.data }
       const contextOf = (fireId: string): Json => ({ event: eventJson, trigger: { id: trigger.id, name: trigger.name }, fire: { id: fireId, at } })
-      const where = Template.matchesAll(input.trigger.where, eventJson, at)
+      const where = yield* Template.matchesAll(input.trigger.where, eventJson, at)
       const ended = !where.ok && mode === 'live' && input.trigger.once && event.last === true
       if (!where.ok && mode === 'live' && !ended) return Option.none()
       // The filter drops the last event there will ever be: a thread that waits for another one is told so.
