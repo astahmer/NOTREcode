@@ -72,7 +72,7 @@ fi
 seat() { # seat <name> <prompt> <answer>
   case $1 in
     sol) codex exec --skip-git-repo-check -s read-only -m gpt-6.2-sol "$(cat "$2")" ;;
-    opus) claude -p --model claude-opus-5-5 --allowedTools "Read,Grep,Glob" < "$2" ;;
+    opus) claude -p --model claude-opus-5-6 --allowedTools "Read,Grep,Glob" < "$2" ;;
     flash) opencode run -m opencode/deepseek-v4.1-flash-free "$(cat "$2")" ;;
   esac > "$3" 2>&1 || true
 }
@@ -90,6 +90,7 @@ done
 ```
 
 1. Opus reads its prompt from stdin, never as an argument; `--allowedTools "Read,Grep,Glob"` keeps it read-only.
+   Only `claude-opus-5-6` and `claude-haiku-5-5` may be used on Claude accounts.
 2. Sol runs under the CODEX_HOME of an enabled, signed-in NOTREcode account with quota left whose catalog lists its
    model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare `codex exec`
    spends whoever is signed in there and NOTREcode records none of it. With no such account, Opus and Flash still run

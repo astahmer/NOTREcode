@@ -149,7 +149,7 @@ if [ -n "$CODEX_HOME" ]; then
 else
   echo "astra seat not run: no signed-in account with quota lists gpt-6.3-astra (notre accounts list)" > astra.out
 fi
-claude -p --model claude-opus-5-5 --allowedTools "Read,Grep,Glob" < prompt.txt > opus.out 2>&1 &
+claude -p --model claude-opus-5-6 --allowedTools "Read,Grep,Glob" < prompt.txt > opus.out 2>&1 &
 opencode run -m opencode/deepseek-v4.1-flash-free "$(cat prompt.txt)" > flash.out 2>&1 &
 wait
 ```
@@ -158,7 +158,8 @@ wait
    the seat's model: an account labelled `council` first, then the one with the most quota. Never `~/.codex`: a bare
    `codex exec` spends whoever is signed in there, and NOTREcode records none of it. No such account: Opus and Flash
    still run and `astra.out` names the missing seat.
-2. Opus reads the prompt from stdin, never as an argument. Gemini Hydrogen has no line here: its account signs in with a
+2. Opus reads the prompt from stdin, never as an argument. Only `claude-opus-5-6` and `claude-haiku-5-5` may be used on
+   Claude accounts. Gemini Hydrogen has no line here: its account signs in with a
    `secret:` reference that only NOTREcode resolves, so without subagents it runs as a thread or is reported missing.
 3. Start the prompt with "Read-only: read and grep only; no edits, builds or tests." (or "Answer from knowledge only; do
    not run commands or edit files." when the seat needs no code), and keep the asked answer short (≤ 350 words).
