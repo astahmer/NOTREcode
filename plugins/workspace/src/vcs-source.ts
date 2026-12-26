@@ -20,6 +20,7 @@ import {
   VcsSideMissing,
   VcsSnapshotFailed,
   VcsSourceMultiRepo,
+  vcsPullRequestList,
   vcsPullRequestRefs,
   vcsResolveSource,
   vcsSnapshot,
@@ -666,7 +667,19 @@ export const vcsSourceContributions = ({ jj, git, fs, path, locate, snapshotDire
         Effect.fail(
           new PullRequestProviderMissing({
             message: 'No forge plugin answers pull requests here, so a pull request cannot be fetched.',
-            hint: 'Enable the GitHub plugin: notre plugins enable workstream-github',
+            hint: 'Enable the GitHub plugin: `notre plugins enable workstream-github`',
+          }),
+        ),
+    }),
+
+    contribute(vcsPullRequestList).impl({
+      name: 'no-forge',
+      strength: 'default',
+      run: () =>
+        Effect.fail(
+          new PullRequestProviderMissing({
+            message: 'The GitHub plugin is off, so pull requests cannot be listed.',
+            hint: 'Enable the GitHub plugin: `notre plugins enable workstream-github`',
           }),
         ),
     }),

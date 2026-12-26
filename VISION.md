@@ -615,6 +615,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 202. ◐ A message leaves the composer whole: its words, pictures and annotations go in one step at the press and come back together when the send is refused, also when it is sent into a running turn or queued; Annotate appears from the selection alone, and an annotation is kept on the page at once and reads as one thing at a time, saving, saved, or not saved with Retry, which never makes a second one. missing: an annotation not saved yet is lost when the page reloads.
 203. ◐ A list keeps one column of details beside it: the first item opens in a split at its right, each further one as a tab of that column, one already open comes to the front (out of the list's own column when it sat there), and a column the person moved elsewhere is followed there. missing: a view opts in per opening and no built-in list does yet, and a sandboxed frame cannot ask for it.
 204. ✓ On a phone, Usage is one tap away in the bottom bar, beside Threads and Search. Any plugin can add its page there, and I hide, show and reorder the places in Settings.
+205. ◐ A Pull requests page lists the project's open or closed pull requests with who wrote them, their review and age, one tap away on a phone. A row opens it on GitHub, or starts a thread's draft about it that I send myself. missing: check results on the rows, and opening one in the code viewer from its row.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

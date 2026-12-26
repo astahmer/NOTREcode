@@ -7,7 +7,11 @@
       "summary": "`vcs.pullRequest.refs` reads the pull request with `gh pr view`, fetches `refs/pull/<n>/head` and the base branch into `refs/pr/<n>/head` and `refs/pr/<n>/base` (no branch, bookmark or working copy touched), checks the fetched head against GitHub's, and answers the merge base. A missing pull request, an unfetchable head (fork deleted, wrong remote) and a gh failure each come back typed with the next command in the hint.",
       "surfaces": ["cli", "agent", "mcp"],
       "evidence": {
-        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/workstream-github/artifacts/pull-request-refs-cli.txt"] }
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/workstream-github/artifacts/pull-request-refs-cli.txt"]
+        }
       },
       "operations": ["vcs.pullRequest.refs"],
       "proof": [
@@ -34,12 +38,40 @@
       ]
     },
     {
+      "id": "pull-request-list",
+      "title": "A GitHub repository's pull requests are listed for the Pull requests page",
+      "summary": "`vcs.pullRequest.list` answers with `gh pr list` for the repository of a folder's remote: fifty open or closed pull requests, and whether there are more. One answer is kept for thirty seconds whoever asks. gh missing, signed out, offline or rate limited each names the one command to run, and no token reaches an answer or an error.",
+      "surfaces": ["server"],
+      "operations": ["vcs.pullRequest.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workstream-github/test/pull-request-refs.test.ts",
+          "test": "names one next step when gh is missing, signed out or offline"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream-github/test/pull-request-refs.system.test.ts",
+          "test": "asks GitHub once for every reader within thirty seconds, then again"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workstream-github/test/pull-request-refs.system.test.ts",
+          "test": "a token in what gh or the remote says reaches no error"
+        }
+      ]
+    },
+    {
       "id": "pull-request-ref-sweep",
       "title": "A closed pull request's refs are a leftover",
       "summary": "Every fetch is recorded under the installation's home; `leftovers.list` lists the refs of a closed or merged pull request, or one nobody read for the grace period, under the `pull-request-ref` kind, and removing it deletes the two refs with `git update-ref -d`.",
       "surfaces": ["cli", "agent"],
       "evidence": {
-        "cli": { "scenes": [], "screenshots": [], "recordings": ["plugins/workstream-github/artifacts/pull-request-refs-cli.txt"] }
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["plugins/workstream-github/artifacts/pull-request-refs-cli.txt"]
+        }
       },
       "operations": ["leftovers.scan", "leftovers.reap"],
       "proof": [

@@ -1206,6 +1206,7 @@
     "threads seen-many": "the fixture cannot answer threads",
     "threads titles": "the fixture cannot answer threads",
     "vcs paths": "the fixture cannot answer the vcs.paths operation (not registered in this boot)",
+    "vcs pull-request list": "not spent yet: its row comes from the next NOTRE_COMMAND_BUDGET=write run of command-budget.system.test.ts, which replaces this line",
     "vcs resolve-source": "the fixture cannot answer the vcs.resolveSource operation (not registered in this boot)",
     "memory history": "the fixture cannot answer the memory.history operation (not registered in this boot)",
     "skills diff": "the fixture cannot answer name, commit",

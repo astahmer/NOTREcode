@@ -56,7 +56,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"vision","enabled":false,"conditional":false,"people":false,"operations":["vision.look"]},
   {"id":"bubblify","enabled":false,"conditional":false,"people":false,"operations":[]},
   {"id":"workstream","enabled":true,"conditional":false,"people":false,"operations":["workstream.*"]},
-  {"id":"workstream-github","enabled":false,"conditional":false,"people":false,"operations":["workstream.*","vcs.pullRequest.refs","leftovers.scan","leftovers.reap"]},
+  {"id":"workstream-github","enabled":false,"conditional":false,"people":false,"operations":["workstream.*","vcs.pullRequest.refs","vcs.pullRequest.list","leftovers.scan","leftovers.reap"]},
   {"id":"fleet","enabled":false,"conditional":false,"people":false,"operations":["fleet.*","tests.*"]},
   {"id":"compute","enabled":false,"conditional":false,"people":false,"operations":["compute.*"]},
   {"id":"compute-local","enabled":false,"conditional":false,"people":false,"operations":[]},

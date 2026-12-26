@@ -205,6 +205,7 @@ export const pluginIslands = {
   '@notrecode/workflows/ui/workflow-card': () => import('@notrecode/workflows/ui/workflow-card'),
   '@notrecode/workspace/ui/missing-workspace': () => import('@notrecode/workspace/ui/missing-workspace'),
   '@notrecode/workspace/ui/pull-request': () => import('@notrecode/workspace/ui/pull-request'),
+  '@notrecode/workspace/ui/pull-requests': () => import('@notrecode/workspace/ui/pull-requests'),
   '@notrecode/workspace/ui/revision-chip': () => import('@notrecode/workspace/ui/revision-chip'),
   '@notrecode/workspace/ui/thread-pr-chip': () => import('@notrecode/workspace/ui/thread-pr-chip'),
   '@notrecode/workspace/ui/turn-land': () => import('@notrecode/workspace/ui/turn-land'),

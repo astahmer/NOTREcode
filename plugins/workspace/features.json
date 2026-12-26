@@ -307,6 +307,56 @@
       ]
     },
     {
+      "id": "pull-requests-page",
+      "title": "A page of the repository's pull requests, one tap away on a phone",
+      "summary": "PRs in a phone's bottom bar, or Pull requests in the views, lists the repository's open or closed pull requests with their author, review and age. A row opens the pull request on GitHub; its draft button starts a new thread's message with the number and the link and sends nothing. It reads through this machine's `gh` login while the page is looked at, for the owner's own page only. With the GitHub plugin off, or `gh` missing or signed out, the page names the one next step.",
+      "surfaces": ["web"],
+      "evidence": {
+        "web": {
+          "scenes": [
+            "workspace-pull-requests-populated",
+            "workspace-pull-requests-phone",
+            "workspace-pull-requests-empty",
+            "workspace-pull-requests-loading",
+            "workspace-pull-requests-error"
+          ],
+          "screenshots": [
+            "plugins/workspace/artifacts/pull-requests/desktop-light.webp",
+            "plugins/workspace/artifacts/pull-requests/desktop-dark.webp",
+            "plugins/workspace/artifacts/pull-requests/phone-light.webp",
+            "plugins/workspace/artifacts/pull-requests/phone-dark.webp",
+            "plugins/workspace/artifacts/pull-requests/phone-light-plugin-off.webp",
+            "plugins/workspace/artifacts/pull-requests/phone-light-signed-out.webp",
+            "plugins/workspace/artifacts/pull-requests/phone-light-draft.webp"
+          ],
+          "recordings": []
+        }
+      },
+      "operations": ["vcs.pullRequest.list"],
+      "proof": [
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/workspace/artifacts/pull-requests/desktop-light.webp",
+          "phone": "plugins/workspace/artifacts/pull-requests/phone-light.webp"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/pull-requests.effect.test.ts",
+          "test": "a row links to its pull request; its button starts a draft that names the number and the link, never the title"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/pull-requests.effect.test.ts",
+          "test": "two pages keep their own list: one on Closed leaves the other on Open"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace/test/pull-requests-page.system.test.ts",
+          "test": "PRs in the bar opens the list; a missing plugin and a missing sign-in name one step; a row starts a draft and sends nothing"
+        }
+      ]
+    },
+    {
       "id": "history",
       "title": "The VCS graph: a git or jj repository's revision graph, with Fetch, Push and its writes",
       "summary": "The VCS graph draws DSH's revision history for any git repository, and for a jj one through jj when its backend is on: a quiet git or jj badge in the header (the tab keeps the name VCS graph), one row per revision with DSH's lane graph, workspace chips filled with their lane's colour and one badge per branch or bookmark name (marked when a remote holds it there too, dashed when only a remote does) and tag, its description after an italic \"(empty)\" when it changes nothing, its age and its change id with the unique prefix in bold; on git the uncommitted changes (staged, unstaged, untracked) are the top row with their files and patches. A drop or a menu pick that rebases, abandons or moves a branch, bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; git offers only what it can do (Set branch…, Set tag…, Revert onto HEAD), leaving out jj's rewrites and Undo rather than dimming them. The Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Its repository is the one picked in its picker, which stays (in the address bar, per panel, through a reload, the phone layout and Back) until Follow focused thread clears it; else the thread the page acts on, followed as focus moves; with no thread focused it reads nothing and says so. Try `notre vcs log`, the rail's VCS graph tab, or the palette's Open VCS graph.",

@@ -62428,6 +62428,301 @@
             }
           }
         ]
+      },
+      {
+        "id": "workspace-pull-requests-empty",
+        "label": "No open pull request",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runtime.info",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "hostname": "127.0.0.1",
+                "port": 0,
+                "build": "abc",
+                "builtAt": null,
+                "startedAt": 1766000000000,
+                "uptimeMs": 60000,
+                "project": "/home/dev/storefront",
+                "plugins": [],
+                "operations": [],
+                "operationDetails": [],
+                "safeMode": false
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "repository": "acme/storefront",
+                "pullRequests": [],
+                "truncated": false,
+                "readAt": 1766000000000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-pull-requests-loading",
+        "label": "Reading the pull requests",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runtime.info",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "hostname": "127.0.0.1",
+                "port": 0,
+                "build": "abc",
+                "builtAt": null,
+                "startedAt": 1766000000000,
+                "uptimeMs": 60000,
+                "project": "/home/dev/storefront",
+                "plugins": [],
+                "operations": [],
+                "operationDetails": [],
+                "safeMode": false
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-pull-requests-error",
+        "label": "The list could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runtime.info",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "hostname": "127.0.0.1",
+                "port": 0,
+                "build": "abc",
+                "builtAt": null,
+                "startedAt": 1766000000000,
+                "uptimeMs": 60000,
+                "project": "/home/dev/storefront",
+                "plugins": [],
+                "operations": [],
+                "operationDetails": [],
+                "safeMode": false
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.list",
+            "reply": {
+              "ok": false,
+              "error": "The GitHub CLI is not signed in. Run `gh auth login`, then press Retry."
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-pull-requests-populated",
+        "label": "Open pull requests with where each stands",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "runtime.info",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "hostname": "127.0.0.1",
+                "port": 0,
+                "build": "abc",
+                "builtAt": null,
+                "startedAt": 1766000000000,
+                "uptimeMs": 60000,
+                "project": "/home/dev/storefront",
+                "plugins": [],
+                "operations": [],
+                "operationDetails": [],
+                "safeMode": false
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "repository": "acme/storefront",
+                "pullRequests": [
+                  {
+                    "number": 148,
+                    "title": "Keep the cart after a sign-in",
+                    "url": "https://github.com/acme/storefront/pull/148",
+                    "state": "open",
+                    "draft": false,
+                    "author": "mona",
+                    "headName": "cart/keep-after-sign-in",
+                    "review": "review-required",
+                    "updatedAt": 1765991120000
+                  },
+                  {
+                    "number": 146,
+                    "title": "Show the delivery date on the order page, with the time zone of the shop and not of the visitor",
+                    "url": "https://github.com/acme/storefront/pull/146",
+                    "state": "open",
+                    "draft": false,
+                    "author": "octocat",
+                    "headName": "change-146",
+                    "review": "approved",
+                    "updatedAt": 1765991240000
+                  },
+                  {
+                    "number": 141,
+                    "title": "Checkout: one address form",
+                    "url": "https://github.com/acme/storefront/pull/141",
+                    "state": "open",
+                    "draft": false,
+                    "author": "hubot",
+                    "headName": "change-141",
+                    "review": "changes-requested",
+                    "updatedAt": 1765991540000
+                  },
+                  {
+                    "number": 139,
+                    "title": "Try the new search index",
+                    "url": "https://github.com/acme/storefront/pull/139",
+                    "state": "open",
+                    "draft": true,
+                    "author": "mona",
+                    "headName": "change-139",
+                    "review": null,
+                    "updatedAt": 1765991660000
+                  },
+                  {
+                    "number": 132,
+                    "title": "Update the payment library",
+                    "url": "https://github.com/acme/storefront/pull/132",
+                    "state": "open",
+                    "draft": false,
+                    "author": "dependabot",
+                    "headName": "change-132",
+                    "review": null,
+                    "updatedAt": 1765992080000
+                  }
+                ],
+                "truncated": false,
+                "readAt": 1766000000000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "workspace-pull-requests-phone",
+        "label": "The same list on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "runtime.info",
+            "reply": {
+              "ok": true,
+              "output": {
+                "address": null,
+                "hostname": "127.0.0.1",
+                "port": 0,
+                "build": "abc",
+                "builtAt": null,
+                "startedAt": 1766000000000,
+                "uptimeMs": 60000,
+                "project": "/home/dev/storefront",
+                "plugins": [],
+                "operations": [],
+                "operationDetails": [],
+                "safeMode": false
+              }
+            }
+          },
+          {
+            "operation": "vcs.pullRequest.list",
+            "reply": {
+              "ok": true,
+              "output": {
+                "repository": "acme/storefront",
+                "pullRequests": [
+                  {
+                    "number": 148,
+                    "title": "Keep the cart after a sign-in",
+                    "url": "https://github.com/acme/storefront/pull/148",
+                    "state": "open",
+                    "draft": false,
+                    "author": "mona",
+                    "headName": "cart/keep-after-sign-in",
+                    "review": "review-required",
+                    "updatedAt": 1765991120000
+                  },
+                  {
+                    "number": 146,
+                    "title": "Show the delivery date on the order page, with the time zone of the shop and not of the visitor",
+                    "url": "https://github.com/acme/storefront/pull/146",
+                    "state": "open",
+                    "draft": false,
+                    "author": "octocat",
+                    "headName": "change-146",
+                    "review": "approved",
+                    "updatedAt": 1765991240000
+                  },
+                  {
+                    "number": 141,
+                    "title": "Checkout: one address form",
+                    "url": "https://github.com/acme/storefront/pull/141",
+                    "state": "open",
+                    "draft": false,
+                    "author": "hubot",
+                    "headName": "change-141",
+                    "review": "changes-requested",
+                    "updatedAt": 1765991540000
+                  },
+                  {
+                    "number": 139,
+                    "title": "Try the new search index",
+                    "url": "https://github.com/acme/storefront/pull/139",
+                    "state": "open",
+                    "draft": true,
+                    "author": "mona",
+                    "headName": "change-139",
+                    "review": null,
+                    "updatedAt": 1765991660000
+                  },
+                  {
+                    "number": 132,
+                    "title": "Update the payment library",
+                    "url": "https://github.com/acme/storefront/pull/132",
+                    "state": "open",
+                    "draft": false,
+                    "author": "dependabot",
+                    "headName": "change-132",
+                    "review": null,
+                    "updatedAt": 1765992080000
+                  }
+                ],
+                "truncated": false,
+                "readAt": 1766000000000
+              }
+            }
+          }
+        ]
       }
     ]
   },

@@ -1,11 +1,13 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
 import type { LandingProject, LandingRow, LandingState } from '../src/contracts.ts'
 import { LandingModel } from '../src/landing-model.ts'
+import type { PullRequestListItem } from '../src/vcs-source-contracts.ts'
 
 /**
  * The Workspaces landing board's scenes (`plugins/workspace/src/ui/workspaces.ts`, owner round 50): no workspace yet,
  * the first read in flight, a read that failed, and the board a person meets — two projects, one waiting on the person,
  * ready, blocked and stale rows, one with nothing to land. Each answers `workspaces.landing` with the output it sends.
+ * Then the Pull requests page (`src/ui/pull-requests.ts`): its list, the GitHub plugin off, a sign-in to make, none open.
  */
 
 const now = 1_766_000_000_000
@@ -51,6 +53,56 @@ const projects: ReadonlyArray<LandingProject> = [
 
 const board = (list: ReadonlyArray<LandingProject>) => ({ ok: true as const, output: { projects: list, activity: 'known' } })
 
+const pull = (number: number, title: string, author: string, extra: Partial<PullRequestListItem> = {}): PullRequestListItem => ({
+  number,
+  title,
+  url: `https://github.com/acme/storefront/pull/${number}`,
+  state: 'open',
+  draft: false,
+  author,
+  headName: `change-${number}`,
+  review: null,
+  updatedAt: now - number * 60_000,
+  ...extra,
+})
+
+const pulls = [
+  pull(148, 'Keep the cart after a sign-in', 'mona', { review: 'review-required', headName: 'cart/keep-after-sign-in' }),
+  pull(146, 'Show the delivery date on the order page, with the time zone of the shop and not of the visitor', 'octocat', { review: 'approved' }),
+  pull(141, 'Checkout: one address form', 'hubot', { review: 'changes-requested' }),
+  pull(139, 'Try the new search index', 'mona', { draft: true }),
+  pull(132, 'Update the payment library', 'dependabot'),
+]
+
+const server = {
+  operation: 'runtime.info',
+  reply: {
+    ok: true as const,
+    output: {
+      address: null,
+      hostname: '127.0.0.1',
+      port: 0,
+      build: 'abc',
+      builtAt: null,
+      startedAt: now,
+      uptimeMs: 60_000,
+      project: '/home/dev/storefront',
+      plugins: [],
+      operations: [],
+      operationDetails: [],
+      safeMode: false,
+    },
+  },
+}
+
+const listed = (list: ReadonlyArray<PullRequestListItem>) => [
+  server,
+  {
+    operation: 'vcs.pullRequest.list',
+    reply: { ok: true as const, output: { repository: 'acme/storefront', pullRequests: [...list], truncated: false, readAt: now } },
+  },
+]
+
 export default defineScenes({
   plugin: 'workspace',
   scenes: [
@@ -83,5 +135,25 @@ export default defineScenes({
       viewport: 'phone',
       fixtures: [{ operation: 'workspaces.landing', reply: board(projects) }],
     },
+    { id: 'workspace-pull-requests-empty', label: 'No open pull request', state: 'empty', viewport: 'desktop', fixtures: listed([]) },
+    { id: 'workspace-pull-requests-loading', label: 'Reading the pull requests', state: 'loading', viewport: 'desktop', fixtures: [server] },
+    {
+      id: 'workspace-pull-requests-error',
+      label: 'The list could not be read',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [
+        server,
+        { operation: 'vcs.pullRequest.list', reply: { ok: false, error: 'GitHub did not answer: check the network, then press Retry.' } },
+      ],
+    },
+    {
+      id: 'workspace-pull-requests-populated',
+      label: 'Open pull requests with where each stands',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: listed(pulls),
+    },
+    { id: 'workspace-pull-requests-phone', label: 'The same list on a phone', state: 'phone', viewport: 'phone', fixtures: listed(pulls) },
   ],
 })

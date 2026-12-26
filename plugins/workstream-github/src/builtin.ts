@@ -7,7 +7,7 @@ import { WorkstreamGithubOptions } from './contracts.ts'
 export const workstreamGithubBuiltin = {
   id: 'workstream-github',
   description:
-    'Projects the work files onto GitHub Issues (a phase owns a milestone, a plan an issue whose body is its task list) and fetches GitHub pull requests for the code viewer.',
+    'Projects the work files onto GitHub Issues (a phase owns a milestone, a plan an issue whose body is its task list) and reads GitHub pull requests: the Pull requests page and the code viewer.',
   enabledByDefault: false,
   config: WorkstreamGithubOptions,
   manifest: {
@@ -15,7 +15,10 @@ export const workstreamGithubBuiltin = {
     area: 'general' as const,
     name: 'GitHub',
     requires: { plugins: ['workstream'] },
-    capabilities: { operations: ['workstream.*', 'vcs.pullRequest.refs', 'leftovers.scan', 'leftovers.reap'], permissions: ['process', 'net'] },
+    capabilities: {
+      operations: ['workstream.*', 'vcs.pullRequest.refs', 'vcs.pullRequest.list', 'leftovers.scan', 'leftovers.reap'],
+      permissions: ['process', 'net'],
+    },
   },
   load: async (config: WorkstreamGithubOptions) => {
     // Through the package name, not './plugin.ts': a core build leaves the package external, and its plugin code

@@ -13,6 +13,7 @@
     "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/pull-request": "./src/ui/pull-request.ts",
+    "./ui/pull-requests": "./src/ui/pull-requests.ts",
     "./ui/thread-pr-chip": "./src/ui/thread-pr-chip.ts",
     "./ui/vcs-history": "./src/ui/vcs-history.ts",
     "./ui/workspaces": "./src/ui/workspaces.ts",

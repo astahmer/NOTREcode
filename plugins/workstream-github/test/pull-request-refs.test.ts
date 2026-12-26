@@ -8,11 +8,14 @@ const {
   fetchFailure,
   forkOf,
   ghFailure,
+  ghListArgs,
+  ghListFailure,
   ghViewArgs,
   isLeftover,
   leftoverIdOf,
   parseGithubRemote,
   refspecsOf,
+  toListItem,
   toPullRequestRefs,
 } = GithubPullRequest
 
@@ -177,5 +180,43 @@ describe('vcs.pullRequest.refs on GitHub, pure parts', () => {
     assert.isFalse(isLeftover({ state: 'open', fetchedAt: now - 6 * 86_400_000 }, now, 7))
     assert.isTrue(isLeftover({ state: 'open', fetchedAt: now - 7 * 86_400_000 }, now, 7))
     assert.match(leftoverIdOf({ gitDir: '/r/.git', number: 7 }), /^[a-z][a-z0-9-]*:.+$/u, 'a leftover id the ledger accepts')
+  })
+})
+
+describe('vcs.pullRequest.list on GitHub, pure parts', () => {
+  const listed = {
+    number: 7,
+    title: 'feat: widgets',
+    url: 'https://github.com/acme/widget/pull/7',
+    state: 'OPEN',
+    isDraft: false,
+    author: { login: 'mona' },
+    headRefName: 'feature',
+    reviewDecision: '',
+    updatedAt: '2026-12-20T10:00:00Z',
+  }
+
+  it('asks gh for one more than it lists, of the state the page shows, and changes nothing', () => {
+    const args = ghListArgs('closed', 'acme/widget')
+    assert.deepStrictEqual(args.slice(0, 8), ['pr', 'list', '--repo', 'acme/widget', '--state', 'closed', '--limit', '51'])
+    assert.notInclude(args[9] ?? '', 'body', 'the text someone else wrote is never read')
+  })
+
+  it('reads the review, a draft and a deleted author', () => {
+    const reviews = ['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED', '', null].map(reviewDecision => toListItem({ ...listed, reviewDecision }).review)
+    assert.deepStrictEqual(reviews, ['approved', 'changes-requested', 'review-required', null, null])
+    const item = toListItem({ ...listed, isDraft: true, author: null })
+    assert.deepStrictEqual([item.draft, item.author], [true, 'ghost'])
+  })
+
+  it('names one next step when gh is missing, signed out or offline', () => {
+    const missing = ghListFailure('acme/widget', failure('gh could not start: ENOENT'))
+    assert.include(missing.hint, 'cli.github.com')
+    const signedOut = ghListFailure('acme/widget', failure('gh pr list exited 4: To get started with GitHub CLI, please run:  gh auth login'))
+    assert.strictEqual(signedOut.message, 'The GitHub CLI is not signed in, so acme/widget cannot be read.')
+    assert.strictEqual(signedOut.command, 'gh auth login')
+    assert.strictEqual(signedOut.hint, 'Run `gh auth login` on the computer that runs NOTREcode, then press Retry.')
+    const offline = ghListFailure('acme/widget', failure('gh pr list did not finish within 60 s'))
+    assert.include(offline.hint, 'press Retry')
   })
 })

@@ -882,3 +882,12 @@ From ask 30mcfkkc. Reasons: [plans/31-deferred.md](../31-deferred.md#files-hande
 ## Left by the column edge repair (2026-12-26, message 46a988f2)
 
 - [x] `apps/web/test/chrome-steady.system.test.ts` waited 45 s for a rail item's "Threads" tooltip that never showed (fleet run `bc992406f445c692`). The page was right and the test out of date: a rail label that fits has had no tooltip since 5 December (`data-tip-when`, cb0d0ff98404). The test now cuts the label before it hovers; green in fleet run `398561ae632d1a17`. ^c7hr9mst
+
+### Pull requests page, what waits (2026-12-26)
+
+Owner, 2026-12-26, on #136: "Take its best parts." The page landed without these:
+
+- [ ] Show check results on the rows of the Pull requests page; waits for a measure of what the read costs on a repository with many open ones; starts again once the page has been used for a week. ^pr136chk
+- [ ] Open a pull request in the code viewer from its row; waits because the viewer needs a thread whose workspace has the repository; starts again when the viewer can open one from a project alone. ^pr136vwr
+- [ ] On a wide pane, bring the Review button of the Pull requests page nearer to its title, and at 360 px keep a short author name whole (it reads `m…`); waits because both seats of the last council round asked for it after the pictures were scored; starts again with the next change to that page. ^pr136wde
+- [ ] On the Workspaces board, a Stale row's "Land anyway" lies over its reason ("No change in 9 days; main moved 40 ahead") on a wide pane: the actions column (11rem, `plugins/workspace/src/ui/workspaces.ts`) is narrower than its three buttons; main had it before the Pull requests page; waits so that page's line is not held; starts again right after it is handed over, as a line of its own with a picture before and after. ^wsstae2w

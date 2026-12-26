@@ -59,9 +59,29 @@ The code viewer, code-intel and agents read code through a source pinned to comm
 | `vcs.snapshot.release` | mutation | Drops one owner; the export is removed when none is left. A sweep (at most every 10 minutes, on the next snapshot) releases owners whose thread `leftovers.ownerGone` reports gone, through the same operation.                                                                                                                                                                                                                                                                                                    |
 | `vcs.source.trust`     | mutation | Records a fork pull request's head commit as trusted (a person only; agents get `false`), under the snapshot cache, so it needs no database.                                                                                                                                                                                                                                                                                                                                                                       |
 | `vcs.pullRequest.refs` | mutation | The forge seam. This plugin's `default`-strength impl fails with `PullRequestProviderMissing` and the hint `notre plugins enable workstream-github`.                                                                                                                                                                                                                                                                                                                                                               |
+| `vcs.pullRequest.list` | query    | One page of the repository's pull requests, open or closed, on the same forge seam and with the same refusal while no forge plugin is on. Exposed to `ui` only (the owner's page).                                                                                                                                                                                                                                                                                                                                 |
 
 Spans: `vcs resolve-source` per resolution and `vcs snapshot export` per export. The cache folder is the
 `snapshotDirectory` option, else `$NOTRECODE_HOME/cache/vcs-snapshots`, else `~/.notrecode/cache/vcs-snapshots`.
+
+## The Pull requests page
+
+`src/ui/pull-requests.ts` (panel kind `pull-requests`) lists one repository's pull requests: the scoped project's, else the
+thread's, else the server's own. On a phone it is **PRs** in the bottom bar (`pullRequestsPhonePlace`, slot
+`shell.phone-bar`); Settings › Page regions hides or moves that item like any other. A row opens the pull request on
+its forge. **To review** keeps the open ones nobody approved, sent back or drafted, out of the same read. It says under the list that the ones nobody has reviewed yet are in it too. A row’s Review button writes "Review pull request #n: link" after whatever the new thread's message box holds and
+sends nothing; the title stays out of the draft, because it comes from outside. The draft opens in the folder the
+new-thread page has picked, which is not always the pull request's repository.
+
+It reads `vcs.pullRequest.list` when it opens, when the person comes back to it, every two minutes while it is looked at,
+and on Refresh. The operation gives an answer younger than 30 seconds again, whoever asks. A failed refresh keeps the rows
+and says why; with the GitHub plugin off the page shows the one step that enables it. With `gh` signed out it names the
+repository and the command to run on the server's computer, with Copy command and Retry (`command` on
+`PullRequestForgeFailed`), and draws no filter over a list that is not there.
+
+The read is `ui` only because it uses the login of this machine's `gh`, which may see private repositories: no agent
+(`default`), guest or smaller device is served (`packages/runtime/test/pull-request-list-exposure.test.ts`).
+`thread.pullRequest.list` (below) stays what an agent uses: one workspace's branch, with a token the owner chose for it.
 
 ## Pull requests (opt-in)
 

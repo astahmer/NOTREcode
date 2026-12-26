@@ -898,6 +898,25 @@ it.effect('warns when a closed New thread draft exceeds two MiB and still reopen
   }).pipe(Effect.scoped),
 )
 
+it.effect('a draft written into a box that holds unsent text follows that text, and sends nothing', () =>
+  Effect.gen(function* () {
+    fresh()
+    const page = yield* harness
+    const opened = yield* page.step(
+      yield* page.withThreadA,
+      ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }),
+    )
+    const synced = yield* page.step(opened, ShellMessage.SyncedThreadPanels())
+    const draftOf = (model: ShellModel) => model.threads[model.currentPanel]?.threadView.draft
+    const first = shell.update(synced, ShellMessage.WroteDraft({ text: 'My own words' })).model
+    const second = shell.update(first, ShellMessage.WroteDraft({ text: 'Review pull request #12' })).model
+    assert.strictEqual(draftOf(second), 'My own words\n\nReview pull request #12')
+    assert.isNull(second.threads[second.currentPanel]?.threadView.sending, 'nothing was sent')
+    const cleared = shell.update(second, ShellMessage.WroteDraft({ text: '' })).model
+    assert.strictEqual(draftOf(cleared), '')
+  }).pipe(Effect.scoped),
+)
+
 it.effect('recovers a closed New thread draft when this window reloads', () =>
   Effect.gen(function* () {
     fresh()

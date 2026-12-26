@@ -8,9 +8,10 @@ import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { vcsGraphPlugin } from '@notrecode/workspace'
-import { PullRequestProviderMissing, vcsPullRequestRefs } from '@notrecode/workspace/vcs-source-contracts'
+import { PullRequestProviderMissing, vcsPullRequestList, vcsPullRequestRefs } from '@notrecode/workspace/vcs-source-contracts'
 import { workstreamPlugin } from '@notrecode/workstream'
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Stream } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { workstreamGithubPlugin } from '../src/index.ts'
 import { pullRequestRefKind } from '../src/pull-request-refs.ts'
@@ -32,6 +33,8 @@ const environment = {
   JJ_EMAIL: 'test@notrecode.local',
   JJ_CONFIG: '/dev/null',
 }
+
+const decodeCalls = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ calls: Schema.Array(Schema.Array(Schema.String)) })))
 
 const githubUrl = 'https://github.com/acme/widget.git'
 
@@ -152,6 +155,11 @@ const scene = Effect.gen(function* () {
   const ghState = path.join(scratch, 'gh-state.json')
   const writeGh = (pulls: Readonly<Record<string, ReturnType<typeof pullJson>>>) =>
     fs.writeFileString(ghState, JSON.stringify({ repo: 'acme/widget', signedOut: false, pulls, calls: [] }))
+  /** Makes every later gh call fail: signed out, or with the text gh prints. */
+  const breakGh = (how: { readonly signedOut?: boolean; readonly says?: string }) =>
+    fs.writeFileString(ghState, JSON.stringify({ repo: 'acme/widget', signedOut: false, ...how, pulls: {}, calls: [] }))
+  /** The arguments of every gh call since the state was last written. */
+  const ghCalls = Effect.map(fs.readFileString(ghState), text => decodeCalls(text).calls)
   yield* writeGh({ 7: pullJson(7, head, base), 8: pullJson(8, 'c'.repeat(40), base) })
   const script = yield* path.fromFileUrl(new URL('./fixtures/fake-gh-pr.mjs', import.meta.url))
 
@@ -185,7 +193,7 @@ const scene = Effect.gen(function* () {
     ),
   )
 
-  return { fs, path, scratch, bare, seed, base, head, commit, writeGh, pointAtGithub, gitClone, kernel, jj }
+  return { fs, path, scratch, bare, seed, base, head, commit, writeGh, breakGh, ghCalls, pointAtGithub, gitClone, kernel, jj }
 })
 
 const scenario = <A, E>(
@@ -271,6 +279,97 @@ describe('vcs.pullRequest.refs on GitHub', () => {
         assert.strictEqual(answer.vcs, 'jj')
         assert.deepStrictEqual([answer.pullRequest.headCommitId, answer.pullRequest.mergeBaseCommitId], [head, base])
         assert.strictEqual(yield* run('git', ['rev-parse', 'refs/pr/7/head'], checkout), head)
+      }),
+    ),
+  )
+})
+
+/** A token as GitHub prints them, put together here so no scanner takes the test for a leak. */
+const token = `gho_${'a1B2'.repeat(9)}`
+
+describe('vcs.pullRequest.list on GitHub', () => {
+  it.effect('lists the open pull requests of the repository a folder belongs to, and the closed ones when asked', () =>
+    scenario(({ kernel, gitClone, writeGh, head, base }) =>
+      Effect.gen(function* () {
+        yield* writeGh({ 7: pullJson(7, head, base), 8: pullJson(8, head, base, 'MERGED'), 9: pullJson(9, head, base, 'CLOSED') })
+        const open = yield* kernel.invoke(vcsPullRequestList, { root: gitClone })
+        assert.deepStrictEqual([open.repository, open.truncated], ['acme/widget', false])
+        assert.deepStrictEqual(open.pullRequests, [
+          {
+            number: 7,
+            title: 'Pull request 7',
+            url: 'https://github.com/acme/widget/pull/7',
+            state: 'open',
+            draft: false,
+            author: 'mona',
+            headName: 'feature-7',
+            review: null,
+            updatedAt: Date.UTC(2026, 11, 20, 10),
+          },
+        ])
+        const closed = yield* kernel.invoke(vcsPullRequestList, { root: gitClone, state: 'closed' })
+        assert.deepStrictEqual(
+          closed.pullRequests.map(pull => [pull.number, pull.state]),
+          [
+            [8, 'merged'],
+            [9, 'closed'],
+          ],
+        )
+      }),
+    ),
+  )
+
+  it.effect('asks GitHub once for every reader within thirty seconds, then again', () =>
+    scenario(({ kernel, gitClone, ghCalls }) =>
+      Effect.gen(function* () {
+        const read = kernel.invoke(vcsPullRequestList, { root: gitClone })
+        const first = yield* read
+        yield* Effect.all([read, read], { concurrency: 'unbounded' })
+        assert.strictEqual((yield* ghCalls).length, 1, 'three readers, one call')
+        yield* TestClock.adjust('31 seconds')
+        const later = yield* read
+        assert.strictEqual((yield* ghCalls).length, 2)
+        assert.isAbove(later.readAt, first.readAt, 'the page says how old its list is')
+      }),
+    ),
+  )
+
+  it.effect('says when there are more than it lists', () =>
+    scenario(({ kernel, gitClone, writeGh, head, base }) =>
+      Effect.gen(function* () {
+        yield* writeGh(Object.fromEntries(Array.from({ length: 51 }, (_, index) => [String(index + 1), pullJson(index + 1, head, base)])))
+        const answer = yield* kernel.invoke(vcsPullRequestList, { root: gitClone })
+        assert.deepStrictEqual([answer.pullRequests.length, answer.truncated], [50, true])
+      }),
+    ),
+  )
+
+  it.effect('signed out: one next step, and the next read after signing in works at once', () =>
+    scenario(({ kernel, gitClone, breakGh, writeGh, head, base }) =>
+      Effect.gen(function* () {
+        yield* breakGh({ signedOut: true })
+        const refused = yield* kernel.invoke(vcsPullRequestList, { root: gitClone }).pipe(Effect.flip)
+        assert.strictEqual(refused._tag, 'PullRequestForgeFailed')
+        if (refused._tag === 'PullRequestForgeFailed') assert.include(refused.hint, 'gh auth login')
+        yield* writeGh({ 7: pullJson(7, head, base) })
+        const answer = yield* kernel.invoke(vcsPullRequestList, { root: gitClone })
+        assert.strictEqual(answer.pullRequests.length, 1, 'a refusal is not kept')
+      }),
+    ),
+  )
+
+  it.effect('a token in what gh or the remote says reaches no error', () =>
+    scenario(({ kernel, gitClone, breakGh }) =>
+      Effect.gen(function* () {
+        yield* breakGh({ says: `HTTP 500 for https://mona:${token}@api.github.com, Authorization: token ${token}` })
+        const failed = yield* kernel.invoke(vcsPullRequestList, { root: gitClone }).pipe(Effect.flip)
+        assert.strictEqual(failed._tag, 'PullRequestForgeFailed')
+        assert.include(JSON.stringify(failed), 'HTTP 500', 'the reason stays')
+        assert.notInclude(JSON.stringify(failed), token)
+        yield* run('git', ['remote', 'set-url', 'origin', `https://mona:${token}@gitlab.com/acme/widget.git`], gitClone)
+        const elsewhere = yield* kernel.invoke(vcsPullRequestList, { root: gitClone }).pipe(Effect.flip)
+        assert.include(JSON.stringify(elsewhere), 'is not a GitHub repository')
+        assert.notInclude(JSON.stringify(elsewhere), token)
       }),
     ),
   )
