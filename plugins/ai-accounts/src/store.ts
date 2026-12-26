@@ -1,7 +1,8 @@
 import type { Migration } from '@notrecode/storage'
-import { Effect, Option, PubSub, Schema } from 'effect'
+import { Clock, Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AccountSlug } from './account-slug.ts'
+import { type ClaudeAllowRecord, ClaudeProfileSettings } from './claude-settings.ts'
 import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStatus, Quota, type QuotaReadingSpan, QuotaWindow } from './contracts.ts'
 import { makeOtherServers } from './other-servers.ts'
 
@@ -174,6 +175,19 @@ export const migrations: ReadonlyArray<Migration> = [
     // Whether a Mistral API-key account may spend its API credit (`accounts.update`): off until explicitly enabled.
     id: '016-ai-accounts-spend-credit',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN spend_credit INTEGER NOT NULL DEFAULT 0`),
+  },
+  {
+    // What each Claude profile's `settings.json` held before this plugin wrote its allow-list into it, so taking the list
+    // away gives a person their own values back instead of guessing (`ClaudeProfileSettings`).
+    id: '017-ai-accounts-claude-settings',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE TABLE ai_accounts_claude_settings (
+        profile_dir TEXT PRIMARY KEY,
+        record TEXT NOT NULL,
+        written_at INTEGER NOT NULL
+      ) WITHOUT ROWID`,
+    ),
   },
 ]
 
@@ -622,6 +636,32 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id, pinned = 1`
     ).pipe(Effect.asVoid, Effect.mapError(storeFailure('record the thread account')), announce(account ?? '', 'state'))
 
+  /** What the allow-list writer recorded for one Claude profile, or null when it never wrote there. */
+  const claudeAllowRecord = (profileDir: string) =>
+    sql<{ readonly record: string }>`SELECT record FROM ai_accounts_claude_settings WHERE profile_dir = ${profileDir}`.pipe(
+      Effect.mapError(storeFailure('read the claude settings record')),
+      Effect.map(found =>
+        Option.flatMap(Option.fromUndefinedOr(found[0]), row => Option.fromNullishOr(ClaudeProfileSettings.recordFromStore(row.record))).pipe(Option.getOrNull),
+      ),
+    )
+
+  const recordClaudeAllow = (profileDir: string, record: ClaudeAllowRecord) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap(
+        at =>
+          sql`INSERT INTO ai_accounts_claude_settings (profile_dir, record, written_at) VALUES (${profileDir}, ${ClaudeProfileSettings.recordToStore(record)}, ${at})
+            ON CONFLICT (profile_dir) DO UPDATE SET record = excluded.record, written_at = excluded.written_at`,
+      ),
+      Effect.asVoid,
+      Effect.mapError(storeFailure('record the claude settings')),
+    )
+
+  const forgetClaudeAllow = (profileDir: string) =>
+    sql`DELETE FROM ai_accounts_claude_settings WHERE profile_dir = ${profileDir}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storeFailure('forget the claude settings')),
+    )
+
   return {
     changes: options.changed,
     followOtherServers: otherServers.follow,
@@ -649,6 +689,9 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     routedFor,
     pinnedFor,
     pin,
+    claudeAllowRecord,
+    recordClaudeAllow,
+    forgetClaudeAllow,
   }
 }
 

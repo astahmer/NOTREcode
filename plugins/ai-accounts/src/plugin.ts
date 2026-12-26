@@ -29,7 +29,7 @@ import { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/p
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { migrate } from '@notrecode/storage'
-import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, RcRef, Ref, Result, Schema, Scope, Stream } from 'effect'
+import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, RcRef, Ref, Result, Schema, Scope, Semaphore, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
 import { Host } from '@notrecode/host'
@@ -89,7 +89,7 @@ import {
   guardHookOperations,
 } from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
-import { writeClaudeAvailableModels } from './claude-settings.ts'
+import { ClaudeProfileSettings } from './claude-settings.ts'
 import { carryClaudeTrust } from './claude-trust.ts'
 import { type CatalogReading, type CliKind, profileModelCacheOf, readCatalog, withAllowedModels } from './cli-catalog.ts'
 import { maintainedAliases, maintainedEffortsOf, maintainedModelIds } from './maintained-models.ts'
@@ -437,18 +437,84 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ),
       )
 
+      /** One lock per profile: the pass at a start and a lease can meet on the same file, and both read then write. */
+      const allowListLockCreation = yield* Semaphore.make(1)
+      const allowListLocks = yield* Ref.make(new Map<string, Semaphore.Semaphore>())
+      const allowListLockFor = (profileDir: string) =>
+        allowListLockCreation.withPermit(
+          Effect.gen(function* () {
+            const held = (yield* Ref.get(allowListLocks)).get(profileDir)
+            if (held !== undefined) return held
+            const made = yield* Semaphore.make(1)
+            yield* Ref.update(allowListLocks, locks => new Map(locks).set(profileDir, made))
+
+            return made
+          }),
+        )
+
+      /**
+       * One local Claude profile's `settings.json` carries the models this installation allows, so the CLI's own `/fast`
+       * cannot switch the session onto another one, and so a `claude` run beside us with that profile is limited too.
+       * What the file held before the first write is recorded in this plugin's store, so taking the list away gives a
+       * person their own values back — and a profile we never wrote, or one they changed since, is never touched.
+       */
+      const applyAllowList = (profileDir: string) => Effect.flatMap(allowListLockFor(profileDir), lock => lock.withPermit(applyAllowListWithinLock(profileDir)))
+
+      const applyAllowListWithinLock = (profileDir: string) =>
+        Effect.gen(function* () {
+          const models = cliOf('claude').only
+          const read = yield* Effect.result(store.claudeAllowRecord(profileDir))
+          // A read that failed leaves the record alone: with a list to write it is still written, but recording it now
+          // could overwrite what the file held before us with our own values.
+          if (Result.isFailure(read))
+            yield* Effect.logWarning('the allow-list record of a Claude profile could not be read: the list is written and the record left as it is', {
+              profile: profileDir,
+              error: read.failure,
+            })
+          const record = Result.isSuccess(read) ? read.success : undefined
+          const outcome = yield* ClaudeProfileSettings.write(profileDir, models, record)
+          if (outcome.leftInPlace)
+            yield* Effect.logWarning(
+              `a Claude profile keeps the models its own settings name, which this installation never recorded writing (${profileDir}): remove availableModels and enforceAvailableModels from its settings.json by hand to lift the limit`,
+            )
+          if (outcome.record === undefined || record === undefined) return
+          if (ClaudeProfileSettings.recordToStore(outcome.record) === ClaudeProfileSettings.recordToStore(record)) return
+          yield* outcome.record === null ? store.forgetClaudeAllow(profileDir) : store.recordClaudeAllow(profileDir, outcome.record)
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.catchCause(cause =>
+            Effect.logWarning('the allow-list was not written into a Claude profile; the next pass retries', { profile: profileDir, cause: String(cause) }),
+          ),
+        )
+
       /**
        * Before a local Claude turn: the profile trusts the folders the person trusts in their own Claude, and its settings
-       * carry the models this installation allows, so the CLI's own `/fast` cannot switch the session onto another one.
+       * carry the models this installation allows.
        */
       const prepareLease = (account: Account, host: string) =>
         account.kind === 'claude' && host === localHost && account.profileDir !== null
           ? carryClaudeTrust(account.profileDir).pipe(
-              Effect.andThen(writeClaudeAvailableModels(account.profileDir, cliOf('claude').only)),
+              Effect.andThen(applyAllowList(account.profileDir)),
               Effect.provideService(FileSystem.FileSystem, fs),
               Effect.provideService(Path.Path, path),
             )
           : Effect.void
+
+      /**
+       * Every enabled local Claude profile, not only the one a turn is about to use: an account nobody has run yet has no
+       * settings.json, so a `claude` run beside us with that profile would offer every model. A boot never waits for it.
+       */
+      const applyAllowListToEveryProfile = Effect.gen(function* () {
+        const stored = yield* store.list({ kind: 'claude', host: localHost, enabled: true })
+        yield* Effect.forEach(stored, entry => (entry.account.profileDir === null ? Effect.void : applyAllowList(entry.account.profileDir)), {
+          concurrency: 2,
+          discard: true,
+        })
+      }).pipe(
+        Effect.catchCause(cause => Effect.logWarning('the allow-list was not written into every enabled Claude profile; the next start retries', { cause })),
+      )
+      yield* Effect.forkScoped(applyAllowListToEveryProfile)
 
       /** The lease that selects one profile: `local` here, or the worker whose copy of the workspace holds it. */
       const leaseFor = (account: Account, host: string): Effect.Effect<ExternalAccountLease> =>
