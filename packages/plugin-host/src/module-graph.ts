@@ -148,7 +148,8 @@ export const makeModuleGraph = Effect.fn('module graph make')(function* (
     appType: 'custom' as const,
     logLevel: 'silent' as const,
     // The host already watches every source, and its hash decides what reloads: a second watcher would only race it.
-    server: { middlewareMode: true, watch: null },
+    // No browser connects to this Vite: without `ws: false` it listens on port 24678 of every network interface.
+    server: { middlewareMode: true, watch: null, ws: false as const },
   }
   const plugins = options.revision === undefined ? [] : [fromRevision(options.revision)]
   const configuration = options.externalPackages === true ? { ...shared, plugins, ssr: { external: true as const } } : { ...shared, plugins }

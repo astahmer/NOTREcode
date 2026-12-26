@@ -59,6 +59,28 @@ describe.concurrent('plugin imports', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('a JavaScript helper is watched like a TypeScript one', () =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      const fs = yield* FileSystem.FileSystem
+      const helper = (value: string) => fs.writeFileString(ws.fileOf('installation', 'helper.js'), `export const helperGreeting = '${value}'\n`)
+      yield* helper('salut')
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: '1.0.0', fromHelper: true, helperAt: './helper.js' })
+      const { kernel, host } = yield* ws.boot({ imports: 'closure' })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'salut ada')
+
+      const outcomes = yield* host.subscribe
+      const watcher = yield* Effect.forkChild(host.watch)
+      // The host also reads everything by itself while its watchers arm, which hid the first three saves of an unwatched file.
+      for (const word of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+        yield* expectTag(yield* untilOutcome(helper(word), outcomes), 'Reloaded')
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), `${word} ada`)
+      }
+      yield* Fiber.interrupt(watcher)
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live('a rebuilt view under ui/ is a new version of the plugin beside it, so its panel loads the new build', () =>
     Effect.gen(function* () {
       const ws = yield* workspace
