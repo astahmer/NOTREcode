@@ -4,8 +4,10 @@
  * or docklayout (the runtime built-in already depends on both).
  */
 
-/** One exposure entry: a tool every channel gets, with the CLI spelling and the human rendering. */
-export type StartersExposureEntry = {
+/** One exposure entry: a tool every channel gets, with the CLI spelling and the human rendering, or a read no channel offers. */
+type StartersExposureEntry = StartersTool | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
+
+interface StartersTool {
   readonly _tag: 'Tool'
   readonly operation: string
   readonly title: string
@@ -40,5 +42,14 @@ export const startersExposureEntries = [
         { when: '{unreadable|map:0=,*=short}', lines: ['{unreadable} file(s) of this project could not be read, so the list may be short'] },
       ],
     },
+  },
+] as const satisfies ReadonlyArray<StartersExposureEntry>
+
+/** With `screens: phone` the owner's own page is the one reader: the read is classified, and no channel offers it. */
+export const startersPageOnlyEntries = [
+  {
+    _tag: 'Internal',
+    operation: 'starters.list',
+    reason: 'owner page only: the setting `screens: everywhere` of the starters plugin offers it to agents, MCP and the command line',
   },
 ] as const satisfies ReadonlyArray<StartersExposureEntry>

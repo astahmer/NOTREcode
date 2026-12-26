@@ -10,8 +10,8 @@ import { environment, platform, scratch } from './harness.ts'
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
 
-/** The tool agents, MCP and the command line get for the read, when one is offered. */
-const offered = Effect.gen(function* () {
+/** How the read is classified: a tool agents, MCP and the command line get, or internal with its reason. */
+const classified = Effect.gen(function* () {
   const exposed = yield* (yield* Kernel).invoke(toolsExposed, {})
 
   return exposed.find(candidate => candidate._tag !== 'Resource' && candidate.operation === 'starters.list')
@@ -42,7 +42,8 @@ describe('the starters built-in', () => {
             const kernel = yield* Kernel
             assert.strictEqual((yield* kernel.invoke(startersList, {})).tasks.length, 3)
             assert.deepStrictEqual((yield* kernel.operation('starters.list')).exposure, ['ui'])
-            assert.isUndefined(yield* offered, 'no agent, MCP client or command line gets a new tool')
+            // Classified, or the conformance suite calls it forgotten; as a tool, agents would get it.
+            assert.strictEqual((yield* classified)?._tag, 'Internal', 'no agent, MCP client or command line gets a new tool')
             assert.isFalse(yield* inTerminal, 'the terminal draws none')
           }),
         })
@@ -77,7 +78,7 @@ describe('the starters built-in', () => {
             assert.strictEqual(answer.tasks.length, 3)
             assert.strictEqual(new Set(answer.tasks.map(task => task.id)).size, 3)
 
-            const entry = yield* offered
+            const entry = yield* classified
             assert.deepInclude(entry, { _tag: 'Tool', title: 'Starter tasks', readOnly: true, cli: { path: ['starters'] } })
             assert.include(JSON.stringify(entry), '\u0022each\u0022:\u0022tasks\u0022', 'the CLI and palette show one block per task')
             assert.isTrue(yield* inTerminal, 'the terminal draws the same rows')

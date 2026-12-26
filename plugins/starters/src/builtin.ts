@@ -27,7 +27,7 @@ export const startersBuiltin = {
   config: StartersConfig,
   manifest: { tags: ['ui', 'agents'] as const, area: 'general' as const, capabilities: { operations: ['starters.list'], permissions: ['fs'] as const } },
   load: async (config: StartersConfig) => {
-    const [{ startersPlugin }, { startersExposureEntries }] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
+    const [{ startersPlugin }, { startersExposureEntries, startersPageOnlyEntries }] = await Promise.all([import('./plugin.ts'), import('./exposures.ts')])
     const screens = config.screens ?? 'phone'
     const plugin = startersPlugin({ screens })
     return [
@@ -40,7 +40,9 @@ export const startersBuiltin = {
 
           return [
             ...(yield* plugin.setup),
-            ...(screens === 'everywhere' && active.builtin.includes('mcp') ? [exposeTools({ name: 'starters', entries: startersExposureEntries })] : []),
+            ...(active.builtin.includes('mcp')
+              ? [exposeTools({ name: 'starters', entries: screens === 'everywhere' ? startersExposureEntries : startersPageOnlyEntries })]
+              : []),
           ]
         }),
       }),
