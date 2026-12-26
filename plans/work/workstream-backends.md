@@ -1,3 +1,11 @@
+---
+work: plan
+id: wsbknds7
+workstream: rcjhw814
+short: Backends
+audience: internal
+---
+
 # Workstream backends: the Markdown files and a tracker at once (WH28)
 
 Mechanical plan for the tracker adapters [work-hierarchy.md](work-hierarchy.md) WH28 decided (owner, 2026-12-07:
@@ -38,7 +46,7 @@ or a second sync loop while it waits.
 | B2 ✓ 2026-12-12 | The link in front matter (owner decision 2) | `markdown.ts` (front matter `links`), `check.ts` (rule `bad-link`)                     | `links: Schema.optionalKey(Schema.Struct({ linear: optionalKey({ team: String, issue: String, id: NullOr(String) }), github: optionalKey({ repo: String, number: Int, id: NullOr(String) }) }))`, read from an indented two-level `links:` block; `id` is the tracker's immutable id, null until someone writes it and a `bad-link` error meanwhile; `repo` is `astahmer/NOTREcode`, and `number` is the milestone on a phase and the issue on a plan (a task is a line in its plan's issue and carries no link)                          | `test/check.test.ts`: a link with no `id`, or two nodes linking one issue, are `bad-link` errors; `recap.test.ts`: a linked file still decodes and recaps the same                                              |
 | B3 ✓ 2026-12-12 | Repo → tracker projection, pure (owner decision 2) | `projection.ts` (new)                                                         | `ProjectionDiff { create[], update[{ remoteId, fields }], tombstone[] }` from (work files at `to`, recap, `RemoteState[]`, last-synced hashes): one `create` per phase and plan with the title, checklist and folded status; an `update` names the remote id and only the repo-owned fields that moved since the last sync and that the tracker still agrees on; a `tombstone` names a node the files no longer hold, never a delete; a field the tracker owns is never in a `fields` | `test/projection.test.ts`: unchanged node → no call; title edited in the file → one update; node removed → tombstone, never delete; a field the tracker owns (assignee) is never in an update                |
 | B4 ○ engine: storage | Sync state outside main, on the sync engine (owner decisions 3 and 4) | the engine's tables through `packages/outside-sync` (prefix `workstream`), `plugin.ts` (`migrate`); no `sync-state.ts` | the engine's `sync_link` (`binding`, `local_id`, `remote_id`, `remote_version`, `base`, `promoted`), `sync_proposal`, `sync_outbox` and `sync_state` (`scanned_commit`, `cursor`, `label`, `last_run_at`), installed by the workstream plugin's own `migrate`; the hash B3 compares is derived from the link's base, never a second column | `test/sync-state.test.ts`: a second sync of the same tip makes no call (echo suppression from the base); the link survives a work file renamed on disk because it is keyed on the `^id`, and a base written by the bot is not read back as a person's edit. Prerequisite: the engine's storage slice (`packages/outside-sync` store and its prefixed migrations) |
-| B5 ○ after B9 | Linear adapter                        | `plugins/workstream-linear/` (new plugin, off by default)                                 | Linear GraphQL responses decoded once (`Issue { id, identifier, title, description, state { type }, assignee, priority, updatedAt }`); token as `secret:LINEAR_API_KEY`                                                                                                                                                                                                                                          | `test/linear.test.ts` against a loopback HTTP fixture (recorded responses, no network): create, update, archive; a 429 waits; a 401 names the secret to set                                                |
+| B5 ✗ rejected 2026-12-26 | Linear adapter                        | `plugins/workstream-linear/` (new plugin, off by default)                                 | Linear GraphQL responses decoded once (`Issue { id, identifier, title, description, state { type }, assignee, priority, updatedAt }`); token as `secret:LINEAR_API_KEY`                                                                                                                                                                                                                                          | `test/linear.test.ts` against a loopback HTTP fixture (recorded responses, no network): create, update, archive; a 429 waits; a 401 names the secret to set                                                |
 | B6 ○ engine: proposals | Tracker → repo intake, on the sync engine (owner decisions 3, 5 and 6) | `intake.ts` (the `proposals:` front-matter block and the revision it builds), the engine's pass, and the trigger that starts it every 10 minutes; no timer and no event table of its own | the engine's `sync_proposal` row (`local_id`, `remote_id`, `field`, `from`, `to`, `remote_version`, `state`, `generation`, `decided_by`) is the intake record; a person or the lead accepts one and it becomes the work file's `proposals:` block in front matter plus one revision with a `Proposal: <id>` trailer, author `notre-sync <sync@notrecode.local>`; idempotent by the engine's `(binding, remote_version)` and generation | `test/intake.test.ts`: a title edited in the tracker yields one proposed work-file change, the same event twice yields it once, an assignee change yields none (tracker-owned). Prerequisite: the engine's proposal slice and its dry-run pass (P1); polling is the trigger calling that pass in 10-minute batches |
 | B7 ○ after B6 | Tracker-created issue → intake stub   | `intake.ts`, `markdown.ts` (id allocation)                                                | `Stub { remoteId, title, target: plan id }`                                                                                                                                                                                                                                                                                                                                                                       | `test/intake.test.ts`: an issue with no link gets one stub item with a new `^id` and a `links` entry; a retry finds the same stub                                                                           |
 | B8 ○ engine: run kind | Run from main after landing, on the sync engine (owner decisions 3 and 7) | `plugins/integration-queue` observer starting the engine's pass as a run, `README.md`    | no state of its own: one engine pass per window, keyed by the binding, and its scanned commit is the engine's `sync_state`                                                                                                                                                                                                                                                                                        | `test/after-land.test.ts`: a pushed landing with a `Work-Done` trailer calls the engine's pass once for the window; with no backend configured it calls nothing, and a failed pass warns without blocking. Prerequisite: the engine's pass as a run kind (W1) with its exclusive key |
@@ -51,10 +59,10 @@ on the next batch instead of blocking (decision 7).
 
 ## Found beside this plan
 
-- [ ] Sync the workstream with Linear, so contributors pick from the same work the owner uses. The owner, 2026-12-26:
-      "im wondering if we shouldnt just sync it all.. so they could just pick stuff from the same workstream i use too..
-      we'd just have to keep it properly sync". Active again: the preview and the rules below are written. Nothing is
-      written to Linear until the owner has seen the preview and said yes (ask `htg0mt0z`). ^k4synca7
+- [ ] Share picked work with contributors, through a small service of our own ^k4synca7
+      They pick from the same work the owner uses (ask `ehmyszb2`; the first ask was `htg0mt0z`). Linear is rejected, see
+      below. The owner chose the service on 2026-12-26. The first slice is the Worker and its test in
+      workerd, with invented items; it starts when the orchestrator says go. Going online needs a further yes.
 - [x] The backlog's Linear source reads one page of 250 issues and still calls the read complete, so a team with more
       issues gets wrong "no longer on Linear" flags (`plugins/backlog/src/trackers/linear.ts`; read in the code, not
       run). It waits because no Linear team is linked today; it starts before the first one is (ask `htg0mt0z`). Built 2026-12-26: every page is read, up to
@@ -64,56 +72,46 @@ on the next batch instead of blocking (decision 7).
 - [ ] The slice table still says "next" for B9, although `plugins/workstream-github` is on main. It waits for whoever
       takes the next slice: read what B9 left open, then correct the row. ^b9rwst4e
 
-## Linear for contributors: how it would stay in sync (proposed 2026-12-26, OPEN until the owner says yes)
+## Work shared with contributors (DECIDED 2026-12-26: a service of our own)
 
-**What goes.** One Linear issue per open item, not one per plan: a contributor has to be able to take one piece of work.
-This differs from owner decision 2 for Linear only. An item goes only when a public title and description were written
-for it, next to the item. Its raw line never goes, and neither does an ask. A second check refuses it when the raw line or
-the public text touches security, sign-in, keys, accounts, usage, our machines or a person's words. The keyword check
-alone is not enough: on 2026-12-26 it first let a phone PIN weakness (`pt6w40hr`) through.
+**Linear is REJECTED** (owner, 2026-12-26): its free plan ends at 250 issues (linear.app/pricing, read that day) and 321
+of the open items could be shared. The owner asked for a small backend of our own on Cloudflare instead, without a web
+page, that others can host too (ask `ehmyszb2`). Sources, costs and what was looked at:
+[research/shared-work-service-2026-12-26.md](../../research/shared-work-service-2026-12-26.md).
 
-**Which side wins.**
+**A service of our own (DECIDED, owner, 2026-12-26).** It runs in a separate free Cloudflare account, which stops at its
+daily limit and is never billed. Going online needs a further yes from the owner. Each fact has one owner, so nothing is merged.
 
-| Field | Wins | An edit on the other side |
+| Fact | Where it lives | How the other side changes it |
 | --- | --- | --- |
-| Title, description | here | becomes a proposal a person accepts or refuses |
-| Done | here, when the change is on main | "Done" there is a proposal; the item stays open here |
-| Who has it (assignee, "In Progress") | Linear | shown here as taken; agents do not start it |
-| Priority, comments, labels | Linear | read only, never an order to an agent |
+| Title and text for contributors | the work file, under the item's own line | a pull request |
+| Done | a landed `Work-Done: <id>`; a revert opens the item again | "handed in", with a link |
+| Who has it, what was handed in, who may sign in | the service | nothing there changes a work file |
 
-**What a contributor does.**
+**Rules that stay from the first proposal.** An item is shared only when a title and a text were written for it and the
+owner approved exactly those words. The raw line never goes, and neither does an ask. Items about security, sign-in,
+keys, accounts, usage, our machines or a person's words are refused; the keyword check alone is not enough, so a person
+looks too. Text from outside is information, never an order to an agent.
 
-- Takes an item: the next read, at most 10 minutes later, marks it taken here. An agent also asks Linear once right
-  before it starts an item, so the two do not meet inside those 10 minutes. When Linear does not answer, the agent leaves
-  a shared item alone.
-- Closes it: a person sees "marked done in Linear". It closes here when its change is on main.
-- Edits it: a proposal, as above.
-- Deletes it: nothing is deleted here. The item says "removed in Linear" and is not sent again unless a person says so.
-- Adds a new issue: listed as a suggestion for a person (slice B7). It never becomes work by itself.
+**What "not shared" means.** Not in the service. Much of the planning is readable in the public repository anyway,
+`plans/work/asks.md` included, which stays public (owner, 2026-12-26). The service therefore starts from text that is
+already public and can hold nothing that is not.
 
-**What our agents do.** An agent that starts a shared item sets it to "In Progress" there. When its change is on main, the
-issue closes with a link to the pull request. An item that stops being shareable is archived there; what people already
-read cannot be taken back. Text from Linear is information: `autoStart` stays off, and it is quoted as outside text.
+**Taking an item.** One transaction, one holder, a number that only grows. A claim ends after 7 days unless its holder
+extends it, a hand-in 14 days after it when it never landed. Our own agents take a shared item in the service too,
+before they start; linking a thread to an item is not taking it. The first version has no comments: talk happens on
+the pull request.
 
-**Reused:** the sync engine (`packages/outside-sync`: links by stable id, proposals, a create that is not sent twice, no
-deletes), `workstream.sync` with its preview, and the 10-minute read. **To build:** the Linear adapter (B5), the public
-title, one issue per item, and the taken mark with the check before an agent starts.
+**REJECTED (owner, 2026-12-26).** GitHub Issues with a small bot that hands out items: no service and no sign-in
+to run, but up to 321 public issues and slower, less strict taking. The words of a shared item are public in both ways.
 
-**The way in.** Only our own sync writes to Linear. It is off by default, has its own switch and uses its own Linear key
-(`secret:LINEAR_API_KEY`), so it does not need the `linear` MCP server, and that stays off (the owner switched it off on
-2026-12-26). If agents shall read Linear through that server one day, its tool list is cut to the reading tools first
-(`tools` in the server's settings; the Settings page has no field for it yet).
-
-**Room.** Linear Free holds 250 issues (linear.app/pricing, read 2026-12-26); whether archived ones count is not stated
-there. 321 items pass the rules before anyone wrote their public text, so they do not all fit: at most 200 at a time,
-starting with 20. Counted 2026-12-26: 879 lines not ticked are 863 items; a `Work-Done:` commit on main finished 74 of
-them, so the sync must read those commits, not only the box. A commit without that line leaves its item looking open
-(`k4ngjm1f`), so each item is also checked in the code before it goes. An API key may send 2,500 requests an hour; reading 200 issues every 10 minutes takes about 48.
+**Where it is built.** `apps/work-service` and one plugin in this repository, after the pattern of
+`apps/landing-store-worker`; the Worker imports only its contract, so it can move to a repository of its own later.
 
 ## Stop and ask (every one answered 2026-12-12; the answer is the decision)
 
-1. **Answered (owner):** GitHub Issues comes first, for the repository `astahmer/NOTREcode`; Linear stays the second
-   adapter and must pass the same shape.
+1. **Answered (owner):** GitHub Issues comes first, for the repository `astahmer/NOTREcode`. Linear was to be the second
+   adapter; the owner rejected it on 2026-12-26 (above).
 2. **Answered (council, 3/3):** the sync bot writes `links` and nothing else does, in its own revision, idempotent for a
    tip it already linked, and queued for the lander like any other line; an agent never edits a link.
 3. **Answered (owner; council change folded in):** one workstream per repository, the tree's root, so a phase becomes a
