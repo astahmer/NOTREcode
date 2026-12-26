@@ -18,14 +18,17 @@ import { Scratch } from './instance.ts'
  *   2. the instance sat unused for its lease (`up --lease-minutes`, default 2 h): every scratch command renews it, or
  *   3. the boot never finished: before the state exists, `/boot.json` carries the leader, the owner and the deadline `up`
  *      gave the boot. A `up` killed before READY (kill -9, a crashed harness) used to leave the dev entry and this
- *      watchdog both running, which is the leak this file exists for.
+ *      watchdog both running, which is the leak this file exists for, or
+ *   4. neither record is there a minute after this watchdog started: the scratch directory was removed under a running
+ *      server. A test run that is cut loses its temporary root this way (2026-12-26: two servers of 0.9 GB, 8 and 11 hours
+ *      after their runs had ended, because "no record yet" was waited on for ever).
  *
  * Before READY it signals only a leader that `leaderDoubt` proves is this scratch's dev entry *and* is the leader of its
  * own process group (its parent, since the shell that started both was `exec`'d into the dev entry), never by pattern.
  *
  * It only ever signals a leader it can prove is this scratch's dev entry (`leaderDoubt`), never by pattern. It shares the dev
  * entry's process group, so `down`'s group signal stops it with the server. A watchdog that cannot decide (`ps` failed, no
- * state written yet) waits for the next poll instead of guessing, and the scratch directory stays for `down --dir` or the
+ * record written yet) waits for the next poll instead of guessing, and the scratch directory stays for `down --dir` or the
  * next `gc`.
  */
 
@@ -33,6 +36,16 @@ const usage = 'watch.ts: NOTRECODE_SCRATCH_DIR=<scratch dir> node verification/s
 
 const defaultPollMs = 30_000
 const pollVariable = 'NOTRECODE_SCRATCH_WATCH_POLL_MS'
+
+/** `up` writes the boot record within milliseconds of the spawn: with none after this long, it was removed, not late. */
+const defaultRecordWaitMs = 60_000
+const recordWaitVariable = 'NOTRECODE_SCRATCH_WATCH_RECORD_MS'
+
+const positiveOr = (text: string | undefined, fallback: number) => {
+  const value = Number(text)
+
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
 
 type Decision =
   /** Nothing to judge yet, or the instance is still in use: look again after one poll. */
@@ -67,14 +80,29 @@ const program = Effect.gen(function* () {
 
     return
   }
-  const configured = Number(env[pollVariable] ?? defaultPollMs)
-  const pollMs = Number.isFinite(configured) && configured > 0 ? configured : defaultPollMs
+  const pollMs = positiveOr(env[pollVariable], defaultPollMs)
+  const recordsDueAt = (yield* Clock.currentTimeMillis) + positiveOr(env[recordWaitVariable], defaultRecordWaitMs)
   const layout = yield* Scratch.layout
   const say = (text: string) =>
     Effect.gen(function* () {
       const line = `${new Date(yield* Clock.currentTimeMillis).toISOString()} ${text}`
       yield* fs.writeFileString(path.join(dir, 'watch.log'), `${line}\n`, { flag: 'a' }).pipe(Effect.ignore)
       yield* Console.log(line)
+    })
+
+  /** No record to judge by. The dev entry is this watchdog's parent, so it is named without one, and proven like any other. */
+  const withoutRecords = (processes: ReadonlyArray<{ readonly pid: number; readonly ppid: number; readonly command: string }>) =>
+    Effect.gen(function* () {
+      // A record that is there but cannot be read (half written) is not a removed one.
+      const present = yield* Effect.forEach([Scratch.bootFile(dir), yield* Scratch.stateFile(dir)], file =>
+        fs.exists(file).pipe(Effect.orElseSucceed(() => true)),
+      )
+      if (present.includes(true) || (yield* Clock.currentTimeMillis) < recordsDueAt) return { _tag: 'Wait' } as const
+      const devPid = processes.find(entry => entry.pid === host.pid)?.ppid ?? 1
+      const doubt = Scratch.leaderDoubt({ processes, devPid, dev: layout.dev, home: path.join(dir, 'home') })
+      if (doubt !== undefined) return { _tag: 'Done', reason: `nothing to stop: ${doubt}` } as const
+
+      return { _tag: 'Stop', devPid, reason: `its records are gone, so ${dir} was removed while it ran` } as const
     })
 
   /**
@@ -84,8 +112,7 @@ const program = Effect.gen(function* () {
   const beforeReady = (processes: ReadonlyArray<{ readonly pid: number; readonly ppid: number; readonly command: string }>) =>
     Effect.gen(function* () {
       const boot = yield* Scratch.readBoot(dir).pipe(Effect.option)
-      // `up` writes it a moment after the spawn: nothing to judge yet.
-      if (Option.isNone(boot)) return { _tag: 'Wait' } as const
+      if (Option.isNone(boot)) return yield* withoutRecords(processes)
       const recorded = boot.value
       // The dev entry first, so a dev entry that died before READY is reported as gone rather than as an unknown parent.
       const doubt = Scratch.leaderDoubt({ processes, devPid: recorded.devPid, dev: layout.dev, home: recorded.home })

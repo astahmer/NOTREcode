@@ -190,8 +190,8 @@ check. A conflicted map is regenerated this way, never merged by hand. Never edi
    agent or shell), or `--owner <pid>`, and a lease (default 2 h, `--lease-minutes`) that `doctor`, `notre`, `shot` and
    `renew` refresh. The dev entry carries a **watchdog** in its own process group (`verification/src/scratch/watch.ts`):
    it stops the server within one poll (30 s) once the owner process is gone (pid and command line both checked) or the
-   lease ran out, writes why to `<scratch>/watch.log`, and never signals a pid it cannot prove is that instance's dev
-   entry. So nothing survives its owner any more, even when no `down` and no `gc` ever runs: on 2026-12-22 three scratch
+   lease ran out, and also when the scratch directory was removed under the running server (a cut test run), writes why to
+   `<scratch>/watch.log`, and never signals a pid it cannot prove is that instance's dev entry. So nothing survives its owner any more, even when no `down` and no `gc` ever runs: on 2026-12-22 three scratch
    servers on the owner's Mac had been up 14 to 36 hours with their parent gone. Driving the browser for more than the
    lease without a scratch command? Run `renew` (or `up --lease-minutes` a longer one). `down` still stops the group and
    deletes the directory; `gc`, and every `up` and `smoke` before it starts, reap what a watchdog could not reach, and

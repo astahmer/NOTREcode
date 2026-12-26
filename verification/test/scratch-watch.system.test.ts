@@ -211,6 +211,8 @@ const launched = (input: {
   /** `null` leaves no state file: the dev entry has not printed READY yet. */
   readonly state: boolean
   readonly leaseAgeMs: number
+  /** How long the watchdog waits for a record before it takes the scratch directory for removed. */
+  readonly recordWaitMs?: number
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -228,7 +230,12 @@ const launched = (input: {
         '/bin/sh',
         ['-c', Scratch.launchScript, 'sh', host.execPath, watch, host.execPath, '-e', idle, layout.dev, '--port', '0', '--home', home],
         {
-          env: { NOTRECODE_SCRATCH_DIR: dir, NOTRECODE_SCRATCH_WATCH_POLL_MS: '50', NOTRECODE_VERIFY_LOG: path.join(dir, 'dev.log') },
+          env: {
+            NOTRECODE_SCRATCH_DIR: dir,
+            NOTRECODE_SCRATCH_WATCH_POLL_MS: '50',
+            NOTRECODE_VERIFY_LOG: path.join(dir, 'dev.log'),
+            ...(input.recordWaitMs === undefined ? {} : { NOTRECODE_SCRATCH_WATCH_RECORD_MS: String(input.recordWaitMs) }),
+          },
           extendEnv: true,
           detached: true,
           stdin: 'ignore',
@@ -266,7 +273,7 @@ const launched = (input: {
 
     yield* started({ dir, devPid, dev: layout.dev, home, watch })
 
-    return { dir, devPid, handle }
+    return { dir, home, devPid, watch, handle }
   })
 
 /** A process that stands in for the caller that ran `up`: it dies, and the instance must follow it. */
@@ -358,6 +365,39 @@ describe('scratch watchdog, before the state exists', () => {
         expect(log).toContain(`owner ${caller.pid}`)
         expect(log).not.toContain('did not finish booting')
         expect(yield* host.isAlive(devPid), 'the dev entry followed its owner').toBe(false)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+})
+
+describe('scratch watchdog, once the scratch directory was removed under it', () => {
+  it.live(
+    'stops the dev entry and itself, though the owner still runs and the server wrote into its home again',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const host = yield* Host
+        const caller = yield* owner
+        const { dir, home, devPid, watch } = yield* launched({
+          owner: { pid: caller.pid, command: caller.command },
+          deadlineAt: 4_000_000_000_000,
+          state: true,
+          leaseAgeMs: 0,
+          recordWaitMs: 1000,
+        })
+        const watchdog = (yield* Scratch.listProcesses).find(entry => entry.ppid === devPid && entry.command.includes(watch))
+        expect(watchdog, 'the watchdog runs beside the dev entry').toBeDefined()
+
+        // What a cut test run does: its temporary root goes, both records with it, and the live server writes a file back.
+        yield* fs.remove(dir, { recursive: true })
+        yield* fs.makeDirectory(home, { recursive: true })
+        yield* fs.writeFileString(path.join(home, 'sharing-recognised.json'), '{}')
+
+        expect(yield* waitGone(devPid), 'the dev entry does not outlive its directory').toBe(true)
+        expect(yield* waitGone(watchdog?.pid ?? 0), 'nor does its watchdog').toBe(true)
+        expect(yield* fs.readFileString(path.join(dir, 'watch.log'))).toContain('its records are gone')
+        expect(yield* host.isAlive(caller.pid), 'the owner is not the watchdog business').toBe(true)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
