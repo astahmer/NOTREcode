@@ -413,8 +413,8 @@ const styles = {
       height: '44px',
       maxWidth: '148px',
       minWidth: '96px !important',
-      // Beside Stop, Steer and Queue (`thread-panel-part.ts`) the row has no room for a name: the mark alone, still 44 px.
-      '[data-every-send] &': { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
+      // Beside Stop, Steer and Queue, or plan mode's chip, the row has no room for a name: the mark alone, still 44 px.
+      composerFull: { minWidth: '44px !important', width: '44px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
     },
     touch: { minWidth: '96px !important' },
     paneNarrow: { maxWidth: '148px' },
@@ -434,10 +434,10 @@ const styles = {
       minWidth: '40px',
       '&[data-part="chip-label"]': { display: 'inline' },
       // Out of sight, not gone: it is the button's name for a screen reader.
-      '[data-every-send] &': { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
+      composerFull: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
     },
   }),
-  chipChevron: css.class({ phone: { '[data-every-send] &': { display: 'none' } } }),
+  chipChevron: css.class({ phone: { composerFull: { display: 'none' } } }),
   chipAccount: css.class({
     // The account gives way before the model's name.
     flex: '0 10 auto',
