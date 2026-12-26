@@ -23,6 +23,7 @@ import {
   threadsTitles,
   threadsWatch,
 } from '@notrecode/threads/contracts'
+import { threadsAncestry } from '@notrecode/threads/ancestry'
 import { PresenceKey } from '@notrecode/runtime-contracts/presence-key'
 import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
 import { MessagePages } from '@notrecode/threads/message-pages'
@@ -326,8 +327,22 @@ export const makeAccess = (options: AccessOptions) => {
     yield* state.bus.publish(changesTopic, { at: yield* Clock.currentTimeMillis })
   })
 
-  const factsOfThread = (thread: Pick<Thread, 'id' | 'project' | 'createdBy'>): ThreadFacts =>
-    remember(state.threads, thread.id, { id: thread.id, project: thread.project, createdBy: thread.createdBy.id })
+  /** Every thread a fork goes back to, nearest first, also past one deleted since: what a thread was forked from never changes. */
+  const forkSources = (fork: { readonly id: string; readonly from: string }) =>
+    invoke(threadsAncestry, { threadId: fork.id }).pipe(
+      asLookup,
+      Effect.map(({ ancestors }) => [...new Set([fork.from, ...ancestors.map(ancestor => ancestor.threadId)])]),
+      Effect.catch(() => Effect.fail(unavailable(`read what thread ${fork.id} was forked from`))),
+    )
+
+  const factsOfThread = (thread: Pick<Thread, 'id' | 'project' | 'createdBy' | 'forkedFrom'>): Effect.Effect<ThreadFacts, MembersFailure, Kernel> =>
+    Effect.gen(function* () {
+      const facts = { id: thread.id, project: thread.project, createdBy: thread.createdBy.id }
+      if (thread.forkedFrom === null) return remember(state.threads, thread.id, facts)
+      const forkedFrom = state.threads.get(thread.id)?.forkedFrom ?? (yield* forkSources({ id: thread.id, from: thread.forkedFrom.threadId }))
+
+      return remember(state.threads, thread.id, { ...facts, forkedFrom })
+    })
 
   /**
    * `undefined` when no such thread exists here (a guest is then refused, and for anyone else the operation fails with its own not-found error). A
@@ -340,10 +355,10 @@ export const makeAccess = (options: AccessOptions) => {
     if (known !== undefined) return Effect.succeed(known)
     return invoke(threadsGet, { thread }).pipe(
       asLookup,
-      Effect.map(factsOfThread),
       Effect.catch(error =>
         error._tag === 'ThreadNotFound' || error._tag === 'ResolutionError' ? Effect.succeed(undefined) : Effect.fail(unavailable(`read thread ${thread}`)),
       ),
+      Effect.flatMap(found => (found === undefined ? Effect.succeed(undefined) : factsOfThread(found))),
     )
   }
 
@@ -946,11 +961,21 @@ export const makeAccess = (options: AccessOptions) => {
     }).allowed
 
   const readableThread = (options_: {
-    readonly thread: Pick<Thread, 'id' | 'project' | 'createdBy'>
+    /** A row that does not say what it was forked from (a search hit) is looked up. */
+    readonly thread: Pick<Thread, 'id' | 'project' | 'createdBy'> & Partial<Pick<Thread, 'forkedFrom'>>
     readonly snapshot: Snapshot
     readonly invocation: Invocation
     readonly operation: string
-  }) => readableFacts({ facts: factsOfThread(options_.thread), snapshot: options_.snapshot, invocation: options_.invocation, operation: options_.operation })
+  }) =>
+    exempt(options_.snapshot, options_.invocation)
+      ? Effect.succeed(true)
+      : Effect.gen(function* () {
+          const { forkedFrom, ...row } = options_.thread
+          const facts = yield* forkedFrom === undefined ? factsOf(row.id) : factsOfThread({ ...row, forkedFrom })
+          if (facts === undefined) return false
+
+          return readableFacts({ facts, snapshot: options_.snapshot, invocation: options_.invocation, operation: options_.operation })
+        })
 
   /**
    * Whether the caller may read one space, decided on the scope the row names: a thread space by its thread (private,
@@ -1208,7 +1233,10 @@ export const makeAccess = (options: AccessOptions) => {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
 
-            return { ...output, threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
+            return {
+              ...output,
+              threads: yield* Effect.filter(output.threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })),
+            }
           }).pipe(Effect.orElseSucceed(() => ({ ...output, threads: [] }))),
       }),
     ),
@@ -1221,7 +1249,7 @@ export const makeAccess = (options: AccessOptions) => {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
 
-            return { threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
+            return { threads: yield* Effect.filter(output.threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })) }
           }).pipe(Effect.orElseSucceed(() => ({ threads: [] }))),
       }),
     ),
@@ -1236,7 +1264,7 @@ export const makeAccess = (options: AccessOptions) => {
 
             return {
               ...output,
-              threads: output.threads.filter(thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })),
+              threads: yield* Effect.filter(output.threads, thread => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })),
             }
           }).pipe(Effect.orElseSucceed(() => ({ ...output, threads: [] }))),
       }),
@@ -1249,7 +1277,7 @@ export const makeAccess = (options: AccessOptions) => {
           Effect.gen(function* () {
             const invocation = yield* CurrentInvocation
             const snapshot = yield* current
-            const hits = output.hits.filter(hit => readableThread({ thread: hit.thread, snapshot, invocation, operation: threadsGet.id }))
+            const hits = yield* Effect.filter(output.hits, hit => readableThread({ thread: hit.thread, snapshot, invocation, operation: threadsGet.id }))
             if (input.thread === undefined || (yield* approves({ target: { thread: input.thread }, element: undefined }))) return { ...output, hits }
 
             // That a tool's words match says what they are, so a caller without `approve` (D24) learns neither; the answer
@@ -1334,13 +1362,13 @@ export const makeAccess = (options: AccessOptions) => {
 
               const delivered = new Set<string>()
               const readable = (thread: Thread) =>
-                Effect.map(current, snapshot => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })).pipe(
+                Effect.flatMap(current, snapshot => readableThread({ thread, snapshot, invocation, operation: threadsGet.id })).pipe(
                   Effect.orElseSucceed(() => false),
                 )
               // What this caller was sent lives in this stream only, so a resume starts over from a snapshot it can filter.
               const { since: _resumed, ...fresh } = input
               const filtered = next(fresh).pipe(
-                Stream.mapEffect((event): Effect.Effect<ReadonlyArray<ThreadsEvent>> =>
+                Stream.mapEffect((event): Effect.Effect<ReadonlyArray<ThreadsEvent>, never, Kernel> =>
                   Effect.gen(function* () {
                     if (event._tag === 'Snapshot') {
                       const threads = yield* Effect.filter(event.threads, readable)

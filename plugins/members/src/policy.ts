@@ -16,6 +16,8 @@ export interface CustomRole {
 
 export interface ThreadSetting {
   readonly visibility: Visibility
+  /** Nobody chose the visibility: the thread is only named here for its grants, approvals or rules. */
+  readonly unchosen?: true
   readonly grants: ReadonlyArray<ThreadGrant>
   /** Absent: `everyone` (D39). */
   readonly approvals?: ApprovalPolicy
@@ -40,6 +42,8 @@ export interface ThreadFacts {
   readonly id: string
   readonly project: string | null
   readonly createdBy: string
+  /** The threads it was forked from, nearest first; absent for a thread that is no fork. */
+  readonly forkedFrom?: ReadonlyArray<string>
 }
 
 /**
@@ -325,8 +329,18 @@ export interface DecideOptions {
   readonly defaultVisibility: Visibility
 }
 
-const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ThreadSetting =>
-  options.snapshot.threads.get(options.thread.id) ?? { visibility: options.defaultVisibility, grants: [] }
+const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ThreadSetting => {
+  const chosen = (thread: string) => {
+    const setting = options.snapshot.threads.get(thread)
+    return setting === undefined || setting.unchosen === true ? undefined : setting
+  }
+  const own = options.snapshot.threads.get(options.thread.id) ?? { visibility: options.defaultVisibility, grants: [] }
+  if (chosen(options.thread.id) !== undefined) return own
+  // A fork holds what its thread says: while nobody chose for the fork itself, it is as private as the nearest one chosen.
+  const source = options.thread.forkedFrom?.map(chosen).find(setting => setting !== undefined)
+
+  return source?.visibility === 'private' ? { ...own, visibility: 'private' } : own
+}
 
 /**
  * The rule, in order: a guest is decided by its invitation's grant on the thread it names — with or without an
