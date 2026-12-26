@@ -240,8 +240,8 @@ A subscription is not a model route: its turns run through the official CLI as a
    **Inside the plan.** A provider whose extra usage is on does not refuse a turn when a window fills up, it bills it. An
    account with that switch on at the provider and `allowExtraUsage` off here therefore stops `stopBeforeFullPercent` (2)
    points before a plan window is full (`plan-guard.ts`). A reading proves room only as long as the window could not have
-   filled since (1 point a minute for a session, 0.2 for longer windows; measured on this project's reading history): an
-   older one is read again before the turn, and with no answer the turn goes to another account or is refused with the
+   filled since (1 point a minute for a session, 0.2 for longer windows; measured on this project's reading history),
+   and for 15 minutes at most once a window stood above 80 %: an older one is read again before the turn, and with no answer the turn goes to another account or is refused with the
    way out. This is the one read a turn's admission waits for. While a turn runs, agent-runtimes asks
    `agent.external.planCheck` after each rate-limit report and every minute, and ends the CLI when a reading says full; a
    running turn is never ended on a guess. A turn that had produced nothing moves to the next account; one that had fails

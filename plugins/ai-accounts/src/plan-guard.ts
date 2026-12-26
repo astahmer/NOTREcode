@@ -16,6 +16,10 @@ const minute = 60_000
  */
 const growthPerMinute = (window: QuotaWindow) => (window.kind === 'session' ? 1 : 0.2)
 
+/** Above this a reading proves room for `nearlyFullProof` at most, however slowly its window fills. */
+const nearlyFullPercent = 80
+const nearlyFullProof = 15 * minute
+
 type Known = Pick<Quota, 'windows' | 'extraUsage' | 'checkedAt' | 'fullReadAt' | 'billedUntil'>
 
 type PlanVerdict =
@@ -66,11 +70,12 @@ const applies = (account: { readonly allowExtraUsage: boolean }, quota: Pick<Quo
 /** When every plan window of a reading was last read together: a turn's own report names only the one that binds. */
 const readAt = (quota: Pick<Quota, 'checkedAt' | 'fullReadAt'>) => quota.fullReadAt ?? quota.checkedAt
 
-/** When a window could be full at the earliest, from the reading alone. A period that ended since counts from zero. */
+/** Until when the reading proves that a window is not full. A period that ended since counts from zero. */
 const fullAt = (window: QuotaWindow, taken: number, now: number, stopBefore: number) => {
   const over = window.resetsAt !== null && window.resetsAt <= now
   const [from, used] = over && window.resetsAt !== null ? [Math.max(window.resetsAt, taken), 0] : [taken, window.usedPercent]
-  return from + (Math.max(0, 100 - stopBefore - used) / growthPerMinute(window)) * minute
+  const filled = from + (Math.max(0, 100 - stopBefore - used) / growthPerMinute(window)) * minute
+  return used > nearlyFullPercent ? Math.min(filled, from + nearlyFullProof) : filled
 }
 
 const verdict = (input: {

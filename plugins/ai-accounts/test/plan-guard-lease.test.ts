@@ -170,6 +170,28 @@ describe('a login that would bill extra usage nobody allowed', () => {
     }),
   )
 
+  // Lead 2026-12-26: a slow week above 80 % used to count as proven for up to an hour.
+  it.effect('starts no turn on a reading older than 15 minutes that stood above 80 %, also for a slow window', () =>
+    Effect.gen(function* () {
+      const { kernel, database } = yield* accountsKernel()
+      const now = yield* Clock.currentTimeMillis
+      for (const [id, weekly] of [
+        ['cc-above', 81],
+        ['cc-at', 80],
+      ] as const) {
+        yield* kernel.invoke(accountsAdd, { id, kind: 'claude' })
+        yield* record(database, reading({ account: id, now, session: 10, weekly }))
+      }
+      const lease = (requiredAccount: string) => kernel.invoke(agentExternalAccount, { ...strict, requiredAccount })
+      yield* TestClock.adjust(14 * minute)
+      assert.strictEqual((yield* lease('cc-above')).account, 'cc-above', '14 minutes old still proves room')
+      yield* TestClock.adjust(2 * minute)
+      const refused = yield* Effect.flip(lease('cc-above'))
+      assert.match(refused.message, /16 min ago/)
+      assert.strictEqual((yield* lease('cc-at')).account, 'cc-at', 'at 80 % the growth of the window alone decides')
+    }),
+  )
+
   it.effect('counts a window that reset since the reading from zero, not from what it showed', () =>
     Effect.gen(function* () {
       const { kernel, database } = yield* accountsKernel()
