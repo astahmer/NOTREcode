@@ -70,6 +70,16 @@ const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>)
 const githubReadLimit = 10_000
 
 /**
+ * A program's own words without the credentials they may hold: GitHub tokens and the user part of an address. What `gh`
+ * and git print ends up in an error, a span and a page, and none of them may carry a token.
+ */
+export const withoutCredentials = (text: string): string =>
+  text
+    .replace(/\b(?:gh[a-z]_\w+|github_pat_\w+)/gu, '[token]')
+    .replace(/(authorization:\s*(?:token|bearer|basic)\s+)\S+/giu, '$1[token]')
+    .replace(/([a-z][a-z+]*:\/\/)[^@/\s]+@/giu, '$1')
+
+/**
  * The `gh` runner both GitHub consumers share (the backlog's tracker and the workstream's Issues adapter): one spawn
  * per call, a 60 s budget, the source's `command`/`args` (a fake in tests) and its recovery hint. Nothing here touches
  * the network by itself.
@@ -108,7 +118,7 @@ export const makeGithubGh = Effect.fn('github gh runner')(function* () {
               ? Effect.succeed(result.stdout)
               : Effect.fail(
                   fail(
-                    `gh ${args.slice(0, 2).join(' ')} exited ${result.exitCode}: ${result.stderr.trim().slice(0, 500)}`,
+                    `gh ${args.slice(0, 2).join(' ')} exited ${result.exitCode}: ${withoutCredentials(result.stderr.trim()).slice(0, 500)}`,
                     'run the same gh command in a terminal; `gh auth status` must show a login with access to the repository',
                   ),
                 ),

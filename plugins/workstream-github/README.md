@@ -1,7 +1,7 @@
 # workstream-github — GitHub Issues for the work files, GitHub pull requests for the code viewer
 
-Off by default. It does two things over the official `gh` CLI: it fetches a pull request's refs for the code viewer
-(below), and it registers one tracker backend on the workstream seam
+Off by default. Over the official `gh` CLI it fetches a pull request's refs for the code viewer and lists a repository's
+pull requests for the Pull requests page (below), and it registers one tracker backend on the workstream seam
 ([plans/work/workstream-backends.md](../../plans/work/workstream-backends.md) B9, owner decision 1), so a sync projects
 the work hierarchy onto GitHub Issues:
 
@@ -74,6 +74,13 @@ the hint names `--remote upstream` or the `git remote add` to run), `PullRequest
 rate limited, the remote is not GitHub), `GitCommandFailed` and `JjCommandFailed`. The run leaves one span,
 `github pull-request fetch`, with the number, attempts and ref count only.
 
+### The list (`vcs.pullRequest.list`)
+
+The same implementation lists a repository's pull requests for the page `plugins/workspace` draws: steps 1 and 2 above,
+then one `gh pr list --repo … --state open|closed --limit 51 --json …` through the same runner. Fifty rows are kept and a
+51st only says there are more. One answer per repository and state is kept for 30 seconds. gh missing, signed out, offline or
+rate limited comes back as `PullRequestForgeFailed` with the one command to run; no answer, hint or span carries a token.
+
 ### Owner and sweep
 
 Every fetch is recorded in `<home>/github/pull-request-refs.json` (repository, number, remote, GitHub's state, the time,
@@ -87,7 +94,7 @@ reaches the kind once it is in `leftovers.kinds` (or the built-in kind list).
 
 The Issues backend registers no operation of its own: it implements the workstream seam (`workstream.backend.pull`,
 `workstream.backend.write`) and is driven by `workstream.sync`, `workstream.proposals` and `workstream.intake`. The
-pull request half implements `vcs.pullRequest.refs`, `leftovers.scan` and `leftovers.reap` (kind `pull-request-ref`).
+pull request half implements `vcs.pullRequest.refs`, `vcs.pullRequest.list`, `leftovers.scan` and `leftovers.reap` (kind `pull-request-ref`).
 
 ## Tests
 

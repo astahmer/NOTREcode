@@ -614,7 +614,11 @@ export class PanelParts {
       .class(panelClasses.error)
       .children(
         h.p.attr('data-panel-error-message', '').class(panelClasses.emptyTitle).children(options.message),
-        options.recovery !== undefined && h.p.attr('data-panel-error-recovery', '').class(panelClasses.errorRecovery).children(options.recovery),
+        options.recovery !== undefined &&
+          h.p
+            .attr('data-panel-error-recovery', '')
+            .class(panelClasses.errorRecovery)
+            .children(...PanelParts.inlineCode(h, options.recovery)),
         HintActions.buttons(h, said),
         options.action !== undefined && h.button.attr('type', 'button').class(segmentAction).on('click', options.action.onPress).children(options.action.label),
       )
@@ -637,7 +641,9 @@ export class PanelParts {
           .class(failed.words)
           .children(
             h.p.class(failed.title).children(options.title),
-            h.p.class(failed.reason).children(`${options.reason.charAt(0).toUpperCase()}${options.reason.slice(1).replace(/\.$/u, '')}.`),
+            h.p
+              .class(failed.reason)
+              .children(...PanelParts.inlineCode(h, `${options.reason.charAt(0).toUpperCase()}${options.reason.slice(1).replace(/\.$/u, '')}.`)),
             HintActions.buttons(h, options.reason),
           ),
         h.button.attr('type', 'button').class(buttonClasses.secondarySm, failed.retry).on('click', options.retry).children('Retry'),

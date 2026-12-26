@@ -375,6 +375,19 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'vcs.pullRequest.list',
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{repository}\t{pullRequests|count} listed',
+        { each: 'pullRequests', lines: ['#{number}\t{title}\t{author}\t{updatedAt|ago}'], empty: 'no pull requests.' },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'vcs.file',
     render: {
       _tag: 'Text',

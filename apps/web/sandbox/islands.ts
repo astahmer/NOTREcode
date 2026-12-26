@@ -186,6 +186,19 @@ const drawn = {
         if (state === 'populated' || phone) yield* whenDrawn(element, '[data-section="needs-you"] [data-thread]', 'show')
       }),
   },
+  // The Workspaces landing board, and the Pull requests page for the `-pull-requests-` scenes (`plugins/workspace/ui/scenes.ts`).
+  workspace: {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
+        if (scene.startsWith('workspace-pull-requests-')) {
+          const page = yield* loading(() => import('@notrecode/workspace/ui/pull-requests'))
+          return yield* mountIsland({ component: page.default.component, events: page.default.events, props: {}, element, layer, onEvent: () => {} })
+        }
+        const board = yield* loading(() => import('@notrecode/workspace/ui/workspaces'))
+        yield* mountIsland({ component: board.default.component, events: board.default.events, props: {}, element, layer, onEvent: () => {} })
+      }),
+  },
   // The usage plugin's meter line (`plugins/usage/ui/scenes.ts`): the composer pills and their popovers; the Usage page for the `-chart-` scenes.
   usage: {
     draw: ({ element, client, scene }: SceneDraw) =>

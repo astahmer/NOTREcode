@@ -521,6 +521,7 @@
     "vcs.file",
     "vcs.log",
     "vcs.paths",
+    "vcs.pullRequest.list",
     "vcs.pullRequest.refs",
     "vcs.resolveSource",
     "vcs.show",

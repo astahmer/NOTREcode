@@ -27,6 +27,6 @@
   "notrecode": {
     "id": "workstream-github",
     "name": "GitHub",
-    "description": "Projects the work files onto GitHub Issues (a phase owns a milestone, a plan an issue whose body is its task list) and fetches GitHub pull requests for the code viewer."
+    "description": "Projects the work files onto GitHub Issues (a phase owns a milestone, a plan an issue whose body is its task list) and reads GitHub pull requests: the Pull requests page and the code viewer."
   }
 }

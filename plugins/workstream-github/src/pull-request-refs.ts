@@ -1,5 +1,5 @@
 import type { TrackerFailure, TrackerSource } from '@notrecode/backlog/contracts'
-import type { makeGithubGh } from '@notrecode/backlog/trackers/github'
+import { type makeGithubGh, withoutCredentials } from '@notrecode/backlog/trackers/github'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -9,12 +9,15 @@ import { GitCommandFailed, vcsLog } from '@notrecode/workspace/contracts'
 import type { Git, GitResult } from '@notrecode/workspace/git'
 import {
   PullRequestForgeFailed,
+  type PullRequestListItem,
+  type PullRequestListState,
   PullRequestNotFound,
   type PullRequestRefs,
   PullRequestUnfetchable,
+  vcsPullRequestList,
   vcsPullRequestRefs,
 } from '@notrecode/workspace/vcs-source-contracts'
-import { Clock, Effect, type FileSystem, Option, type Path, Schema, type Semaphore } from 'effect'
+import { Cache, Clock, Effect, Exit, type FileSystem, Option, type Path, Schema, type Semaphore } from 'effect'
 
 /**
  * Slice 5 of the code viewer (research/code-viewer-2026-12-20.md, plans/work/code-viewer.md): `vcs.pullRequest.refs`
@@ -53,6 +56,61 @@ const stateOf = (state: string): PullRequestRefs['state'] => {
   const upper = state.toUpperCase()
   return upper === 'OPEN' ? 'open' : upper === 'MERGED' ? 'merged' : 'closed'
 }
+
+/** The fields `gh pr list --json` is asked for: what one row shows, so a list costs GitHub one small query. */
+const ghListFields = 'number,title,url,state,isDraft,author,headRefName,reviewDecision,updatedAt'
+
+/** How many pull requests one list holds; gh is asked for one more, which says whether there are others. */
+const listLimit = 50
+
+/** An answer this young is given again: two panels, a remount and a quick Refresh cost GitHub one read. */
+const listKeptFor = '30 seconds'
+
+const GhPullRequestRow = Schema.Struct({
+  number: Schema.Int,
+  title: Schema.String,
+  url: Schema.String,
+  state: Schema.String,
+  isDraft: Schema.Boolean,
+  author: Schema.NullOr(Schema.Struct({ login: Schema.String })),
+  headRefName: Schema.String,
+  /** `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or empty when no review is asked for. */
+  reviewDecision: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+})
+type GhPullRequestRow = typeof GhPullRequestRow.Type
+const decodeGhPullRequestRows = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(GhPullRequestRow)))
+
+const reviewOf = (decision: string | null): PullRequestListItem['review'] => {
+  if (decision === 'APPROVED') return 'approved'
+  if (decision === 'CHANGES_REQUESTED') return 'changes-requested'
+  return decision === 'REVIEW_REQUIRED' ? 'review-required' : null
+}
+
+const toListItem = (row: GhPullRequestRow): PullRequestListItem => ({
+  number: row.number,
+  title: row.title,
+  url: row.url,
+  state: stateOf(row.state),
+  draft: row.isDraft,
+  author: row.author?.login ?? 'ghost',
+  headName: row.headRefName,
+  review: reviewOf(row.reviewDecision),
+  updatedAt: Date.parse(row.updatedAt) || 0,
+})
+
+const ghListArgs = (state: PullRequestListState, repo: string): ReadonlyArray<string> => [
+  'pr',
+  'list',
+  '--repo',
+  repo,
+  '--state',
+  state,
+  '--limit',
+  String(listLimit + 1),
+  '--json',
+  ghListFields,
+]
 
 /** The fork's `owner/name` when the head lives in another repository and the forge still names it. */
 const forkOf = (pull: GhPullRequest): string | null =>
@@ -121,23 +179,24 @@ const ghViewArgs = (number: number, repository: GithubRepository): ReadonlyArray
   ghFields,
 ]
 
-/** A `gh pr view` failure as the typed error a caller acts on, with the one next command in its hint. */
-const ghFailure = (number: number, repo: string, failure: TrackerFailure): PullRequestNotFound | PullRequestForgeFailed => {
-  const text = failure.message
-  if (/could not resolve to a pullrequest|no pull requests? found|pull request not found/iu.test(text))
-    return new PullRequestNotFound({
-      number,
-      message: `${repo} has no pull request #${number}, or this GitHub login cannot see it.`,
-      hint: `List the open ones with \`gh pr list --repo ${repo}\`; a private repository needs \`gh auth status\` to show a login with access.`,
-    })
+/** Why a list could not be read, with the one next step in its hint. */
+const ghListFailure = (repo: string, failure: TrackerFailure): PullRequestForgeFailed =>
+  forgeFailure(repo, failure.message, { again: 'press Retry', command: `gh pr list --repo ${repo}` })
+
+/** A failure of gh that is about the forge, not one pull request, with the one next step in its hint. */
+const forgeFailure = (repo: string, text: string, next: { readonly again: string; readonly command: string }): PullRequestForgeFailed => {
   if (/could not start/iu.test(text))
     return new PullRequestForgeFailed({ message: text, hint: 'Install the GitHub CLI (https://cli.github.com), then run `gh auth login`.' })
   if (/gh auth login|not logged in|authenticat|http 401|bad credentials/iu.test(text))
-    return new PullRequestForgeFailed({ message: `The GitHub CLI is not signed in: ${text}`, hint: 'Run `gh auth login`, then open the pull request again.' })
+    return new PullRequestForgeFailed({
+      message: `The GitHub CLI is not signed in, so ${repo} cannot be read.`,
+      hint: `Run \`gh auth login\` on the computer that runs NOTREcode, then ${next.again}.`,
+      command: 'gh auth login',
+    })
   if (/rate limit/iu.test(text))
     return new PullRequestForgeFailed({
       message: `GitHub refused the request: ${text}`,
-      hint: 'Wait for the rate limit to reset (`gh api rate_limit` says when), then open the pull request again.',
+      hint: `Wait for the rate limit to reset (\`gh api rate_limit\` says when), then ${next.again}.`,
     })
   if (/could not resolve to a repository/iu.test(text))
     return new PullRequestForgeFailed({
@@ -147,9 +206,21 @@ const ghFailure = (number: number, repo: string, failure: TrackerFailure): PullR
   if (/did not finish|error connecting|timeout|dial tcp|no such host/iu.test(text))
     return new PullRequestForgeFailed({
       message: `GitHub did not answer: ${text}`,
-      hint: 'Check the network and `gh auth status`, then open the pull request again.',
+      hint: `Check the network and \`gh auth status\`, then ${next.again}.`,
     })
-  return new PullRequestForgeFailed({ message: text, hint: `Run \`gh pr view ${number} --repo ${repo}\` in a terminal to see what GitHub says.` })
+  return new PullRequestForgeFailed({ message: text, hint: `Run \`${next.command}\` in a terminal to see what GitHub says.` })
+}
+
+/** A `gh pr view` failure as the typed error a caller acts on, with the one next command in its hint. */
+const ghFailure = (number: number, repo: string, failure: TrackerFailure): PullRequestNotFound | PullRequestForgeFailed => {
+  const text = failure.message
+  if (/could not resolve to a pullrequest|no pull requests? found|pull request not found/iu.test(text))
+    return new PullRequestNotFound({
+      number,
+      message: `${repo} has no pull request #${number}, or this GitHub login cannot see it.`,
+      hint: `List the open ones with \`gh pr list --repo ${repo}\`; a private repository needs \`gh auth status\` to show a login with access.`,
+    })
+  return forgeFailure(repo, text, { again: 'open the pull request again', command: `gh pr view ${number} --repo ${repo}` })
 }
 
 /** A failed `git fetch` of the pull request's refs as the typed error a caller acts on. */
@@ -214,6 +285,9 @@ export class GithubPullRequest {
   static readonly repoArgument = repoArgument
   static readonly ghViewArgs = ghViewArgs
   static readonly ghFailure = ghFailure
+  static readonly ghListArgs = ghListArgs
+  static readonly ghListFailure = ghListFailure
+  static readonly toListItem = toListItem
   static readonly fetchFailure = fetchFailure
   static readonly leftoverIdOf = leftoverIdOf
   static readonly isLeftover = isLeftover
@@ -232,7 +306,7 @@ export interface PullRequestRefsDeps {
   readonly ledgerLock: Semaphore.Semaphore
 }
 
-export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
+export const pullRequestRefsContributions = Effect.fn('github pull-request contributions')(function* (deps: PullRequestRefsDeps) {
   const { fs, path } = deps
   const ghSource: TrackerSource = { id: 'github-pull-request', kind: 'github', ...deps.source }
 
@@ -297,7 +371,7 @@ export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
     const repository = parseGithubRemote(url)
     if (repository === undefined)
       return yield* new PullRequestForgeFailed({
-        message: `The remote ${remote} (${url}) is not a GitHub repository.`,
+        message: `The remote ${remote} (${withoutCredentials(url.trim())}) is not a GitHub repository.`,
         hint: `Pass the remote that points at GitHub (\`git remote -v\` lists them), or add it: \`git remote add upstream https://github.com/<owner>/<name>.git\`.`,
       })
 
@@ -376,10 +450,11 @@ export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
       Effect.asVoid,
     )
 
-  const refsRun = Effect.fn('github pull-request fetch')(function* (input: typeof vcsPullRequestRefs.input.Type) {
+  /** The repository an input names: its folder, else its thread's, else the installation's. */
+  const locate = Effect.fn('github pull-request locate')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
     const kernel = yield* Kernel
-    const invocation = yield* CurrentInvocation
-    const located = yield* kernel
+
+    return yield* kernel
       .invoke(vcsLog, {
         ...(input.root === undefined ? {} : { root: input.root }),
         ...(input.thread === undefined ? {} : { thread: input.thread }),
@@ -391,6 +466,46 @@ export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
           Effect.fail(new GitCommandFailed({ command: 'vcs.log', exitCode: -1, stderr: error.message, hint: error.hint })),
         ),
       )
+  })
+
+  /** One read of the forge's list; keyed by repository and state, so every reader of one page shares it. */
+  const lists = yield* Cache.makeWith(
+    (key: string) =>
+      Effect.gen(function* () {
+        const [state, repo] = key.startsWith('closed ') ? (['closed', key.slice(7)] as const) : (['open', key.slice(5)] as const)
+        const args = ghListArgs(state, repo)
+        const text = yield* deps.gh(ghSource, args).pipe(Effect.mapError(failure => ghListFailure(repo, failure)))
+        const rows = yield* decodeGhPullRequestRows(text).pipe(
+          Effect.mapError(
+            error =>
+              new PullRequestForgeFailed({
+                message: `gh pr list answered something this plugin cannot read: ${error.message.slice(0, 300)}`,
+                hint: 'Update the GitHub CLI (`gh --version` must be 2.20 or newer), then press Retry.',
+              }),
+          ),
+        )
+
+        return {
+          repository: repo,
+          pullRequests: rows.slice(0, listLimit).map(toListItem),
+          truncated: rows.length > listLimit,
+          readAt: yield* Clock.currentTimeMillis,
+        }
+      }),
+    // A failure is never kept: the person signs in and presses Retry.
+    { capacity: 64, timeToLive: exit => (Exit.isSuccess(exit) ? listKeptFor : 0) },
+  )
+
+  const listRun = Effect.fn('github pull-request list')(function* (input: typeof vcsPullRequestList.input.Type) {
+    const located = yield* locate(input)
+    const { repository } = yield* remoteOf(yield* gitDirOf(located.root, located.vcs), input.remote)
+
+    return yield* Cache.get(lists, `${input.state ?? 'open'} ${repoArgument(repository)}`)
+  })
+
+  const refsRun = Effect.fn('github pull-request fetch')(function* (input: typeof vcsPullRequestRefs.input.Type) {
+    const invocation = yield* CurrentInvocation
+    const located = yield* locate(input)
     const gitDir = yield* gitDirOf(located.root, located.vcs)
     const { remote, repository } = yield* remoteOf(gitDir, input.remote)
     const refs = refsOf(input.number)
@@ -528,7 +643,8 @@ export const pullRequestRefsContributions = (deps: PullRequestRefsDeps) => {
 
   return [
     whenLoaded(contribute(vcsPullRequestRefs).impl({ name: 'github', strength: 'normal', run: refsRun })),
+    whenLoaded(contribute(vcsPullRequestList).impl({ name: 'github', strength: 'normal', run: listRun })),
     whenLoaded(contribute(leftoversScan).impl({ name: 'github-pull-request-refs', match: { keys: [pullRequestRefKind] }, run: scan })),
     whenLoaded(contribute(leftoversReap).impl({ name: 'github-pull-request-refs', match: { keys: [pullRequestRefKind] }, run: reap })),
   ]
-}
+})

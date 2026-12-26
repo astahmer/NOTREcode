@@ -38,6 +38,8 @@ import {
   landCommand,
   missingWorkspaceNotice,
   pullRequestPanel,
+  pullRequestsPanel,
+  pullRequestsPhonePlace,
   revisionChip,
   revisionCodeChip,
   revisionCommitChip,
@@ -302,6 +304,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           plugin: 'workspace',
           entries: [
             pullRequestPanel,
+            pullRequestsPanel,
+            pullRequestsPhonePlace,
             vcsHistoryPanel,
             workspacesPanel,
             workspaceChip,
@@ -321,8 +325,8 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
 
 /** The VCS graph's own entries: its panel and the timeline's revision chips, every one when no slot is asked. */
 const vcsSlotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  if (input.slot === undefined) return [...input.entries, vcsHistoryPanel, revisionChip, revisionCodeChip]
-  return [...input.entries, ...[revisionChip, revisionCodeChip].filter(item => item.slot === input.slot)]
+  if (input.slot === undefined) return [...input.entries, pullRequestsPanel, pullRequestsPhonePlace, vcsHistoryPanel, revisionChip, revisionCodeChip]
+  return [...input.entries, ...[revisionChip, revisionCodeChip, pullRequestsPhonePlace].filter(item => item.slot === input.slot)]
 }
 
 /**

@@ -1607,12 +1607,16 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         }),
       PaletteRan: (message): ShellStep => paletteRan(model, message.action),
       // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
+      // New thread may reuse a tab whose box already holds unsent text: that text stays, and the draft follows it.
       WroteDraft: (message): ShellStep => {
         const shown = shownNow(step(model))
         const key = shown.model.currentPanel
+        const typed = shown.model.threads[key]?.threadView.draft ?? ''
+        const kept = message.text !== '' && typed.trim() !== '' && typed !== message.text
+        const value = kept ? `${typed.trimEnd()}\n\n${message.text}` : message.text
         const drafted = update(
           shown.model,
-          ShellMessage.GotThreadsMessage({ key, message: { _tag: 'GotThreadViewMessage', message: { _tag: 'UpdatedDraft', value: message.text } } }),
+          ShellMessage.GotThreadsMessage({ key, message: { _tag: 'GotThreadViewMessage', message: { _tag: 'UpdatedDraft', value } } }),
         )
         return step(drafted.model, [...shown.commands, ...drafted.commands])
       },

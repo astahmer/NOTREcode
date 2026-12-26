@@ -30,6 +30,39 @@ export const pullRequestPanel = {
 } satisfies UiContribution
 
 /**
+ * A repository's pull requests (`vcs.pullRequest.list`), open or closed: a row opens one on the forge or starts a draft
+ * about it. Two panels keep their own list, so one can show the open ones beside the closed ones.
+ */
+export const pullRequestsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'workspace',
+  id: 'pull-requests',
+  title: 'Pull requests',
+  category: 'code',
+  description: 'The pull requests of the project, open and closed.',
+  keywords: 'pr prs github merge review forge',
+  icon: 'pullRequest',
+  multiple: true,
+  // Shows the project the page's project scope chooses.
+  project: 'follows',
+  source: { _tag: 'Island', module: '@notrecode/workspace/ui/pull-requests' },
+} satisfies UiContribution
+
+/** Pull requests in one tap on a phone: a place of its bottom bar, in the short word the page's title explains. */
+export const pullRequestsPhonePlace = {
+  _tag: 'SlotItem',
+  plugin: 'workspace',
+  slot: 'shell.phone-bar',
+  id: 'pull-requests',
+  title: 'PRs',
+  icon: 'pullRequest',
+  rank: 300,
+  // A page the read is refused to (a guest's) has no place for it either.
+  requires: ['vcs.pullRequest.list'],
+  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'pull-requests' } },
+} satisfies UiContribution
+
+/**
  * The header's Land (owner round 38): "↑ 2 to land" while the thread's workspace has revisions above its base, nothing
  * otherwise. One home per fact (round 44): the context column's Changes card has Land, so the bar keeps this one compact
  * chip only where that card is not on screen (the column folded, a narrow pane, a phone), never more than a click away.

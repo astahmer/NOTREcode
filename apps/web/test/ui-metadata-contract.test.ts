@@ -16,7 +16,7 @@ import { usagePhonePlace } from '@notrecode/usage/ui-metadata'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
 import * as triggers from '@notrecode/triggers/ui-metadata'
 import * as workstream from '@notrecode/workstream/ui-metadata'
-import { pullRequestPanel } from '@notrecode/workspace/ui-metadata'
+import { pullRequestPanel, pullRequestsPhonePlace } from '@notrecode/workspace/ui-metadata'
 import { Schema } from 'effect'
 
 /**
@@ -60,7 +60,7 @@ const launchers = [
 ] as const
 
 /** What plugins put in a phone's bottom bar. */
-const phonePlaces = [usagePhonePlace]
+const phonePlaces = [usagePhonePlace, pullRequestsPhonePlace]
 
 describe('ui-metadata entries', () => {
   it('are every ui-metadata entry the hand-written plugins ship, decoded by the contract', () => {

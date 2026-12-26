@@ -42,7 +42,7 @@ export const workstreamGithubPlugin = (options: WorkstreamGithubOptions = {}) =>
           pull: input => backend.pull(input),
           write: input => backend.write(input.request),
         }),
-        ...pullRequestRefsContributions({
+        ...(yield* pullRequestRefsContributions({
           fs,
           path,
           // A fetch must never wait on a password prompt nobody sees.
@@ -54,7 +54,7 @@ export const workstreamGithubPlugin = (options: WorkstreamGithubOptions = {}) =>
           },
           ledgerFile: home === undefined ? undefined : path.join(home, 'github', 'pull-request-refs.json'),
           ledgerLock: yield* Semaphore.make(1),
-        }),
+        })),
       ]
     }),
   })

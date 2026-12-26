@@ -4,7 +4,7 @@ import { Effect, Exit, FileSystem, Path } from 'effect'
 import { makeGit } from '../src/git.ts'
 import { SnapshotCache, snapshotStore } from '../src/vcs-snapshot.ts'
 import { SourceDiff } from '../src/vcs-source.ts'
-import { vcsPullRequestRefs } from '../src/vcs-source-contracts.ts'
+import { vcsPullRequestList, vcsPullRequestRefs } from '../src/vcs-source-contracts.ts'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { vcsGraphPlugin } from '../src/index.ts'
 
@@ -141,7 +141,12 @@ describe('vcs sources', () => {
       assert.isTrue(Exit.isFailure(refs))
       const failure = JSON.stringify(refs)
       assert.include(failure, 'PullRequestProviderMissing')
-      assert.include(failure, 'notre plugins enable workstream-github')
+      // Between backticks: the page draws a hint's command as its Enable button.
+      assert.include(failure, '`notre plugins enable workstream-github`')
+
+      const list = yield* kernel.invoke(vcsPullRequestList, { root: '/nowhere' }).pipe(Effect.flip)
+      assert.strictEqual(list._tag, 'PullRequestProviderMissing')
+      if (list._tag === 'PullRequestProviderMissing') assert.include(list.hint, '`notre plugins enable workstream-github`')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
