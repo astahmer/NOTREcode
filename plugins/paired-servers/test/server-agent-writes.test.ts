@@ -3,19 +3,20 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { temporaryDatabaseFile } from '@notrecode/kernel-test/database'
 import { human } from '@notrecode/kernel-test/invocation'
+import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
-import { messagesList, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { layerStaticTokens, serve } from '@notrecode/transport'
 import { Effect, Layer, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { webServerStart } from '../src/contracts.ts'
+import { webOpen, webServerStart } from '../src/contracts.ts'
 import { pairedServersPlugin } from '../src/plugin.ts'
 
 /** Who a message on a paired server is by: the person for their own words, the agent for an agent's. Two real servers. */
@@ -44,12 +45,15 @@ const turns = (asked: Array<string>) => {
     setup: Effect.succeed([
       contribute(agentRun).impl({ name: 'turns', run: () => Effect.as(note('run'), { runId: 'r1', started: true, state: 'running' as const }) }),
       contribute(agentSteer).impl({ name: 'turns', run: input => Effect.as(note('steer'), { runId: input.runId, delivered: 'next-step' as const }) }),
-      contribute(webLogin).impl({ name: 'turns', run: () => Effect.succeed({ link: 'http://b.test/#login=abc', expiresAt: 1 }) }),
+      contribute(webLogin).impl({ name: 'turns', run: () => Effect.as(note('login'), { link: 'http://b.test/#login=abc', expiresAt: 1 }) }),
     ]),
   })
 }
 /** An agent's mail, as the mail plugin posts it. */
 const mail: Invocation = { ...owner, participant: { id: 'mail:agent:helper', kind: 'automation', onBehalfOf: agent.participant } }
+
+/** A call in the person's name that somebody else makes. */
+const inTheirName: Invocation = { ...owner, participant: { ...owner.participant, onBehalfOf: owner.participant } }
 
 /** What a server from before the caller's name existed sees: the address without it. */
 const olderServer = Layer.succeed(Socket.WebSocketConstructor, (url: string) => {
@@ -73,6 +77,7 @@ const paired = (options: { readonly older?: boolean; readonly ownerToken?: boole
     )
     const a = yield* kernelOn('a', [
       turns([]),
+      personOnlyPlugin,
       pairedServersPlugin({
         servers: [{ name: 'b', url: server.url, token: alias }],
         resolveSecret: () => Effect.succeed(token),
@@ -99,7 +104,14 @@ const paired = (options: { readonly older?: boolean; readonly ownerToken?: boole
       Effect.map(page => page.threads.length),
     )
 
-    return { send, authors, steer, start, authorsOf, threads, asked }
+    const open = (as: Invocation) => a.invoke(webOpen, { server: 'b' }).pipe(withInvocation(as))
+    const starterOf = (id: string) =>
+      b.invoke(threadsGet, { thread: id }).pipe(
+        withInvocation(owner),
+        Effect.map(found => found.createdBy.id),
+      )
+
+    return { send, authors, steer, start, open, authorsOf, starterOf, threads, asked, url: server.url }
   })
 
 describe('a message sent to a paired server', () => {
@@ -140,14 +152,21 @@ describe('a message sent to a paired server', () => {
 
   it.live('a turn there is steered, and a thread there started, under the name of whoever asked', () =>
     Effect.gen(function* () {
-      const { steer, start, authorsOf, asked } = yield* paired()
+      const { steer, start, authorsOf, starterOf, asked } = yield* paired()
       yield* steer(owner)
       yield* steer(agent)
       const mine = yield* start(owner)
       const its = yield* start(agent)
-      assert.deepStrictEqual(asked, ['steer human owner', 'steer agent agent:helper@paired', 'run human owner', 'run agent agent:helper@paired'])
+      assert.deepStrictEqual(asked, [
+        'steer human owner',
+        'steer agent agent:helper@paired',
+        'run human owner',
+        'login human owner',
+        'run agent agent:helper@paired',
+      ])
       assert.deepStrictEqual(yield* authorsOf(mine.thread), ['human owner'])
       assert.deepStrictEqual(yield* authorsOf(its.thread), ['agent agent:helper@paired'])
+      assert.deepStrictEqual([yield* starterOf(mine.thread), yield* starterOf(its.thread)], ['owner', 'agent:helper@paired'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
@@ -156,6 +175,45 @@ describe('a message sent to a paired server', () => {
       const { start, threads } = yield* paired({ older: true })
       const before = yield* threads
       assert.include((yield* Effect.flip(start(agent))).hint, 'Update NOTREcode on b')
+      assert.strictEqual(yield* threads, before)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('the link that signs a browser in to a paired server', () => {
+  it.live("is the owner's own: nobody who acts for them gets one, nor a guest", () =>
+    Effect.gen(function* () {
+      const { open, asked } = yield* paired()
+      assert.strictEqual((yield* open(owner)).link, 'http://b.test/#login=abc')
+      const guest = open(human('guest:1')).pipe(Effect.provideService(CallerGrant, new Set([webOpen.id])))
+      const refused = yield* Effect.forEach([open(agent), open(inTheirName), open(mail), guest], each => Effect.flip(each))
+      assert.deepStrictEqual(
+        refused.map(error => error._tag),
+        ['OperationDenied', 'OperationDenied', 'OperationDenied', 'OperationDenied'],
+      )
+      assert.include(JSON.stringify(refused[0]), 'notre web open')
+      assert.include(JSON.stringify(refused[3]), 'Ask the owner to invite you on that server')
+      assert.deepStrictEqual(asked, ['login human owner'])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('comes with a thread the owner started there; anyone acting for them gets its plain address', () =>
+    Effect.gen(function* () {
+      const { start, threads, asked, url } = yield* paired()
+      const mine = yield* start(owner)
+      assert.strictEqual(mine.link, `http://b.test/?thread=${mine.thread}#login=abc`)
+      for (const other of [agent, inTheirName, mail]) {
+        const its = yield* start(other)
+        assert.strictEqual(its.link, `${url}/?thread=${its.thread}`)
+      }
+      assert.deepStrictEqual(
+        asked.filter(call => call.startsWith('login')),
+        ['login human owner'],
+      )
+      const before = yield* threads
+      const refused = yield* Effect.flip(start(human('guest:1')).pipe(Effect.provideService(CallerGrant, new Set([webServerStart.id]))))
+      assert.strictEqual(refused._tag, 'OperationDenied')
+      assert.include(JSON.stringify(refused), 'Ask the owner to invite you on that server')
       assert.strictEqual(yield* threads, before)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

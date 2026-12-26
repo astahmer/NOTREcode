@@ -64,6 +64,10 @@ the machine's account. How it works: [plugins/web-app/README.md](../plugins/web-
 as another machine's (`agent:helper@paired`). A machine whose version cannot show that name is not written to: the agent
 gets the reason and the one next step. How: [plugins/paired-servers/README.md](../plugins/paired-servers/README.md).
 
+**The link that opens a paired machine signed in is the owner's** (`DECIDED`, orchestrator for the owner, 2026-12-26; the
+owner may veto). A thread an agent starts there carries the agent's name and comes with its plain address, which opens for
+a person who is signed in there.
+
 ## Consistency per resource (`PREFERRED`)
 
 | Resource                                   | Model                                                                      |

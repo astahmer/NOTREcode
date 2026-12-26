@@ -4,7 +4,7 @@
     {
       "id": "server-start",
       "title": "Start a new thread on a paired server",
-      "summary": "The new-thread page's Runs on chip lists the paired servers and ends with Add a machine…; on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. The token stays on this server. Try `notre web start <server> \"<title>\" --text \"…\"`.",
+      "summary": "The new-thread page's Runs on chip lists the paired servers and ends with Add a machine…; on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. A thread an agent starts there carries the agent's name, and the agent gets its plain address. The token stays on this server. Try `notre web start <server> \"<title>\" --text \"…\"`.",
       "surfaces": ["web"],
       "operations": ["web.serverInvoke", "web.serverStart"],
       "proof": [
@@ -17,6 +17,11 @@
           "kind": "system",
           "file": "plugins/paired-servers/test/server-start.test.ts",
           "test": "starts a thread in a new workspace there, runs it and links to it signed in"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/server-agent-writes.test.ts",
+          "test": "comes with a thread the owner started there; anyone acting for them gets its plain address"
         },
         {
           "kind": "screenshot",

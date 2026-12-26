@@ -10,7 +10,7 @@ name, and follow its threads beside this server's own. The stored token stays se
 1. **Pair another machine**: Settings › Servers › Add a machine… (or `notre servers add`) redeems the code from that
    machine's `notre web login` and keeps the token in the secret store.
 2. **Sign into another machine**: list the paired servers (`notre web servers`) and mint a link from the remote one
-   (`notre web open worker-a`).
+   (`notre web open worker-a`); the link is for you, so an agent is told to ask you for it.
 3. **One thread list for the fleet**: each paired server's threads appear as `server:<name>/<id>` rows, open there, and
    start there from the new-thread page.
 

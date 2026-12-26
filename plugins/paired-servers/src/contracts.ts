@@ -43,7 +43,8 @@ export const webOpen = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Ask a configured server to mint a login link and return it, so the browser can navigate there. The stored token never leaves the server. Runs only when the user asked.',
+    'Ask a configured server to mint a login link and return it, so the browser can navigate there. The stored token never leaves the server. Only the owner may run it, since the link signs a browser in as them. Runs only when the user asked.',
+  personOnly: 'open it themselves: `notre web open <server>`',
   input: Schema.Struct({
     server: Bounded(80).annotate({ description: 'The configured server name, as `notre web servers` lists it.' }),
   }),
@@ -103,7 +104,7 @@ export const webServerStart = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Start a thread on a paired server: create it there (in its own new workspace when `workspace` is given), post the first message, run its default agent, and return the link that opens the thread there, signed in. The token never leaves this server. Runs only when the user asked.',
+    'Start a thread on a paired server: create it there (in its own new workspace when `workspace` is given), post the first message, run its default agent, and return the link that opens the thread there: signed in when a person asks, its plain address when an agent does. The token never leaves this server. Runs only when the user asked.',
   input: Schema.Struct({
     server: Bounded(80).annotate({ description: 'A paired server’s name, as web.servers lists it.' }),
     title: Bounded(200).annotate({ description: 'The thread title.' }),
@@ -116,7 +117,7 @@ export const webServerStart = defineOperation({
   output: Schema.Struct({
     /** The thread id on that server. */
     thread: Schema.String,
-    /** `<origin>/?thread=<id>#login=<code>`: opens the thread there, signed in, once. */
+    /** `<origin>/?thread=<id>#login=<code>` opens the thread there, signed in, once; an agent gets it without the `#login=` part. */
     link: Schema.String,
   }),
   error: WebServerFailure,

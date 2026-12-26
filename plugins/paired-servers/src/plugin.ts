@@ -1,5 +1,5 @@
-import { contribute } from '@notrecode/kernel/contribution'
-import { callerIsPerson } from '@notrecode/kernel/invocation'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { callerIsPerson, callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -74,6 +74,18 @@ const linkToThread = (link: string, thread: string) => {
   const head = at === -1 ? link : link.slice(0, at)
   const fragment = at === -1 ? '' : link.slice(at)
   return `${head}${head.includes('?') ? '&' : '?'}thread=${encodeURIComponent(thread)}${fragment}`
+}
+
+/** The thread's plain address: it opens for a person whose browser is already signed in there. */
+const addressOfThread = (server: WebServer, thread: string) => linkToThread(`${server.url.replace(/\/+$/u, '')}/`, thread)
+
+/** A paired server knows this installation's owner, so what is opened or started there is the owner's to ask for. */
+const ownerOnly = {
+  name: 'owner-only',
+  guard: () =>
+    Effect.map(callerRootedAtOwner, owner =>
+      owner ? Verdict.allow : Verdict.deny("a paired server is the owner's to open. Ask the owner to invite you on that server."),
+    ),
 }
 
 const exposures = exposeTools({
@@ -277,7 +289,8 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
 
       /**
        * `web.serverStart`: a thread started on a paired server, as the new-thread page starts one here — created (with its
-       * own workspace when asked), its first message posted, its default agent run — and the link that opens it there.
+       * own workspace when asked), its first message posted, its default agent run — and the link that opens it there,
+       * signed in for the person who asked and plain for anyone acting for them.
        */
       const startOnServer = (input: typeof webServerStart.input.Type) =>
         Effect.gen(function* () {
@@ -291,7 +304,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
                   .invokeById(operation, body)
                   .pipe(
                     Effect.mapError(error =>
-                      failure(`${server.name} refused ${operation}: ${error.message}`, `Open the thread on ${server.name} and send it there.`),
+                      failure(`${server.name} refused ${operation}: ${error.message}`, `Ask the user to do it on ${server.name} themselves.`),
                     ),
                   )
           const request: ServerThreadRequest = { title: input.title }
@@ -299,12 +312,11 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
           if (input.workspace?.base !== undefined) request.base = input.workspace.base
           const thread =
             input.workspace === undefined
-              ? (yield* callServer(server, 'threads.create', request).pipe(Effect.flatMap(decodeAnswer(CreatedThread, server, 'threads.create')))).id
-              : (yield* callServer(server, 'workspaces.startThread', request).pipe(
-                  Effect.flatMap(decodeAnswer(StartedThread, server, 'workspaces.startThread')),
-                )).thread.id
+              ? (yield* say('threads.create', request).pipe(Effect.flatMap(decodeAnswer(CreatedThread, server, 'threads.create')))).id
+              : (yield* say('workspaces.startThread', request).pipe(Effect.flatMap(decodeAnswer(StartedThread, server, 'workspaces.startThread')))).thread.id
           if (input.text.trim() !== '') yield* say('messages.send', { thread, parts: [{ _tag: 'Text', text: input.text }] })
           yield* say('agent.run', { threadId: thread })
+          if (named !== undefined) return { thread, link: addressOfThread(server, thread) }
           const login = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
 
           return { thread, link: linkToThread(login.link, thread) }
@@ -341,6 +353,8 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
           : [...serverThreadContributions({ servers, links, listBudget: options.links?.listBudget, store, initial }), ...routes]
         ).map(whenLoaded),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
+        contribute(webOpen).admit(ownerOnly),
+        contribute(webServerStart).admit(ownerOnly),
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
         contribute(webServerInvoke).impl({ name: 'web', strength: 'default', run: invokeOnServer }),
         contribute(webServerStart).impl({ name: 'web', strength: 'default', run: startOnServer }),
