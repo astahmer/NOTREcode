@@ -315,7 +315,7 @@
         {
           "kind": "unit",
           "file": "plugins/threads/test/fork-export.test.ts",
-          "test": "export then import round-trips a thread with new ids and the source ids as provenance"
+          "test": "export then import round-trips a thread with new ids and the source thread as provenance"
         },
         {
           "kind": "unit",
