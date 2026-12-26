@@ -104,11 +104,10 @@ export const Millis = Schema.Int
 export const ThreadFork = Schema.Struct({ threadId: Schema.String, seq: Seq })
 export type ThreadFork = typeof ThreadFork.Type
 
-/** Where an imported thread came from, kept as metadata: the source thread, its messages and the export time. */
+/** Where an imported thread came from, kept as metadata: the source thread and the export time. */
 export const ThreadImport = Schema.Struct({
   threadId: Schema.String,
   exportedAt: Millis,
-  messageIds: Schema.Array(Schema.String),
 })
 export type ThreadImport = typeof ThreadImport.Type
 

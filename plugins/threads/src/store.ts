@@ -355,6 +355,8 @@ const ChainJson = Schema.fromJsonString(Schema.Array(ParticipantRefSchema))
 const PartsJson = Schema.fromJsonString(Schema.Array(MessagePart))
 const ForkJson = Schema.fromJsonString(ThreadFork)
 const ImportJson = Schema.fromJsonString(ThreadImport)
+/** What an import writes: the ids its messages had at the source stay in the row, and `columnsOfThread` leaves them there. */
+const StoredImportJson = Schema.fromJsonString(Schema.Struct({ ...ThreadImport.fields, messageIds: Schema.Array(Schema.String) }))
 const decodePurges = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ purged_at: Schema.Number, forked_from: Schema.NullOr(ForkJson) })))
 const decodeStepsUp = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -428,7 +430,8 @@ const encodeParticipant = (participant: ParticipantRef) => Effect.mapError(Schem
 const encodeChain = (chain: ReadonlyArray<ParticipantRef>) => Effect.mapError(Schema.encodeEffect(ChainJson)(chain), storageFailure)
 const encodeParts = (parts: ReadonlyArray<MessagePart>) => Effect.mapError(Schema.encodeEffect(PartsJson)(parts), storageFailure)
 const encodeFork = (fork: ThreadFork) => Effect.mapError(Schema.encodeEffect(ForkJson)(fork), storageFailure)
-const encodeImport = (imported: ThreadImport) => Effect.mapError(Schema.encodeEffect(ImportJson)(imported), storageFailure)
+const encodeImport = (imported: ThreadImport, messageIds: ReadonlyArray<string>) =>
+  Effect.mapError(Schema.encodeEffect(StoredImportJson)({ ...imported, messageIds }), storageFailure)
 
 const toThread = (row: typeof ThreadRow.Type): Thread => {
   const thread: Types.Mutable<Thread> = {
@@ -479,7 +482,15 @@ const invalidCursor = (cursor: string) =>
     hint: 'pass `--cursor` the `next` value a previous `notre threads list` printed, unchanged, or omit it to start over',
   })
 
-const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder'
+/**
+ * A thread's columns, `table` being empty or a name with its dot. The ids an imported thread's messages had are cut off inside the
+ * statement: at 70,000 messages they are 0.6 MB, and copying and decoding them took most of every read of the thread.
+ */
+const columnsOfThread = (table: string) =>
+  `${['id', 'title', 'project', 'created_by', 'created_at', 'updated_at', 'archived_at', 'forked_from', 'folder'].map(column => `${table}${column}`).join(', ')},
+    CASE WHEN ${table}imported_from IS NOT NULL THEN json_object('threadId', json_extract(${table}imported_from, '$.threadId'),
+      'exportedAt', json_extract(${table}imported_from, '$.exportedAt')) END AS imported_from`
+const threadColumns = columnsOfThread('')
 /**
  * A page of messages is read in steps, and everything else gets its turn between two. SQLite asks the disk for one piece at
  * a time and the server waits for each: 101 messages took 157 to 405 calls and held it 116 to 130 ms in the middle, cold
@@ -507,10 +518,7 @@ const briefParts = `(SELECT json_group_array(json(piece)) FROM (
         'data', json(CASE WHEN json_type(part.value, '$.data.runId') = 'text' THEN json_object('runId', json_extract(part.value, '$.data.runId')) END))
       END AS piece
     FROM json_each(messages.parts) part ORDER BY part.key) WHERE piece IS NOT NULL) AS parts`
-const qualifiedThreadColumns = threadColumns
-  .split(', ')
-  .map(column => `threads.${column}`)
-  .join(', ')
+const qualifiedThreadColumns = columnsOfThread('threads.')
 
 /** Where a thread hangs and why: its recorded parent (`threads.link`). */
 export interface ThreadLink {
@@ -978,11 +986,11 @@ const makeOwnStore = (options: StoreOptions) => {
     return text.length === 0 ? [] : [{ id: message.id, thread: message.thread, kind: 'message', text, inserted: message.author.kind === 'service' }]
   }
 
-  const insertThreadRow = (thread: Thread) =>
+  const insertThreadRow = (thread: Thread, sourceMessageIds: ReadonlyArray<string> = []) =>
     Effect.gen(function* () {
       const createdBy = yield* encodeParticipant(thread.createdBy)
       const forkedFrom = thread.forkedFrom === null ? null : yield* encodeFork(thread.forkedFrom)
-      const importedFrom = thread.importedFrom === null ? null : yield* encodeImport(thread.importedFrom)
+      const importedFrom = thread.importedFrom === null ? null : yield* encodeImport(thread.importedFrom, sourceMessageIds)
       yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder)
         VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${createdBy}, ${thread.createdAt}, ${thread.updatedAt}, ${thread.archivedAt}, ${forkedFrom}, ${importedFrom}, ${thread.folder ?? null})`
     })
@@ -1247,9 +1255,11 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly messages: ReadonlyArray<NewMessage & { readonly seq: number }>
       /** The link recorded with it: no list ever sees the thread without it. */
       readonly link?: ThreadLink | undefined
+      /** The ids the messages of an imported thread had where they came from; kept in its row, in no answer. */
+      readonly sourceMessageIds?: ReadonlyArray<string>
     }) =>
       Effect.gen(function* () {
-        yield* insertThreadRow(input.thread)
+        yield* insertThreadRow(input.thread, input.sourceMessageIds)
         if (input.link !== undefined) yield* writeLink({ thread: input.thread.id, ...input.link })
         yield* indexEntry({ id: titleEntryId(input.thread.id), thread: input.thread.id, kind: 'title', text: input.thread.title })
         for (const message of input.messages) {

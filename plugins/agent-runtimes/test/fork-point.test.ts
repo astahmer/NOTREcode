@@ -53,7 +53,7 @@ describe('whose session a marker names', () => {
     const forked = thread({ forkedFrom: { threadId: 'parent', seq: 3 } })
     assert.isTrue(ExternalThreadHistory.isInherited(marker(null, 3), forked))
     assert.isFalse(ExternalThreadHistory.isInherited(marker(null, 4), forked))
-    const imported = thread({ importedFrom: { threadId: 'parent', exportedAt: 10, messageIds: [] } })
+    const imported = thread({ importedFrom: { threadId: 'parent', exportedAt: 10 } })
     assert.isTrue(ExternalThreadHistory.isInherited(marker(null, 2, 10), imported))
     assert.isFalse(ExternalThreadHistory.isInherited(marker(null, 2, 11), imported))
     assert.isFalse(ExternalThreadHistory.isInherited(marker(null), thread({})))

@@ -158,7 +158,7 @@ describe('threads.export and threads.import', () => {
     }).pipe(Effect.provide(database)),
   )
 
-  it.live('export then import round-trips a thread with new ids and the source ids as provenance', () =>
+  it.live('export then import round-trips a thread with new ids and the source thread as provenance', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernelWithBus([threadsPlugin])
       const source = yield* createThread(kernel, { title: 'Round trip', project: 'web' })
@@ -170,8 +170,8 @@ describe('threads.export and threads.import', () => {
       assert.notStrictEqual(imported.id, source.id, 'the thread id is new')
       assert.deepStrictEqual(
         imported.importedFrom,
-        { threadId: source.id, exportedAt: original.exportedAt, messageIds: idsOf(original.messages) },
-        'the source ids stay as metadata',
+        { threadId: source.id, exportedAt: original.exportedAt },
+        'the source thread stays as metadata',
       )
       assert.strictEqual(imported.title, original.thread.title)
       assert.strictEqual(imported.project, original.thread.project)

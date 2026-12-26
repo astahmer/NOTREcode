@@ -61,11 +61,6 @@ const send = (run: ReturnType<typeof session>['run'], thread: string, text: stri
     assert.isTrue(sent.success, sent.output)
   })
 
-/** The message ids in seq order, from an export document. */
-const threadMessages = (document: string) =>
-  // SAFETY: the document came from `notre threads export`, whose every message carries an id.
-  (JSON.parse(document) as { messages: ReadonlyArray<{ id: string }> }).messages.map(message => message.id)
-
 describe('notre threads: search, export/import, archive and purge', () => {
   live(
     'search finds a title and a message, leaves an archived thread out until asked, and says when nothing matches',
@@ -201,11 +196,10 @@ describe('notre threads: search, export/import, archive and purge', () => {
         // SAFETY: `threads import --json` prints the created thread, whose provenance the assertions below check.
         const copy = JSON.parse(imported.stdout) as {
           id: string
-          importedFrom: { threadId: string; exportedAt: number; messageIds: ReadonlyArray<string> } | null
+          importedFrom: { threadId: string; exportedAt: number } | null
         }
         assert.notStrictEqual(copy.id, thread, 'the import gets a new id')
         assert.strictEqual(copy.importedFrom?.threadId, thread, 'and keeps the source id as provenance')
-        assert.deepStrictEqual(copy.importedFrom?.messageIds, threadMessages(exported.stdout), 'including the ids each message had')
 
         const listed = yield* transcript.run(['threads', 'list'])
         assert.include(listed.stdout, 'zebra migration')

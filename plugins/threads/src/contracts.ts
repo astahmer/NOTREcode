@@ -307,7 +307,7 @@ export const threadsImport = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Import an exported thread as a new thread with new ids, keeping every message, its provenance and the source ids as `importedFrom`. An agent’s import hangs under its own thread. Requires `asNew: true`; runs only when the user asked.',
+    'Import an exported thread as a new thread with new ids, keeping every message, its provenance and the source thread as `importedFrom`. An agent’s import hangs under its own thread. Requires `asNew: true`; runs only when the user asked.',
   input: Schema.Struct({ document: ThreadExport, asNew: ConfirmOptIn }),
   output: Thread,
   error: Schema.Union([ThreadsStorageFailure, ThreadParentRefused]),
