@@ -564,7 +564,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 172. ◐ An absolute file path an answer writes as plain text (`/tmp/report.md`, `/tmp/a.ts:12`) opens in the Files panel on a click, as one in backticks does. missing: a relative path in prose, which reads as often as words, and a folder path.
 
-173. ◐ Hovering a status bar count that lists rows ("8 at work", "3 processes") opens a card listing those threads or processes, in the words notre status prints. missing: the rows drawn as the thread list's own rows, with their state glyph, opening the thread on a click.
+173. ✓ Hovering or pressing "8 at work" in the status bar opens a list of those threads by name: what each does now or waits for, since when, and its account's icon. The ones that need you come first, then working, in line and waiting; a subagent sits under its parent; processes of no thread are one folded line; a press opens the thread. missing: none.
 
 174. ◐ An id written in a message or an agent's answer with its kind (`land:1702`, `thread:67cd6304`, `commit:8e4eb474`, `jj:nruytkwv`, `ask:nvcqa71p` or `ask00003`, `trg_79b3f74c`) is a chip that keeps the id as written; hovering it opens a card on what it names and a click opens its panel, a bare number never links, an id nothing answers stays text, and agents are told to write ids that way. Searching Workstreams or Questions for an ask id finds the ask. missing: tap-to-pin on a phone, a thread chip for a 4-character id, and a browser screenshot of each chip.
 

@@ -1,4 +1,5 @@
 import { defineScenes } from '@notrecode/ui-scenes/contracts'
+import type { StatusRow, StatusRows } from '@notrecode/runtime-contracts/status-items'
 import type { RunSummary } from '../src/contracts.ts'
 
 /**
@@ -82,6 +83,125 @@ const day: ReadonlyArray<RunSummary> = [
   }),
 ]
 
+/**
+ * The status bar's "N at work" list (`runsStatusItem.rows`, `threads.atWork`): one thread, an ordinary five, and forty.
+ */
+const claude = { model: 'claude-code/opus', account: 'Claude work' }
+const codex = { model: 'codex/gpt', account: 'Codex' }
+const vibe = { model: 'vibe/devstral', account: 'Vibe' }
+
+const row = (id: string, title: string, state: StatusRow['state'], detail: string, minutes: number, over: Partial<StatusRow> = {}): StatusRow => ({
+  id,
+  title,
+  detail,
+  at: null,
+  since: at - minutes * minute,
+  state,
+  ...claude,
+  depth: 0,
+  parent: '',
+  command: { command: 'page.thread.open', input: { threadId: id, title } },
+  ...over,
+})
+
+const lead = 'Land the round-28 line'
+
+const oneRow = [row('w-1', 'Fix the flaky login test', 'working', 'Editing files', 4)]
+
+const fiveRows = [
+  row('a-1', 'Rename the billing table', 'asks', 'Asks to run a command', 6, codex),
+  row('w-1', lead, 'working', 'Reading files', 2),
+  row('w-2', 'Check the phone layout of the thread list', 'working', 'Thinking', 3, { depth: 1, parent: lead, ...vibe }),
+  row('w-3', 'Fix the flaky login test', 'working', 'Editing files', 14),
+  row('p-1', 'Compare the three queue designs', 'waiting', 'Waits for 2 background jobs', 38, codex),
+]
+
+const topics = [
+  'Speed up the first page load',
+  'Move the settings search into the palette',
+  'Read the crash report from build 412',
+  'Write the release notes for December',
+  'Trim the web bundle under its budget',
+  'Keep drafts when the server restarts',
+  'Show who is typing in a shared thread',
+  'Explain the memory growth on the build machine',
+  'Port the diff viewer keyboard shortcuts',
+  'Make the calendar sync survive a lost connection and a second sign-in',
+]
+const topic = (index: number) => topics[index % topics.length] ?? ''
+const agents = [claude, codex, vibe]
+const many = (options: {
+  readonly prefix: string
+  readonly count: number
+  readonly state: StatusRow['state']
+  readonly from: number
+  readonly details: ReadonlyArray<string>
+}) =>
+  Array.from({ length: options.count }, (_, index) =>
+    row(
+      `${options.prefix}-${index}`,
+      topic(options.from + index),
+      options.state,
+      options.details[index % options.details.length] ?? '',
+      3 + index * 7,
+      agents[index % agents.length],
+    ),
+  )
+
+const fortyRows = [
+  ...fiveRows,
+  ...many({ prefix: 'more-w', count: 7, state: 'working', from: 0, details: ['Running a command', 'Thinking', 'Searching', 'Editing files'] }),
+  ...many({ prefix: 'more-l', count: 6, state: 'inLine', from: 7, details: ['Next to start', '1 ahead', '2 ahead', '3 ahead', '4 ahead', '5 ahead'] }),
+  row('q-1', 'Rebuild the search index', 'waiting', 'Quota spent, resumes', 51, { at: at + 95 * minute }),
+  ...many({
+    prefix: 'more-p',
+    count: 18,
+    state: 'waiting',
+    from: 3,
+    details: ['Waits for its subagents', 'Waits for: Run the unit tests', 'Waits for a background job', 'Until PR acme/app#12 merged'],
+  }),
+]
+
+const loose = ['Weekly digest', 'Backup', 'Index the docs'].map((title, index) =>
+  row(`run-${index}`, title, 'working', 'Running', 1 + index, {
+    model: '',
+    account: '',
+    command: { command: 'page.panel.open', input: { kind: 'runs', params: { runId: `run-${index}` } } },
+  }),
+)
+
+const listOf = (rows: ReadonlyArray<StatusRow>, outside: ReadonlyArray<StatusRow> = []): StatusRows => ({
+  groups: [
+    ...(
+      [
+        ['asks', 'Needs you'],
+        ['working', 'Working'],
+        ['inLine', 'In line'],
+        ['waiting', 'Waiting'],
+      ] as const
+    ).map(([id, title]) => ({ id, title, folded: false, rows: rows.filter(each => each.state === id) })),
+    { id: 'loose', title: 'Not in a thread', folded: true, rows: outside },
+  ].filter(group => group.rows.length > 0),
+})
+
+/** The bar's own answer beside the list's: the counts its chip says. */
+const chip = (rows: ReadonlyArray<StatusRow>) => {
+  const working = rows.filter(each => each.state === 'working').length
+  const inLine = rows.filter(each => each.state === 'inLine').length
+  return {
+    operation: 'runs.statusLines',
+    reply: {
+      ok: true as const,
+      output: { lines: rows.map(each => each.title), count: rows.length, ...(working === 0 ? {} : { working }), ...(inLine === 0 ? {} : { inLine }) },
+    },
+  }
+}
+
+const atWork = (rows: ReadonlyArray<StatusRow>, outside?: ReadonlyArray<StatusRow>) => [
+  chip(rows),
+  { operation: 'threads.atWork', reply: { ok: true as const, output: listOf(rows, outside) } },
+]
+
 const titles = { operation: 'threads.list', reply: { ok: true as const, output: { threads, next: null, empty: [] } } }
 
 export default defineScenes({
@@ -115,6 +235,22 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'runs.list', reply: { ok: true, output: [...day] } }, titles],
+    },
+    { id: 'runs-at-work-one', label: 'The status bar list: one thread works', state: 'populated', viewport: 'desktop', fixtures: atWork(oneRow) },
+    {
+      id: 'runs-at-work-five',
+      label: 'The status bar list: one asks, three work (one a subagent), one waits',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: atWork(fiveRows),
+    },
+    { id: 'runs-at-work-forty', label: 'The status bar list: forty rows', state: 'populated', viewport: 'desktop', fixtures: atWork(fortyRows, loose) },
+    {
+      id: 'runs-at-work-error',
+      label: 'The status bar list could not be read',
+      state: 'error',
+      viewport: 'desktop',
+      fixtures: [chip(oneRow), { operation: 'threads.atWork', reply: { ok: false, error: 'database is locked' } }],
     },
   ],
 })

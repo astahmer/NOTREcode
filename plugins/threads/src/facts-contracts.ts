@@ -1,4 +1,5 @@
 import { defineOperation } from '@notrecode/kernel/operation'
+import { StatusRows } from '@notrecode/runtime-contracts/status-items'
 import { Schema } from 'effect'
 import { ReadError, StartedByInput } from './follow-contracts.ts'
 
@@ -261,6 +262,17 @@ export const threadsPlacementFacts = defineOperation({
     threads: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMaxLength(1000))),
   }),
   output: Schema.Struct({ facts: Schema.Array(PlacementFacts) }),
+  error: ReadError,
+})
+
+export const threadsAtWork = defineOperation({
+  id: 'threads.atWork',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    "The threads that work or wait on this server now, for the status bar's list: those asking for the person first, then working, in line for a slot and waiting, each by its title with what it does or waits for, since when, its model and account, a subagent under its parent when both are in one group; last the runs that belong to no thread. The same threads `threads.counts` counts as working, inLine and waiting. Read-only.",
+  input: Schema.Struct({}),
+  output: StatusRows,
   error: ReadError,
 })
 

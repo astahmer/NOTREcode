@@ -15,6 +15,10 @@ const kernelFor = (id: string) => {
 describe('the Runs panel scenes', () => {
   it('declares the entry states plus a phone viewport, each named for the plugin that owns it', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/runs/ui/scenes.ts', scenes }]), [
+      'runs-at-work-error',
+      'runs-at-work-five',
+      'runs-at-work-forty',
+      'runs-at-work-one',
       'runs-empty',
       'runs-error',
       'runs-loading',

@@ -122,6 +122,7 @@
     "./page-signal-timing": "./src/page-signal-timing.ts",
     "./signal-timing": "./src/signal-timing.ts",
     "./status-item": "./src/status-item.ts",
+    "./status-rows": "./src/status-rows.ts",
     "./folder-picker": "./src/folder-picker.ts",
     "./composer": "./src/composer.ts",
     "./page-sources": "./src/page-sources.ts",

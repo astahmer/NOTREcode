@@ -481,6 +481,7 @@
     "shareLinks.summarize",
     "starters.list",
     "threads.archiveHolds",
+    "threads.atWork",
     "threads.counts",
     "threads.countsWatch",
     "threads.diff",

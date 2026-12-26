@@ -117,7 +117,7 @@ const pressUntilShown = (root: Element, options: { readonly press: string; reado
  * A box of a panel's height to mount into: an island that fills its panel (`height: 100%`) or opens a fixed sheet on a
  * phone has no height of its own, so the frame would picture its first row, or the 44-px button the sheet came from.
  */
-const panelBox = (element: Element, height: string): Element => {
+const panelBox = (element: Element, height: string): HTMLElement => {
   const box = document.createElement('div')
   box.style.height = height
   element.append(box)
@@ -805,8 +805,22 @@ const drawn = {
       }),
   },
   runs: {
-    draw: ({ element, client }: SceneDraw) =>
+    draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
+        // The status bar's chip with its list open, at the bottom of a page as the bar is.
+        if (scene.startsWith('runs-at-work-')) {
+          const [list, declared] = yield* Effect.all([
+            loading(() => import('@notrecode/web-plugin/status-rows')),
+            loading(() => import('@notrecode/runs/ui-metadata')),
+          ])
+          const island = list.statusRowsIsland(declared.runsStatusItem)
+          const box = panelBox(element, '640px')
+          box.style.display = 'flex'
+          box.style.alignItems = 'flex-end'
+          yield* mountIsland({ component: island.component, events: island.events, props: {}, element: box, layer: kernelLayer(client), onEvent: () => {} })
+          yield* pressUntilShown(element, { press: '[data-status-item]', shows: '[data-status-rows][aria-busy="false"]' })
+          return
+        }
         const module = yield* loading(() => import('@notrecode/runs/ui/runs'))
         yield* mountIsland({ component: module.Runs, events: module.RunsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),

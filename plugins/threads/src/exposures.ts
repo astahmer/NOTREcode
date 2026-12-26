@@ -433,6 +433,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'threads.atWork',
+    reason: 'the rows of the status bar’s list; threads.counts, threads.facts and notre status are the exposed reads',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'threads.many',
     reason: 'Internal to the thread list: the Active section reads the named threads it holds none of in one call; threads.get is the exposed read',
   },

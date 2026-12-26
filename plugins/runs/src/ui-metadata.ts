@@ -99,6 +99,8 @@ export const runsStatusItem = {
   query: { operation: 'runs.statusLines', field: 'lines', watch: 'runs.watchLifecycle', watchSnapshot: false },
   label: ['{working} at work · {inLine} in line', '{working} at work', '{inLine} in line', '{count} waiting'],
   lines: 'lines',
+  // Named threads, not ids (owner, 2026-12-26). Without the threads plugin the list says it could not be read and keeps its footer.
+  rows: { operation: 'threads.atWork', more: 'All runs' },
   command: { command: 'page.panel.open', input: { kind: 'runs' } },
 } satisfies UiContribution
 

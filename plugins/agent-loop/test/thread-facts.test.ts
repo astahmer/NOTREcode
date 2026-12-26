@@ -9,7 +9,7 @@ import { runsStatusLines } from '@notrecode/runs/contracts'
 import { runsStatusItem } from '@notrecode/runs/ui-metadata'
 import { StatusItems } from '@notrecode/runtime-contracts/status-items'
 import { messagesList, messagesSend, threadsCreate, threadsLink, threadsList } from '@notrecode/threads/contracts'
-import { type ThreadCounts, threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
+import { type ThreadCounts, threadsAtWork, threadsCounts, threadsFacts, threadsMark, threadsPlacementFacts } from '@notrecode/threads/facts'
 import { threadsSee } from '@notrecode/threads/seen'
 import { ThreadTally } from '@notrecode/threads/thread-counts'
 import { Context, Deferred, Effect, FileSystem, Queue, Ref, Schema, type Scope } from 'effect'
@@ -669,6 +669,11 @@ describe('threads.facts', () => {
           })
           const placed = (yield* kernel.invoke(threadsPlacementFacts, {})).facts.find(each => each.thread === thread.id)
           assert.deepInclude(placed, { state: 'waiting', waitReason: 'Run the unit tests and 1 more background job' })
+          assert.deepStrictEqual(
+            (yield* kernel.invoke(threadsAtWork, {})).groups.map(group => [group.title, group.rows.map(row => row.detail)]),
+            [['Waiting', ['Waits for: Run the unit tests and 1 more background job']]],
+            'the job alone would read as what the thread does now',
+          )
           // Owner 2026-12-25: the background run is written last and hid the turn, so the row had no time of its own.
           const turn = yield* kernel.invoke(runsGet, { runId: 'fixture-bg-turn' })
           for (const read of [facts[0], placed]) assert.deepInclude(read, { startedAt: turn.createdAt, endedAt: turn.updatedAt })
@@ -785,6 +790,47 @@ describe('threads.facts', () => {
             facts.map(fact => fact.activity),
             ['Waiting to start, next', 'Waiting to start, 1 ahead', 'Waiting to start, 2 ahead'],
             'each row says its place',
+          )
+          // The list behind the bar's number: the same threads by name, a subagent under its parent when both are in the group.
+          const list = yield* kernel.invoke(threadsAtWork, {})
+          assert.deepStrictEqual(
+            list.groups.map(group => [group.title, group.rows.length]),
+            [
+              ['Needs you', 1],
+              ['Working', 2],
+              ['In line', 3],
+              ['Waiting', 3],
+            ],
+          )
+          const rowsOf = (id: string) => list.groups.find(group => group.id === id)?.rows ?? []
+          assert.deepStrictEqual(
+            rowsOf('asks').map(row => [row.title, row.detail, row.parent, row.command?.input]),
+            [['asks for an approval', 'Asks to write a file', 'lead', { threadId: asking, title: 'asks for an approval' }]],
+          )
+          assert.sameMembers(
+            rowsOf('working').map(row => row.title),
+            ['works under the lead', 'works alone'],
+          )
+          assert.deepStrictEqual(
+            rowsOf('inLine').map(row => [row.title, row.detail]),
+            [
+              ['first in line', 'Next to start'],
+              ['second in line', '1 ahead'],
+              ['third in line', '2 ahead'],
+            ],
+          )
+          const waiting = rowsOf('waiting').map(row => [row.title, row.depth] as const)
+          assert.sameDeepMembers(
+            [...waiting],
+            [
+              ['lead', 0],
+              ['waits under the lead', 1],
+              ['waits alone', 0],
+            ],
+          )
+          assert.strictEqual(
+            waiting.findIndex(([title]) => title === 'waits under the lead'),
+            waiting.findIndex(([title]) => title === 'lead') + 1,
           )
           yield* Deferred.succeed(release, undefined)
           yield* Effect.forEach(inLine, id => settled(`turn-${id}`))

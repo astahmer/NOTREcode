@@ -87,9 +87,11 @@ import {
 import { threadsArchiveMessages, threadsMessagesAway } from './message-archive-contracts.ts'
 import { threadsAncestry } from './ancestry-contracts.ts'
 import { seenOperations, threadsSee, threadsSeen, threadsSeenMany } from './seen-contracts.ts'
+import { AtWork } from './at-work.ts'
 import {
   emptyFacts,
   type ThreadCounts,
+  threadsAtWork,
   threadsCounts,
   threadsCountsChanges,
   threadsCountsWatch,
@@ -451,6 +453,7 @@ export const makePortableThreadsPlugin = (
       threadsCountsWatch,
       threadsCountsChanges,
       threadsPlacementFacts,
+      threadsAtWork,
       ...projectOperations,
     ],
     setup: Effect.gen(function* () {
@@ -1047,6 +1050,11 @@ export const makePortableThreadsPlugin = (
 
               return { facts: rows }
             }),
+        }),
+        contribute(threadsAtWork).impl({
+          name: 'facts',
+          strength: 'default',
+          run: () => AtWork.read,
         }),
         contribute(threadsMark).impl({
           name: 'sqlite',
