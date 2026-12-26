@@ -217,6 +217,7 @@ describe('built-in plugins', () => {
               'artifacts',
               'workstream',
               'skills',
+              'assist',
               'launcher',
               'web-tools',
               'drafts',

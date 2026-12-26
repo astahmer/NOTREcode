@@ -3,7 +3,8 @@ import { Schema } from 'effect'
 import { InviteScope } from './invite.ts'
 
 /**
- * The one operation the helper's installation exposes to the host of an invite, and nothing else.
+ * `assist.deliver` is the one operation the helper's installation exposes to the host of an invite, and nothing else.
+ * `assist.list` answers the helper's own agents.
  *
  * A helper who starts a session for a machine with nothing installed mints a peer pairing on their own installation
  * (`devices.pair { peer: true, expose: ['assist.deliver'] }`) and prints a one-liner. The host runs that line, joins the
@@ -56,4 +57,36 @@ export const assistDeliver = defineOperation({
   error: AssistDeliverRefused,
 })
 
-export const operations = [assistDeliver] as const
+export class AssistListFailed extends Schema.TaggedError<AssistListFailed>()('AssistListFailed', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** An open help session, by its own fields: its credentials and the granted tools' schemas stay in its file. */
+export const AssistSessionRow = Schema.Struct({
+  sessionId: Schema.String,
+  /** The installation being helped. */
+  installation: Schema.String,
+  name: Schema.String,
+  scope: InviteScope,
+  minutes: Schema.Int,
+  startedAt: Schema.Number,
+  /** When the helped side ends it; null when it never does by itself. */
+  expiresAt: Schema.NullOr(Schema.Number),
+  /** How many tools the helped side granted. */
+  tools: Schema.Int,
+})
+export type AssistSessionRow = typeof AssistSessionRow.Type
+
+export const assistList = defineOperation({
+  id: 'assist.list',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'The open help sessions in which this installation helps another machine: whose, the scope and number of tools granted, when each started and ends. Never their credentials. Changes nothing, also not the file of an ended session.',
+  input: Schema.Struct({}),
+  output: Schema.Array(AssistSessionRow),
+  error: AssistListFailed,
+})
+
+export const operations = [assistDeliver, assistList] as const

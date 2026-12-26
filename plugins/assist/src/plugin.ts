@@ -57,7 +57,7 @@ export interface AssistOptions {
 
 export const assistPlugin = (options: AssistOptions) =>
   definePlugin({
-    id: 'assist',
+    id: 'assist-session',
     version: '0.1.0',
     setup: Effect.succeed([
       contributeEach({

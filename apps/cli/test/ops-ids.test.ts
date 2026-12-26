@@ -80,6 +80,7 @@ annotations.watch
 approvals.getMode
 approvals.setMode
 assist.deliver
+assist.list
 budgets.get
 budgets.list
 budgets.override

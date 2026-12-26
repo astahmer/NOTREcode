@@ -62,6 +62,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "artifacts.release",
   "artifacts.remove",
   "artifacts.reveal",
+  "assist.list",
   "branchMap.read",
   "catchUp.installation",
   "catchUp.recap",
@@ -250,6 +251,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "leftovers.remove",
   "leftovers.rescue",
   "leftovers.undeclare",
+  "lkg.status",
   "mcp.approvals.grant",
   "mcp.approvals.list",
   "mcp.approvals.revoke",
@@ -476,6 +478,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "secrets.remove",
   "secrets.set",
   "serve.restart",
+  "serve.status",
   "server.clients",
   "server.history",
   "server.ownerToken",
@@ -1184,6 +1187,7 @@ export interface ExposedOperations {
   readonly "artifacts.release": { readonly kind: "mutation"; readonly input: { readonly holder: string; readonly confirm: true }; readonly output: { readonly holder: string; readonly removed: number; readonly freedBytes: number } }
   readonly "artifacts.remove": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: { readonly removed: Artifact } }
   readonly "artifacts.reveal": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly path: string } }
+  readonly "assist.list": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly sessionId: string; readonly installation: string; readonly name: string; readonly scope: "read" | "files" | "shell"; readonly minutes: number; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly expiresAt: number | "Infinity" | "-Infinity" | "NaN" | null; readonly tools: number }> }
   readonly "branchMap.read": { readonly kind: "query"; readonly input: { readonly root?: string; readonly thread?: string; readonly windowDays?: number }; readonly output: { readonly root: string; readonly trunk: string; readonly trunkCommit: string | null; readonly trunkSync: { readonly remote: string; readonly ahead: number; readonly behind: number; readonly at: number | "Infinity" | "-Infinity" | "NaN" | null; readonly remoteAt: number | "Infinity" | "-Infinity" | "NaN" | null } | null; readonly branches: ReadonlyArray<{ readonly id: string; readonly name: string; readonly kind: "bookmark" | "workspace"; readonly parent: string | null; readonly forkAt: number | "Infinity" | "-Infinity" | "NaN"; readonly tipAt: number | "Infinity" | "-Infinity" | "NaN"; readonly state: "question" | "conflict" | "landing" | "working" | "idle" | "landed"; readonly thread: { readonly id: string; readonly title: string } | null; readonly question: string | null; readonly revisions: ReadonlyArray<{ readonly changeId: string; readonly uniquePrefix: string; readonly commitId: string; readonly title: string; readonly at: number | "Infinity" | "-Infinity" | "NaN"; readonly conflict: boolean; readonly empty: boolean }> }>; readonly sources: ReadonlyArray<{ readonly source: "vcs" | "runs" | "questions" | "landing"; readonly state: "ok" | "unavailable"; readonly message: string | null }>; readonly truncated: boolean; readonly windowDays: number; readonly readAt: number | "Infinity" | "-Infinity" | "NaN" } }
   readonly "catchUp.installation": { readonly kind: "query"; readonly input: { readonly full?: boolean; readonly threadId?: string }; readonly output: { readonly state: "first" | "changed" | "unchanged" | "incomplete"; readonly since: number | "Infinity" | "-Infinity" | "NaN" | null; readonly changes: ReadonlyArray<{ readonly source: string; readonly text: string; readonly before: string | null }>; readonly unknown: ReadonlyArray<{ readonly source: string; readonly reason: string }>; readonly now: ReadonlyArray<{ readonly source: string; readonly text: string }> } }
   readonly "catchUp.recap": { readonly kind: "query"; readonly input: { readonly threadId: string; readonly after?: number }; readonly output: { readonly threadId: string; readonly after: number; readonly messages: number; readonly turns: number; readonly toolCalls: number; readonly changedFiles: ReadonlyArray<string>; readonly status: "done" | "failed" | "needs-you" | "running" | "unknown"; readonly runId: string | null; readonly subagentsRunning: number; readonly lastAnswer: string; readonly since: number | "Infinity" | "-Infinity" | "NaN" | null; readonly complete: boolean } }
@@ -1372,6 +1376,7 @@ export interface ExposedOperations {
   readonly "leftovers.remove": { readonly kind: "mutation"; readonly input: LeftoversAbandonInput; readonly output: { readonly outcomes: ReadonlyArray<{ readonly id: string; readonly removed: boolean; readonly message: string }>; readonly freedBytes?: number } }
   readonly "leftovers.rescue": { readonly kind: "mutation"; readonly input: { readonly ids: ReadonlyArray<string>; readonly confirm: true; readonly expectedToken?: string; readonly olderThanDays?: number; readonly project?: string; readonly thread?: string; readonly idempotencyKey?: string; readonly destination?: string }; readonly output: { readonly results: ReadonlyArray<ResultsItem>; readonly saved: ReadonlyArray<{ readonly path: string; readonly to: string; readonly sizeBytes: number }> } }
   readonly "leftovers.undeclare": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly removed: boolean } }
+  readonly "lkg.status": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly current: { readonly id: string; readonly version: string; readonly builtAt: string; readonly promotedAt: string; readonly commitId: string | null; readonly checks: ReadonlyArray<{ readonly name: string; readonly runtime: string; readonly ok: boolean }> } | null; readonly newerMigrations: ReadonlyArray<string>; readonly autoFallback: boolean; readonly launcherInstalled: boolean; readonly versions: ReadonlyArray<string> } }
   readonly "mcp.approvals.grant": { readonly kind: "mutation"; readonly input: { readonly client: string; readonly operations: string }; readonly output: McpApprovalsGrantOutput }
   readonly "mcp.approvals.list": { readonly kind: "query"; readonly input: { readonly client?: string }; readonly output: ReadonlyArray<McpApprovalsGrantOutput> }
   readonly "mcp.approvals.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string }; readonly output: { readonly id: string; readonly revoked: boolean } }
@@ -1598,6 +1603,7 @@ export interface ExposedOperations {
   readonly "secrets.remove": { readonly kind: "mutation"; readonly input: { readonly alias: string; readonly confirm: true }; readonly output: { readonly alias: string; readonly store: string } }
   readonly "secrets.set": { readonly kind: "mutation"; readonly input: { readonly value: string; readonly alias?: string; readonly for?: string; readonly replace?: true }; readonly output: { readonly alias: string; readonly reference: string; readonly store: string; readonly location: string } }
   readonly "serve.restart": { readonly kind: "mutation"; readonly input: { readonly reason?: string }; readonly output: { readonly previousPid: number; readonly nextPid: number; readonly url: string; readonly log: string } }
+  readonly "serve.status": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly home: string; readonly state: "stopped" | "serving" | "unverified"; readonly pid: number | null; readonly url: string | null; readonly answers: boolean | null; readonly build: string | null; readonly version: string | null; readonly unit: string | null; readonly startedBy: string | null; readonly niceness: number | null } }
   readonly "server.clients": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly serving: boolean; readonly hint: string | null; readonly clients: ReadonlyArray<{ readonly id: string; readonly transport: "websocket" | "relay" | "http"; readonly participant: Participant3; readonly via: "token" | "device" | "peer"; readonly client: Client | null; readonly name: string | null; readonly remoteAddress: string | null; readonly remote: boolean; readonly openedAt: number; readonly lastSeenAt: number; readonly closedAt: number | null; readonly calls: number; readonly inFlight: ReadonlyArray<{ readonly requestId: string; readonly operation: string; readonly kind: "invoke" | "stream"; readonly thread: string | null; readonly since: number }>; readonly self: boolean; readonly login: string | null }>; readonly remote: number; readonly activeTurns: number; readonly threadTitles: { readonly [key: string]: Json } } }
   readonly "server.history": { readonly kind: "query"; readonly input: { readonly limit?: number; readonly participant?: string }; readonly output: { readonly sessions: ReadonlyArray<{ readonly id: string; readonly transport: "websocket" | "relay" | "http"; readonly participant: Participant3; readonly via: "token" | "device" | "peer"; readonly client: Client | null; readonly remoteAddress: string | null; readonly remote: boolean; readonly openedAt: number; readonly lastSeenAt: number; readonly closedAt: number | null; readonly calls: number }> } }
   readonly "server.ownerToken": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly minted: boolean; readonly token: string; readonly participant: { readonly id: string; readonly kind: string } } }

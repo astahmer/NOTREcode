@@ -1,5 +1,6 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { capabilities, type Capability, entriesOf } from './capabilities.ts'
+import { installationReads } from './installation-reads.ts'
 import { ProfileStorageDrivers } from './profile-storage-drivers.ts'
 import { offlineModelFlag, type ScriptedModel } from '@notrecode/runtime/scripted'
 import type { StorageDriver } from '@notrecode/storage'
@@ -142,8 +143,10 @@ export const cliRuntimeLayer = Effect.fn('cli runtime layer')(function* (options
     ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
     ...(options.server === undefined ? {} : { server: options.server }),
     hot: options.hot === true,
+    installationReads: yield* installationReads,
     ...storageDrivers,
   }
+
   return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
 })
 

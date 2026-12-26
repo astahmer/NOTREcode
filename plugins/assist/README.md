@@ -8,6 +8,9 @@ The other pieces live elsewhere on purpose: pairing a device is `@notrecode/rela
 no-install one-liner is lane A3 of the help-link plan. This plugin is the **host's guard**: what a scope exposes, what the
 host is asked, and what the host's log keeps.
 
+An agent reads the open help sessions with `assist.list` (the `assist` built-in, on by default): whose, the scope, the
+lifetime and the number of tools, never the credentials. It removes nothing, not even an ended session's file.
+
 ## What `notre get-help` does with it
 
 1. **Consent, before anything dials.** The scope as verbs, the lifetime, the approval mode and the audit path are printed

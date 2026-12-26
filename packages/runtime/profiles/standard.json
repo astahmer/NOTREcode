@@ -186,6 +186,9 @@
         "ui-kit": {
           "source": "notrecode:standard"
         },
+        "assist": {
+          "source": "notrecode:standard"
+        },
         "launcher": {
           "source": "notrecode:standard"
         },

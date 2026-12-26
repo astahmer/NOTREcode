@@ -135,6 +135,7 @@ describe('local profile', () => {
               'artifacts',
               'workstream',
               'skills',
+              'assist',
               'launcher',
               'web-tools',
               'drafts',

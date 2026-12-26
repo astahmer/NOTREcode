@@ -59,6 +59,27 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'serve.status',
+    title: 'Server status',
+    render: { _tag: 'Text', lines: ['{state}[[ {url}]]', '[[pid: {pid}]]', '[[build: {build}]][[ ({version})]]', 'home: {home}'] },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'lkg.status',
+    title: 'Last known good build',
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{current.id|default:no build is pinned}[[ · promoted {current.promotedAt}]]',
+        { each: 'newerMigrations', lines: ['newer data: {.}'] },
+        { each: 'versions', lines: ['stored: {.}'] },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'trust.revoke',
     destructive: true,
     cli: { capabilities: [] },

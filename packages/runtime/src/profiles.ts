@@ -100,6 +100,7 @@ import type { RestartAsk } from './restart-asks.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
+import type { InstallationReads } from '@notrecode/runtime-contracts/installation-reads'
 import type { HotUpdatePatch, ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { makeHotGate } from './hot-gate.ts'
 import { hotIdle, makeHotUpdates } from './hot-state.ts'
@@ -175,6 +176,8 @@ export interface ProfileOptions {
     /** A takeover's successor under `--hot`: when it was started, so it serves the saves made while it booted. */
     readonly hotSince?: number | undefined
   }
+  /** What `serve.status` and `lkg.status` read with; omitted, they name the command that does. */
+  readonly installationReads?: InstallationReads
   /**
    * Storage drivers this profile adds beside `sqlite` (`@notrecode/storage/platform-sqlite`), selected by `storage.driver`: an
    * in-memory driver in a test, a second engine in a distribution.
@@ -518,7 +521,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         applied: Stream.fromPubSub(appliedHub),
       }
 
-      const ownPlugin = runtimePlugin(infoNow, paths.project, options.server?.restart, SubscriptionRef.changes(hotState.updates))
+      const ownPlugin = runtimePlugin(infoNow, paths.project, options.server?.restart, SubscriptionRef.changes(hotState.updates), options.installationReads)
       const extraPlugins = (options.plugins ?? []).map(servicesOf)
       const baseOf = (resolved: ReadonlyArray<Plugin<RuntimeServices>>): ReadonlyArray<Plugin<RuntimeServices>> => [
         ownPlugin,

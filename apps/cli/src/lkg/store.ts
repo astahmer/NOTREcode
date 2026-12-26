@@ -92,9 +92,9 @@ export interface LkgPaths {
 
 /**
  * The installation home (`NOTRECODE_HOME`, else `$HOME/.notrecode`) and the store inside it (`NOTRECODE_LKG_ROOT` overrides).
- * Resolved without `@notrecode/runtime`, so the boot-failure path loads as little of the possibly broken build as possible.
+ * `known` names the home a booted runtime already has. Resolved without `@notrecode/runtime`, so the boot-failure path loads as little of the possibly broken build as possible.
  */
-const lkgPaths = Effect.fn('lkg paths')(function* () {
+const lkgPaths = Effect.fn('lkg paths')(function* (known?: { readonly home: string }) {
   const path = yield* Path.Path
   // An empty variable is unset: the gate clears NOTRECODE_LKG_ROOT so a candidate can never reach the live store.
   const variable = (name: string) =>
@@ -104,12 +104,13 @@ const lkgPaths = Effect.fn('lkg paths')(function* () {
     )
   const explicit = yield* variable('NOTRECODE_HOME')
   const userHome = yield* variable('HOME')
-  const home = Option.isSome(explicit)
+  const resolved = Option.isSome(explicit)
     ? path.resolve(explicit.value)
     : path.join(
         Option.getOrElse(userHome, () => '.'),
         '.notrecode',
       )
+  const home = known?.home ?? resolved
   const root = Option.getOrElse(Option.map(yield* variable('NOTRECODE_LKG_ROOT'), path.resolve), () => path.join(home, 'lkg'))
 
   return {

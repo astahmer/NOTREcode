@@ -27,6 +27,7 @@ import {
   serveRestartFailure,
   ServerUptime,
 } from '@notrecode/runtime-contracts/serve-restart'
+import { InstallationReadFailed, type InstallationReads, lkgStatus, serveStatus } from '@notrecode/runtime-contracts/installation-reads'
 import { type RestartAsk, RestartAsks } from './restart-asks.ts'
 import { RestartFailures } from './restart-failure.ts'
 import { soloAudience } from './solo-audience.ts'
@@ -151,6 +152,15 @@ const noServerHere = new ServeRestartFailed({
   hint: 'Run `notre serve --restart`: it asks the `notre serve` this home runs; start one with `notre serve` if none is running.',
 })
 
+/** What the two installation reads answer in a program that embeds the runtime without the CLI's readers. */
+const noReader = (command: string) => () =>
+  Effect.fail(new InstallationReadFailed({ message: 'this program cannot read that', hint: `Run \`${command}\` in a terminal on this machine.` }))
+
+const noReads: InstallationReads = {
+  serve: noReader('notre serve status'),
+  lkg: noReader('notre lkg status'),
+}
+
 /** The operations the runtime's own plugin defines in every process. */
 export const runtimeOperations = [
   runtimeInfo,
@@ -164,6 +174,8 @@ export const runtimeOperations = [
   serverOwnerToken,
   serveRestart,
   serveRestartFailure,
+  serveStatus,
+  lkgStatus,
   serveHot,
   pluginsList,
   pluginsEnable,
@@ -183,6 +195,7 @@ export const runtimePlugin = (
   restart: (ask: RestartAsk) => Effect.Effect<ServeRestarted, ServeRestartFailed> = () => Effect.fail(noServerHere),
   /** `serve.hot`: the hot server's web rebuilds, current first; `null` once in a process that is not hot. */
   hot: Stream.Stream<HotUpdate | null> = Stream.make(null),
+  reads: InstallationReads = noReads,
 ) =>
   definePlugin({
     id: 'runtime',
@@ -352,6 +365,8 @@ export const runtimePlugin = (
               Effect.provideService(Path.Path, path),
             ),
         }),
+        contribute(serveStatus).impl({ name: 'runtime', run: () => reads.serve(runtimeConfig) }),
+        contribute(lkgStatus).impl({ name: 'runtime', run: () => reads.lkg(runtimeConfig) }),
         contribute(serverOwnerToken).impl({
           name: 'runtime',
           run: () =>

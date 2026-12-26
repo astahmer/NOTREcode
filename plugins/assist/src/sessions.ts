@@ -61,6 +61,21 @@ const summaryOf = (record: AssistSessionRecord): AssistSessionSummary => ({
   tools: record.tools.length,
 })
 
+const expired = (record: AssistSessionRecord, now: number) => record.expiresAt !== null && record.expiresAt <= now
+
+/** Every session file that still decodes, oldest first. */
+const records = Effect.fn('assist sessions read')(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = AssistSessions.directory(home)
+  const none: ReadonlyArray<AssistSessionRecord> = []
+  if (!(yield* fs.exists(directory))) return none
+  const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.json')).sort()
+  const decoded = yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(directory, name)), decodeRecord))
+
+  return decoded.flatMap(Option.toArray).sort((left, right) => left.startedAt - right.startedAt)
+})
+
 /** The helper's session store: one 0600 file per live session, nothing else. */
 export const AssistSessions = {
   /** `<home>/assist`: created on first write with mode 0700. */
@@ -99,32 +114,20 @@ export const AssistSessions = {
       yield* fs.remove(AssistSessions.file(options.home, options.sessionId), { force: true })
     }),
 
+  /** The sessions that may still connect, oldest first. Changes nothing: an expired file is skipped and stays for `list` to remove. */
+  open: (options: { readonly home: string; readonly now: number }) =>
+    Effect.map(records(options.home), all => all.filter(record => !expired(record, options.now)).map(summaryOf)),
+
   /**
    * The sessions that still exist, oldest first. A file whose expiry passed is removed here: nothing else can end a
    * helper's session from its own side once the process is gone, and a dead credential must not linger.
    */
   list: (options: { readonly home: string; readonly now: number }) =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const directory = AssistSessions.directory(options.home)
-      const empty: ReadonlyArray<AssistSessionSummary> = []
-      if (!(yield* fs.exists(directory))) return empty
-      const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.json')).sort()
-      const records = yield* Effect.forEach(names, name =>
-        Effect.gen(function* () {
-          const decoded = decodeRecord(yield* fs.readFileString(path.join(directory, name)))
-          if (Option.isNone(decoded)) return undefined
-          const record = decoded.value
-          if (record.expiresAt !== null && record.expiresAt <= options.now) {
-            yield* AssistSessions.remove({ home: options.home, sessionId: record.sessionId })
-            return undefined
-          }
+      const all = yield* records(options.home)
+      const over = all.filter(record => expired(record, options.now))
+      yield* Effect.forEach(over, record => AssistSessions.remove({ home: options.home, sessionId: record.sessionId }), { discard: true })
 
-          return summaryOf(record)
-        }),
-      )
-
-      return records.filter((record): record is AssistSessionSummary => record !== undefined).sort((left, right) => left.startedAt - right.startedAt)
+      return all.filter(record => !expired(record, options.now)).map(summaryOf)
     }),
 }

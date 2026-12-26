@@ -57,6 +57,21 @@ describe('the helper’s session credentials', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('read as open without the expired one, whose file stays where it is', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-assist-sessions-' })
+      const ended = yield* AssistSessions.write({ home, record: record('sess_ended', 1_000, 1_500) })
+      yield* AssistSessions.write({ home, record: record('sess_open', 1_000, 9_000) })
+      const open = yield* AssistSessions.open({ home, now: 2_000 })
+      assert.deepStrictEqual(
+        open.map(session => session.sessionId),
+        ['sess_open'],
+      )
+      assert.isTrue(yield* fs.exists(ended), 'a read removes nothing')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('are pruned by listing once they expired, and removing one is what ending a session does', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

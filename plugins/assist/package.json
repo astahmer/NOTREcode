@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
+    "./builtin": "./src/builtin.ts",
     "./cli/assist": "./src/cli/assist.ts",
     "./cli/get-help": "./src/cli/get-help.ts"
   },

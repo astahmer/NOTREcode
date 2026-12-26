@@ -64,6 +64,7 @@
     "./secret-backends": "./src/secret-backends.ts",
     "./secret-reference": "./src/secret-reference.ts",
     "./secrets": "./src/secrets.ts",
+    "./installation-reads": "./src/installation-reads.ts",
     "./serve-restart": "./src/serve-restart.ts",
     "./server-priority": "./src/server-priority.ts",
     "./servers": "./src/servers.ts",

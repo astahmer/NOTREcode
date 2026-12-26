@@ -1,5 +1,5 @@
 {
-  "entries": ["activity","advisor","agent-browser","agent-loop","agent-mail","agent-plan","agent-presets","agent-runtimes","agent-toolkit","agents","ai-accounts","annotations","artifacts","backlog","backup","best-of","branch-map","bubblify","budgets","cache","carrier-iroh","carrier-lan","catch-up","chat-bridge","chat-discord","chat-slack","checkpoints","cli-repl","code-intel","code-viewer","codemode","comments","compositions","decide","decisions","delegation","diagrams","disk","docklayout","doctor","drafts","drop","dsh-compat","evals","external-hooks","federation","federation-discovery","fork-sync","goals","guards","handoff","health","host-monitor","host-open","inbox","inspect","instructions","integration-queue","invites","keep-awake","launcher","leftovers","mcp","members","memory","models","multiplayer","notification-os","notification-routing","notreui","paired-servers","pairing","participants","plans","policies","pools","portals","pr-steward","presence","processes","processes-supervisor","project-checks","project-scripts","prompt-stash","references","relay","replay","reviews","runs","secret-sharing","secret-stores","secret-vaults","secrets","self-improve","server-clients","sessions","share-links","side-chat","skill-bench","skills","spaces","starters","swarm","tailscale","task-collab","team","terminal","themes","thread-notify","thread-titles","threads","timestamps","toolchain","tools","tracing","triggers","tui-mcp","tunnel","tweet-context","ui-host","ui-kit","usage","vision","watchtower","web","web-app","web-auth","web-tools","webmcp","whiteboard","workflows","workspace","workstream","workstream-github"],
+  "entries": ["activity","advisor","agent-browser","agent-loop","agent-mail","agent-plan","agent-presets","agent-runtimes","agent-toolkit","agents","ai-accounts","annotations","artifacts","assist","backlog","backup","best-of","branch-map","bubblify","budgets","cache","carrier-iroh","carrier-lan","catch-up","chat-bridge","chat-discord","chat-slack","checkpoints","cli-repl","code-intel","code-viewer","codemode","comments","compositions","decide","decisions","delegation","diagrams","disk","docklayout","doctor","drafts","drop","dsh-compat","evals","external-hooks","federation","federation-discovery","fork-sync","goals","guards","handoff","health","host-monitor","host-open","inbox","inspect","instructions","integration-queue","invites","keep-awake","launcher","leftovers","mcp","members","memory","models","multiplayer","notification-os","notification-routing","notreui","paired-servers","pairing","participants","plans","policies","pools","portals","pr-steward","presence","processes","processes-supervisor","project-checks","project-scripts","prompt-stash","references","relay","replay","reviews","runs","secret-sharing","secret-stores","secret-vaults","secrets","self-improve","server-clients","sessions","share-links","side-chat","skill-bench","skills","spaces","starters","swarm","tailscale","task-collab","team","terminal","themes","thread-notify","thread-titles","threads","timestamps","toolchain","tools","tracing","triggers","tui-mcp","tunnel","tweet-context","ui-host","ui-kit","usage","vision","watchtower","web","web-app","web-auth","web-tools","webmcp","whiteboard","workflows","workspace","workstream","workstream-github"],
   "owners": {
     "accounts.add": "ai-accounts",
     "accounts.adopt": "ai-accounts",
@@ -139,6 +139,7 @@
     "artifacts.release": "artifacts",
     "artifacts.remove": "artifacts",
     "artifacts.reveal": "artifacts",
+    "assist.list": "assist",
     "backlog.capture": "backlog",
     "backlog.claim": "backlog",
     "backlog.comment": "backlog",
@@ -1473,6 +1474,7 @@
     "artifacts.release": ["mcp","policies","self-improve","tracing"],
     "artifacts.remove": ["mcp","policies","self-improve","tracing"],
     "artifacts.reveal": ["mcp","policies","relay","self-improve","tracing"],
+    "assist.list": ["policies","relay","tracing"],
     "backlog.capture": ["mcp","policies","relay","self-improve","tracing"],
     "backlog.claim": ["mcp","policies","relay","self-improve","tracing"],
     "backlog.comment": ["mcp","policies","relay","self-improve","tracing"],
@@ -1905,6 +1907,7 @@
     "leftovers.rescue": ["mcp","policies","self-improve","tracing"],
     "leftovers.scan": ["artifacts","policies","processes-supervisor","runs","tracing","triggers","workspace","workstream-github"],
     "leftovers.undeclare": ["mcp","policies","relay","self-improve","tracing"],
+    "lkg.status": ["policies","relay","tracing"],
     "mcp.approvals.grant": ["policies","self-improve","tracing"],
     "mcp.approvals.list": ["policies","tracing"],
     "mcp.approvals.revoke": ["policies","self-improve","tracing"],
@@ -2279,6 +2282,7 @@
     "serve.hot": ["policies","relay","tracing"],
     "serve.restart": ["mcp","policies","relay","self-improve","tracing"],
     "serve.restartFailure": ["policies","tracing"],
+    "serve.status": ["policies","relay","tracing"],
     "server.activity": ["policies","relay","tracing"],
     "server.clients": ["policies","relay","tracing"],
     "server.history": ["policies","relay","tracing"],
