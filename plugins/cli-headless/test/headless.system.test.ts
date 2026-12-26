@@ -47,8 +47,6 @@ describe('notre -p as a process', () => {
           { match: 'coordinate:', text: ['Delegated; ending my turn.'] },
           { match: 'child:', toolCalls: [{ name: 'fs_write', params: { path: 'a.txt', content: 'A' } }] },
           { match: 'child:', text: ['Wrote a.txt.'] },
-          // `delegation.handbackAdvice` is on by default (plans/32, owner 2026-12-20): one judge call reads the child's answer.
-          { match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] },
           { match: 'coordinate:', text: ['FINAL: the child wrote a.txt.'] },
         ])
         const env = { NOTRECODE_HOME: dirs.home, NOTRECODE_PROJECT: dirs.project, NOTRECODE_SCRIPTED_MODEL: script }
@@ -61,7 +59,7 @@ describe('notre -p as a process', () => {
         assert.include(result.result, 'FINAL: the child wrote a.txt.', 'the answer is the woken turn’s, not the delegating one’s')
         assert.strictEqual(yield* fs.readFileString(path.join(dirs.project, 'a.txt')), 'A')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-    // Three agent turns, a judge call and a trigger fire in one process, plus a `config set` process: twice the single-turn tests' bound.
+    // Three agent turns and a trigger fire in one process, plus a `config set` process: twice the single-turn tests' bound.
     60_000,
   )
 

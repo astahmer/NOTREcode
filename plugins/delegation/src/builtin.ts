@@ -34,14 +34,12 @@ const DelegationConfig = Schema.Struct({
     }),
   ).annotate({ description: 'How the children of one agent.delegate call are spaced: each starts once the previous one answered. On by default.' }),
   /**
-   * What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the
-   * `decide.ask` seam and resumes the child once. On by default: a child that hands its task back costs a coordinator
-   * a whole turn, more than one judge call per completed child the rule cannot name. `stopped` reads no answer: it
-   * resumes once a child that broke off on a tool call when nothing can wake it.
+   * When delegation starts a finished child again. `stopped` by default (owner, 2026-12-26): `decide` had restarted 99
+   * children in six days, and 2 of the 92 checked needed it.
    */
   handbackAdvice: Schema.optionalKey(Schema.Literals(HandbackAdvice.modes)).annotate({
     description:
-      'What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the `decide.ask` seam and resumes the child once; `stopped` asks no model and resumes once only a child whose turn ended on a tool call, with no answer and nothing to wake it; or `off`. On by default (`decide`): it spends one judge call per completed child the rule cannot name, plus the resumed turn; `off` saves those tokens.',
+      'When a finished subagent is started again, once. On by default (`stopped`): only when its turn ended on a tool call, with no answer and nothing to wake it; it asks no model and spends only the tokens of the resumed turn. `decide` reads the last answer and restarts a subagent that seems to hand its task back, for one judge call per finished subagent the fixed rule cannot name, plus the resumed turn. `off` never restarts one.',
   }),
   /** Whether every settled child reaches its coordinator as a `child-settled` context entry. Off by default. */
   injectSettled: Schema.optionalKey(Schema.Boolean).annotate({

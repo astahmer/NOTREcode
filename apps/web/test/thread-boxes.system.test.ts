@@ -22,8 +22,6 @@ const script = JSON.stringify([
   },
   { match: 'Run the checks', text: ['All three ran.'] },
   { match: 'Task: summarize the parser', text: ['The parser is done.'] },
-  // `delegation.handbackAdvice` is on by default: one judge call reads the child's answer.
-  { match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] },
   { match: 'Run the checks', text: ['Noted the report.'] },
 ])
 

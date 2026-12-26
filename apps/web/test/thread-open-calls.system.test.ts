@@ -105,8 +105,6 @@ describe('web: the calls that opening a thread makes', () => {
           const steps = Array.from({ length: turns }, (_, turn) => turn + 1)
           const { call, loginLink, open, pageErrors } = yield* servedSession({
             script: JSON.stringify([
-              // The judge of each helper's answer quotes its task, so its turns come first.
-              ...Array.from({ length: turns * helpers.length * 2 }, () => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
               // A `match` reads a conversation's first message, so the thread's turns are told apart by their order. A helper's
               // answer may wake the thread for a turn of its own: that one takes the next pair, and the last lines are spare.
               ...steps.flatMap(turn => [

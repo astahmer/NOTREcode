@@ -20,10 +20,10 @@ import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 
 /**
  * A child can end its turn without doing its task — it answers with a plan and says the work is left for a follow-up —
- * and its run still settles `completed`. With `delegation.handbackAdvice: 'decide'`, delegation puts an answer its own
- * rule cannot read to the `decide.ask` seam and resumes the child once, with the task restated. Off by default: the
- * answer is reported as the result and nothing is started again. No model is called by the judge here: a rules judge
- * replaces the seam's model turn, so these tests spend no tokens.
+ * and its run still settles `completed`. By default (`delegation.handbackAdvice: 'stopped'`) only a child that broke off
+ * without an answer goes on, once. With `'decide'`, delegation puts an answer its own rule cannot read to the `decide.ask`
+ * seam and resumes the child once, with the task restated. No model is called by the judge here: a rules judge replaces
+ * the seam's model turn, so these tests spend no tokens.
  */
 
 const NoConfig = Schema.Struct({})
@@ -364,15 +364,18 @@ describe('a child that hands its task back', () => {
   )
 
   it.live(
-    'on by default: an unset handbackAdvice reads the answer and resumes the child once',
+    'by default a child that broke off goes on once, and no model reads an answer',
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome
         const requests = yield* Ref.make<ReadonlyArray<ModelRequest>>([])
         const asked = yield* Ref.make<ReadonlyArray<string>>([])
-        const run = yield* runOneDelegation({ home, requests, delegation: {}, fixtures: [rulesJudge({ asked, verdict: 'fail' })] })
-        assert.lengthOf(yield* Ref.get(asked), 1, 'the judge reads the unclear answer')
-        assert.lengthOf(workerRequests(run.requests), 2, 'and the child is resumed once')
+        const run = yield* runOneDelegation({ home, requests, delegation: {}, fixtures: [rulesJudge({ asked, verdict: 'fail' })], workerBreaksOff: true })
+        assert.lengthOf(yield* Ref.get(asked), 0, 'no judge is asked')
+        assert.lengthOf(
+          run.childMessages.filter(message => textPart(message).includes(goOnMarker)),
+          1,
+        )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite), runs four scripted agent turns and one judge; a busy CI host doubles it.
     30_000,

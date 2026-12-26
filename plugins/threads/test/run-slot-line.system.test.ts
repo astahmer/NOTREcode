@@ -46,7 +46,6 @@ describe('web: a turn in line says its place', () => {
           const gate = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'run-slot-line-' }), 'open')
           yield* Effect.addFinalizer(() => Effect.ignore(fs.writeFileString(gate, '')))
           const script = JSON.stringify([
-            ...titles.map(() => ({ match: '^"Question: Did this subagent finish', text: ['{"verdict":"pass"}'] })),
             {
               match: 'Prepare the release',
               toolCalls: [{ name: 'agent_delegate', params: { tasks: titles.map(title => ({ task: `${title}.`, agent: 'worker', title })) } }],

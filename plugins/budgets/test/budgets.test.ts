@@ -268,16 +268,12 @@ describe('budgets', () => {
   it.live(
     "a delegated child's calls count against the coordinator's run tree; the trigger-started wake counts against its trigger",
     () => {
-      const calls: Array<'coordinator' | 'child' | 'judge' | 'wake'> = []
+      const calls: Array<'coordinator' | 'child' | 'wake'> = []
       const router = (request: ModelRequest) => {
         const text = request.messages.map(message => (message.role === 'user' ? message.content : JSON.stringify(message))).join('\n')
         if (request.system?.includes('WORKER') === true) {
           calls.push('child')
           return { text: ['apples: 3'], usage: usage(10, 5) }
-        }
-        if (request.system?.startsWith('You are a judge.') === true) {
-          calls.push('judge')
-          return { text: ['{"verdict":"pass"}'], usage: usage(10, 5) }
         }
         if (request.system?.includes('COORDINATOR') === true) {
           const wake = text.includes('Subagent result')
@@ -328,17 +324,17 @@ describe('budgets', () => {
           const perTrigger = yield* kernel.invoke(budgetsGet, { id: 'per-trigger' })
           assert.deepStrictEqual(
             perTrigger.statuses.map(status => [status.subject, status.spent]),
-            [[fire.triggerId, 2]],
-            "the report trigger's judge call and the coordinator wake it started both count against it",
+            [[fire.triggerId, 1]],
+            'the coordinator wake the report trigger started counts against it',
           )
           // The child runs beside the coordinator, so its call lands before or after the coordinator's second one.
           assert.strictEqual(calls[0], 'coordinator')
           assert.deepStrictEqual(calls.slice(1, 3).toSorted(), ['child', 'coordinator'], 'the child and the answer after the tool result')
-          assert.deepStrictEqual(calls.slice(3), ['judge', 'wake'], 'then the report trigger judges, and wakes the coordinator')
+          assert.deepStrictEqual(calls.slice(3), ['wake'], 'then the report trigger wakes the coordinator')
           const totalUsage = yield* kernel.invoke(usageReport, { groupBy: 'model' })
           assert.deepStrictEqual(
             totalUsage.groups.map(group => [group.key, group.calls]),
-            [['default', 5]],
+            [['default', 4]],
           )
         }).pipe(Effect.provideService(CurrentInvocation, alice)),
       )
