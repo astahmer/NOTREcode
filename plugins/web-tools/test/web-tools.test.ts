@@ -55,6 +55,37 @@ describe('html → markdown', () => {
     assert.notInclude(plain.content, '](')
   })
 
+  it('keeps the structure of a page whose main part sits in elements of its own', () => {
+    const html = [
+      '<main><turbo-frame id="repo"><react-app><div><article>',
+      '<div class="heading"><h1>Lantern</h1><a href="#lantern"></a></div>',
+      '<p>A small lamp <relative-time>two days ago</relative-time> for <b>boats</b>.</p>',
+      '<ul><li>Bright</li><li>Dry</li></ul>',
+      '<div class="snippet"><pre>lantern on\nlantern off</pre></div>',
+      '<table><tr><th>Lamp</th><th>Hours</th></tr><tr><td>small</td><td>9</td></tr></table>',
+      '</article></div></react-app></turbo-frame></main>',
+    ].join('')
+    assert.strictEqual(
+      htmlToMarkdown({ html }).content,
+      [
+        '# Lantern',
+        'A small lamp two days ago for **boats**.',
+        '- Bright\n- Dry',
+        '```\nlantern on\nlantern off\n```',
+        '| Lamp | Hours |\n| --- | --- |\n| small | 9 |',
+      ].join('\n\n'),
+    )
+  })
+
+  it('leaves an unknown element without structure in its sentence', () => {
+    assert.strictEqual(
+      htmlToMarkdown({
+        html: '<main>Seen <relative-time>two days ago</relative-time> by <user-card>Ada<ul hidden><li>menu</li></ul></user-card> at sea.</main>',
+      }).content,
+      'Seen two days ago by Ada at sea.',
+    )
+  })
+
   it('survives malformed and deeply nested HTML', () => {
     assert.strictEqual(
       htmlToMarkdown({ html: '<p>unclosed <b>bold <i>both</p><p>next' }).content,
