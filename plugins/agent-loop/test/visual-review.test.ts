@@ -472,13 +472,14 @@ describe('a visual review', () => {
 
           return JSON.stringify(yield* sql`SELECT result FROM run_activities WHERE run_id = ${started.runId}`)
         })
-        // The journal names no reason, so each call is made again by the person: only who made it differs.
+        const refused = 'a visual review is a person’s decision'
+        // Each call is made again by the person: only who made it differs.
         const good = { id, change: 0, verdict: 'good' as const, words: '', after: changes[0]?.after ?? '', before: changes[0]?.before ?? null, seen: null }
-        assert.include(yield* step(questionsMark.id, good), 'OperationFailed')
+        assert.include(yield* step(questionsMark.id, good), refused)
         assert.isNull((yield* kernel.invoke(questionsGet, { id })).review?.changes[0]?.mark)
         const marked = yield* kernel.invoke(questionsMark, good)
         const answers = { id, seen: [marked.review?.changes[0]?.mark?.at ?? null] }
-        assert.include(yield* step(questionsSendReview.id, answers), 'OperationFailed')
+        assert.include(yield* step(questionsSendReview.id, answers), refused)
         assert.strictEqual((yield* kernel.invoke(questionsGet, { id })).status, 'open')
         assert.strictEqual((yield* kernel.invoke(questionsSendReview, answers)).status, 'answered')
       }),
