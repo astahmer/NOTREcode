@@ -202,6 +202,22 @@ describe('Update NOTREcode', () => {
     }),
   )
 
+  it.effect('shows the latest fetched commit and its age beside the running build, or unknown without a ref', () =>
+    Effect.gen(function* () {
+      const latest = Locator.attr('id', 'update-latest')
+      const s = yield* panel()
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.inside(latest, HtmlLocator.role('link', { name: 'yxvllqnt' })))
+        .toHaveAttribute('href', commitPage('yxvllqnt'))
+        .expect(latest)
+        .toHaveText(`Latest fetched yxvllqnt ${TextKit.age({ now, at: now - 3 * 60 * 60_000, style: 'detail' })}`)
+      const unknown = yield* panel()
+      unknown.resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ unavailable: 'Not fetched' }), now }))
+        .expect(latest)
+        .toHaveText('Latest fetched unknown')
+    }),
+  )
+
   it.effect('panel: lists the waiting revisions with what they change, and Update asks the page dialog before it runs', () =>
     Effect.gen(function* () {
       const s = yield* panel()

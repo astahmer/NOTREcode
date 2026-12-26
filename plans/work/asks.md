@@ -149,7 +149,7 @@ commit reached trunk is `landed` with that commit (`ask00001`, `ask00002`: `954d
 - [ ] Integrate work onto a branch other than main (for a long-lived branch), and recognize workspaces integrated into other bookmarks ^ask00044 state:open owner:agent
 - [ ] Super easy way to add a project on a remote host (t3code-style setup) ^ask00045 state:open owner:agent
 - [ ] Make jj workspace deletion async with a task trail so the person does not wait on it ^ask00046 state:open owner:agent
-- [ ] Link the version number to our version and latest, with pretty release timestamps for both ^ask00047 state:open owner:agent
+- [ ] Link the version number to our version and latest, with pretty release timestamps for both ^ask00047 state:built owner:agent
 - [ ] Backlog always keeps the composer at the bottom to add more quickly ^ask00048 state:open owner:agent
 - [ ] Right-click permanent delete on multi-selected backlog items does nothing and the dialog closes too quickly ^ask00049 state:open owner:agent
 - [ ] When a thread workspace was removed, open the jj graph on the project instead of the removed workspace folder ^ask00050 state:open owner:agent
