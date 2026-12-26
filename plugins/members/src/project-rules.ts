@@ -67,7 +67,7 @@ export interface ProjectRulesOptions {
   readonly store: MembersStore
   readonly access: {
     readonly current: Effect.Effect<Snapshot, MembersFailure>
-    readonly learn: (thread: Thread) => ThreadFacts
+    readonly learn: (thread: Thread) => Effect.Effect<ThreadFacts, MembersFailure, Kernel>
     readonly factsOf: (thread: string) => Effect.Effect<ThreadFacts | undefined, MembersFailure, Kernel>
   }
   readonly installationOwners: ReadonlySet<string>
@@ -116,7 +116,7 @@ export const projectRulesContributions = (options: ProjectRulesOptions) => {
    */
   const applyRules = (thread: Thread) =>
     Effect.gen(function* () {
-      const facts = options.access.learn(thread)
+      const facts = yield* options.access.learn(thread)
       const project = facts.project
       if (project === null) return
       const applicable = (snapshot: Snapshot) =>
