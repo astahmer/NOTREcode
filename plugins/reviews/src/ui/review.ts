@@ -13,7 +13,7 @@ import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@no
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { ThreadId, islandParams } from '@notrecode/web-plugin/island-params'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
@@ -378,7 +378,7 @@ export class LoadImage extends Command.Service<LoadImage>()('review-island/LoadI
         client.invoke(fsReadImage, { path: input.path, thread: input.threadId }).pipe(
           Effect.match({
             onSuccess: image => ReviewMessage.ImageLoaded({ path: input.path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
-            onFailure: error => ReviewMessage.ImageFailed({ path: input.path, message: describeError(error) }),
+            onFailure: error => ReviewMessage.ImageFailed({ path: input.path, message: explainError(error).card }),
           }),
         )
     }),
@@ -1163,7 +1163,7 @@ const editorView = ReviewDef.fragment((h, model: ReviewModel, editing: Editor) =
 /** A changed image as the workspace holds it, with its size; a failed read keeps the file's place and says why. */
 const imageView = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) => {
   const image = model.images[file.path]
-  if (image !== undefined && image.error !== '') return h.p.attr('data-review-image-note', '').class(styles.note).children('Image not drawn: ', image.error)
+  if (image !== undefined && image.error !== '') return h.p.attr('data-review-image-note', '').class(styles.note).children(image.error)
   if (image === undefined || image.src === '') return h.p.attr('data-review-image-note', '').class(styles.note).children('Reading the image…')
   return h.figure
     .class(styles.imageFrame)

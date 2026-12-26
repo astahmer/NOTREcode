@@ -123,9 +123,7 @@ describe('a named picture the server will not read for the page', () => {
         ),
         () => Effect.sync(() => attachmentReads.provide(before)),
       )
-      assert.deepStrictEqual(yield* checkImages(client, { paths: ['a.png'], threadId: 't1' }), [
-        { uri: 'a.png', reason: 'This file does not exist on the server.' },
-      ])
+      assert.deepStrictEqual(yield* checkImages(client, { paths: ['a.png'], threadId: 't1' }), [{ uri: 'a.png', reason: 'This file is gone.' }])
     }),
   )
 })

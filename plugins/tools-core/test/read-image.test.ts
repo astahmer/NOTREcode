@@ -57,6 +57,22 @@ describe('fs.readImage', () => {
   )
 })
 
+describe('a picture of a thread without its folder', () => {
+  it.live('is gone with a deleted folder, and a thread that has none is told so: neither is a server failure', () =>
+    Effect.gen(function* () {
+      const deleted = yield* workspace({})
+      yield* deleted.fs.remove(deleted.root, { recursive: true })
+      const gone = yield* Effect.flip(deleted.kernel.invoke(fsReadImage, { path: 'shots/a.png' }))
+      assert.isTrue(gone._tag === 'FileNotFound' && gone.path === 'shots/a.png')
+      const { kernel } = yield* workspace({})
+      const none = yield* Effect.flip(kernel.invoke(fsReadImage, { path: 'shots/a.png', thread: 'thread-a' }).pipe(withInvocation(alice)))
+      assert.isTrue(none._tag === 'FsFailure' && none.message.includes('no project folder'))
+      const checked = yield* kernel.invoke(fsCheckImages, { paths: ['shots/a.png'], thread: 'thread-a' }).pipe(withInvocation(alice))
+      assert.strictEqual(checked.images[0]?.problem?._tag, 'FsFailure')
+    }),
+  )
+})
+
 /** `fs.checkImages`: every image path a thread names, in one call, answered with the refusal `fs.readImage` would give. */
 describe('fs.checkImages', () => {
   it.live('answers each path with the refusal a read would give, or null, reading none of them', () =>

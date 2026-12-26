@@ -10,7 +10,7 @@ import { changeEvents } from '@notrecode/web-plugin/change-signals'
 import { watchOf } from '@notrecode/web-plugin/followed-watch'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { startDownload } from '@notrecode/web-plugin/download'
 import { Highlight, type Tone } from '@notrecode/web-plugin/highlight'
 import { toneClasses } from '@notrecode/web-plugin/highlight-tones'
@@ -567,7 +567,7 @@ const openedFile = (client: Client, { thread, path }: { readonly thread: string;
     ? client.invoke(fsReadImage, { thread, path }).pipe(
         Effect.match({
           onSuccess: image => FilesMessage.OpenedImage({ path, src: `data:${image.mediaType};base64,${image.base64}`, bytes: image.bytes }),
-          onFailure: error => FilesMessage.OpenFailed({ path, message: describeError(error) }),
+          onFailure: error => FilesMessage.OpenFailed({ path, message: explainError(error).card }),
         }),
       )
     : client.invoke(fsReadText, { thread, path }).pipe(

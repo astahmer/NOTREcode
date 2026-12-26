@@ -265,7 +265,7 @@ describe('web: a named page in a browser tab', () => {
             yield* waitStep({ page: together, step: 'the list of missing files', locator: list.first(), state: 'visible' })
             assert.deepStrictEqual(yield* Effect.promise(() => list.allInnerTexts()), [
               'beside/out.png\nThis file is outside the folders this project shows.',
-              'beside/gone.png\nThis file does not exist on the server.',
+              'beside/gone.png\nThis file is gone.',
               `${url}/favicon.ico\nIt is on the network, which this page cannot reach.`,
             ])
             yield* shoot(together, `${name}-08-files-missing.png`)
@@ -336,7 +336,7 @@ describe('web: a named page in a browser tab', () => {
             // A picture that is not there says so in one line; once it is, Try again draws it where the box was.
             const box = page.locator('[data-part="embed-problem"]').filter({ hasText: chart })
             yield* waitStep({ page, step: 'why the picture is not shown', locator: box, state: 'visible' })
-            assert.include(yield* Effect.promise(() => box.innerText()), 'This file does not exist on the server.')
+            assert.include(yield* Effect.promise(() => box.innerText()), 'This file is gone.')
             const again = box.getByRole('button', { name: 'Try again' })
             if (viewport.touch === true) assert.isAtLeast((yield* Effect.promise(() => again.boundingBox()))?.height ?? 0, 44, 'a 44 px button')
             // The next message can sit below a phone's fold: the picture shows the box, not the message above it.

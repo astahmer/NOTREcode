@@ -29,10 +29,10 @@ describe('a file in a browser tab of its own', () => {
       s.expectExact(GatherFiles.make({ path: '/w/.tmp/one.html', thread: 't1', source })).resolve(
         GatherFiles,
         FilePageMessage.Read({
-          shown: Shown.Page({ source, missing: [{ kind: 'picture', path: 'one.png', reason: 'This file does not exist on the server.' }] }),
+          shown: Shown.Page({ source, missing: [{ kind: 'picture', path: 'one.png', reason: 'This file is gone.' }] }),
         }),
       )
-      s.expect(Locator.attr('data-file-page', 'missing')).toHaveText(/1 picture could not be loaded.*one\.png.*does not exist/su)
+      s.expect(Locator.attr('data-file-page', 'missing')).toHaveText(/1 picture could not be loaded.*one\.png.*This file is gone/su)
       s.expectMount(SandboxedPage.drawnFile({ label: 'one.html', source }))
     }),
   )
@@ -56,7 +56,7 @@ describe('a file in a browser tab of its own', () => {
         .resolve(SaveFile, FilePageMessage.Downloaded({ problem: 'The disk is full.' }))
         .expect(notice)
         .toHaveText(/The disk is full/u)
-      const gone = yield* opened('gone.html', Shown.Refused({ reason: 'This file does not exist on the server.', step: 'retry', real: '' }))
+      const gone = yield* opened('gone.html', Shown.Refused({ reason: 'This file is gone.', step: 'retry', real: '' }))
       gone
         .click(HtmlLocator.role('button', { name: 'Try again' }))
         .expectExact(ReadFile.make({ path: 'gone.html', thread: 't1' }))

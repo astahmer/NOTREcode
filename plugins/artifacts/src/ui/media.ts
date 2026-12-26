@@ -8,7 +8,7 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { srOnly } from '@notrecode/web-plugin/design'
-import { describeError } from '@notrecode/web-plugin/errors'
+import { describeError, explainError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { NearView } from '@notrecode/web-plugin/reach-edge'
@@ -204,7 +204,7 @@ export class LoadThumbs extends Command.Service<LoadThumbs>()('media-island/Load
             return read.pipe(
               Effect.match({
                 onSuccess: src => ({ key: thumbKey(want), src, why: src === '' ? 'The store holds no bytes for this file.' : '' }),
-                onFailure: error => ({ key: thumbKey(want), src: '', why: describeError(error) }),
+                onFailure: error => ({ key: thumbKey(want), src: '', why: explainError(error).card }),
               }),
             )
           },
@@ -526,6 +526,9 @@ const styles = {
   // A phone: Telegram's and Apple Photos' three square columns; a pair takes two of them.
   singleTile: css.class({ phone: { flexBasis: 'calc((100% - 4px) / 3)', aspectRatio: '1' } }),
   pairTile: css.class({ phone: { flexBasis: 'calc((100% - 4px) / 3 * 2 + 2px)', aspectRatio: '2' } }),
+  // A tile that says why there is no picture takes the row on a phone: a third of it cuts a long path and hides the reason.
+  undrawnTile: css.class({ phone: { flexBasis: '100%', paddingBlock: 1 } }),
+  undrawnPairTile: css.class({ phone: { flexBasis: '100%', aspectRatio: '2' } }),
   pair: css.class({ display: 'flex', gap: 0.25, backgroundColor: 'border' }),
   half: css.class({ position: 'relative', flex: 1, minWidth: 0, height: '100%' }),
   side: css.class({
@@ -559,6 +562,10 @@ const styles = {
   }),
   plainName: css.class({ fontWeight: 'medium', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', maxWidth: '100%' }),
   plainNote: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  /** The path of a picture that is not drawn, whole: its end is the file's name. */
+  undrawnPath: css.class({ fontWeight: 'medium', overflowWrap: 'anywhere', maxWidth: '100%' }),
+  /** Its label starts where the path does: the margin takes back the button's own padding and edge. */
+  removeUndrawn: css.class({ alignSelf: 'flex-start', marginInlineStart: '-11px' }),
   caption: css.class({
     position: 'absolute',
     left: '4px',
@@ -947,6 +954,9 @@ export const MediaNoDeps = Def.make({
   view: (h, model) => view(h, model),
 })
 
+/** What an undrawn picture is called on its tile: the path a message names, so it can be looked for, or a stored file's name. */
+const undrawnName = (item: MediaItem) => (artifactIdOf(item.uri) === undefined ? item.uri : item.name)
+
 /** The picture of a tile, or the empty frame while a path image is read, or why it cannot be. */
 const pictureOf = Def.fragment((h, model: Model, item: MediaItem) => {
   const src = srcOf(model, item)
@@ -956,7 +966,7 @@ const pictureOf = Def.fragment((h, model: Model, item: MediaItem) => {
       .class(styles.plain)
       .attr('data-media-unreadable', item.id)
       .attr('data-tip', why)
-      .children(h.span.class(styles.plainName).children(item.name), h.span.class(styles.plainNote).children(`Cannot read this file: ${why}`))
+      .children(h.span.class(styles.undrawnPath).children(undrawnName(item)), h.span.class(styles.plainNote).children(why))
   if (src === '') return h.span.class(styles.image).attr('data-media-pending', item.id)
   return h.img
     .class(styles.image)
@@ -978,7 +988,8 @@ const captionOf = Def.fragment((h, item: MediaItem) =>
 const label = (item: MediaItem) => `${kindLabel[item.kind]} ${item.name}, turn ${item.turn}, from ${senderName(item)} at ${clock(item.at)}`
 
 const tileView = Def.fragment((h, model: Model, tile: Tile) => {
-  if (tile._tag === 'Pair')
+  if (tile._tag === 'Pair') {
+    const undrawn = [tile.before, tile.after].some(item => model.unreadable[thumbKey(item)] !== undefined)
     return h.button
       .key(tile.before.id)
       .attr('type', 'button')
@@ -986,13 +997,14 @@ const tileView = Def.fragment((h, model: Model, tile: Tile) => {
       .attr('data-media-pair', '')
       .attr('aria-label', `Before and after: ${label(tile.before)}`)
       .attr('style', `--media-ratio:${(ratioOf(tile.before) + ratioOf(tile.after)).toFixed(3)}`)
-      .class(`${styles.tile} ${styles.pair} ${styles.pairTile}`)
+      .class(`${styles.tile} ${styles.pair} ${undrawn ? styles.undrawnPairTile : styles.pairTile}`)
       .on('click', MediaMessage.Opened({ id: tile.before.id }))
       .children(
         h.span.class(styles.half).children(pictureOf(h, model, tile.before), h.span.class(styles.side).children('Before')),
         h.span.class(styles.half).children(pictureOf(h, model, tile.after), h.span.class(styles.side).children('After')),
         captionOf(h, tile.before),
       )
+  }
   const item = tile.item
   const ratio = isPicture(item) ? ratioOf(item) : 4 / 3
   const why = isPicture(item) ? model.unreadable[thumbKey(item)] : undefined
@@ -1006,14 +1018,14 @@ const tileView = Def.fragment((h, model: Model, tile: Tile) => {
       .attr('data-media-unreadable', item.id)
       .attr('data-tip', why)
       .attr('style', `--media-ratio:${ratio.toFixed(3)}`)
-      .class(`${styles.tile} ${styles.singleTile} ${styles.unreadableTile}`)
+      .class(`${styles.tile} ${styles.undrawnTile} ${styles.unreadableTile}`)
       .children(
         h.span.class(styles.plain).children(
-          h.span.class(styles.plainName).children(item.name),
-          h.span.class(styles.plainNote).children(`Cannot read this file: ${why}`),
+          h.span.class(styles.undrawnPath).children(undrawnName(item)),
+          h.span.class(styles.plainNote).children(why),
           Button(h, { props: { type: 'button' }, onPress: MediaMessage.RemoveAsked({ id: item.id }) })
             .attr('data-media-remove', item.id)
-            .class(buttonClasses.ghostSm)
+            .class(`${buttonClasses.ghostSm} ${styles.removeUndrawn}`)
             .children('Remove from media'),
         ),
         captionOf(h, item),

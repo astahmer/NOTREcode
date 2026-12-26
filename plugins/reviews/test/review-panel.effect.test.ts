@@ -628,7 +628,7 @@ describe('Changed images in the Review panel', () => {
         .expectMount(codeOf('a.ts'))
         .resolve(LoadImage, ReviewMessage.ImageFailed({ path: 'shot.png', message: 'shot.png is over the size limit' }))
         .expect(Locator.attr('data-review-image-note'))
-        .toHaveText('Image not drawn: shot.png is over the size limit')
+        .toHaveText('shot.png is over the size limit')
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
         .expect(Locator.attr('data-review-no-hunks'))

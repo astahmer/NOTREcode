@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner, CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { invoke } from '@notrecode/kernel/kernel-service'
-import { Clock, Deferred, Effect, FileSystem, Glob, Option, Path, Semaphore, Stream } from 'effect'
+import { Clock, Deferred, Effect, FileSystem, Glob, Option, Path, Predicate, Semaphore, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { Base64, Hex } from 'effect/encoding'
 import {
@@ -148,6 +148,32 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
       if (thread === undefined || invocation.scope.thread !== undefined) return yield* resolve(input, access, locate)
       return yield* resolve(input, access, locate).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread } }))
     })
+
+  /**
+   * A picture's path in the thread a page names. The page draws pictures of any thread, also of one that has no folder or
+   * whose folder was deleted since: the first is refused in words (`workspace.root` has no error of its own and dies), and
+   * in the second the picture is gone with its folder.
+   */
+  const resolvePicture = (input: string, thread: string | undefined, locate = false) =>
+    resolveIn(input, thread, 'read', locate).pipe(
+      Effect.catchDefect(defect =>
+        Predicate.isTagged(defect, 'WorkspaceRootMissing')
+          ? Effect.fail(
+              new FsFailure({
+                path: input,
+                message: 'this thread has no project folder, so its files cannot be found',
+                hint: 'choose a folder for the thread, then open this again',
+              }),
+            )
+          : Effect.die(defect),
+      ),
+      Effect.catchTag('FsFailure', failure =>
+        Effect.gen(function* () {
+          const folderGone = path.isAbsolute(failure.path) && !(yield* fs.exists(failure.path).pipe(Effect.orElseSucceed(() => true)))
+          return yield* folderGone ? new FileNotFound({ path: input, hint: failure.hint }) : failure
+        }),
+      ),
+    )
 
   const statOf = (target: Resolved) =>
     fs.stat(target.absolute).pipe(
@@ -794,7 +820,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
     strength: 'default',
     run: input =>
       Effect.gen(function* () {
-        const target = yield* resolveIn(input.path, input.thread, 'read', true)
+        const target = yield* resolvePicture(input.path, input.thread, true)
         const mediaType = imageTypes.get(path.extname(target.relative).toLowerCase())
         if (mediaType === undefined)
           return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
@@ -816,7 +842,7 @@ export const fsContributions = Effect.fn('fs contributions')(function* (options:
           const refused = (problem: PathOutsideWorkspace | FileNotFound | NotAFile | NotAnImage | FileTooLarge | FsFailure) =>
             Effect.succeed({ path: imagePath, problem })
           return Effect.gen(function* () {
-            const target = yield* resolveIn(imagePath, input.thread, 'read')
+            const target = yield* resolvePicture(imagePath, input.thread)
             if (!imageTypes.has(path.extname(target.relative).toLowerCase()))
               return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
             yield* existingFile(target, 'and read it')
