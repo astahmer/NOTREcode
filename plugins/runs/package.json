@@ -57,6 +57,7 @@
     "extends": [
       "./continued-elsewhere",
       "./follow-contracts",
+      "./rights-contracts",
       "./run-control",
       "./run-states",
       "./scope",

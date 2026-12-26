@@ -410,7 +410,8 @@ and "No update for 14m" on a running run quiet for ten minutes.
 
 One panel (`/rights` in the terminal) for everything agents may do because a person said yes, after GitHub's Authorized apps:
 one row per thing allowed, who asked, in which thread and when, what it replaced, and Take back at its end. The changes come
-from `ApprovedChanges` (`@notrecode/runtime-contracts/approved-changes`), the standing answers from `approval_grants`.
+from `ApprovedChanges` (`@notrecode/runtime-contracts/approved-changes`), the standing answers from `approval_grants`. The list shows what the caller may see,
+and Take back needs a person who could make that change themselves ([members](../members/README.md#enforcement)).
 
 ## Testing faults
 

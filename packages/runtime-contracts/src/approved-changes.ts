@@ -26,6 +26,8 @@ export const ChangeUndo = Schema.Struct({
   steps: Schema.Array(ChangeStep),
   read: ChangeStep,
   only: Schema.optional(Schema.String),
+  /** The one thread the change is in; absent: it holds beyond one thread. */
+  onlyThread: Schema.optional(Schema.String),
 })
 export type ChangeUndo = typeof ChangeUndo.Type
 
@@ -45,6 +47,8 @@ export const ChangeRecord = Schema.Struct({
   takenBackAt: Schema.NullOr(Schema.Int),
   /** What it replaced was kept, so `takeBack` can put it back. */
   undoable: Schema.Boolean,
+  /** The one thread the change is in; `null`: it holds beyond one thread. */
+  onlyThread: Schema.NullOr(Schema.String),
 })
 export type ChangeRecord = typeof ChangeRecord.Type
 
@@ -84,7 +88,7 @@ export interface ApprovedChangesShape {
   readonly once: <A, E, R>(id: string, change: Effect.Effect<A, E, R>) => Effect.Effect<A, ChangeNotApproved, R | Kernel>
   /** The changes a person allowed, newest first. */
   readonly list: Effect.Effect<ReadonlyArray<ChangeRecord>, ChangeNotApproved>
-  /** Puts back what a used change replaced, as the caller, unless something changed it since. */
+  /** Puts back what a used change replaced, as the caller and only when their sign-in may make those calls, unless something changed it since. */
   readonly takeBack: (id: string) => Effect.Effect<ChangeRecord, ChangeNotApproved, Kernel>
 }
 

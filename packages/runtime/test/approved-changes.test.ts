@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type ApprovalGrant, makeApprovalIssuer, withApproval } from '@notrecode/kernel/approval'
 import { contribute } from '@notrecode/kernel/contribution'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -307,6 +307,19 @@ describe('taking back a change', () => {
       yield* personCalls(kernel.invoke(lampWrite, { color: 'green' }))
       assert.include((yield* Effect.flip(personCalls(Effect.provideService(changes.takeBack(id), Kernel, kernel)))).message, 'changed this again since')
       assert.strictEqual(yield* color, 'green')
+    }),
+  )
+
+  lamp('needs a sign-in that may make the change itself', ({ changes, kernel, color, asked }) =>
+    Effect.gen(function* () {
+      const { id, yes } = yield* asked()
+      yield* saves({ changes, kernel, id, grant: yes() })
+      const signedIn = (...may: ReadonlyArray<string>) =>
+        personCalls(Effect.provideService(changes.takeBack(id), Kernel, kernel)).pipe(Effect.provideService(CallerGrant, new Set(may)))
+      assert.include((yield* Effect.flip(signedIn('approvals.takeBack', lampRead.id))).message, 'cannot make this change itself')
+      assert.strictEqual(yield* color, 'blue')
+      yield* signedIn('approvals.takeBack', lampRead.id, lampWrite.id)
+      assert.strictEqual(yield* color, 'red')
     }),
   )
 })

@@ -28,7 +28,8 @@ const shown = (id: string) => step(agentPresetsShow, { id })
 /** The choice that held before: a thread's own one, or the default's. */
 const switched = (options: { readonly key: string; readonly threadId: string | undefined; readonly earlier: string }) => {
   const thread = options.threadId === undefined ? {} : { threadId: options.threadId }
-  return undo(step(configResolve, { key: options.key, ...thread }), step(agentPresetsSet, { ...thread, preset: options.earlier }))
+  const back = undo(step(configResolve, { key: options.key, ...thread }), step(agentPresetsSet, { ...thread, preset: options.earlier }))
+  return Effect.map(back, each => ({ ...each, onlyThread: options.threadId }))
 }
 
 /**

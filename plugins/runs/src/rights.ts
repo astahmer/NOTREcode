@@ -1,9 +1,11 @@
 import { contribute } from '@notrecode/kernel/contribution'
+import { CallerGrant } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { ApprovedChanges } from '@notrecode/runtime-contracts/approved-changes'
 import { Array, Effect, Option, Schema } from 'effect'
 import { makeApprovalGrants, type KeptGrant } from './approval-grants.ts'
 import { fingerprint } from './fingerprint.ts'
+import { runsApprove } from './contracts.ts'
 import { approvalsAllowed, approvalsTakeBack, RightsFailure, type StandingAnswer } from './rights-contracts.ts'
 
 /** `threads.titles` by id: a kernel without threads, or a thread this caller cannot read, leaves the title out. */
@@ -68,6 +70,7 @@ export const rightsContributions = Effect.gen(function* () {
               takenBackAt: record.takenBackAt,
               canTakeBack: record.state === 'used' && record.undoable,
               thread: record.threadId === null ? null : inThread(record.threadId),
+              onlyThread: record.onlyThread,
             })),
             standing: answers.map(({ key: _key, threadId, ...answer }) => ({ ...answer, thread: inThread(threadId) })),
           }
@@ -79,6 +82,12 @@ export const rightsContributions = Effect.gen(function* () {
         Effect.gen(function* () {
           const answer = (yield* standing).find(row => row.id === id)
           if (answer !== undefined) {
+            const granted = yield* CallerGrant
+            if (granted !== undefined && !granted.has(runsApprove.id))
+              return yield* new RightsFailure({
+                message: 'this sign-in cannot answer approvals, so it cannot take one back',
+                hint: 'Ask the owner of this installation to take it back.',
+              })
             yield* grants.remove(answer.key)
 
             return { takenBack: 'answer' as const, title: answer.call }

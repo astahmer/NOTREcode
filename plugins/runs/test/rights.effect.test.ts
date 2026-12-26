@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
@@ -28,6 +28,7 @@ const change = (over: Partial<AllowedChange> = {}): AllowedChange => ({
   takenBackAt: null,
   canTakeBack: true,
   thread,
+  onlyThread: null,
   ...over,
 })
 const answer: StandingAnswer = { id: 'answer-1', call: 'shell.run', agent: 'codex', approvedBy: 'human:local', at, thread }
@@ -149,7 +150,12 @@ describe('approvals.allowed and approvals.takeBack', () => {
       assert.strictEqual(refused._tag, 'OperationDenied')
       assert.strictEqual(yield* grants.find(byCli), 'human:local')
 
-      yield* kernel.invoke(approvalsTakeBack, { id }).pipe(withInvocation(human('local')))
+      const signedIn = (...may: ReadonlyArray<string>) =>
+        kernel.invoke(approvalsTakeBack, { id }).pipe(withInvocation(human('local')), Effect.provideService(CallerGrant, new Set(may)))
+      assert.include(JSON.stringify(yield* Effect.flip(signedIn('approvals.takeBack'))), 'cannot answer approvals')
+      assert.strictEqual(yield* grants.find(byCli), 'human:local')
+
+      yield* signedIn('approvals.takeBack', 'runs.approve')
       assert.isUndefined(yield* grants.find(byCli))
       assert.strictEqual(yield* grants.find(byLoop), 'human:local')
     }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
