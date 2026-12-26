@@ -8,7 +8,7 @@ import type { TreeRule } from './rule.ts'
 import { diskFloor, watchTail } from './rules/calls.ts'
 import { clickable } from './rules/clickable.ts'
 import { copy } from './rules/copy.ts'
-import { followedWatches, silentWatches } from './rules/followed-watches.ts'
+import { followedWatches, silentWatches, undecidedWatches } from './rules/followed-watches.ts'
 import { oneHighlighter } from './rules/highlighter.ts'
 import { errorHints, handEdits } from './rules/hints.ts'
 import { glyphs } from './rules/glyphs.ts'
@@ -142,9 +142,12 @@ const islandProvides: TreeVerdict = {
 
 const watchesFollow: TreeVerdict = {
   id: followedWatches.id,
-  title: 'every change stream a kept answer follows says when it hears the changes',
+  title: 'every change stream a kept answer follows says when it hears the changes, and every new one what a swap of the plugins does to it',
   judge: ({ tree }) =>
-    Effect.sync(() => silentWatches(tree.factsOf(followedWatches)).map(({ file, watch, why }) => ({ file, message: `${file}: ${watch} ${why}` }))),
+    Effect.sync(() => {
+      const facts = tree.factsOf(followedWatches)
+      return [...silentWatches(facts), ...undecidedWatches(facts)].map(({ file, watch, why }) => ({ file, message: `${file}: ${watch} ${why}` }))
+    }),
 }
 
 const readsMarked: TreeVerdict = {

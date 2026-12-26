@@ -2,7 +2,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Kernel } from '@notrecode/kernel/kernel-service'
+import { type GenerationInfo, Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { connect, type ConnectionStatus } from '@notrecode/transport/client'
@@ -154,15 +154,24 @@ describe('queryAnswers narrowed to some of a watch’s events', () => {
  * flight are what it reads; an event after its answer is news.
  */
 describe('queryAnswers at mount', () => {
+  const generation = (id: number): GenerationInfo => ({
+    id,
+    identity: `g${String(id)}`,
+    plugins: [],
+    changes: { added: [], removed: [], changed: [] },
+    diagnostics: [],
+  })
   const mounted = (watch: { readonly watchSnapshot?: boolean } = {}) =>
     Effect.gen(function* () {
       const steps = yield* Ref.make<ReadonlyArray<string>>([])
       const answer = yield* Deferred.make<void>()
       const events = yield* Queue.unbounded<Schema.Json>()
       const status = yield* SubscriptionRef.make<ConnectionStatus>('connected')
+      const generations = yield* Queue.unbounded<GenerationInfo>()
       const client = KernelClient.of({
         ...countingClient(yield* Ref.make(0)),
         status: SubscriptionRef.changes(status),
+        generations: Stream.fromQueue(generations),
         invokeById: () => Ref.update(steps, done => [...done, 'read']).pipe(Effect.andThen(Deferred.await(answer)), Effect.as('ok')),
         stream: operation =>
           Stream.fromQueue(events).pipe(
@@ -178,7 +187,7 @@ describe('queryAnswers at mount', () => {
       yield* TestClock.adjust('10 millis')
       const reads = Ref.get(steps).pipe(Effect.map(done => done.filter(step => step === 'read').length))
 
-      return { steps, answer, events, status, answering, reads }
+      return { steps, answer, events, status, generations, answering, reads }
     })
 
   it.effect('opens the watch before the mount read, and a snapshot arriving while that read is in flight reads nothing more', () =>
@@ -249,6 +258,26 @@ describe('queryAnswers at mount', () => {
         yield* TestClock.adjust('1 second')
         yield* Fiber.interrupt(m.answering)
         assert.strictEqual(yield* m.reads, 2)
+      }
+    }),
+  )
+
+  // A settings write replaces the plugins and starts the watch over: with no snapshot it cannot tell what it missed.
+  it.effect('the server’s plugins being replaced reads again under a watch without a snapshot, and leaves the other to its snapshot', () =>
+    Effect.gen(function* () {
+      for (const [watchSnapshot, expected] of [
+        [false, 2],
+        [true, 1],
+      ] as const) {
+        const m = yield* mounted({ watchSnapshot })
+        yield* Queue.offer(m.generations, generation(1))
+        yield* Deferred.succeed(m.answer, undefined)
+        yield* TestClock.adjust('1 second')
+        assert.strictEqual(yield* m.reads, 1, 'the generation the page opened on is no change')
+        yield* Queue.offer(m.generations, generation(2))
+        yield* TestClock.adjust('1 second')
+        yield* Fiber.interrupt(m.answering)
+        assert.strictEqual(yield* m.reads, expected)
       }
     }),
   )

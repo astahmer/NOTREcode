@@ -6,8 +6,9 @@ import { PageVisibility } from './visibility.ts'
 
 /**
  * A declared query's answers as they change (`PanelKind.badge`, `StatusItem.query`): read once connected, then again on
- * every event of its `watch` subscription after that read answered (only those `watchOnly` names) and once the
- * connection is back after a drop, and nothing else: a watched query has no timer, and while the page is hidden those
+ * every event of its `watch` subscription after that read answered (only those `watchOnly` names), once the connection is
+ * back after a drop, and once the server's plugins were replaced under a watch that sends no snapshot. Nothing else reads
+ * it: a watched query has no timer, and while the page is hidden those
  * reads wait until it is shown. Every query following one watch asks for
  * it with the same input, so a page opens it once however many badges narrow it. A query that names no watch
  * is read again every 5 min while the page is visible, a safety net rather than a refresh: an idle page re-reading every
@@ -62,7 +63,10 @@ export const queryAnswers = (query: {
         )
         // Settled together: a watch that sends its snapshot again on a reconnect costs one read, not two. A hidden page
         // reads nothing for them: one read when the person is back covers them all.
-        const news = Stream.merge(events, Connection.returns(client)).pipe(
+        // Replaced plugins start the watch over: one with a snapshot says so itself, any other lost what changed meanwhile.
+        const returns = Connection.returns(client)
+        const missed = snapshots === 0 ? Stream.merge(returns, Stream.drop(client.generations, 1)) : returns
+        const news = Stream.merge(events, missed).pipe(
           settled({ ...settle, hold: PageVisibility.shown }),
           Stream.catch(() => Stream.unwrap(opened.open.pipe(Effect.as(poll)))),
           Stream.mapEffect(() => read),
@@ -71,7 +75,7 @@ export const queryAnswers = (query: {
           Stream.concat(
             Stream.unwrap(
               Ref.modify(mountRead, state => [state.early > snapshots, { answered: true, early: state.early }]).pipe(
-                Effect.map(missed => (missed ? Stream.fromEffect(PageVisibility.shown.pipe(Effect.andThen(read))) : Stream.empty)),
+                Effect.map(early => (early ? Stream.fromEffect(PageVisibility.shown.pipe(Effect.andThen(read))) : Stream.empty)),
               ),
             ),
           ),

@@ -3142,6 +3142,7 @@ export const AgentsNoDeps = AgentsDef.make({
       'changes',
       changeSignals({
         watch: ['accounts.watch'],
+        reloads: true,
         settings: key => key.startsWith('agent-presets.') || key.startsWith('agent-loop.') || key.startsWith('models.'),
       }).pipe(Stream.map(() => AgentsMessage.StoreChanged())),
     ),

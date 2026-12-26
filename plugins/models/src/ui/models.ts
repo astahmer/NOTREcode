@@ -339,7 +339,7 @@ export const ModelsNoDeps = ModelsDef.make({
   subscriptions: () => [
     Subscription.make(
       'changes',
-      changeSignals({ watch: ['accounts.watch'], settings: key => key.startsWith('models.') || key.startsWith('agent-loop.') }).pipe(
+      changeSignals({ watch: ['accounts.watch'], reloads: true, settings: key => key.startsWith('models.') || key.startsWith('agent-loop.') }).pipe(
         Stream.map(() => ModelsMessage.Changed()),
       ),
     ),

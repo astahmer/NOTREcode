@@ -762,6 +762,7 @@ export type AccountChange = typeof AccountChange.Type
 export const accountsWatch = defineOperation({
   id: 'accounts.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['ui'],
   description:
     'Every change to an account, as it happens (added, renamed, enabled or disabled, reordered, removed, a new auth or quota reading, a reading that only moved its time, the threads it works for): what a live view follows to read `accounts.list` or `accounts.working` again. A write that changes nothing is not sent. Read-only.',

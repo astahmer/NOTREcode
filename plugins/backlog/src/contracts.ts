@@ -777,6 +777,7 @@ export type BacklogChange = typeof BacklogChange.Type
 export const backlogWatch = defineOperation({
   id: 'backlog.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['default'],
   description: 'Item changes from now on, for live boards. Read-only.',
   input: Schema.Struct({}),

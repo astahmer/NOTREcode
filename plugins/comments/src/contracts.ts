@@ -170,6 +170,7 @@ export const commentsList = defineOperation({
 export const commentsWatch = defineOperation({
   id: 'comments.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['default', 'guest'],
   description: 'The people’s comments on a thread, then all of them again after every change. Read-only.',
   input: Schema.Struct({ thread: ThreadId }),

@@ -155,6 +155,7 @@ export const agentsMail = defineOperation({
 export const agentsMailWatch = defineOperation({
   id: 'agents.mail.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['default'],
   description:
     'Follows messages between agents: first the current state of `id` (when given), then every change (sent, delivered, read, answered, refused) made in this process, filtered by `id` or `thread`. Read-only.',

@@ -102,7 +102,7 @@ describe('the inbox entry Auto leaves', () => {
   )
 
   it.live(
-    'a landing that parks posts nothing',
+    'a landing that parks is never announced as landed',
     () =>
       Effect.gen(function* () {
         const { root } = yield* initRepo
@@ -116,7 +116,9 @@ describe('the inbox entry Auto leaves', () => {
         yield* kernel.invoke(workspacesLandReady, { thread: 'parked', checkedCommit: commit })
         const refused = yield* settledLanding(kernel, 'parked')
         assert.notStrictEqual(refused.status, 'landed', 'a project that declares no checks refuses the landing')
-        assert.lengthOf(yield* Ref.get(seen), 0, 'nothing landed, so nothing is announced')
+        // The queue's own refusal notice may be here already; Auto's may not.
+        const announced = (yield* Ref.get(seen)).filter(event => event.kind === 'workspaces.autoLanded')
+        assert.lengthOf(announced, 0, 'nothing landed, so nothing is announced as landed')
       }).pipe(Effect.provide(services)),
     45_000,
   )
