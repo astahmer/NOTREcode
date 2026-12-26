@@ -1,13 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { paletteRow, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-testing'
+import { engine, paletteRow, platform, servedSession, shootInto, type Viewport } from '@notrecode/web-testing'
 
 /**
  * A page an agent wrote, on the real `notre serve`, wherever the app draws it: the card under `artifacts.put` and that
  * card full screen, the Deliverables preview and a question's preview. Its own script runs, its frame takes its height,
  * the text around it stays put, and it reaches nothing outside its frame. The dev app sends no content policy, so only
- * the built app can show a script that is refused there. `NOTRECODE_SCREENSHOTS=1` writes
+ * the built app can show a script that is refused there. With `NOTRECODE_BROWSER=webkit` the same test runs in Safari's
+ * engine. `NOTRECODE_SCREENSHOTS=1` writes
  * `apps/web/artifacts/page-scripts-<viewport>-*.png`.
  */
 
@@ -84,6 +85,13 @@ const script = JSON.stringify([
   { match: 'Ask me', text: ['Noted.'] },
 ])
 
+/**
+ * What WebKit alone reports as an error of the page: that it kept a frame from moving the app's window, and that a file
+ * of the app was still loading when the test opened the next thread.
+ */
+const saidByWebkit = [/The frame attempting navigation of the top-level window is sandboxed/u, /\/views\/manifest\.json due to access control checks/u]
+const isFault = (error: string) => !error.includes('broken on purpose') && !(engine.name === 'webkit' && saidByWebkit.some(said => said.test(error)))
+
 /** How the frame's document is answered: at once, held until released, or never. */
 interface FrameDocuments {
   mode: 'served' | 'held' | 'refused'
@@ -121,6 +129,30 @@ const takesHeight = (page: Page, selector: string, height: number) =>
       { timeout: 10_000 },
     ),
   )
+
+/**
+ * The wheel at the pointer. A phone in WebKit has none, so there the pane, or the page in the frame `within`, is scrolled
+ * itself. An opened thread holds its place until its reader acts, and is told of a written scroll at once: both are said here.
+ */
+const wheel = (page: Page, viewport: Viewport, options: { readonly by: number; readonly within?: string }) =>
+  Effect.promise(async () => {
+    if (engine.name !== 'webkit' || viewport.touch !== true) return page.mouse.wheel(0, options.by)
+    if (options.within !== undefined)
+      return page
+        .locator(options.within)
+        .first()
+        .contentFrame()
+        .locator('html')
+        .evaluate((root, by) => root.ownerDocument.defaultView?.scrollBy(0, by), options.by)
+
+    return page.evaluate(by => {
+      let pane = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
+      while (pane !== null && !(pane.scrollHeight > pane.clientHeight && /auto|scroll/u.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
+      pane?.dispatchEvent(new Event('wheel', { bubbles: true }))
+      pane?.scrollBy(0, by)
+      pane?.dispatchEvent(new Event('scroll'))
+    }, options.by)
+  })
 
 /** The app and the thread the window is on; the app itself adds its open panels to the address. */
 const placeOf = (page: Page) => {
@@ -212,7 +244,7 @@ describe('web: scripts of a page an agent wrote, on the built app', () => {
               yield* Effect.promise(() => page.getByText('Later paragraph 40 of the story.', { exact: true }).last().waitFor({ timeout: 30_000 }))
               yield* Effect.promise(() => page.mouse.move(viewport.width / 2, viewport.height / 2))
               for (let turn = 0; turn < 40 && (yield* Effect.promise(() => page.locator(selector).count())) === 0; turn++) {
-                yield* Effect.promise(() => page.mouse.wheel(0, -300))
+                yield* wheel(page, viewport, { by: -300 })
                 yield* settled(page)
               }
               assert.isAbove(yield* Effect.promise(() => page.locator(selector).count()), 0, `no ${selector} above the answer`)
@@ -272,7 +304,7 @@ describe('web: scripts of a page an agent wrote, on the built app', () => {
             yield* says(page, cardFrame, drawnLine)
             yield* takesHeight(page, cardFrame, 360)
             yield* Effect.promise(() => page.locator(cardFrame).first().hover())
-            yield* Effect.promise(() => page.mouse.wheel(0, 400))
+            yield* wheel(page, viewport, { by: 400, within: cardFrame })
             yield* Effect.promise(() =>
               page
                 .locator(cardFrame)
@@ -353,10 +385,7 @@ describe('web: scripts of a page an agent wrote, on the built app', () => {
             assert.deepStrictEqual(placeOf(page), { origin, thread: left })
             assert.deepStrictEqual(reached, [], 'nothing left for another address')
           }
-          assert.deepStrictEqual(
-            pageErrors.filter(error => !error.includes('broken on purpose')),
-            [],
-          )
+          assert.deepStrictEqual(pageErrors.filter(isFault), [])
         }).pipe(Effect.scoped),
       240_000,
     )

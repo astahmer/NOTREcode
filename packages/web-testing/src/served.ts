@@ -3,7 +3,7 @@ import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema, 
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { checkout } from './checkout.ts'
-import { launchBrowser } from './engine.ts'
+import { engine, launchBrowser } from './engine.ts'
 import type { Viewport } from './viewports.ts'
 import { servedBundle, spawnNode } from '@notrecode/cli-testing/served'
 import { stopSupervisorOnClose } from '@notrecode/serve-testing/scratch-supervisor'
@@ -197,9 +197,10 @@ export const mintOwnerLink = Effect.fn('owner link mint')(function* (options: { 
 
 /**
  * The name a served home's invitations carry: `invites.create` refuses a loopback origin, so the server's public URL names
- * this host and the session's browser maps it back to loopback.
+ * this host and the session's browser maps it back to loopback. Only Chromium has a flag for that: the other engines open
+ * `localhost`, where everything but an invitation works.
  */
-const tailnetHost = 'mates.tail1234.ts.net'
+const publicHost = engine.name === 'chromium' ? 'mates.tail1234.ts.net' : 'localhost'
 
 /** A loopback port the OS hands out and takes back again: `notre serve` then binds that exact port, the invitation's origin. */
 const reservePort: Effect.Effect<number> = Effect.scoped(
@@ -251,7 +252,7 @@ export const servedSession = Effect.fn('served session open')(function* (
           tokens: people.map(id => ({ token: `secret:${secretOf(id)}`, participant: { id, kind: 'human' } })),
           expose: ['@default', '@ui', '@admin'],
         },
-        plugins: { builtin: { 'web-auth': { config: { publicUrl: `http://${tailnetHost}:${String(port)}` } }, ...options.plugins } },
+        plugins: { builtin: { 'web-auth': { config: { publicUrl: `http://${publicHost}:${String(port)}` } }, ...options.plugins } },
       }),
       null,
       2,
@@ -284,7 +285,9 @@ export const servedSession = Effect.fn('served session open')(function* (
   if (Option.isNone(line))
     return yield* Effect.die(new Error(`notre serve exited ${yield* child.exitCode} before printing its address: ${(yield* Ref.get(said)).slice(-1500)}`))
   const url = line.value
-  const browser = yield* launchBrowser({ args: [`--host-resolver-rules=MAP ${tailnetHost} 127.0.0.1`, ...(options.browserArgs ?? [])] })
+  const browser = yield* launchBrowser({
+    args: [...(engine.name === 'chromium' ? [`--host-resolver-rules=MAP ${publicHost} 127.0.0.1`] : []), ...(options.browserArgs ?? [])],
+  })
 
   const call = (participant: string, operation: string, body: Schema.Json) =>
     Effect.gen(function* () {

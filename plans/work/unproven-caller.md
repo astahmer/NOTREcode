@@ -77,7 +77,6 @@ it off. The first run on the fleet gives the real list.
 - [ ] 1. The rule and the red tests for a command in its own process, with the setting and the test helper (from 76kk9r3v) ^npxvc2d4 state:open owner:agent #internal
 - [ ] 2. The same on the server: HTTP, socket and MCP (from 76kk9r3v) ^npxvs3e5 state:open owner:agent #internal
 - [ ] 3. The run token of `keep/l-agent-cli-identity-3`, without its change to how the chat draws mail, which gets its own line. It conflicted with main in 12 files on 24 December (from 76kk9r3v) ^npxvt4f6 state:open owner:agent #internal
-- [ ] Operations kept for a person share one check of who calls, instead of one each; the visual review has the first (`reviewerCalling` in `plugins/agent-loop/src/questions.ts`). It waits because it belongs with the first slice above; it starts with ^npxvc2d4 ^pnstp7wk state:open owner:agent #internal
 
 1 and 2 go live together. Line two of the table comes with 3. Agent programs that run while 3 goes live never become the owner.
 

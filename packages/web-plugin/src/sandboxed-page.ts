@@ -60,6 +60,8 @@ type Fit = typeof Fit.Type
 
 /** How long a frame that loaded may take to say it is ready before its page is drawn without its scripts. */
 const readyGrace = '2 seconds'
+/** How long the frame's document may take to load. Safari never says that it failed, so waiting for `load` alone would leave the frame empty. */
+const loadGrace = '10 seconds'
 
 /**
  * The last height of the pages drawn in this tab, by page and frame width: a card that scrolled away and is drawn anew
@@ -86,7 +88,7 @@ const listening = <Name extends 'load' | 'message'>(target: EventTarget, name: N
 /**
  * Loads the frame's document and hands it the page each time it says it is ready. The page inside can do one thing here:
  * with `fit`, ask for a height, which is kept between the two bounds; past `max` it scrolls inside. Another page for the
- * same frame loads the document again. A frame that loads and never gets ready (its document was refused or did not
+ * same frame loads the document again. A frame that never gets ready (its document was refused or did not
  * arrive) draws the page as `srcdoc`, under the same no-network policy: its text stays readable, its scripts may not run. `label` is the frame's
  * accessible name, so two frames in one view are two mounts.
  */
@@ -122,9 +124,12 @@ const DrawPage = Mount.make(
           if (last !== undefined) frame.style.height = `${last}px`
           frame.removeAttribute('srcdoc')
           frame.src = PageFrame.path
-          yield* Deferred.await(loaded)
-          const answered = yield* Deferred.await(ready).pipe(Effect.timeoutOption(readyGrace))
-          if (Option.isNone(answered)) frame.srcdoc = `${policyHead}${next.source}`
+          const givenUp = Deferred.await(loaded).pipe(
+            Effect.timeoutOption(loadGrace),
+            Effect.flatMap(arrived => (Option.isSome(arrived) ? Effect.sleep(readyGrace) : Effect.void)),
+          )
+          const answered = yield* Effect.raceFirst(Effect.as(Deferred.await(ready), true), Effect.as(givenUp, false))
+          if (!answered) frame.srcdoc = `${policyHead}${next.source}`
         })
       yield* changes.pipe(
         Stream.switchMap(next => Stream.fromEffect(load(next))),
