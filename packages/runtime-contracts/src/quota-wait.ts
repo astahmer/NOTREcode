@@ -14,10 +14,16 @@ const resumePrefix = 'quota-resume-'
 /** How the key of every wait on a spent plan's reset starts. */
 const resetKey = 'quota-reset:'
 
+/** A reset this close is waited for: going on elsewhere reads the whole conversation again. */
+const shortWaitMillis = 15 * 60_000
+
 /** A turn parked until a spent plan refills: how agent-runtimes writes it, and how every other plugin recognises it. */
 export const QuotaWait = {
   resumePrefix,
   resetKey,
+  shortWaitMillis,
+  /** Whether a spent plan refills within that time; a reset already past does not. */
+  refillsSoon: (until: number, now: number) => until > now && until - now <= shortWaitMillis,
   /** Whether a turn is a follow-up of one a spent limit ended. */
   followsUp: (runId: string | undefined) => runId?.startsWith(resumePrefix) === true,
   /** A follow-up that waits (for the reset, or for its account's sign-in), or a turn whose only accounts are spent. */

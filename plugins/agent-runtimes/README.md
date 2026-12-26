@@ -475,6 +475,11 @@ parks on `quota-reset:<n>` until the earliest reset the account plugin names (an
 its cooldown), also across a restart. Without a known reset the strict admission refuses, so nothing spins. A thread whose
 route names an account waits for that account.
 
+A thread whose own account refills within 15 minutes waits for it, says until when, and keeps its session, even while another
+account has room: moving would read the whole conversation again for a few minutes gained. This covers a refusal before the
+first output and a stop half way. A reset further away, already past or unknown moves the thread at once. With `quotaResume`
+off for the thread nothing would resume it, so a refused turn goes on on another account as before.
+
 A sign-in that ends is handled the same way (`refusal: 'auth'`), before or after the first output: the account is recorded
 as signed out, so the next turns skip it, and the follow-up goes on on another account with room, or waits for a reset. A
 turn that finds no account at all, because each is signed out or spent, starts the same follow-up. With every account signed

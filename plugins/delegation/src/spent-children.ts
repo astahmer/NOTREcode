@@ -14,9 +14,6 @@ import { oneLine } from './turn-children.ts'
 /** The kinds the turns of the agent CLIs run as, `agent.external.<program>`. */
 const externalKind = 'agent.external.'
 
-/** A reset closer than this is waited out: a new session costs more than the wait. */
-const shortWaitMillis = 15 * 60_000
-
 /** The turn a limit refused starts its follow-up a moment later; until then the thread does not say which of the two it is on. */
 const settleMillis = 5_000
 
@@ -71,7 +68,7 @@ export class SpentChildren {
   }
 
   static resetsSoon(resetAt: number | null, now: number): boolean {
-    return resetAt !== null && resetAt - now < shortWaitMillis
+    return resetAt !== null && resetAt - now < QuotaWait.shortWaitMillis
   }
 
   /** What to try, in order: another account of the child's own program first, then the list. */

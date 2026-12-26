@@ -100,6 +100,7 @@ import { type SessionReading, SessionReadings } from './session-reading.ts'
 import { SessionSpool } from './session-spool.ts'
 import { ShellFailures } from './shell-failures.ts'
 import { cacheHolder, CacheMissTally } from './cache-misses.ts'
+import { nearResetOf } from './near-reset.ts'
 import { sameModel } from './model-names.ts'
 import { ClaudeCliPolicy, cliModel } from './protocols.ts'
 import { WarmSpool } from './warm-unposted.ts'
@@ -238,7 +239,7 @@ const quotaHint = (input: SpentTurn & { readonly goesOn: boolean }) =>
 const goesOnText = (input: SpentTurn) =>
   input.only.length === 1
     ? `goes on by itself as soon as ${input.only.join('')} is refilled.`
-    : `goes on by itself: now on another account ${input.only.length === 0 ? 'this thread may use' : `of ${input.only.join(', ')}`} that has room, else as soon as one is refilled.`
+    : `goes on by itself: on the same account when that is refilled within 15 minutes, else now on another account ${input.only.length === 0 ? 'this thread may use' : `of ${input.only.join(', ')}`} that has room, else as soon as one is refilled.`
 
 const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
@@ -322,14 +323,17 @@ const spentPlans = (input: SpentTurn) =>
 const signInWait = 'sign-in:'
 
 /** The explained wait of a turn parked on a spent plan's reset: every surface draws it as "Quota spent · retrying in …". */
-const quotaWaitSpec = (input: SpentTurn & { readonly until: number }) => ({
+const quotaWaitSpec = (input: SpentTurn & { readonly until: number; readonly account: string | undefined }) => ({
   kind: 'timer' as const,
   until: input.until,
   event: null,
   reason: {
     label: 'Quota spent',
     // The line above it names the time in the reader's own clock (`RunWaits.line`).
-    detail: `${capitalized(spentPlans(input))}.`,
+    detail:
+      input.account === undefined
+        ? `${capitalized(spentPlans(input))}.`
+        : `${input.account} is spent for a few more minutes, so this thread waits for it and keeps its session.`,
     hint: `It runs on its own at that reset. To run it sooner, ${switchRoute(input)} That replaces this wait.`,
     attempt: null,
     attempts: null,
@@ -406,7 +410,8 @@ const imageFileName = (index: number, name: string | undefined) => `${index + 1}
  */
 const QuotaAdmission = Schema.Union([
   Schema.TaggedStruct('ready', { account: Schema.String, host: Schema.String, quota: Schema.optionalKey(Schema.Literals(['unreported', 'unknown'])) }),
-  Schema.TaggedStruct('held', { until: Schema.Number }),
+  // `account`: only this one is spent, and the thread waits for it although another may have room.
+  Schema.TaggedStruct('held', { until: Schema.Number, account: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('refused', {
     // A fixed tag, never the seam's own text: the journal keeps why, and the message it gave, apart.
     reason: Schema.Literals(['no-plugin', 'no-account']),
@@ -463,6 +468,8 @@ export interface TurnDeps {
    * `worked` says the turn had already produced something.
    */
   readonly goOn: (ended: { readonly runId: string; readonly threadId: string; readonly worked: boolean }) => Effect.Effect<boolean, never, Kernel>
+  /** Whether a turn of this thread that a limit ends gets such a follow-up (`quotaResume`). */
+  readonly followsLimits: (threadId: string) => Effect.Effect<boolean, never, Kernel>
   /** A program run once on the worker, in the run directory, before a remote turn's CLI (`remoteSetup`); absent by default. */
   readonly remoteSetup: ReadonlyArray<string> | undefined
   /** How long a turn on a fleet worker may run before the worker kills its process group. */
@@ -1093,6 +1100,25 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const boundTurn = input.strictQuota === true || requiredAccount !== undefined
     // An account only named to start on is let go once it is excluded: the turn goes on with another one.
     const accountHeld = binding !== undefined || input.accountPickedBy !== undefined
+    /** The thread's own account when it refills within minutes: a turn free to change account waits for it. */
+    const ownRefill = Effect.suspend(() =>
+      requiredAccount === undefined
+        ? nearResetOf({
+            agent: input.agent,
+            threadId: input.threadId,
+            model: runModel,
+            sessionAccount: input.sessionAccount ?? null,
+            accounts: input.accounts,
+          }).pipe(Effect.provideService(Kernel, kernel), withInvocation(as))
+        : Effect.succeed(null),
+    )
+    /** Whether a turn refused before any output leaves its message to a follow-up that waits for this account. */
+    const waitsFor = (account: string) =>
+      Effect.gen(function* () {
+        if (account !== input.sessionAccount || isolation !== undefined || (yield* ownRefill) === null) return false
+
+        return yield* deps.followsLimits(input.threadId).pipe(Effect.provideService(Kernel, kernel))
+      })
     /**
      * The Vibe login this turn runs, from the same `deps.auth` that builds the CLI environment below. Only a strict or
      * bound Vibe turn carries it: an unbound turn lets the CLI keep its own login, so it has no policy to prove.
@@ -2842,7 +2868,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (result.planStop !== undefined) {
           const stopped = { ...result, account: ranAccount, refusal: 'quota' as const }
           // Nothing was produced yet: another account runs the turn, unless this turn is bound to the one it proved.
-          if (ranAccount === null || !silent || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
+          if (ranAccount === null || !silent || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null || (yield* waitsFor(ranAccount)))
             return { ...stopped, failedAccounts: ranAccount === null ? failed : [...failed, ranAccount] }
           failed.push(ranAccount)
           refused = { ...stopped, failedAccounts: failed }
@@ -2882,6 +2908,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
         if (!answer.retry || refusedMidway !== null || failed.length + 1 >= attemptLimit || pinned !== null || cut !== null)
           return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount], refusal }
+        if (refusal === 'quota' && (yield* waitsFor(ranAccount))) return { ...result, account: ranAccount, failedAccounts: [...failed, ranAccount], refusal }
         failed.push(ranAccount)
         refused = { ...result, account: ranAccount, failedAccounts: failed, refusal }
         yield* Effect.annotateCurrentSpan({ 'account.fallback.from': ranAccount, 'account.fallback.reason': refusal })
@@ -2904,6 +2931,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 message: `a strict ${input.agent} turn cannot prove an account's quota headroom: no account plugin is loaded`,
                 hint: 'Load the account plugin (`notre plugins enable ai-accounts`), sign an account in (`notre accounts login <account>`), then call agent.run again.',
               }
+            const own = QuotaWait.followsUp(runId) ? yield* ownRefill : null
+            if (own !== null) return { _tag: 'held' as const, ...own }
             // A bound turn proves the account it was bound to, not whichever account routing would pick. The login it
             // will run is proven here too: an admission for another sign-in certifies nothing.
             const policy = vibeAuth === undefined ? {} : { vibeAuth }
@@ -2986,7 +3015,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           holds.add(admission.until)
           // An open page follows the wait from here: without this it stays on the turn that failed, whose text knows no refill.
           if (scope.mode !== 'replay') yield* deps.publish({ _tag: 'StepStarted', runId, threadId: input.threadId, step: (yield* Ref.get(step)) + 1 })
-          yield* scope.wait(`${QuotaWait.resetKey}${check}`, quotaWaitSpec({ ...spentTurnOf(input), until: admission.until }))
+          yield* scope.wait(`${QuotaWait.resetKey}${check}`, quotaWaitSpec({ ...spentTurnOf(input), until: admission.until, account: admission.account }))
           check += 1
         }
       }

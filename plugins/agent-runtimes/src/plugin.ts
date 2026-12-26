@@ -1269,6 +1269,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         globalInstructions: definition.globalInstructions ?? true,
         waitForSignIn: definition.waitForSignIn === true,
         goOn: followQuota,
+        followsLimits: resumeQuotaIn,
         mcpGateway: yield* McpGateway,
         plainChatRoot: yield* PlainChatRoot,
         publish: event => publishAgentEvent(bus, event),
