@@ -120,8 +120,9 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'sm',
     whiteSpace: 'nowrap',
-    // A full row has no room for the clock either; the Working row above the composer still names the tool.
+    // A full row has no room for it, on a phone or in a narrow pane; the Working row above the composer still names the tool.
     phone: { maxWidth: '120px', paddingInline: 0.5, composerFull: { display: 'none' } },
+    composerPane: { display: 'none' },
   }),
   // A phone keeps the clock alone: the Working row above the composer names the tool, so the row has room for the seat.
   label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg', phone: { display: 'none' } }),

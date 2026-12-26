@@ -200,6 +200,16 @@ export const notrecodePreset = define.preset(
       composerFull: '[data-phone] [data-part="composer-bar"]:is([data-every-send], :has([data-mode="plan"])) &',
       /** The same row while Stop, Steer and Queue stand side by side in it. */
       composerSends: '[data-phone] [data-part="composer-bar"][data-every-send] &',
+      /** Plan mode's row in a desktop pane beside other panes: Status folds into ⋯ and the model's name gives way, never a button. */
+      composerPane: ['@container (inline-size < 30rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** The same row a step narrower: Plan and Approve keep their glyphs. */
+      composerPaneTight: ['@container (inline-size < 28rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** That row with no readable room for the model's name: its mark alone. */
+      composerPaneBare: ['@container (inline-size < 24rem)', '[data-part="composer-bar"]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** The same row while Stop, Steer and Queue stand side by side in it: the model is its mark alone. */
+      composerPaneSends: ['@container (inline-size < 30rem)', '[data-part="composer-bar"][data-every-send]:not([data-phone] *):has([data-mode="plan"]) &'],
+      /** That row with room for the sends alone: Approve and the chip's × fold into ⋯. */
+      composerPaneSendsTight: ['@container (inline-size < 24rem)', '[data-part="composer-bar"][data-every-send]:not([data-phone] *):has([data-mode="plan"]) &'],
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
       touch: '@media (hover: none)',
       /**
