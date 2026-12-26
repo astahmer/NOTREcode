@@ -124,6 +124,12 @@ export interface ConfigApplied {
   readonly pendingRestart: ReadonlyArray<PendingRestart>
 }
 
+export interface HoldCopy {
+  readonly from: string
+  readonly to: string
+  readonly settings?: Readonly<Record<string, Schema.Json>>
+}
+
 export interface LiveConfigShape {
   /** The effective configuration of the current generation. */
   readonly current: Effect.Effect<RuntimeConfigShape>
@@ -138,6 +144,11 @@ export interface LiveConfigShape {
   readonly resolve: (input: { readonly key: string; readonly threadId?: string | undefined }) => Effect.Effect<ResolvedSetting, ConfigResolveFailed>
   /** Sets a thread to only read, for its fork: turning it on is safe for anyone, only a person turns it off (`config.set`). */
   readonly holdReads: (threadId: string) => Effect.Effect<void, ConfigStoreFailure>
+  /**
+   * Gives a fork the settings its source thread holds itself (model, effort, mode…), which a fork does not take along,
+   * and sets it to only read, in one write. `settings` says what the fork holds otherwise, by key; `null` leaves one out.
+   */
+  readonly holdCopy: (input: HoldCopy) => Effect.Effect<void, ConfigStoreFailure>
   /** Every apply that changed something, as it lands. */
   readonly applied: Stream.Stream<ConfigApplied>
 }

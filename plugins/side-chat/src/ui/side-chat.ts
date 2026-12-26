@@ -14,8 +14,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
- * The side-chat panel (VISION 3.24): a child conversation that reads the current thread's transcript as read-only
- * context. It opens in the layout's right dock, so the thread keeps its own panel; on a phone the same view is a sheet.
+ * The side-chat panel (VISION 3.24): a fork of the current thread that only reads. It opens in the layout's right dock, so the thread keeps its own panel; on a phone the same view is a sheet.
  * Asking posts into the side thread only, and Promote copies one chosen answer into the thread as a note — the only write
  * this panel ever makes into the parent.
  */
@@ -34,15 +33,6 @@ type SideMessage = typeof SideMessage.Type
 const textOf = (message: Message): string => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
 const rowOf = (message: Message): SideMessage => ({ id: message.id, authorId: message.author.id, authorKind: message.author.kind, text: textOf(message) })
-
-const questionMarker = '\n\nQuestion: '
-
-/** A question is stored wrapped in the parent transcript: the panel shows only what the person typed. */
-const shownText = (message: SideMessage): string => {
-  if (message.authorKind !== 'human') return message.text
-  const at = message.text.lastIndexOf(questionMarker)
-  return at === -1 ? message.text : message.text.slice(at + questionMarker.length)
-}
 
 export const SideChatMessage = UiSchema.TaggedEnum({
   Loaded: { sideThreadId: Schema.String, messages: Schema.Array(SideMessage), threadId: Schema.String },
@@ -274,7 +264,7 @@ export const SideChatNoDeps = Definition.make({
                 ? model.refusal
                 : model.sideThreadId === ''
                   ? 'Opens when a thread is open.'
-                  : `Reads this thread’s transcript · ${model.sideThreadId}`,
+                  : `Knows this thread up to where it was opened, and only reads · ${model.sideThreadId}`,
             ),
         ),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
@@ -292,7 +282,7 @@ export const SideChatNoDeps = Definition.make({
                 .attr('data-side-message', message.id)
                 .children(
                   h.span.class(styles.author).children(message.authorId),
-                  h.p.class(styles.body).children(message.text === '' ? '(tool activity)' : shownText(message)),
+                  h.p.class(styles.body).children(message.text === '' ? '(tool activity)' : message.text),
                   message.text === '' || message.authorKind === 'human'
                     ? []
                     : h.div.class(styles.actions).children(

@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import type { Thread, ThreadsStorageFailure } from './contracts.ts'
-import type { OwnStore } from './store.ts'
+import type { OwnStore, ThreadLink } from './store.ts'
 
 /**
  * A fork refers to the messages it starts with instead of copying them: `thread_shared` says which seqs of a thread are
@@ -396,10 +396,10 @@ export const sharing = (options: {
    * Creates a fork that refers to every message of `source` up to `upto`. The caller has read them all as the one who asked
    * and found nothing left out or changed: what the fork shows is the store's own content.
    */
-  const createFork = (input: { readonly thread: Thread; readonly source: string; readonly upto: number }) =>
+  const createFork = (input: { readonly thread: Thread; readonly source: string; readonly upto: number; readonly link?: ThreadLink | undefined }) =>
     Effect.gen(function* () {
       const from = (yield* stretchesOf(sql, input.source)) ?? [{ ...everySeq, thread: input.source }]
-      const created = yield* store.createThreadWithMessages({ thread: input.thread, messages: [] })
+      const created = yield* store.createThreadWithMessages({ thread: input.thread, messages: [], link: input.link })
       yield* Effect.forEach(
         within(from, { after: 0, upto: input.upto }, 'asc'),
         each => sql`INSERT INTO thread_shared (thread_id, source, after_seq, upto_seq) VALUES (${created.id}, ${each.thread}, ${each.after}, ${each.upto})`,

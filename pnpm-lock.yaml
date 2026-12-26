@@ -9514,12 +9514,18 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@notrecode/agent-runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime-contracts
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/instructions':
+        specifier: workspace:*
+        version: link:../instructions
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -9535,6 +9541,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin

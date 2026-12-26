@@ -1,5 +1,5 @@
 {
   "test/serve-token.test.ts": ["health.list","runs.recover","runs.watch","secrets.backends","secrets.set","web.login"],
-  "test/sign-in-requests.test.ts": ["events.watch","health.list","inbox.list","inbox.watch","notifications.deliver","notify.publish","notify.resolve","notify.route","runs.list","runs.recover","runs.watch","secrets.used","threads.create","threads.list","threads.watch","tools.exposed","tools.list","tools.surface","web.accessRequests","web.approveAccess","web.denyAccess","web.requestAccess","web.requestStatus"],
+  "test/sign-in-requests.test.ts": ["events.watch","health.list","inbox.list","inbox.watch","notifications.deliver","notify.publish","notify.resolve","notify.route","runs.list","runs.recover","runs.watch","secrets.used","threads.create","threads.list","threads.unlistedKinds","threads.watch","tools.exposed","tools.list","tools.surface","web.accessRequests","web.approveAccess","web.denyAccess","web.requestAccess","web.requestStatus"],
   "test/web-requests.test.ts": ["health.list","inbox.list","notify.resolve","runs.recover","runs.watch","secrets.backends","secrets.lookup","secrets.set","secrets.used","servers.add","web.accessRequests","web.approveAccess","web.login"]
 }

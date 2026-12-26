@@ -29864,11 +29864,12 @@
                 "sideChat": {
                   "threadId": "thr-side-scenes",
                   "parentThreadId": "thr-nightly",
-                  "title": "about the nightly sweep",
+                  "title": "Why does the sweep wake the same thread twice?",
                   "created": false,
                   "parentSeq": 12
                 },
-                "messages": []
+                "messages": [],
+                "leftOut": false
               }
             }
           },
@@ -29947,7 +29948,7 @@
                 "sideChat": {
                   "threadId": "thr-side-scenes",
                   "parentThreadId": "thr-nightly",
-                  "title": "about the nightly sweep",
+                  "title": "Why does the sweep wake the same thread twice?",
                   "created": false,
                   "parentSeq": 12
                 },
@@ -29955,7 +29956,7 @@
                   {
                     "id": "msg-ask",
                     "thread": "thr-side-scenes",
-                    "seq": 1,
+                    "seq": 13,
                     "parts": [
                       {
                         "_tag": "Text",
@@ -29974,7 +29975,7 @@
                   {
                     "id": "msg-answer",
                     "thread": "thr-side-scenes",
-                    "seq": 2,
+                    "seq": 14,
                     "parts": [
                       {
                         "_tag": "Text",
@@ -29990,7 +29991,8 @@
                     "correlationId": "corr-msg-answer",
                     "at": 1764000000000
                   }
-                ]
+                ],
+                "leftOut": false
               }
             }
           },

@@ -1,14 +1,14 @@
-┌─ threads 2 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ─────────────────────┐
 │/ search              ││ you                                                  │
-│  Side chat · the par…││  the parser drops the last line                      │
-│  the parser drops th…││  ── Model scripted/default ──                        │
+│  the parser drops th…││  the parser drops the last line                      │
 │                      ││                                                      │
+│                      ││ default                                              │
 │ ┌─ Side chat · side chat · 3 ──────────────────────────────────────────────┐ │
-│ │ › ◧ Side chat · the parser drops the l… reads to seq 2 · a opens a ques… │ │
-│ │   [1] local: Question: where should I … 2 part(s)                        │ │
-│ │   [2] agent:default: Read line bufferi… 3 part(s)                        │ │
-│ │                                                                          │ │
-│ │  ! Select a side-chat answer: p copies a reply with words in it, not th… │ │
+│ │ › ◧ where should I look?                shares messages 1–2              │ │
+│ │   [3] local: where should I look?       2 part(s)                        │ │
+│ │  ! Select a side-chat answer: p copies a reply with words in it, not the │ │
+│ │ summary, the question or a person’s message                              │ │
+│ │ [a] Ask in the side chat  [p] Promote the answer into the thread twice … │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │
 │                      ││                                                      │

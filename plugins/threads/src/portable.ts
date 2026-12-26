@@ -53,6 +53,7 @@ import {
   threadsDiff,
   threadsLink,
   threadsTree,
+  threadsUnlistedKinds,
   threadsModel,
   threadsReplay,
   threadsTurns,
@@ -545,6 +546,13 @@ export const makePortableThreadsPlugin = (
         followed.pipe(Stream.runForEach(delivery => (delivery._tag === 'Lagged' ? changes.reset : changes.record(delivery.value.thread)))),
       )
       const publishThread = (thread: Thread) => Effect.as(live.bus.publish(threadsTopic, { thread }), thread)
+      /** The kinds of link whose threads a list leaves out. */
+      const unlistedKinds = Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { kinds } = yield* kernel.invoke(threadsUnlistedKinds, {})
+
+        return kinds
+      })
       /** A thread's messages up to `through` as the caller reads them, oldest first: `messages.list` with its guards and views. */
       const readableMessages = (thread: string, through: number | undefined) =>
         Effect.gen(function* () {
@@ -902,6 +910,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const me = invocation.participant.id
               const now = yield* Clock.currentTimeMillis
+              const unlisted = yield* unlistedKinds
               const facts = yield* Effect.forEach(input.threads, thread =>
                 Effect.gen(function* () {
                   const seen = yield* store.seenOf({ thread, participant: me })
@@ -917,7 +926,7 @@ export const makePortableThreadsPlugin = (
                     ...emptyFacts(thread),
                     parent: placement.parent,
                     ...(placement.parentElsewhere ? { parentElsewhere: true as const } : {}),
-                    subagents: yield* store.childCountOf(thread),
+                    subagents: yield* store.childCountOf(thread, unlisted),
                     empty: newest === undefined,
                     unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
                     pinned: marks.pinned,
@@ -952,6 +961,7 @@ export const makePortableThreadsPlugin = (
                 settledBefore: now - settleMillis,
                 moving,
                 startedBy: storedStartedBy(input.startedBy),
+                unlisted: yield* unlistedKinds,
               })
 
               return {
@@ -1047,6 +1057,7 @@ export const makePortableThreadsPlugin = (
                 now,
                 startedBy: storedStartedBy(input.startedBy),
                 threads: input.threads,
+                unlisted: input.threads === undefined ? yield* unlistedKinds : undefined,
               })
 
               return { facts: rows }
@@ -1093,7 +1104,12 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const at = yield* Clock.currentTimeMillis
 
-              const marked = yield* store.seeAllUnread({ participant: invocation.participant.id, project: input.project ?? null, at })
+              const marked = yield* store.seeAllUnread({
+                participant: invocation.participant.id,
+                project: input.project ?? null,
+                at,
+                unlisted: yield* unlistedKinds,
+              })
               yield* live.bus.publish(marksTopic, invocation.participant.id)
 
               return { marked }
@@ -1168,6 +1184,8 @@ export const makePortableThreadsPlugin = (
                 projects: input.projects,
                 includeArchived: input.includeArchived,
                 parent: input.parent,
+                linkKind: input.linkKind,
+                unlisted: input.linkKind === undefined ? yield* unlistedKinds : undefined,
                 roots: input.roots,
                 rootsPerProject: input.rootsPerProject,
                 startedBy: storedStartedBy(input.startedBy),
@@ -1211,7 +1229,7 @@ export const makePortableThreadsPlugin = (
                 // The mark is read before the rows, so a change between the two is sent again after it: upserts are idempotent.
                 const snapshot = Effect.gen(function* () {
                   const head = yield* changes.head
-                  const threads = yield* store.listThreads(input)
+                  const threads = yield* store.listThreads({ ...input, unlisted: yield* unlistedKinds })
                   delivered = head
                   told = head
 
@@ -1222,9 +1240,13 @@ export const makePortableThreadsPlugin = (
                   const kept = yield* changes.after(delivered)
                   if (kept === undefined) return yield* relist
                   const events: Array<ThreadsEvent> = []
+                  const unlisted = yield* store.linkedAs({
+                    threads: [...new Set(kept.flatMap(({ thread }) => (thread.forkedFrom === null ? [] : [thread.id])))],
+                    kinds: yield* unlistedKinds,
+                  })
                   for (const change of kept) {
                     delivered = change.revision
-                    if (!watched(change.thread)) continue
+                    if (!watched(change.thread) || unlisted.has(change.thread.id)) continue
                     events.push(eventOf(change))
                     told = change.revision
                   }
@@ -1238,7 +1260,7 @@ export const makePortableThreadsPlugin = (
                 })
 
                 const resumed = since === undefined ? undefined : yield* changes.resumePoint(since)
-                const opening: Effect.Effect<ReadonlyArray<ThreadsEvent>, ThreadsStorageFailure> = resumed === undefined
+                const opening: Effect.Effect<ReadonlyArray<ThreadsEvent>, ThreadsStorageFailure | InvokeError, Kernel> = resumed === undefined
                   ? Effect.map(snapshot, fresh => [fresh])
                   : resumed._tag === 'Gone'
                     ? relist
@@ -1393,7 +1415,7 @@ export const makePortableThreadsPlugin = (
                 const at = yield* Clock.currentTimeMillis
                 const thread: Thread = {
                   id,
-                  title: forkTitle(source.title),
+                  title: input.title ?? forkTitle(source.title),
                   project: source.project,
                   createdBy: toRef(invocation.participant),
                   createdAt: at,
@@ -1401,12 +1423,16 @@ export const makePortableThreadsPlugin = (
                   archivedAt: null,
                   forkedFrom: { threadId: source.id, seq: forkedAt },
                   importedFrom: null,
+                  // A chat without a folder stays one: its fork must not work in the folder the server was started in.
+                  ...(source.folder === undefined ? {} : { folder: source.folder }),
                 }
+                const link = input.linkKind === undefined ? undefined : { parent: source.id, kind: input.linkKind, seq: forkedAt, at }
                 // Read before the write order was ours: a purge may have begun since, and taken some of what was read.
                 if (foreign === undefined) yield* store.threadToKeep(source.id)
-                if (shared !== undefined) return yield* Effect.flatMap(store.createFork({ thread, source: source.id, upto: shared }), publishThread)
+                if (shared !== undefined) return yield* Effect.flatMap(store.createFork({ thread, source: source.id, upto: shared, link }), publishThread)
                 const created = yield* store.createThreadWithMessages({
                   thread,
+                  link,
                   messages: kept.map(message => ({
                     id: WallClock.randomId(),
                     thread: thread.id,
@@ -1438,6 +1464,7 @@ export const makePortableThreadsPlugin = (
               return { threadId: input.parentId, kind: input.kind, seq }
             }),
         }),
+        contribute(threadsUnlistedKinds).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ kinds: [] }) }),
         contribute(threadsAncestry).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.ancestors(store, input.threadId) }),
         contribute(threadsTree).impl({ name: 'sqlite', strength: 'default', run: input => ThreadLineage.tree(store, input) }),
         contribute(threadsModel).impl({ name: 'messages', strength: 'default', run: input => ThreadModels.report(store, input) }),

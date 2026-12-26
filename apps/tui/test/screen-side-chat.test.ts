@@ -8,8 +8,8 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Side chat screen (VISION 3.24, the TUI half): the child conversation that reads the open thread's transcript and
- * never posts into it. `/side` opens it, its rows are the side chat's own messages, `a` opens the ask form and `p`
+ * The Side chat screen (VISION 3.24, the TUI half): a fork of the open thread that only reads and never
+ * posts into it. `/side` opens it, its rows are the side chat's own messages, `a` opens the ask form and `p`
  * promotes the selected answer into the thread. Nothing is mocked: the real side-chat plugin answers and the real threads
  * plugin holds both threads.
  */
@@ -31,8 +31,8 @@ const settled = (seen: Seen) => seen.model.connection === 'ready'
 const inScreen = (seen: Seen) =>
   seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'side-chat' && seen.model.overlay.rows.length >= 1 && settled(seen)
 
-/** The screen once the sidebar also lists the side thread and the model is resolved: the frame a snapshot can hold. */
-const opened = (seen: Seen) => inScreen(seen) && seen.text.includes('Side chat ·') && seen.text.includes('threads 2') && seen.text.includes(' default ')
+/** The screen with the model resolved, the side chat not listed beside its thread: the frame a snapshot can hold. */
+const opened = (seen: Seen) => inScreen(seen) && seen.text.includes('◧ Side chat') && seen.text.includes('threads 1') && seen.text.includes(' default ')
 const inForm = (seen: Seen) => seen.model.overlay._tag === 'OpForm' && settled(seen)
 const shows = (seen: Seen, text: string) => seen.model.overlay._tag === 'OpResult' && seen.text.includes(text) && settled(seen)
 
@@ -79,14 +79,14 @@ describe('the side chat screen', () => {
         const threadId = listed.threads[0]?.id ?? ''
         assert.notStrictEqual(threadId, '', 'the first message created the thread')
 
-        // `/side` opens the side chat about that thread: the real plugin creates the child thread on first open.
+        // `/side` opens the side chat about that thread: the real plugin forks the thread on first open.
         yield* term.type('/side')
         // The list needs the exposed operations, which arrive after the first frame: type, then press once it shows.
         yield* frameMatching(frames, seen => seen.text.includes('/side') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
         const shown = yield* frameMatching(frames, opened, 'the side chat screen')
-        assert.include(shown.text, '◧ Side chat · the parser drops the l', 'the row names what the side chat reads')
-        assert.include(shown.text, 'reads to seq ', 'the row names how much of the parent transcript it read')
+        assert.include(shown.text, '◧ Side chat', 'a side chat nobody asked anything has no name of its own yet')
+        assert.include(shown.text, 'shares messages 1–', 'the row says how much of the thread it shares')
         assert.include(shown.text, '[a] Ask in the side chat', 'the ask key is offered')
         yield* snapshot('side-chat', shown)
 
@@ -141,7 +141,7 @@ describe('the side chat screen', () => {
           'the parent gained the promoted note',
         )
         assert.isFalse(
-          texts.some(entry => entry.includes('Question: where should I look?')),
+          texts.some(entry => entry.includes('where should I look?')),
           'the question never entered the parent',
         )
 

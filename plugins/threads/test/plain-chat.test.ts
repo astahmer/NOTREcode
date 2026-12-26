@@ -8,7 +8,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Schema } from 'effect'
-import { threadsCreate, threadsSetProject } from '../src/contracts.ts'
+import { threadsCreate, threadsFork, threadsSetProject } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { database } from './harness.ts'
 
@@ -58,6 +58,17 @@ describe('plain chats', () => {
       const moved = yield* Effect.flip(kernel.invoke(threadsSetProject, { thread: chat.id, project: '/elsewhere' }))
       assert.strictEqual(moved._tag, 'ThreadProjectUnavailable')
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(database, NodeServices.layer, EventBuses.layerInProcess()))),
+  )
+
+  it.live('a fork of a chat without a folder has none either', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([threadsPlugin, files])
+      const chat = yield* kernel.invoke(threadsCreate, { title: 'Just talk', folder: 'none' })
+      const fork = yield* kernel.invoke(threadsFork, { threadId: chat.id })
+      assert.strictEqual(fork.folder, 'none')
+      const refused = yield* Effect.flip(kernel.invoke(fsRead, { path: 'README.md' }).pipe(inThread(fork.id)))
+      assert.strictEqual(refused._tag, 'OperationDenied')
+    }).pipe(Effect.provide(Layer.mergeAll(database, NodeServices.layer, EventBuses.layerInProcess()))),
   )
 
   it.live('a thread with no marker keeps today’s fallback: its tools run', () =>

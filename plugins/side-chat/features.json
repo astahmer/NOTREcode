@@ -4,21 +4,25 @@
     {
       "id": "side-chat",
       "title": "A side chat about the thread, opened without disturbing it",
-      "summary": "Opening a side chat from the palette makes (or reuses) one child thread that reads the current thread's transcript as read-only context. Asking a question posts into the side thread only, and the answer lands there; the parent never gains a message unless the user copies one answer over with Promote, which adds a note the whole thread sees. Web shows it in a side panel (1280 px) and as a sheet on a phone (390 px); the TUI has the same screen at `/side`; `notre threads side open|ask|promote` do the same on the CLI.",
+      "summary": "Opening a side chat from the palette forks the current thread at its last completed step, or returns to the latest side chat. It knows what the thread knew, on the same model, effort, mode and folder, and only reads. Its questions and answers stay in it; the thread never gains a message unless the user copies an answer over with Promote, which adds a note the whole thread sees. It has no row in the thread list. Web shows it in a side panel (1280 px) and as a sheet on a phone (390 px); the TUI has the same screen at `/side`; `notre threads side open|ask|promote` do the same on the CLI.",
       "surfaces": ["web", "cli", "agent", "mcp", "tui"],
       "operations": ["threads.side.open", "threads.side.ask", "threads.side.promote"],
-      "settings": ["side-chat.transcriptChars", "side-chat.transcriptMessages"],
       "vision": ["3.24"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/side-chat/test/side-chat.test.ts",
-          "test": "open makes one child thread per parent, records it under that thread, and never writes the parent transcript"
+          "test": "open makes one fork, records it under its thread, and never writes into that thread; `new` makes another"
         },
         {
           "kind": "unit",
           "file": "plugins/side-chat/test/side-chat.test.ts",
-          "test": "ask carries the parent transcript into the side thread only, and the answer lands there"
+          "test": "a question is answered in the fork, on the shared messages, with the rules beside them and nothing pasted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/side-chat/test/side-chat.test.ts",
+          "test": "a side chat only reads, works in its thread’s settings, stays off the list, and is named by its first question"
         },
         {
           "kind": "unit",
@@ -30,7 +34,10 @@
           "desktop": "plugins/side-chat/artifacts/side-chat-desktop-01-open.png",
           "phone": "plugins/side-chat/artifacts/side-chat-phone-01-open.png"
         },
-        { "kind": "cli", "recording": "plugins/side-chat/artifacts/side-chat.txt" }
+        {
+          "kind": "cli",
+          "recording": "plugins/side-chat/artifacts/side-chat.txt"
+        }
       ]
     }
   ]
