@@ -7,7 +7,7 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
-import { messagesList, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree } from '@notrecode/threads/contracts'
+import { messagesList, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree, threadsUnarchive } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { operations, sideChatLinkKind, sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
@@ -360,9 +360,9 @@ describe('side chat', () => {
               yield* kernel.invoke(threadsArchive, { thread: parent.id })
               const { preview } = yield* kernel.invoke(threadsPurge, { threads: [parent.id] })
               assert.deepStrictEqual(
-                preview?.flatMap(each => each.forks.map(fork => fork.thread)),
-                [side],
-                'the question names the side chat among the forks',
+                preview?.flatMap(each => each.forks.map(fork => [fork.thread, fork.kind])),
+                [[side, sideChatLinkKind]],
+                'the question names the side chat among the forks, and says what it is',
               )
               yield* kernel.invoke(threadsPurge, { threads: [parent.id], ...(keep ? {} : { forks: [side] }), confirm: true })
               if (!keep) {
@@ -370,11 +370,46 @@ describe('side chat', () => {
                 continue
               }
               assert.strictEqual(transcript(yield* messagesOf(kernel, side)), shown, 'it shows what it showed')
+              yield* kernel.invoke(threadsUnarchive, { thread: side })
               assert.include(yield* listed, side, 'its thread is gone, so the list is where it is found')
               assert.isTrue((yield* config.resolve({ key: 'approvals.onlyReads', threadId: side })).value)
               const turn = yield* prompt(kernel, side, 'and now?')
               assert.strictEqual(turn.state, 'completed')
             }
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'archiving a thread archives its side chats, and restoring it brings back those, not one put away before',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const main = yield* createThread(kernel, 'Parser drops the last line', dirs.folder)
+            const other = yield* createThread(kernel, 'Another thread', dirs.folder)
+            const discarded = (yield* sideOf(kernel, main.id)).sideChat.threadId
+            yield* kernel.invoke(threadsArchive, { thread: discarded })
+            const first = (yield* sideOf(kernel, main.id)).sideChat.threadId
+            const second = (yield* kernel.invoke(threadsSideOpen, { thread: main.id, new: true })).sideChat.threadId
+            const otherSide = (yield* sideOf(kernel, other.id)).sideChat.threadId
+            const open = Effect.map(
+              Effect.forEach([main.id, discarded, first, second, otherSide], thread => kernel.invoke(threadsGet, { thread })),
+              threads => threads.filter(thread => thread.archivedAt === null).map(thread => thread.id),
+            )
+
+            yield* kernel.invoke(threadsArchive, { thread: main.id })
+            assert.deepStrictEqual(yield* open, [otherSide])
+            yield* kernel.invoke(threadsUnarchive, { thread: main.id })
+            assert.deepStrictEqual(yield* open, [main.id, first, second, otherSide])
+            // Restoring a thread that is not archived changes nothing.
+            yield* kernel.invoke(threadsUnarchive, { thread: main.id })
+            assert.deepStrictEqual(yield* open, [main.id, first, second, otherSide])
           }),
         )
       }),

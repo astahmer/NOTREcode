@@ -408,6 +408,9 @@ const CountRow = Schema.Struct({ thread_id: Schema.String, first_seq: Schema.Nul
 
 const decodeThreads = Schema.decodeUnknownEffect(Schema.Array(ThreadRow))
 const decodeThreadIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
+const decodeLinkKinds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ thread_id: Schema.String, kind: Schema.String })))
+const UnlistedForkRow = Schema.Struct({ thread_id: Schema.String, parent_thread: Schema.String, updated_at: Schema.Number })
+const decodeUnlistedForks = Schema.decodeUnknownEffect(Schema.Array(UnlistedForkRow))
 const decodeSeqAhead = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.NullOr(Schema.Number) })))
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeFoundMessages = Schema.decodeUnknownEffect(Schema.Array(FoundMessageRow))
@@ -1549,6 +1552,33 @@ const makeOwnStore = (options: StoreOptions) => {
               UNION SELECT g.id FROM forks JOIN thread_purges g ON json_extract(g.forked_from, '$.threadId') = +forks.id WHERE g.forked_from IS NOT NULL)
             SELECT ${threadFields} FROM threads WHERE id IN (SELECT id FROM forks) ORDER BY created_at ASC, id ASC`,
       ),
+
+    /** The kind of link each of these threads was recorded with; a thread without a link is left out. */
+    linkKindsOf: (threads: ReadonlyArray<string>) =>
+      threads.length === 0
+        ? Effect.succeed<ReadonlyMap<string, string>>(new Map())
+        : sql`SELECT thread_id, kind FROM thread_links WHERE ${sql.in('thread_id', threads)}`.pipe(
+            Effect.flatMap(decodeLinkKinds),
+            Effect.mapError(storageFailure),
+            Effect.map((rows): ReadonlyMap<string, string> => new Map(rows.map(row => [row.thread_id, row.kind]))),
+          ),
+
+    /**
+     * The open forks lists leave out (`unlisted`) that belong to an open thread, where the fork or its thread is one of
+     * `threads`. Such a fork has no row of its own, so what is decided about its thread holds for it as well.
+     */
+    unlistedForksOf: (input: { readonly threads: ReadonlyArray<string>; readonly unlisted: ReadonlyArray<string> }) =>
+      input.threads.length === 0 || input.unlisted.length === 0
+        ? Effect.succeed<ReadonlyArray<typeof UnlistedForkRow.Type>>([])
+        : sql`SELECT l.thread_id, l.parent_thread, t.updated_at
+              FROM thread_links l JOIN threads t ON t.id = l.thread_id JOIN threads p ON p.id = l.parent_thread
+              WHERE (l.thread_id IN (SELECT value FROM json_each(${JSON.stringify(input.threads)}))
+                  OR l.parent_thread IN (SELECT value FROM json_each(${JSON.stringify(input.threads)})))
+                AND ${sql.in('l.kind', input.unlisted)}
+                AND t.forked_from IS NOT NULL AND t.archived_at IS NULL AND p.archived_at IS NULL`.pipe(
+            Effect.flatMap(decodeUnlistedForks),
+            Effect.mapError(storageFailure),
+          ),
 
     /** Archived threads archived at or before `before`, oldest archive first; `limit + 1` reads tell whether more exist. */
     archivedBefore: (input: { readonly before: number; readonly project?: string | undefined; readonly limit: number }) =>

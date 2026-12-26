@@ -1392,15 +1392,23 @@ export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-
   )
 }
 
-/** What the purge question says about the forks: how many there are, by name while the names stay readable. */
-const forksText = (count: number, titles: ReadonlyArray<string>): string => {
-  const shown = titles.slice(0, 3).map(title => `“${title}”`)
+type PurgeForks = NonNullable<typeof threadsPurge.output.Type.preview>[number]['forks']
+
+/** What the purge question says about the forks: how many there are, by name and kind while the names stay readable. */
+const forksText = (count: number, forks: PurgeForks): string => {
+  // `side-chat` reads "side chat": the kind of link is its name, whichever plugin recorded it.
+  const kindOf = (fork: PurgeForks[number]) => (fork.kind === null ? null : fork.kind.replaceAll('-', ' '))
+  const shown = forks.slice(0, 3).map(fork => `“${fork.title}”${fork.kind === null ? '' : ` (${kindOf(fork)})`}`)
   const rest = count - shown.length
-  const names = [...shown, ...(rest > 0 ? [`${rest} more`] : [])].join(', ')
+  const kinds = [...Map.groupBy(forks.slice(3), kindOf)].flatMap(([kind, of]) => (kind === null ? [] : [`${of.length} ${kind}${of.length === 1 ? '' : 's'}`]))
+  const names = [...shown, ...(rest > 0 ? [`${rest} more${kinds.length === 0 ? '' : ` (${kinds.join(', ')})`}`] : [])].join(', ')
   return count === 1
     ? ` 1 thread was forked from it: ${names}. Kept, it goes on showing every message it shows now.`
     : ` ${count} threads were forked from it: ${names}. Kept, they go on showing every message they show now.`
 }
+
+/** The server's warning as its own paragraph of a dialog, which is plain text: a command stands in quotes, not in backticks. */
+const warningText = (warning: string) => `${warning.charAt(0).toUpperCase()}${warning.slice(1)}`.replaceAll(/`([^`]+)`/gu, '“$1”')
 
 /**
  * Asks the page dialog whether to purge the row: it names the row, says what goes with it and that there is no Undo,
@@ -1428,13 +1436,8 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
             plugin: 'threads',
             title: `Purge “${title.length > 80 ? `${title.slice(0, 79)}…` : title}” for good?`,
             body: `Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.${
-              found.forkCount === 0
-                ? ''
-                : forksText(
-                    found.forkCount,
-                    found.forks.map(fork => fork.title),
-                  )
-            }${warning === undefined ? '' : ` ${warning.charAt(0).toUpperCase()}${warning.slice(1)}`}`,
+              found.forkCount === 0 ? '' : forksText(found.forkCount, found.forks)
+            }${warning === undefined ? '' : `\n\n${warningText(warning)}`}`,
             choices: forks.length === 0 ? [keep] : [keep, both],
             decidedBy: 'human',
           })

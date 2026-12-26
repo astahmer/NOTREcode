@@ -4,7 +4,7 @@ A side chat about the current thread (VISION 3.24): a fork of the thread at its 
 the thread knew there, on the same model, effort, mode and folder, so the provider reads the shared part from its cache.
 It only reads, answers in its own thread, and never posts into the main thread unless the user copies an answer over.
 
-A side chat is a thread like any other, with four differences:
+A side chat is a thread like any other, with five differences:
 
 1. **It only reads** (`approvals.onlyReads`, set on the thread, so a person can lift it there).
 2. **It works in its main thread's folder**, so files are as they are now, and never in a copy of its own.
@@ -13,6 +13,8 @@ A side chat is a thread like any other, with four differences:
    instruction documents, so its side chat gets no rules; it still only reads.
 4. **It stays out of thread lists** (`threads.list { parent, linkKind: "side-chat" }` lists a thread's side chats), and its
    first question names it.
+5. **It is archived with its main thread and comes back with it**; one archived before stays archived. Auto-archive waits
+   while the side chat is used or holds unfinished work, and never archives a side chat on its own.
 
 Known limits:
 

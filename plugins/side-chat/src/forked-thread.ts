@@ -5,7 +5,18 @@ import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { threadsAncestry } from '@notrecode/threads/ancestry'
-import { messagesList, messagesSend, threadsGet, threadsRename, threadsUnlistedKinds, ThreadTitles } from '@notrecode/threads/contracts'
+import {
+  messagesList,
+  messagesSend,
+  type Thread,
+  threadsArchive,
+  threadsGet,
+  threadsList,
+  threadsRename,
+  threadsUnarchive,
+  threadsUnlistedKinds,
+  ThreadTitles,
+} from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
 import { SideChatText } from './context.ts'
@@ -58,6 +69,38 @@ const documentsFor = Effect.fn('side-chat documents')(function* (thread: string)
   }))
 })
 
+/** Every side chat of a thread on this installation, whoever opened it; `archived` adds the ones put away. */
+const sideChatsOf = Effect.fn('side-chat all.of.thread')(function* (input: { readonly thread: string; readonly archived: boolean }) {
+  const kernel = yield* Kernel
+  const page = (cursor?: string) =>
+    kernel.invoke(threadsList, {
+      parent: input.thread,
+      linkKind: sideChatLinkKind,
+      includeArchived: input.archived,
+      localOnly: true,
+      limit: 200,
+      ...(cursor === undefined ? {} : { cursor }),
+    })
+  const found: Array<Thread> = []
+  let next: string | null | undefined = undefined
+  do {
+    const read: typeof threadsList.output.Type = yield* page(next)
+    found.push(...read.threads)
+    next = read.next
+  } while (next !== null)
+
+  return found
+}, reader)
+
+/** The side chats archived when the thread was: one a person had put away before stays away. */
+const archivedWith = Effect.fn('side-chat archived.with')(function* (thread: string) {
+  const away = (yield* sideChatsOf({ thread, archived: true })).filter(side => side.archivedAt !== null)
+  if (away.length === 0) return []
+  const { archivedAt } = yield* Effect.flatMap(Kernel, kernel => kernel.invoke(threadsGet, { thread }))
+
+  return archivedAt === null ? [] : away.filter(side => side.archivedAt !== null && side.archivedAt >= archivedAt)
+}, reader)
+
 /** What makes a thread recorded as a side chat behave like one, whichever surface or agent runs it. */
 export const sideChatThreads = [
   contribute(threadsUnlistedKinds).finalize({
@@ -95,6 +138,34 @@ export const sideChatThreads = [
         }),
     }),
   ),
+  // Archived with its thread, and back with it. The thread's own step is done or not before this, and never fails on it.
+  contribute(threadsArchive).finalize({
+    name: 'side-chat-archive',
+    map: thread =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const open = yield* sideChatsOf({ thread: thread.id, archived: false })
+        yield* Effect.forEach(open, side => kernel.invoke(threadsArchive, { thread: side.id }).pipe(reader), { discard: true })
+
+        return thread
+      }).pipe(
+        Effect.uninterruptible,
+        Effect.catch(error => Effect.as(Effect.logWarning(`a side chat of ${thread.id} stays open after its thread was archived`, error), thread)),
+      ),
+  }),
+  contribute(threadsUnarchive).around({
+    name: 'side-chat-unarchive',
+    wrap: next => input =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const failed = (error: unknown) => Effect.logWarning(`a side chat of ${input.thread} stays archived after its thread came back`, error)
+        const away = yield* archivedWith(input.thread).pipe(Effect.catch(error => Effect.as(failed(error), [])))
+        const thread = yield* next(input)
+        yield* Effect.forEach(away, side => kernel.invoke(threadsUnarchive, { thread: side.id }).pipe(reader), { discard: true }).pipe(Effect.catch(failed))
+
+        return thread
+      }),
+  }),
   // Named by its first question, like any new thread: `threads.fork` cannot know it yet.
   contribute(messagesSend).finalize({
     name: 'side-chat-title',

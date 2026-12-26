@@ -3,7 +3,7 @@ import { Kernel, type KernelHandleShape } from '@notrecode/kernel/kernel-service
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
 import { Clock, Duration, Effect, Option } from 'effect'
 import type { ArchiveHold, HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
-import { threadsArchive, threadsArchiveHolds, threadsPurge } from './contracts.ts'
+import { threadsArchive, threadsArchiveHolds, threadsPurge, threadsUnlistedKinds } from './contracts.ts'
 import { threadsArchiveMessages } from './message-archive-contracts.ts'
 import type { ThreadsStore } from './store.ts'
 
@@ -42,12 +42,19 @@ const liveRunStates = ['queued', 'running', 'waitingApproval', 'waiting', 'pause
 const millis = (input: Duration.Input): number => Duration.toMillis(input)
 
 /** When a thread counts as settled, and the earliest instant it may be archived: both read from its last write. */
-const settlementOf = (input: { readonly updatedAt: number; readonly settleAfter: Duration.Input; readonly archiveAfter: Duration.Input }) => ({
-  settledAt: input.updatedAt + millis(input.settleAfter),
-  archivesAt: input.updatedAt + millis(input.archiveAfter),
+const settlementOf = (input: { readonly usedAt: number; readonly settleAfter: Duration.Input; readonly archiveAfter: Duration.Input }) => ({
+  settledAt: input.usedAt + millis(input.settleAfter),
+  archivesAt: input.usedAt + millis(input.archiveAfter),
 })
 
 type KeptReason = 'queued' | 'run' | 'setting' | 'held' | 'watched'
+
+interface Verdict {
+  readonly kept: KeptReason | null
+  readonly holds: ReadonlyArray<ArchiveHold>
+}
+
+const nothingKeeps: Verdict = { kept: null, holds: [] }
 
 /** Whether a person has the thread open right now. */
 type IsWatched = (thread: string) => boolean
@@ -58,22 +65,53 @@ const unreadableHolds: ArchiveHold = {
   hint: 'Check the logs for the failing plugin; the next sweep asks again.',
 }
 
+/** An idle thread with its open forks that have no row of their own, and the last write in any of them. */
+interface IdleThread {
+  readonly thread: Thread
+  readonly with: ReadonlyArray<string>
+  readonly usedAt: number
+}
+
+/**
+ * The threads with no write since `before`, together with the forks lists leave out (a side chat): such a fork is archived
+ * with its thread and never on its own, and its thread is not idle while it is used.
+ */
+const idleTogether = Effect.fn('threads idle.together')(function* (input: {
+  readonly store: ThreadsStore
+  readonly before: number
+  readonly project?: string | undefined
+}) {
+  const { kinds } = yield* (yield* Kernel).invoke(threadsUnlistedKinds, {})
+  const idle = yield* input.store.idleSince({ before: input.before, project: input.project })
+  const forks = yield* input.store.unlistedForksOf({ threads: idle.map(thread => thread.id), unlisted: kinds })
+  const belongs = new Set(forks.map(fork => fork.thread_id))
+  const below = Map.groupBy(forks, fork => fork.parent_thread)
+
+  return idle.flatMap((thread): ReadonlyArray<IdleThread> => {
+    if (belongs.has(thread.id)) return []
+    const own = below.get(thread.id) ?? []
+    const usedAt = own.reduce((last, fork) => Math.max(last, fork.updated_at), thread.updatedAt)
+
+    return usedAt > input.before ? [] : [{ thread, with: own.map(fork => fork.thread_id), usedAt }]
+  })
+})
+
 /** Why a settled thread is kept out of a sweep (`kept: null` when nothing keeps it), with the holds plugins reported. */
 const keepReason = Effect.fn('keep reason')(function* (input: {
-  readonly thread: Thread
+  readonly thread: string
   readonly store: ThreadsStore
   readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
   readonly respectHolds: boolean
   readonly isWatched: IsWatched
-}): Effect.fn.Return<{ readonly kept: KeptReason | null; readonly holds: ReadonlyArray<ArchiveHold> }, ThreadsStorageFailure, Kernel> {
+}): Effect.fn.Return<Verdict, ThreadsStorageFailure, Kernel> {
   const none: ReadonlyArray<ArchiveHold> = []
   // Archiving closes the thread's tab, also under somebody reading it.
-  if (input.isWatched(input.thread.id)) return { kept: 'watched' as const, holds: none }
-  if (yield* input.store.hasQueued(input.thread.id)) return { kept: 'queued' as const, holds: none }
-  if (yield* input.keep(input.thread.id)) return { kept: 'setting' as const, holds: none }
+  if (input.isWatched(input.thread)) return { kept: 'watched' as const, holds: none }
+  if (yield* input.store.hasQueued(input.thread)) return { kept: 'queued' as const, holds: none }
+  if (yield* input.keep(input.thread)) return { kept: 'setting' as const, holds: none }
   const kernel = yield* Kernel
   const holds = input.respectHolds
-    ? yield* kernel.invoke(threadsArchiveHolds, { thread: input.thread.id }).pipe(
+    ? yield* kernel.invoke(threadsArchiveHolds, { thread: input.thread }).pipe(
         Effect.map(found => found.holds),
         Effect.catchCause(cause =>
           Effect.as(Effect.logWarning('threads: reading the archive holds of a thread failed; keeping it this sweep', cause), [unreadableHolds]),
@@ -84,11 +122,19 @@ const keepReason = Effect.fn('keep reason')(function* (input: {
   // Only asked when something answers it: a bare threads plugin runs without the runs plugin.
   if (Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return { kept: null, holds: none }
   const runs = yield* kernel
-    .invokeEncoded('runs.list', { threadId: input.thread.id, states: [...liveRunStates] })
+    .invokeEncoded('runs.list', { threadId: input.thread, states: [...liveRunStates] })
     .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('threads: reading the live runs of a thread failed; keeping it this sweep', cause), [])))
 
   return { kept: Array.isArray(runs) && runs.length > 0 ? ('run' as const) : null, holds: none }
 })
+
+/** The first reason that keeps the thread, or one of the forks that are archived with it. */
+const keepReasonOf = (input: Omit<Parameters<typeof keepReason>[0], 'thread'> & { readonly idle: IdleThread }) =>
+  Effect.reduce(
+    [input.idle.thread.id, ...input.idle.with],
+    () => nothingKeeps,
+    (found, thread) => (found.kept === null ? keepReason({ ...input, thread }) : Effect.succeed(found)),
+  )
 
 const keptText = {
   queued: 'it has queued messages',
@@ -112,17 +158,19 @@ const moveMessages = (olderThanDays: number) =>
 const sweep = (config: ThreadsHousekeepingOptions & { readonly store: ThreadsStore; readonly isWatched: IsWatched }) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    const idle = yield* config.store.idleSince({ before: now - millis(config.archiveAfter) })
+    const idle = yield* idleTogether({ store: config.store, before: now - millis(config.archiveAfter) })
     const empty = config.archiveEmptyAfter === undefined ? [] : yield* config.store.emptySince({ before: now - millis(config.archiveEmptyAfter) })
-    const idleIds = new Set(idle.map(thread => thread.id))
-    const candidates = [...idle, ...empty.filter(thread => !idleIds.has(thread.id))]
+    const idleIds = new Set(idle.map(({ thread }) => thread.id))
+    const drafts = empty.filter(thread => !idleIds.has(thread.id)).map((thread): IdleThread => ({ thread, with: [], usedAt: thread.updatedAt }))
+    const candidates = [...idle, ...drafts]
     // Sequential on purpose: each archive publishes an event, and the oldest change is archived first.
     const archived = yield* Effect.forEach(
       candidates,
-      thread =>
+      idle =>
         Effect.gen(function* () {
-          const verdict = yield* keepReason({
-            thread,
+          const { thread } = idle
+          const verdict = yield* keepReasonOf({
+            idle,
             store: config.store,
             keep: config.keep,
             respectHolds: config.respectHolds !== false,
@@ -183,17 +231,18 @@ const housekeepingState = (input: {
     const settleAfter = input.config?.settleAfter ?? defaultHousekeeping.settleAfter
     const archiveAfter = input.config?.archiveAfter ?? defaultHousekeeping.archiveAfter
     const now = yield* Clock.currentTimeMillis
-    const settled = yield* input.store.idleSince({ before: now - millis(settleAfter), project: input.project })
+    const settled = yield* idleTogether({ store: input.store, before: now - millis(settleAfter), project: input.project })
     const threads = yield* Effect.forEach(
       settled,
-      (thread): Effect.Effect<HousekeepingThread, ThreadsStorageFailure, Kernel> =>
+      (idle): Effect.Effect<HousekeepingThread, ThreadsStorageFailure, Kernel> =>
         Effect.gen(function* () {
-          const { settledAt, archivesAt } = settlementOf({ updatedAt: thread.updatedAt, settleAfter, archiveAfter })
+          const { thread } = idle
+          const { settledAt, archivesAt } = settlementOf({ usedAt: idle.usedAt, settleAfter, archiveAfter })
           const verdict =
             input.config === undefined
               ? { kept: null, holds: [] }
-              : yield* keepReason({
-                  thread,
+              : yield* keepReasonOf({
+                  idle,
                   store: input.store,
                   keep: input.config.keep,
                   respectHolds: input.config.respectHolds !== false,

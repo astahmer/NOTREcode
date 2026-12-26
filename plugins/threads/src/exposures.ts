@@ -178,7 +178,7 @@ export const entries: ReadonlyArray<Exposure> = [
           lines: [
             'would purge {thread}\t{messages} msg\t{title}',
             { when: '{forkCount|unless:0}', lines: ['  {forkCount} fork(s) keep every message they show; delete one too with --forks <id>:'] },
-            { each: 'forks', lines: ['  {thread}\t{title}'] },
+            { each: 'forks', lines: ['  {thread}\t{kind|default:fork}\t{title}'] },
           ],
         },
         { when: '{purged|count|unless:0}', lines: ['purged {purged|count}'] },

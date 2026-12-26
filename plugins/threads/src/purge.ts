@@ -67,6 +67,7 @@ const preview = Effect.fn('threads purge.preview')(function* (input: { readonly 
       if (known.archivedAt === null) return skip(thread, 'not-archived')
       const forks = yield* input.store.forksOf(thread)
       const named = yield* Effect.forEach(forks.slice(0, maxPurgeForks), fork => readable(fork.id))
+      const kinds = yield* input.store.linkKindsOf(named.flatMap(fork => (fork === null ? [] : [fork.id])))
 
       return {
         ...none,
@@ -76,7 +77,7 @@ const preview = Effect.fn('threads purge.preview')(function* (input: { readonly 
             title: known.title,
             messages: counts.get(thread)?.messages ?? 0,
             forkCount: forks.length,
-            forks: named.flatMap(fork => (fork === null ? [] : [{ thread: fork.id, title: fork.title }])),
+            forks: named.flatMap(fork => (fork === null ? [] : [{ thread: fork.id, title: fork.title, kind: kinds.get(fork.id) ?? null }])),
           },
         ],
       }
