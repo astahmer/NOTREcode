@@ -34,23 +34,68 @@ export const makeDefectMeter = Effect.gen(function* () {
   // oxlint-disable-next-line typescript/no-explicit-any -- contribution specs are erased by the kernel; the result is an Effect or a Stream of the operation's types
   const meter = (owner: string | undefined, run: any): any => (Effect.isEffect(run) ? Effect.onError(run, claim(owner)) : Stream.onError(run, claim(owner)))
 
+  /**
+   * Runs a call that answers an Effect or a Stream. One that throws instead is counted here, for there is nothing to
+   * watch, and thrown on: the kernel makes it the caller's defect. A thrown text gets an identity, so no layer around it
+   * counts it again.
+   */
+  // oxlint-disable-next-line typescript/no-explicit-any -- as `meter`: which of the two a call answers is not known when it throws
+  const called = (owner: string | undefined, call: () => any): any => {
+    try {
+      return meter(owner, call())
+    } catch (thrown) {
+      // oxlint-disable-next-line notrecode/no-raw-error-in-effect -- the plugin's own thrown text, a defect and not a failure anyone recovers from
+      const defect = typeof thrown === 'object' && thrown !== null ? thrown : new Error(String(thrown), { cause: thrown })
+      Effect.runFork(claim(owner)(Cause.die(defect)))
+      throw defect
+    }
+  }
+
   // oxlint-disable-next-line typescript/no-explicit-any -- same erased `next` signature as the kernel's contribution spec
-  const foreign = (next: (input: any) => any) => (input: Parameters<typeof next>[0]) => meter(undefined, next(input))
+  const foreign = (next: (input: any) => any) => (input: Parameters<typeof next>[0]) => called(undefined, () => next(input))
 
   const instrumentSpec = (owner: string, spec: Spec): Spec => {
     switch (spec.phase) {
       case 'admit':
-        return { ...spec, guard: input => meter(owner, spec.guard(input)) }
+        return {
+          ...spec,
+          guard: input =>
+            meter(
+              owner,
+              Effect.suspend(() => spec.guard(input)),
+            ),
+        }
       case 'prepare':
-        return { ...spec, map: (input: Parameters<typeof spec.map>[0]) => meter(owner, spec.map(input)) }
+        return {
+          ...spec,
+          map: (input: Parameters<typeof spec.map>[0]) =>
+            meter(
+              owner,
+              Effect.suspend(() => spec.map(input)),
+            ),
+        }
       case 'around':
-        return { ...spec, wrap: next => (input: Parameters<typeof next>[0]) => meter(owner, spec.wrap(foreign(next))(input)) }
+        return { ...spec, wrap: next => (input: Parameters<typeof next>[0]) => called(owner, () => spec.wrap(foreign(next))(input)) }
       case 'impl':
-        return { ...spec, run: (input, previous) => meter(owner, spec.run(input, Option.map(previous, foreign))) }
+        return { ...spec, run: (input, previous) => called(owner, () => spec.run(input, Option.map(previous, foreign))) }
       case 'finalize':
-        return { ...spec, map: (output, input) => meter(owner, spec.map(output, input)) }
+        return {
+          ...spec,
+          map: (output, input) =>
+            meter(
+              owner,
+              Effect.suspend(() => spec.map(output, input)),
+            ),
+        }
       case 'observe':
-        return { ...spec, tap: event => meter(owner, spec.tap(event)) }
+        return {
+          ...spec,
+          tap: event =>
+            meter(
+              owner,
+              Effect.suspend(() => spec.tap(event)),
+            ),
+        }
     }
   }
 

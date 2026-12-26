@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Exit, FileSystem, PubSub } from 'effect'
+import { Effect, Exit, FileSystem, Path, PubSub, Stream } from 'effect'
 import { pluginsHistory, pluginsRevert, type ReloadOutcome } from '../src/index.ts'
-import { born, crash, explode, greet } from './fixtures.ts'
+import { born, crash, explode, greet, ticker } from './fixtures.ts'
 import { expectTag, platform, workspace } from './workspace.ts'
 
 const probation = { window: '10 seconds', maxDefects: 3 } as const
@@ -104,6 +104,107 @@ describe.concurrent('probation', () => {
       yield* expectTag(yield* host.reload, 'Kept')
     }).pipe(Effect.provide(platform)),
   )
+})
+
+/** A contribution of each phase that throws before it returns an Effect or a Stream. */
+const throwing = [
+  ['admit', greet, "admit({ name: 'bug', guard: () => { throw new Error('bug') } })"],
+  ['prepare', greet, "prepare({ name: 'bug', map: () => { throw new Error('bug') } })"],
+  ['around', greet, "around({ name: 'bug', wrap: () => () => { throw new Error('bug') } })"],
+  ['impl', greet, "impl({ name: 'bug', run: () => { throw new Error('bug') } })"],
+  ['impl that throws a text', greet, "impl({ name: 'bug', run: () => { throw 'bug' } })"],
+  ['finalize', greet, "finalize({ name: 'bug', map: () => { throw new Error('bug') } })"],
+  ['observe', greet, "observe({ name: 'bug', tap: () => { throw new Error('bug') } })"],
+  ['around of a stream', ticker, "around({ name: 'bug', wrap: () => () => { throw new Error('bug') } })"],
+  ['impl of a stream', ticker, "impl({ name: 'bug', run: () => { throw new Error('bug') } })"],
+] as const
+
+describe.concurrent('probation of a contribution that throws before it returns its Effect', () => {
+  for (const [phase, operation, contribution] of throwing)
+    it.live(`${phase}: the version is taken back`, () =>
+      Effect.gen(function* () {
+        const ws = yield* workspace
+        const fs = yield* FileSystem.FileSystem
+        yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi', around: true })
+        const { kernel, host } = yield* ws.boot({ probation: { window: '10 seconds', maxDefects: 1 } })
+        yield* expectTag(yield* host.reload, 'Reloaded')
+        const outcomes = yield* host.subscribe
+        yield* fs.writeFileString(
+          ws.fileOf('installation', 'thrower.plugin.ts'),
+          `import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { Effect } from 'effect'
+import { ${operation === greet ? 'greet' : 'ticker'} as operation } from '../../../test/fixtures.ts'
+export default definePlugin({ id: 'thrower', version: '1.0.0', setup: Effect.succeed([contribute(operation).${contribution.replace("name: 'bug'", "name: 'bug', overrides: ['greeter/custom']")}]) })
+`,
+        )
+        yield* expectTag(yield* host.reload, 'Reloaded')
+        const call: Effect.Effect<unknown, unknown> = operation === greet ? kernel.invoke(greet, { name: 'ada' }) : Stream.runHead(kernel.stream(ticker, {}))
+        const exit = yield* Effect.exit(call)
+        assert.strictEqual(Exit.hasDies(exit), phase !== 'observe', 'the caller sees the defect, except an observer is off its path')
+        const reverted = yield* nextReverted(outcomes).pipe(Effect.timeout('5 seconds'))
+        assert.deepStrictEqual(reverted.plugins, ['thrower'])
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada')
+      }).pipe(Effect.provide(platform)),
+    )
+})
+
+describe.concurrent('a restart after a plugin was taken back', () => {
+  /** The greeter's second version broke and was taken back; its file still holds it, and the process ended. */
+  const takenBack = (imports: 'file' | 'closure') =>
+    Effect.gen(function* () {
+      const ws = yield* workspace
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'hi' })
+      yield* ws.write('project', 'born.plugin.ts', { id: 'born', born: true })
+      const { kernel, host } = yield* ws.boot({ imports, probation: { window: '10 seconds', maxDefects: 1 } })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      const outcomes = yield* host.subscribe
+      yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'oops', broken: true })
+      yield* expectTag(yield* host.reload, 'Reloaded')
+      yield* dieTimes(1, kernel.invoke(greet, { name: 'ada' }))
+      yield* nextReverted(outcomes).pipe(Effect.timeout('5 seconds'))
+
+      return ws
+    })
+
+  for (const imports of ['file', 'closure'] as const) {
+    it.live(`imports: ${imports}: the version before it serves, the saved file is left alone, and the next save loads`, () =>
+      Effect.gen(function* () {
+        const ws = yield* takenBack(imports)
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const saved = yield* ws.read('installation', 'greeter.plugin.ts')
+        // Twice: the version a process starts on is the one the next process starts on.
+        yield* ws.boot({ imports }).pipe(Effect.flatMap(({ host }) => host.reload))
+        const { kernel, host } = yield* ws.boot({ imports })
+        yield* expectTag(yield* host.reload, 'Reloaded')
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada')
+        assert.strictEqual(yield* ws.read('installation', 'greeter.plugin.ts'), saved)
+        assert.deepStrictEqual(yield* fs.readDirectory(path.dirname(ws.fileOf('installation', 'x'))), ['greeter.plugin.ts'], 'nothing is left beside it')
+        yield* expectTag(yield* host.reload, 'Kept')
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada')
+
+        yield* ws.write('installation', 'greeter.plugin.ts', { greeting: 'fixed' })
+        yield* expectTag(yield* host.reload, 'Reloaded')
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'fixed ada')
+      }).pipe(Effect.provide(platform)),
+    )
+
+    it.live(`imports: ${imports}: a version that cannot be loaded again stays out alone`, () =>
+      Effect.gen(function* () {
+        const ws = yield* takenBack(imports)
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const blobs = path.join(path.dirname(path.dirname(ws.fileOf('installation', 'x'))), 'history', 'blobs')
+        for (const name of yield* fs.readDirectory(blobs))
+          if ((yield* fs.readFileString(path.join(blobs, name))).includes("'hi '")) yield* fs.writeFileString(path.join(blobs, name), 'not a plugin (')
+        const { kernel, host } = yield* ws.boot({ imports })
+        yield* expectTag(yield* host.reload, 'Reloaded')
+        assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hello ada', 'the base answers, not the refused version')
+        assert.notStrictEqual(yield* kernel.invoke(born, {}), 0, 'the other plugin serves')
+      }).pipe(Effect.provide(platform)),
+    )
+  }
 })
 
 describe.concurrent('plugins.revert', () => {
