@@ -19,7 +19,11 @@ servers add`), opened by name, and their threads listed beside this server's own
   (each link's `agent.events` without deltas), so its row moves to Working or Waiting for you as there; a thread on a machine
   that is off keeps its last screen and its composer says `<machine> is offline · last answered …`. Opening such a row
   routes `threads.get`, `threads.access`, `messages.list|watch|send`, `runs.list|get|watch|approve|reject` and
-  `agent.run|steer|interrupt|events`, `usage.threadRoutes`, `presence.list` and `host.where` (no editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`; streams
+  `agent.run|steer|interrupt|events|context|mode`, `agent.plan.approve`, `questions.get|batch|pending|list|board|watch`,
+  `questions.answer|answerMany`, `approvals.getMode|setMode`, `usage.threadRoutes`, `presence.list` and `host.where` (no
+  editor offered here) to that server over the same link, ids read back as `server:<name>/<id>`. Only a person answers,
+  approves, rejects, stops, runs a plan or changes the approval mode there, from the thread's page; an answer sent there
+  takes words and choices, no file kept here; streams
   resume from their cursor after a drop, a read gives up after 15 s, a write is never resent. Its model picker lists
   that machine's agents, models and accounts through `web.serverInvoke`, never this server's. Verify with
   `pnpm exec vitest run --project unit plugins/paired-servers/test/server-threads.test.ts apps/web/test/fleet-catalog.test.ts`.

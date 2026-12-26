@@ -68,6 +68,9 @@ gets the reason and the one next step. How: [plugins/paired-servers/README.md](.
 owner may veto). A thread an agent starts there carries the agent's name and comes with its plain address, which opens for
 a person who is signed in there. A project an agent adds or clones there carries the agent's name too.
 
+What a person decides in a thread works the same there (`DECIDED` 2026-12-26, the orchestrator's decision): they answer a
+question, approve or reject, stop a turn, run a plan and change the approval mode from here, and only a person does.
+
 ## Consistency per resource (`PREFERRED`)
 
 | Resource                                   | Model                                                                      |

@@ -1,15 +1,31 @@
+import { agentContext } from '@notrecode/agent-loop/context'
 import { AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
+import {
+  type QuestionBoard,
+  QuestionRefused,
+  type QuestionRow,
+  questionsAnswer,
+  questionsAnswerMany,
+  questionsBatch,
+  questionsBoard,
+  questionsGet,
+  questionsList,
+  questionsPending,
+  QuestionStorageFailure,
+  questionsWatch,
+} from '@notrecode/agent-loop/questions'
 import { hostWhere } from '@notrecode/host-open/contracts'
 import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { type InvokeError, OperationDenied, StreamStopped } from '@notrecode/kernel/errors'
-import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
+import { callerIsPerson, callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
 import { MembersFailure, threadsAccess } from '@notrecode/members/contracts'
 import type { WebServer } from '@notrecode/runtime-contracts/servers'
 import { usageThreadRoutes } from '@notrecode/usage/contracts'
 import { presenceList, PresenceStorageFailure } from '@notrecode/presence/contracts'
 import { UsageStoreError } from '@notrecode/runtime-contracts/usage'
-import { FsFailure } from '@notrecode/tools-core/contracts'
+import { ApprovalModeNotSaved, approvalsGetMode, approvalsSetMode, FsFailure } from '@notrecode/tools-core/contracts'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { encodedOperation } from '@notrecode/transport/client'
@@ -19,7 +35,11 @@ import type { ServerLinks } from './server-links.ts'
 import { ServerThreadIds } from './server-thread-ids.ts'
 
 /** Fields that name a thread or a run of the server that answered; payload fields pass through as that server wrote them. */
-const idKeys = new Set(['thread', 'threadId', 'parent', 'runId', 'parentRunId'])
+const idKeys: ReadonlySet<string> = new Set(['thread', 'threadId', 'parent', 'runId', 'parentRunId'])
+/** What a question names besides: itself, the call's first question, and the threads that show it. */
+const questionKeys: ReadonlySet<string> = new Set([...idKeys, 'id', 'questionId', 'relayThreadId', 'threads', 'matches'])
+/** The approval mode's `id` is the thread it is set on. */
+const modeKeys: ReadonlySet<string> = new Set([...idKeys, 'id'])
 const opaqueKeys = new Set(['input', 'output', 'pin'])
 
 type Json = Schema.Json
@@ -32,20 +52,29 @@ const walk = (json: Json, field: (key: string, value: Json) => Json): Json => {
   return Record.map(json, (value, key) => (opaqueKeys.has(key) ? value : field(key, value)))
 }
 
-/** An input in the server's own terms: each `server:<name>/<id>` of that server becomes its plain id. */
-const strip = (server: string, json: Json): Json =>
+/** Rewrites each id a field of `keys` holds, alone or in a list. */
+const renamed = (keys: ReadonlySet<string>, rename: (id: string) => string, json: Json): Json =>
   walk(json, (key, value) => {
-    if (!idKeys.has(key) || typeof value !== 'string') return strip(server, value)
-    const parsed = ServerThreadIds.parse(value)
-    return parsed?.server === server ? parsed.id : value
+    if (!keys.has(key)) return renamed(keys, rename, value)
+    if (typeof value === 'string') return rename(value)
+    if (isJsonArray(value)) return value.map(each => (typeof each === 'string' ? rename(each) : renamed(keys, rename, each)))
+    return renamed(keys, rename, value)
   })
 
-/** An answer in this server's terms: every thread and run id the server named becomes `server:<name>/<id>`. */
-const qualify = (server: string, json: Json): Json =>
-  walk(json, (key, value) => {
-    if (!idKeys.has(key) || typeof value !== 'string') return qualify(server, value)
-    return value.startsWith('server:') || value.startsWith('notre://') ? value : ServerThreadIds.of(server, value)
-  })
+/** An input in the server's own terms: each `server:<name>/<id>` of that server becomes its plain id. */
+const strip = (server: string, json: Json, keys: ReadonlySet<string> = idKeys): Json =>
+  renamed(
+    keys,
+    id => {
+      const parsed = ServerThreadIds.parse(id)
+      return parsed?.server === server ? parsed.id : id
+    },
+    json,
+  )
+
+/** An answer in this server's terms: every id the server named becomes `server:<name>/<id>`. */
+const qualify = (server: string, json: Json, keys: ReadonlySet<string> = idKeys): Json =>
+  renamed(keys, id => (id.startsWith('server:') || id.startsWith('notre://') ? id : ServerThreadIds.of(server, id)), json)
 
 const isJson = Schema.is(Schema.Json)
 const isDenied = Schema.is(OperationDenied)
@@ -126,9 +155,26 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           ),
     )
 
+  /** For what a person decides in that thread and no mark on the operation says so: refused here, before the call leaves. */
+  const byPerson =
+    <I, O, E>(operation: string, act: string, there: (server: WebServer, input: I) => Effect.Effect<O, E | InvokeError>) =>
+    (server: WebServer, input: I): Effect.Effect<O, E | InvokeError> =>
+      Effect.flatMap(callerIsPerson, person =>
+        person
+          ? there(server, input)
+          : Effect.fail(
+              new OperationDenied({
+                operationId: operation,
+                reason: `only a person may ${act} in a thread on ${server.name}`,
+                by: 'paired-servers',
+                hint: `Ask the user to ${act} from that thread's page.`,
+              }),
+            ),
+      )
+
   /** `write`: the call may have run when the link drops mid-way, so it is never sent twice; the person sees and retries. */
   const forward =
-    <I, O, E>(contract: Contract<I, O, E>, fallback: Fallback<E>, kind: 'read' | 'write' = 'read') =>
+    <I, O, E>(contract: Contract<I, O, E>, fallback: Fallback<E>, kind: 'read' | 'write' = 'read', keys: ReadonlySet<string> = idKeys) =>
     (server: WebServer, input: I): Effect.Effect<O, E | InvokeError> =>
       Effect.gen(function* () {
         yield* ownerOnly(contract.id)
@@ -139,13 +185,15 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           Effect.mapError(failure => fallback({ message: failure.message, hint: failure.hint })),
         )
         const call = client
-          .invokeById(contract.id, strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id)))), { readOnly: kind === 'read' })
+          .invokeById(contract.id, strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id))), keys), {
+            readOnly: kind === 'read',
+          })
           .pipe(
             Effect.catch(error =>
               Effect.gen(function* () {
                 if (error._tag === 'OperationFailed' && contract.error !== undefined) {
                   const typed = yield* Effect.option(
-                    Schema.decodeUnknownEffect(Schema.toCodecJson(contract.error))(isJson(error.error) ? qualify(server.name, error.error) : error.error),
+                    Schema.decodeUnknownEffect(Schema.toCodecJson(contract.error))(isJson(error.error) ? qualify(server.name, error.error, keys) : error.error),
                   )
                   if (Option.isSome(typed)) return yield* Effect.fail(typed.value)
                 }
@@ -159,7 +207,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
           kind === 'write'
             ? yield* call
             : yield* call.pipe(Effect.timeoutOrElse({ duration: readTimeout, orElse: () => Effect.fail(fallback(unreachable(server))) }))
-        return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(contract.output))(qualify(server.name, answer)).pipe(
+        return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(contract.output))(qualify(server.name, answer, keys)).pipe(
           Effect.mapError(() => fallback(unreadable(server, contract.id))),
         )
       }).pipe(
@@ -168,7 +216,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
       )
 
   const watch =
-    <I, O, E>(contract: Contract<I, O, E>, fallback: Fallback<E>) =>
+    <I, O, E>(contract: Contract<I, O, E>, fallback: Fallback<E>, keys: ReadonlySet<string> = idKeys) =>
     (server: WebServer, input: I): Stream.Stream<O, E | InvokeError> =>
       Stream.unwrap(
         Effect.gen(function* () {
@@ -177,12 +225,12 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
             Effect.mapError(() => fallback(unreadable(server, contract.id))),
           )
           const client = yield* options.links.client(server).pipe(Effect.mapError(failure => fallback({ message: failure.message, hint: failure.hint })))
-          const forwarded = strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id))))
+          const forwarded = strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id))), keys)
 
           return client.stream(encodedOperation(contract.id, 'subscription'), forwarded).pipe(
             Stream.mapError(error => (isDenied(error) ? deniedThere(server, error) : fallback(unreachable(server)))),
             Stream.mapEffect(answer =>
-              Schema.decodeUnknownEffect(Schema.toCodecJson(contract.output))(qualify(server.name, answer)).pipe(
+              Schema.decodeUnknownEffect(Schema.toCodecJson(contract.output))(qualify(server.name, answer, keys)).pipe(
                 Effect.mapError(() => fallback(unreadable(server, contract.id))),
               ),
             ),
@@ -247,7 +295,10 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
   const sendThere = forward(messagesSend, threadFailure, 'write')
   const runThere = forward(agentRun, agentFailure, 'write')
   const steerThere = forward(agentSteer, agentFailure, 'write')
-  const interruptThere = forward(agentInterrupt, agentFailure, 'write')
+  const interruptThere = byPerson(agentInterrupt.id, 'stop a turn', forward(agentInterrupt, agentFailure, 'write'))
+  const contextThere = forward(agentContext, agentFailure)
+  const modeThere = forward(agentMode, agentFailure, 'write')
+  const planThere = forward(agentPlanApprove, agentFailure, 'write')
   const approveThere = forward(runsApprove, runFailure(runsApprove.id), 'write')
   const routesRead = forward(usageThreadRoutes, failure => new UsageStoreError({ reason: failure.message, hint: failure.hint }))
   /**
@@ -268,7 +319,55 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
         turnRanges: route.turnRanges,
       })),
     }))
-  const rejectThere = forward(runsReject, runFailure(runsReject.id), 'write')
+  const rejectThere = byPerson(runsReject.id, 'reject a run', forward(runsReject, runFailure(runsReject.id), 'write'))
+
+  const questionFailure: Fallback<QuestionStorageFailure> = failure => new QuestionStorageFailure(failure)
+  const questionThere = forward(questionsGet, questionFailure, 'read', questionKeys)
+  const batchThere = forward(questionsBatch, questionFailure, 'read', questionKeys)
+  const pendingThere = forward(questionsPending, questionFailure, 'read', questionKeys)
+  const questionListThere = forward(questionsList, questionFailure, 'read', questionKeys)
+  const questionChangesThere = watch(questionsWatch, questionFailure, questionKeys)
+  const boardRead = forward(questionsBoard, questionFailure)
+  /** A row's id is `<kind>:<id there>`: the answer pressed on it finds its way back by the server's name in it. */
+  const boardThere = (server: WebServer, input: typeof questionsBoard.input.Type) =>
+    Effect.map(boardRead(server, input), (board): QuestionBoard => {
+      const here = (row: QuestionRow): QuestionRow => ({ ...row, id: row.id.replace(/^(?:[aq]:)?/u, kind => `${kind}${ServerThreadIds.of(server.name, '')}`) })
+
+      return {
+        ...board,
+        rows: board.rows.map(here),
+        card: board.card.map(here),
+        unanswered: board.unanswered.map(here),
+        answered: board.answered.map(here),
+      }
+    })
+  /** An answer's files are kept on this machine, and that server would store a link to nothing: said before it leaves. */
+  const wordsOnly = (server: WebServer, answers: ReadonlyArray<typeof questionsAnswer.input.Type>) =>
+    answers.some(answer => (answer.attachments ?? []).length > 0)
+      ? Effect.fail(
+          new QuestionRefused({
+            message: `a file added here cannot be sent with an answer to ${server.name}`,
+            hint: `Remove the file and answer in words, or answer from NOTREcode on ${server.name}.`,
+          }),
+        )
+      : Effect.void
+  const answerSent = forward(questionsAnswer, questionFailure, 'write', questionKeys)
+  const answersSent = forward(questionsAnswerMany, questionFailure, 'write', questionKeys)
+  const answerThere = byPerson(questionsAnswer.id, 'answer a question', (server, input: typeof questionsAnswer.input.Type) =>
+    Effect.andThen(wordsOnly(server, [input]), answerSent(server, input)),
+  )
+  const answersThere = byPerson(questionsAnswerMany.id, 'answer questions', (server, input: typeof questionsAnswerMany.input.Type) =>
+    Effect.andThen(wordsOnly(server, input.answers), answersSent(server, input)),
+  )
+
+  const approvalModeRead = forward(
+    approvalsGetMode,
+    failure => new OperationDenied({ operationId: approvalsGetMode.id, reason: failure.message, by: 'paired-servers', hint: failure.hint }),
+  )
+  /** The thread alone: a project here is a folder of this machine and means nothing there. */
+  const approvalModeThere = (server: WebServer, input: typeof approvalsGetMode.input.Type) =>
+    approvalModeRead(server, input.thread === undefined ? {} : { thread: input.thread })
+  const setApprovalModeThere = forward(approvalsSetMode, failure => new ApprovalModeNotSaved(failure), 'write', modeKeys)
   /**
    * Who watches the thread is that server's to say (QR#11): its own viewers and runs in one read, where this server's
    * presence would read that thread and its runs over the link at every composer poll.
@@ -320,6 +419,27 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
     routeBy(agentInterrupt, input => input.runId, interruptThere),
     routeBy(runsApprove, input => input.runId, approveThere),
     routeBy(runsReject, input => input.runId, rejectThere),
+    routeBy(agentContext, input => input.threadId, contextThere),
+    routeBy(agentMode, input => input.threadId, modeThere),
+    routeBy(agentPlanApprove, input => input.threadId, planThere),
+    routeBy(approvalsGetMode, input => input.thread, approvalModeThere),
+    routeBy(approvalsSetMode, input => (input.level === 'thread' ? input.id : undefined), setApprovalModeThere),
+    routeBy(questionsGet, input => input.id ?? input.threadId, questionThere),
+    routeBy(questionsBatch, input => input.threadId, batchThere),
+    routeBy(questionsPending, input => input.threadId, pendingThere),
+    routeBy(questionsList, input => input.threadId, questionListThere),
+    routeBy(questionsBoard, input => input.threadId, boardThere),
+    routeBy(questionsAnswer, input => input.id, answerThere),
+    // One form answers one thread's questions, so they share a server; one of another thread is refused there by its id.
+    routeBy(questionsAnswerMany, input => input.answers[0]?.id, answersThere),
+    contribute(questionsWatch).around({
+      name: 'server-threads',
+      band: 'outermost',
+      wrap: next => input => {
+        const server = serverOf(input.threadId)
+        return server === undefined ? next(input) : questionChangesThere(server, input)
+      },
+    }),
     routeBy(usageThreadRoutes, input => input.threadId, routesThere),
     routeBy(hostWhere, input => input.thread, whereThere),
     routeBy(presenceList, input => input.thread, presenceThere),

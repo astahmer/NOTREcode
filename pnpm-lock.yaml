@@ -7715,6 +7715,9 @@ importers:
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
