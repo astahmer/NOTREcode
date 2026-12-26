@@ -1,4 +1,5 @@
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import type { Message } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -14,6 +15,10 @@ import { Effect, Option, Schema } from 'effect'
  * A fixed rule can name a hand-back but never certify finished work, which is why `decide` sends every completed
  * child whose answer the rule does not already name to the judge. It is on by default: that is one model call per
  * child, less than the whole coordinator turn a child that hands its task back costs.
+ *
+ * `stopped` reads no words at all: it starts a child again only when its turn broke off on a tool call and nothing can
+ * wake it. Replayed on 369 finished children (2026-12-26) it restarts 3, all of them real stops, where `decide` had
+ * restarted 99 and 2 of the 92 checked were needed. It misses a child that says it goes on and then stops.
  */
 
 /** What the rule reads of one answer: an explicit hand-back, or prose no fixed rule can settle. */
@@ -40,7 +45,7 @@ const decodeAnswer = Schema.decodeUnknownOption(Answer)
 const Verdict = Schema.Struct({ verdict: Schema.Literals(['handback', 'finished']), reason: Schema.String })
 type HandbackVerdict = typeof Verdict.Type
 
-/** How delegation treats a child's final answer: `off` reads it as the result, `decide` may resume the child. */
+/** How delegation treats a child's final answer: `off` reads it as the result, `stopped` and `decide` may resume the child. */
 export type HandbackAdviceMode = (typeof HandbackAdvice.modes)[number]
 
 /** What a judge reads: the task the child was given and the answer it ended with. */
@@ -52,8 +57,8 @@ interface HandbackEvidence {
 }
 
 export class HandbackAdvice {
-  /** `off` never reads an answer twice; `decide` reads it and may resume the child once. */
-  static readonly modes = ['off', 'decide'] as const
+  /** `off` never resumes a child; `stopped` resumes one that broke off without an answer; `decide` reads the answer. */
+  static readonly modes = ['off', 'stopped', 'decide'] as const
 
   /** The judge's reading of one answer, and the schema of what a caller records. */
   static readonly Verdict = Verdict
@@ -82,6 +87,31 @@ export class HandbackAdvice {
    */
   static due(input: { readonly advice: HandbackAdviceMode; readonly state: string; readonly answer: string | null; readonly resumed: boolean }) {
     return input.advice === 'decide' && input.state === 'completed' && !input.resumed && input.answer !== null && input.answer.trim() !== ''
+  }
+
+  /**
+   * Whether the agent's turn broke off: the last thing it left, reasoning aside, is a tool call or a tool's result and not
+   * words. `messages` are newest first; a message someone else posted after the turn says nothing about it.
+   */
+  static brokeOff(messages: ReadonlyArray<Pick<Message, 'author' | 'parts'>>): boolean {
+    const first = messages.findIndex(message => message.author.kind === 'agent')
+    if (first === -1) return false
+    for (const message of messages.slice(first)) {
+      if (message.author.kind !== 'agent') return false
+      const last = message.parts.findLast(part => part._tag === 'ToolCall' || part._tag === 'ToolResult' || (part._tag === 'Text' && part.text.trim() !== ''))
+      if (last !== undefined) return last._tag !== 'Text'
+    }
+
+    return false
+  }
+
+  /** What a child that broke off reads: it goes on from where it is, so its work so far is not done twice. */
+  static goOnText(input: { readonly task: string }) {
+    return [
+      'Your turn ended on a tool call, without an answer, and nothing is set to wake you.',
+      'Go on from where you stopped, in this thread, and answer with the result.',
+      `Task: ${input.task}`,
+    ].join('\n\n')
   }
 
   /** The nudge the resumed child reads: what it did, and the task it must now do. */

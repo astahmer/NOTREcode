@@ -36,11 +36,12 @@ const DelegationConfig = Schema.Struct({
   /**
    * What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the
    * `decide.ask` seam and resumes the child once. On by default: a child that hands its task back costs a coordinator
-   * a whole turn, more than one judge call per completed child the rule cannot name.
+   * a whole turn, more than one judge call per completed child the rule cannot name. `stopped` reads no answer: it
+   * resumes once a child that broke off on a tool call when nothing can wake it.
    */
   handbackAdvice: Schema.optionalKey(Schema.Literals(HandbackAdvice.modes)).annotate({
     description:
-      'What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the `decide.ask` seam and resumes the child once, or `off`. On by default (`decide`): it spends one judge call per completed child the rule cannot name, plus the resumed turn; `off` saves those tokens.',
+      'What delegation does with a child answer a fixed rule reads as a hand-back: `decide` puts an unclear answer to the `decide.ask` seam and resumes the child once; `stopped` asks no model and resumes once only a child whose turn ended on a tool call, with no answer and nothing to wake it; or `off`. On by default (`decide`): it spends one judge call per completed child the rule cannot name, plus the resumed turn; `off` saves those tokens.',
   }),
   /** Whether every settled child reaches its coordinator as a `child-settled` context entry. Off by default. */
   injectSettled: Schema.optionalKey(Schema.Boolean).annotate({
