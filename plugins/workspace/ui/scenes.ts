@@ -104,6 +104,25 @@ const listed = (list: ReadonlyArray<PullRequestListItem>) => [
   },
 ]
 
+/** A workspace whose removal run is taking it apart: its row is blocked, says so, and offers no Remove. */
+const removing: ReadonlyArray<LandingProject> = [
+  project('/home/dev/notrecode', [
+    row('rmv1', 'Delete the old screenshots', 'blocked', { reason: 'Being deleted', pending: 1, removal: { runId: 'rmv-4c1a', startedAt: now } }),
+    row('rdy1', 'Add the landing board to Workspaces', 'ready', { behind: 3 }),
+    row('cfl1', 'Split the settings search', 'blocked', { reason: '1 conflicted revision against main', behind: 6 }),
+  ]),
+]
+
+/** The same folder after that removal failed: the record is still there, the row says what stopped it, Remove is offered again. */
+const removalFailed: ReadonlyArray<LandingProject> = [
+  project('/home/dev/notrecode', [
+    row('rmv1', 'Delete the old screenshots', 'ready', {
+      removalFailure: { runId: 'rmv-4c1a', message: 'WorkspaceIoFailure: rm could not delete /home/dev/notrecode-threads/thread-rmv1' },
+    }),
+    row('rdy1', 'Add the landing board to Workspaces', 'ready', { behind: 3 }),
+  ]),
+]
+
 export default defineScenes({
   plugin: 'workspace',
   scenes: [
@@ -135,6 +154,34 @@ export default defineScenes({
       state: 'phone',
       viewport: 'phone',
       fixtures: [{ operation: 'workspaces.landing', reply: board(projects) }],
+    },
+    {
+      id: 'workspace-removing',
+      label: 'A workspace its removal run is deleting: blocked, saying so, no Remove',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'workspaces.landing', reply: board(removing) }],
+    },
+    {
+      id: 'workspace-removing-phone',
+      label: 'The same row on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'workspaces.landing', reply: board(removing) }],
+    },
+    {
+      id: 'workspace-removal-failed',
+      label: 'A removal that failed: the row says why, and Remove is offered again',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'workspaces.landing', reply: board(removalFailed) }],
+    },
+    {
+      id: 'workspace-removal-failed-phone',
+      label: 'The same failed removal on a phone',
+      state: 'phone',
+      viewport: 'phone',
+      fixtures: [{ operation: 'workspaces.landing', reply: board(removalFailed) }],
     },
     { id: 'workspace-pull-requests-empty', label: 'No open pull request', state: 'empty', viewport: 'desktop', fixtures: listed([]) },
     { id: 'workspace-pull-requests-loading', label: 'Reading the pull requests', state: 'loading', viewport: 'desktop', fixtures: [server] },

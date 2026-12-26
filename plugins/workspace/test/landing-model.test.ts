@@ -18,6 +18,7 @@ const facts = (overrides: Partial<LandingFacts> = {}): LandingFacts => ({
   missing: false,
   working: false,
   waiting: null,
+  removing: null,
   ...overrides,
 })
 

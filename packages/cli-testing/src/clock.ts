@@ -15,8 +15,12 @@ export const recordingBootStep = 1_000
 
 const realSleep = (duration: Duration.Duration) =>
   Effect.callback<void>((resume, signal) => {
+    const millis = Duration.toMillis(duration)
+    // No deadline, no timer: `setTimeout` overflows to 1 ms on an infinite duration, which woke every write waited on
+    // "to completion" at once (`jj workspace add` answered "did not finish within" a minute in, in a recorded session).
+    if (!Number.isFinite(millis)) return
     // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- this is the real-time sleep of the recording Clock itself
-    const timer = setTimeout(() => resume(Effect.void), Duration.toMillis(duration))
+    const timer = setTimeout(() => resume(Effect.void), millis)
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
   })
 

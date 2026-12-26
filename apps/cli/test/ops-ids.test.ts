@@ -650,6 +650,7 @@ workspaces.changes
 workspaces.create
 workspaces.diff
 workspaces.forgeInspection
+workspaces.forget
 workspaces.get
 workspaces.integrate
 workspaces.landAll

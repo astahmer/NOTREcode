@@ -264,11 +264,16 @@ const gitListing = (git: Git, root: string): Listing => ({
 const ignoredFilesIn = (
   deps: FolderDeps & { readonly jj: Jj },
   root: string,
-  options: { readonly maxFiles?: number; readonly origin?: Origin } = {},
+  options: { readonly maxFiles?: number; readonly origin?: Origin; readonly wholeFolder?: boolean } = {},
 ): Effect.Effect<IgnoredFiles> =>
-  unaccounted(deps, { root, listings: [jjListing(deps.jj, root)], maxFiles: options.maxFiles ?? walkFileLimit }).pipe(
-    Effect.flatMap(found => (options.origin === undefined ? Effect.succeed(found) : withoutCopies(deps, root, options.origin, found))),
-  )
+  unaccounted(deps, {
+    root,
+    // A folder whose repository cannot be read (a removal that stopped before this one forgot it) asks no tool: every file
+    // in it counts, exactly as for a folder that has no checkout at all.
+    listings: options.wholeFolder === true ? [] : [jjListing(deps.jj, root)],
+    maxFiles: options.maxFiles ?? walkFileLimit,
+    ...(options.wholeFolder === true ? { passesBy: isInstalled } : {}),
+  }).pipe(Effect.flatMap(found => (options.origin === undefined ? Effect.succeed(found) : withoutCopies(deps, root, options.origin, found))))
 
 /** Whether a workspace's checkout is on disk: its folder with the `.jj` or `.git` every version control call inside it needs. */
 const checkoutIn = (deps: FolderDeps, workspace: Workspace) =>
@@ -378,6 +383,12 @@ const lossOf = (root: string, found: IgnoredFiles): { readonly files: ReadonlyAr
 /** What deleting a folder would lose beside its commits: one reading for every scan, detail and refusal. */
 export class Ignored {
   static readonly inFolder = ignoredFilesIn
+  /** The same for a folder whose repository cannot be read: every file in it counts, and no tool is asked. */
+  static readonly inUnreadable = (
+    deps: FolderDeps & { readonly jj: Jj },
+    root: string,
+    options: { readonly origin?: Origin } = {},
+  ): Effect.Effect<IgnoredFiles> => ignoredFilesIn(deps, root, { ...options, wholeFolder: true })
   static readonly inWorkspace = ignoredFilesOf
   static readonly checkoutIn = checkoutIn
   static readonly named = namedFiles

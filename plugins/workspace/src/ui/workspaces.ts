@@ -18,6 +18,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { switchControl } from '@notrecode/web-plugin/switch'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { RunStates, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import {
   LandAllOutcome,
   LandingProject,
@@ -75,7 +76,9 @@ export const WorkspacesMessage = UiSchema.TaggedEnum({
   Confirmed: {},
   /** `landing.enqueue` answered: the entry it queued for this thread, and where it stands. */
   Queued: { thread: Schema.String, status: Schema.String },
-  Removed: { name: Schema.String },
+  Removed: { name: Schema.String, runId: Schema.String },
+  /** The removal run this panel follows ended: its state, and what a failed one said. */
+  RemovalEnded: { state: Schema.String, reason: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -280,13 +283,36 @@ export class Remove extends Command.Service<Remove>()('workspaces-island/Remove'
       return ({ thread }: { readonly thread: string }) =>
         client.invoke(workspacesRemove, { thread, confirm: true }).pipe(
           Effect.match({
-            onSuccess: removed => WorkspacesMessage.Removed({ name: removed.name }),
+            onSuccess: removed => WorkspacesMessage.Removed({ name: removed.name, runId: removed.runId }),
             onFailure: error => WorkspacesMessage.Failed({ message: describeError(error) }),
           }),
         )
     }),
   )
 }
+
+/**
+ * A removal run: this panel hears when it ends and reads what a failed one said, so the row comes back with its reason and
+ * its Remove. `RemovalEnded` reads the board again, so the row stops reading as being deleted either way.
+ */
+const watchRemoval = (runId: string) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { runId })))).pipe(
+    Stream.filter(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
+    Stream.mapEffect(entry =>
+      Effect.gen(function* () {
+        const client = yield* KernelClient
+        const state = entry.event._tag === 'Lifecycle' ? entry.event.state : ''
+        if (state === 'completed') return WorkspacesMessage.RemovalEnded({ state, reason: '' })
+        const reason = yield* client.invoke(runsGet, { runId }).pipe(
+          Effect.map(run => run.reason ?? ''),
+          Effect.orElseSucceed(() => ''),
+        )
+
+        return WorkspacesMessage.RemovalEnded({ state, reason: reason === '' ? 'the removal did not finish' : reason })
+      }),
+    ),
+    Stream.catch(() => Stream.empty),
+  )
 
 /** The state glyph's dot: ink for ready, the one colour for what needs the person or is blocked, hollow for the rest. */
 const dotBase = { display: 'inline-block', flex: 'none', width: '8px', height: '8px', borderRadius: 'round', boxSizing: 'border-box' } as const
@@ -448,6 +474,11 @@ const WorkspacesModel = Schema.Struct({
   /** The first read has not answered yet. */
   reading: Schema.Boolean,
   busy: Schema.Boolean,
+  /**
+   * The removal this panel started and follows: the row reads as being deleted while it lives, and the board is read again
+   * when it ends, so a failure comes back as the row's own reason and its Remove.
+   */
+  removal: Schema.NullOr(Schema.Struct({ runId: Schema.String, name: Schema.String })),
 })
 
 type WorkspacesModel = typeof WorkspacesModel.Type
@@ -533,6 +564,9 @@ const rowActions = [
   { value: 'remove', label: 'Remove workspace…' },
 ]
 
+/** A workspace already being deleted offers no Remove: the run that takes it apart says when it is gone. */
+const actionsFor = (row: LandingRow) => (row.removal === undefined ? rowActions : rowActions.filter(action => action.value !== 'remove'))
+
 const pickedAction = (row: LandingRow, action: string) => {
   if (action === 'open-thread') return WorkspacesMessage.ClickedOpenThread({ thread: row.thread })
   if (action === 'diff') return WorkspacesMessage.ClickedDiff({ thread: row.thread })
@@ -543,9 +577,10 @@ const pickedAction = (row: LandingRow, action: string) => {
 /** The row's `⋯`: Open thread, Diff, Copy path, then the destructive Remove last. */
 const rowMenu = WorkspacesDef.fragment((h, row: LandingRow, open: boolean) => {
   const name = nameOf(row)
+  const actions = actionsFor(row)
   return Menu(h, {
     key: `row-menu-${row.thread}`,
-    props: { open, id: `workspace-row-menu-${row.thread}`, items: rowActions, side: 'bottom', align: 'end' },
+    props: { open, id: `workspace-row-menu-${row.thread}`, items: actions, side: 'bottom', align: 'end' },
     onEmit: {
       Picked: ({ value }) => pickedAction(row, value),
       Highlighted: () => undefined,
@@ -570,7 +605,7 @@ const rowMenu = WorkspacesDef.fragment((h, row: LandingRow, open: boolean) => {
             .attr('data-menu-items', open ? '' : undefined)
             .attr('aria-label', `Actions for ${name}`)
             .children(
-              ...rowActions.map(action =>
+              ...actions.map(action =>
                 menu
                   .item({ element: h.div, value: action.value })
                   .attr('data-action', action.value)
@@ -650,12 +685,14 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingR
               .children(`Changed ${TextKit.age({ now: model.now, at: row.changedAt, style: 'detail' })}`),
       ),
       workView(h, row),
-      h.div
-        .class(styles.state)
-        .children(
-          h.span.attr('data-workspace-state', row.state).class(styles.stateLabel).children(dot(h, row.state), stateLabels[row.state]),
-          row.reason === '' ? [] : h.p.attr('data-workspace-reason', thread).class(styles.reason).children(row.reason),
-        ),
+      h.div.class(styles.state).children(
+        h.span.attr('data-workspace-state', row.state).class(styles.stateLabel).children(dot(h, row.state), stateLabels[row.state]),
+        row.reason === '' ? [] : h.p.attr('data-workspace-reason', thread).class(styles.reason).children(row.reason),
+        // A removal that failed left the record here: the row says why, and its Remove is offered again.
+        row.removalFailure === undefined
+          ? []
+          : h.p.attr('data-workspace-removal-failure', thread).class(styles.reason).children(`Deleting it failed: ${row.removalFailure.message}`),
+      ),
       h.div.class(styles.actions).children(
         landable
           ? Button(h, {
@@ -818,6 +855,7 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       error: '',
       reading: true,
       busy: false,
+      removal: null,
     }).run(
       workspacesUrl.load(values => WorkspacesMessage.ReadUrl(values)),
       LoadBoard.make(),
@@ -892,10 +930,27 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       return $.evolve({ pending: null, busy: true, error: '' }).run(write)
     },
     Queued: ($, { status }) => $.evolve({ busy: false, error: '', notice: queuedNotice(status) }).run(LoadBoard.make()),
-    Removed: ($, { name }) => $.evolve({ busy: false, notice: `Removed ${name}.` }).run(LoadBoard.make()),
+    Removed: ($, { name, runId }) =>
+      $.evolve({
+        busy: false,
+        notice: runId === '' ? `Removed ${name}.` : `Deleting ${name}…`,
+        // An installation without the runs engine removed it in the call: there is no run to follow.
+        removal: runId === '' ? null : { runId, name },
+      }).run(LoadBoard.make()),
+    RemovalEnded: ($, { state, reason }) => {
+      const removal = $.model.removal
+      if (removal === null) return $.evolve({})
+      return $.evolve({
+        removal: null,
+        notice: state === 'completed' ? `Removed ${removal.name}.` : `Deleting ${removal.name} stopped: ${reason}`,
+      }).run(LoadBoard.make())
+    },
     Failed: ($, { message }) => $.evolve({ busy: false, reading: false, error: message }),
   },
-  subscriptions: () => [Subscription.make('workspacesUrl', workspacesUrl.changes.pipe(Stream.map(values => WorkspacesMessage.ReadUrl(values))))],
+  subscriptions: $ => [
+    Subscription.make('workspacesUrl', workspacesUrl.changes.pipe(Stream.map(values => WorkspacesMessage.ReadUrl(values)))),
+    $.model.removal === null ? false : Subscription.make('removal', $.model.removal.runId, watchRemoval),
+  ],
   view: (h, model) =>
     h.section
       .attr('id', 'workspaces-panel')

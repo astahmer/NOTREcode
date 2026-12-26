@@ -68,6 +68,14 @@ const dshfiles = project('/p/dshfiles', [row('d1', 'ready'), row('done', 'clean'
 
 const loaded = (projects: ReadonlyArray<LandingProject>) => WorkspacesMessage.Loaded({ projects: [...projects], activity: 'known', now })
 
+/** The board while `r1`'s removal runs: its row is blocked, and says why. */
+const boardWithRemoval = [project('/p/notrecode', [row('r1', 'blocked', { reason: 'Being deleted', removal: { runId: 'run-1', startedAt: now } })])]
+
+/** The board after that removal failed: the record is still there, the row says what stopped it, and Remove is offered again. */
+const boardWithRemovalFailure = [
+  project('/p/notrecode', [row('r1', 'ready', { behind: 3, removalFailure: { runId: 'run-1', message: 'the folder could not be emptied' } })]),
+]
+
 /** A scene whose URL read answered with the defaults: no filter, nothing folded. */
 const fresh = () => Effect.map(HtmlScene.make(WorkspacesNoDeps, {}), s => s.resolve(workspacesUrl.reading, workspacesUrl.defaults))
 
@@ -207,6 +215,28 @@ describe('Workspaces landing board on Effect UI', () => {
         .toBeAbsent()
         .expect(inRow('conflict', Locator.attr('data-action', 'review')))
         .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a removal that failed leaves its reason on the row, and Remove is offered again', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.resolve(LoadBoard, loaded(boardWithRemovalFailure))
+        .expect(inRow('r1', Locator.attr('data-workspace-removal-failure')))
+        .toHaveText('Deleting it failed: the folder could not be emptied')
+        .expect(inRow('r1', Locator.attr('data-workspace-state')))
+        .toHaveText('Ready to land')
+        // The record is still there, so the row's menu offers the removal again.
+        .childEmit(Menu, 'row-menu-r1', menuOpened('r1'))
+        .expect(inRow('r1', HtmlLocator.role('menuitem')))
+        .toHaveCount(4)
+        .childEmit(Menu, 'row-menu-r1', MenuEvents.Picked({ value: 'remove' }))
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
+        .expectExact(Remove.make({ thread: 'r1' }))
+        // Asked again, its removal answers once more, and the row reads as being deleted again.
+        .resolve(Remove, WorkspacesMessage.Removed({ name: 'thread-r1', runId: 'run-2' }))
+        .expectExact(LoadBoard)
+        .resolve(LoadBoard, loaded([project('/p/notrecode', [row('r1', 'blocked', { reason: 'Being deleted', removal: { runId: 'run-2', startedAt: now } })])]))
     }),
   )
 
@@ -363,10 +393,19 @@ describe('Workspaces landing board on Effect UI', () => {
         .childEmit(Menu, 'row-menu-r1', MenuEvents.Picked({ value: 'remove' }))
         .resolve(AskConfirm, WorkspacesMessage.Confirmed())
         .expectExact(Remove.make({ thread: 'r1' }))
-        .resolve(Remove, WorkspacesMessage.Removed({ name: 'thread-r1' }))
+        .resolve(Remove, WorkspacesMessage.Removed({ name: 'thread-r1', runId: 'run-1' }))
         .expect(Locator.attr('id', 'workspaces-notice'))
-        .toHaveText('Removed thread-r1.')
-        .resolve(LoadBoard, loaded([]))
+        // On that page the answer is the person's own: no terminal command, and the row says the rest.
+        .toHaveText('Deleting thread-r1…')
+        // The row it was on reads as being deleted until the run ends, and offers no Remove of its own.
+        .resolve(LoadBoard, loaded(boardWithRemoval))
+        .expect(inRow('r1', Locator.attr('data-workspace-state')))
+        .toHaveText('Blocked')
+        .expect(inRow('r1', Locator.attr('data-workspace-reason')))
+        .toHaveText('Being deleted')
+        .childEmit(Menu, 'row-menu-r1', menuOpened('r1'))
+        .expect(inRow('r1', HtmlLocator.role('menuitem')))
+        .toHaveCount(3)
     }),
   )
 

@@ -87,8 +87,9 @@ describe('removing a thread whose folder holds something to read', () => {
             invoke('leftovers.remove', { ids: [`workspace:${id}`], confirm: true, olderThanDays: 0 }).pipe(
               Effect.map(answer => Schema.decodeUnknownSync(Removed)(answer).outcomes[0]),
             )
+          // A removal answers once its run ended: the folder is gone when the answer is.
           const direct = (id: string, force: boolean) =>
-            invoke('workspaces.remove', { thread: id, confirm: true, ...(force ? { force } : {}) }).pipe(Effect.exit)
+            invoke('workspaces.remove', { thread: id, confirm: true, wait: true, ...(force ? { force } : {}) }).pipe(Effect.exit)
 
           // Both removals a person has, over the whole folder, then over the notes alone, then over the commit alone.
           const folders: ReadonlyArray<readonly [name: string, files: ReadonlyArray<string>, commit: boolean]> = [

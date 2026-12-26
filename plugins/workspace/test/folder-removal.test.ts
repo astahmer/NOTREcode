@@ -3,7 +3,7 @@ import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workspacesRemove } from '../src/contracts.ts'
-import { removeFolder } from '../src/folder-removal.ts'
+import { FolderRemoval } from '../src/folder-removal.ts'
 import { makeStore } from '../src/store.ts'
 import { services, workspaceKernel } from './harness.ts'
 
@@ -38,11 +38,11 @@ describe('deleting a workspace folder', () => {
   it.live('the folder goes without the server deleting its entries, and what a link points at stays', () =>
     Effect.gen(function* () {
       const { fs, path, spawner, folder, outside, noting, deletedHere } = yield* folderWithLink
-      yield* removeFolder({ fs: noting, spawner }, folder)
+      yield* FolderRemoval.remove({ fs: noting, spawner }, folder)
       assert.isFalse(yield* fs.exists(folder))
       assert.isTrue(yield* fs.exists(path.join(outside, 'kept.txt')))
       assert.deepStrictEqual(deletedHere, [])
-      yield* removeFolder({ fs: noting, spawner }, folder)
+      yield* FolderRemoval.remove({ fs: noting, spawner }, folder)
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
@@ -50,13 +50,13 @@ describe('deleting a workspace folder', () => {
     Effect.gen(function* () {
       const { fs, path, spawner, base, folder, noting, deletedHere } = yield* folderWithLink
       const noRm = ChildProcessSpawner.make(() => fs.readFileString(path.join(base, 'no such program')).pipe(Effect.andThen(Effect.never)))
-      yield* removeFolder({ fs: noting, spawner: noRm }, folder)
+      yield* FolderRemoval.remove({ fs: noting, spawner: noRm }, folder)
       assert.isFalse(yield* fs.exists(folder))
       assert.deepStrictEqual(deletedHere, [folder])
 
       yield* fs.makeDirectory(folder)
       yield* fs.chmod(base, 0o500)
-      const failed = yield* Effect.exit(removeFolder({ fs, spawner }, folder)).pipe(Effect.ensuring(Effect.orDie(fs.chmod(base, 0o700))))
+      const failed = yield* Effect.exit(FolderRemoval.remove({ fs, spawner }, folder)).pipe(Effect.ensuring(Effect.orDie(fs.chmod(base, 0o700))))
       assert.strictEqual(failed._tag, 'Failure')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
@@ -64,7 +64,7 @@ describe('deleting a workspace folder', () => {
   it.live('a caller that goes away leaves no half folder', () =>
     Effect.gen(function* () {
       const { fs, spawner, folder } = yield* folderWithLink
-      const removal = yield* Effect.forkChild(removeFolder({ fs, spawner }, folder), { startImmediately: true })
+      const removal = yield* Effect.forkChild(FolderRemoval.remove({ fs, spawner }, folder), { startImmediately: true })
       yield* Fiber.interrupt(removal)
       assert.isFalse(yield* fs.exists(folder))
     }).pipe(Effect.scoped, Effect.provide(services)),

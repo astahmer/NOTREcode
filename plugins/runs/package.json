@@ -55,6 +55,7 @@
   "notrecode": {
     "id": "runs",
     "extends": [
+      "./authoring",
       "./continued-elsewhere",
       "./follow-contracts",
       "./rights-contracts",

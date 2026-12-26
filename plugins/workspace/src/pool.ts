@@ -2,7 +2,7 @@ import { Clock, Effect, Exit, type FileSystem, Option, type Path, Semaphore } fr
 import type { ChildProcessSpawner } from 'effect/process'
 import { checkout } from './checkout.ts'
 import { FolderProcesses } from './folder-processes.ts'
-import { removeFolder } from './folder-removal.ts'
+import { FolderRemoval } from './folder-removal.ts'
 import type { Jj } from './jj.ts'
 import type { PooledFolder, PoolStore } from './pool-store.ts'
 
@@ -65,7 +65,7 @@ export const makePool = Effect.fn('workspace pool make')(function* (deps: PoolDe
   const erase = (folder: Pick<PooledFolder, 'name' | 'project' | 'path'>) =>
     Effect.gen(function* () {
       yield* jj.text(['workspace', 'forget', folder.name], { cwd: folder.project, ignoreWorkingCopy: true }).pipe(Effect.ignore)
-      yield* removeFolder({ fs, spawner }, folder.path)
+      yield* FolderRemoval.remove({ fs, spawner }, folder.path)
       yield* store.forget(folder.name)
     }).pipe(Effect.uninterruptible)
 

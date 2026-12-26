@@ -167,6 +167,9 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      // A removal outlives the call that asked for it: its drive is forked here, in the plugin's own scope, so the person
+      // is answered before the folder comes apart and the server keeps the removal going.
+      const forkScope = yield* Effect.scope
       yield* migrate({ plugin: migrationLedger, migrations })
       const jj = yield* makeJj({
         command: options.command ?? 'jj',
@@ -269,6 +272,7 @@ export const workspacePlugin = (options: WorkspaceOptions = {}) =>
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
           landedVerdicts,
           pullRequests,
+          forkScope,
         }),
         // The landing board: every project's workspaces, what each needs to land, and a project's Land all.
         ...landingContributions({ store, jj, git, fs, announceAutoLanding }),

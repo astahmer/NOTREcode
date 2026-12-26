@@ -1,0 +1,10 @@
+$ notre workspaces remove <thread> --yes [--no-wait]
+$ notre workspaces remove <thread> --yes
+workspace thread-<thread>	<workspace>
+removal run <run>: `notre runs show <run>` says what it did, `notre runs follow <run>` waits for it to end.
+`notre workspaces create <thread>` makes a fresh one once it is gone.
+
+$ notre workspaces remove <thread> --yes --no-wait
+workspace thread-<thread>	<workspace>
+removal run <run>: `notre runs show <run>` says what it did, `notre runs follow <run>` waits for it to end.
+`notre workspaces create <thread>` makes a fresh one once it is gone.

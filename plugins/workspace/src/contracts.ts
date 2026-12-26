@@ -110,8 +110,31 @@ export const Workspace = Schema.Struct({
    * (a single-repo workspace pays no extra query and no extra row).
    */
   repos: Schema.Array(WorkspaceRepo),
+  /**
+   * Set by `workspaces.list` while a removal takes this workspace apart: the run that says which step it is on and how it
+   * ended. Never stored — a removal that ends drops the record, and one that fails leaves the workspace removable again.
+   */
+  removal: Schema.optionalKey(
+    Schema.Struct({
+      runId: Schema.String,
+      startedAt: Schema.Number,
+    }),
+  ),
 })
 export type Workspace = typeof Workspace.Type
+
+/**
+ * The folder a removal set out to delete, as the file system described it when the person asked: the device it sits on
+ * and its inode, plus its birth time where the inode is unreadable. A folder made anew under the same path is a different
+ * folder, and the removal leaves it alone.
+ */
+export const RemovedFolder = Schema.Struct({
+  path: Schema.String,
+  dev: Schema.String,
+  ino: Schema.NullOr(Schema.String),
+  birthtimeMs: Schema.NullOr(Schema.Number),
+})
+export type RemovedFolder = typeof RemovedFolder.Type
 
 /**
  * Every repository of a workspace, including the single-repo case: one entry made from the workspace's own fields. This
@@ -208,6 +231,34 @@ export class WorkspaceStorageFailure extends Schema.TaggedError<WorkspaceStorage
   hint: Schema.String,
 }) {}
 
+/** A removal of this workspace already runs: a second one would delete a folder the first is taking apart. */
+export class WorkspaceRemovalInProgress extends Schema.TaggedError<WorkspaceRemovalInProgress>()('WorkspaceRemovalInProgress', {
+  thread: Schema.String,
+  runId: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * The folder at the recorded path is not the one the removal set out to delete — it was deleted and made anew under the
+ * same name — so nothing there was deleted. The record stays, and asking again removes the folder that is there now.
+ */
+export class WorkspaceFolderChanged extends Schema.TaggedError<WorkspaceFolderChanged>()('WorkspaceFolderChanged', {
+  thread: Schema.String,
+  path: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/**
+ * A removal that could not be started, or that ended before it dropped the record: the reason the run gave and the next
+ * step. Nothing was removed twice, and the workspace stays recorded, so the removal can be asked for again.
+ */
+export class WorkspaceRemovalFailed extends Schema.TaggedError<WorkspaceRemovalFailed>()('WorkspaceRemovalFailed', {
+  thread: Schema.String,
+  runId: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class WorkspaceIoFailure extends Schema.TaggedError<WorkspaceIoFailure>()('WorkspaceIoFailure', {
   path: Schema.String,
   message: Schema.String,
@@ -234,6 +285,7 @@ export class WorkspaceSetupFailed extends Schema.TaggedError<WorkspaceSetupFaile
 
 const CreateError = Schema.Union([
   WorkspaceExists,
+  WorkspaceRemovalInProgress,
   WorkspaceProjectNotFound,
   WorkspaceStorageFailure,
   WorkspaceIoFailure,
@@ -249,6 +301,9 @@ const RemoveError = Schema.Union([
   WorkspaceNotFound,
   WorkspaceMissingDirectory,
   WorkspaceInUse,
+  WorkspaceRemovalInProgress,
+  WorkspaceFolderChanged,
+  WorkspaceRemovalFailed,
   WorkspaceHasChanges,
   WorkspaceHasIgnoredFiles,
   WorkspaceStorageFailure,
@@ -754,7 +809,7 @@ export const workspacesRemove = defineOperation({
   id: 'workspaces.remove',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires \`confirm: true\`; unless \`force: true\`, refuses while the thread has a live run or another jj workspace's \`@\` sits on its revisions, and while it still holds unintegrated changes or ignored files no commit carries. ${mutates}`,
+  description: `Removes a thread workspace: it makes every check first — whether the thread has a live run or another jj workspace's \`@\` sits on its revisions, whether it still holds unintegrated changes or ignored files no commit carries — and then answers at once with the id of the run that forgets the workspace in JJ, deletes its directory and drops the record. Nothing waits on the folder; \`notre runs follow <runId>\` says how it goes, and \`wait: true\` drives it to the end here. A refused removal changes nothing. Requires \`confirm: true\`; \`force: true\` skips the in-use, unintegrated and ignored checks for a person. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: forgetting a workspace and deleting its folder cannot be undone here.' }),
@@ -762,9 +817,37 @@ export const workspacesRemove = defineOperation({
       description:
         'Also remove a workspace still in use, and forget one whose directory is already gone; a folder that lost its checkout and still holds files is refused, whoever calls. Called by a person, it discards unintegrated changes and ignored files too; an agent or an automation is still refused then.',
     }),
+    wait: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Wait for the removal run to end instead of answering at once: a removal that fails there fails this call with the run’s reason. Default false, so no caller holds the server while a folder comes apart.',
+    }),
   }),
-  output: Schema.Struct({ thread: Schema.String, name: Schema.String, path: Schema.String }),
+  output: Schema.Struct({
+    thread: Schema.String,
+    name: Schema.String,
+    path: Schema.String,
+    /**
+     * The run that takes the workspace apart: follow it with `notre runs follow <runId>` (`runs.get`, `runs.watch`).
+     * Empty when the installation runs no runs engine: the removal then happened in this call, and there is no run to
+     * follow.
+     */
+    runId: Schema.String,
+  }),
   error: RemoveError,
+})
+
+/**
+ * The first step of `workspaces.remove`, on its own: the workspace is forgotten in its version control and its branches
+ * are dropped, while the folder stays where it is. Not exposed: `workspaces.remove` runs it as the first step of the
+ * removal run, and a removal whose folder is already gone runs it alone.
+ */
+export const workspacesForget = defineOperation({
+  id: 'workspaces.forget',
+  kind: 'mutation',
+  description: `Forgets a thread workspace in JJ (or removes its git worktree and branch) and leaves the folder in place: the step \`workspaces.remove\` runs before it deletes anything. Reports the workspaces it forgot. ${mutates}`,
+  input: Schema.Struct({ thread: ThreadId }),
+  output: Schema.Struct({ thread: Schema.String, name: Schema.String, path: Schema.String, forgotten: Schema.Array(Schema.String) }),
+  error: Schema.Union([WorkspaceNotFound, WorkspaceStorageFailure, JjCommandFailed, GitCommandFailed]),
 })
 
 /** What a workspace recipe allocates and exports. `applied` says whether a workspace was provisioned with it. */
@@ -941,6 +1024,7 @@ export const workspacesStartThread = defineOperation({
     ThreadProjectUnavailable,
     ThreadParentRefused,
     WorkspaceExists,
+    WorkspaceRemovalInProgress,
     WorkspaceProjectNotFound,
     WorkspaceStorageFailure,
     WorkspaceIoFailure,
@@ -978,6 +1062,23 @@ export const LandingRow = Schema.Struct({
   reason: Schema.String,
   /** When its newest pending revision was last rewritten, epoch ms; null when it has none. */
   changedAt: Schema.NullOr(Schema.Number),
+  /** Set while a removal run takes this workspace apart: the run that says how it goes. */
+  removal: Schema.optionalKey(
+    Schema.Struct({
+      runId: Schema.String,
+      startedAt: Schema.Number,
+    }),
+  ),
+  /**
+   * The last removal of this workspace that failed, and why: the record is still there because of it, so the row says so
+   * and offers Remove again. Left out once a removal goes through (the record goes with it) or while one runs.
+   */
+  removalFailure: Schema.optionalKey(
+    Schema.Struct({
+      runId: Schema.String,
+      message: Schema.String,
+    }),
+  ),
 })
 export type LandingRow = typeof LandingRow.Type
 
@@ -1092,6 +1193,7 @@ export const workspaceOperations = [
   workspacesStackLand,
   workspacesStackDrop,
   workspacesRemove,
+  workspacesForget,
   workspacesRecipe,
   workspacesStartOptions,
   workspacesStartDefault,

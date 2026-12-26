@@ -60,7 +60,7 @@ const landingEnqueue = defineOperation({
 
 const queued = (thread: string) => ({ integration: { id: `entry-${thread}`, status: 'queued' } })
 
-const removed = (thread: string) => ({ thread, name: `thread-${thread}`, path: `/p/${thread}` })
+const removed = (thread: string) => ({ thread, name: `thread-${thread}`, path: `/p/${thread}`, runId: `run-${thread}` })
 
 /** The real contracts, with an implementation that answers the samples above and records what the TUI really sent. */
 const fixture = (calls: Ref.Ref<ReadonlyArray<Call>>) => {

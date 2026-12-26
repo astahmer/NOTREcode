@@ -8,7 +8,7 @@ import { Clock, Effect, type FileSystem, type Path, Result } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { Workspace } from './contracts.ts'
 import { workspacesList, workspaceRepos } from './contracts.ts'
-import { removeFolder } from './folder-removal.ts'
+import { FolderRemoval } from './folder-removal.ts'
 import { type FolderDeps, Ignored, type IgnoredFiles } from './ignored-files.ts'
 import { commandText, type Jj } from './jj.ts'
 import type { PoolStore } from './pool-store.ts'
@@ -273,7 +273,7 @@ const deleteFolder = Effect.fn('folder delete')(function* (
   if (!exists) return false
   const isWorkspace = yield* deps.fs.exists(deps.path.join(root, '.jj')).pipe(Effect.orElseSucceed(() => false))
   if (!isWorkspace) return false
-  yield* removeFolder(deps, root)
+  yield* FolderRemoval.remove(deps, root)
 
   return true
 })

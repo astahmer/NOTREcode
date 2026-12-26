@@ -524,9 +524,12 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
                 // Without `force`: a workspace still holding an unkept change is refused by the workspace plugin, and
                 // that refusal is the answer here too.
                 const outcome = yield* Effect.match(
+                  // `wait`: the removal is a run of its own, and this line answers whether the folder is gone, so it stays until it says.
                   kernel.invokeEncoded(
                     'workspaces.remove',
-                    input.force === true ? { thread: candidate.threadId, confirm: true, force: true } : { thread: candidate.threadId, confirm: true },
+                    input.force === true
+                      ? { thread: candidate.threadId, confirm: true, force: true, wait: true }
+                      : { thread: candidate.threadId, confirm: true, wait: true },
                   ),
                   { onFailure: error => ({ removed: false as const, error }), onSuccess: () => ({ removed: true as const, error: undefined }) },
                 )

@@ -192,8 +192,22 @@ export const entries: ReadonlyArray<Exposure> = [
     cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
     render: {
       _tag: 'Text',
-      lines: ['removed {name}\t{path}', { status: '`notre workspaces create {thread}` makes a fresh one.' }],
+      lines: [
+        'workspace {name}\t{path}',
+        {
+          when: '{runId}',
+          lines: [{ status: 'removal run {runId}: `notre runs show {runId}` says what it did, `notre runs follow {runId}` waits for it to end.' }],
+        },
+        { status: '`notre workspaces create {thread}` makes a fresh one once it is gone.' },
+      ],
     },
+  },
+
+  {
+    _tag: 'Internal',
+    operation: 'workspaces.forget',
+    reason:
+      'the removal run steps the workspace out of jj or git first; a person asks for it through workspaces.remove, which answers with the run that calls it',
   },
 
   { _tag: 'Tool', operation: 'workspaces.recipe' },

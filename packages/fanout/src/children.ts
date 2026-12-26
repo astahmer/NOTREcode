@@ -80,7 +80,8 @@ const decodeKept = Schema.decodeUnknownOption(Schema.Struct({ error: Schema.Stru
  * files is logged with their names: nobody else hears of that refusal.
  */
 const removeUndone = (kernel: Kernel['Service'], thread: string): Effect.Effect<void> =>
-  kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true }).pipe(
+  // `wait`: the removal is a run of its own, so without it the answer is a run id and a failure in it would be silent.
+  kernel.invokeEncoded('workspaces.remove', { thread, confirm: true, force: true, wait: true }).pipe(
     Effect.asVoid,
     Effect.catch(failure =>
       Option.match(decodeKept(failure), {

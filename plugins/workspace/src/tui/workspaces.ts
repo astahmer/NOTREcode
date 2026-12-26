@@ -33,7 +33,8 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Schema.Array(Workspace), output).map(workspace => ({
     key: workspace.thread,
     label: `${workspace.name} · ${workspace.vcs}${workspace.repos.length === 0 ? '' : ` · ${workspace.repos.length} repos`}`,
-    detail: `base ${workspace.base} · ${workspace.path}`,
+    // A removal run of its own takes the folder apart: the row says so after the reload, so `x` again is not the next step.
+    detail: `base ${workspace.base} · ${workspace.path}${workspace.removal === undefined ? '' : ' · being deleted'}`,
     section: projectOf(workspace.project),
     data: { thread: workspace.thread },
   }))

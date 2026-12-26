@@ -189,13 +189,13 @@ const reap = (deps: Deps) => (input: { readonly ids: ReadonlyArray<string> } & C
           return Effect.succeed({ id, removed: false, message: item?.blocker ?? 'Not a current leftover: run leftovers.list again.' })
         const thread = id.slice('workspace:'.length)
         if (item.gone === true)
-          return kernel.invoke(workspacesRemove, { thread, confirm: true, force: true }).pipe(
+          return kernel.invoke(workspacesRemove, { thread, confirm: true, force: true, wait: true }).pipe(
             Effect.map((): Outcome => ({ id, removed: true, message: 'Record forgotten; its checkout was already gone.' })),
             Effect.catch((error): Effect.Effect<Outcome> =>
               Effect.succeed({ id, removed: false, message: `Forgetting the workspace failed: ${leftoverFailure(error).message}` }),
             ),
           )
-        return kernel.invoke(workspacesRemove, { thread, confirm: true }).pipe(
+        return kernel.invoke(workspacesRemove, { thread, confirm: true, wait: true }).pipe(
           Effect.map((): Outcome => ({ id, removed: true, message: 'Workspace forgotten and its folder deleted.' })),
           Effect.catchTag('WorkspaceHasChanges', (error): Effect.Effect<Outcome> =>
             Effect.succeed({

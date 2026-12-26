@@ -146,7 +146,12 @@ describe('workspace records', () => {
       yield* fs.makeDirectory(path.join(directory, '.tmp'))
       yield* store.insert({ thread: 't1', project: '/project', name: 'thread-t1', path: directory, base: 'main', vcs: 'jj' as const, createdAt: 1, repos: [] })
       assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesStatus, { thread: 't1' })))._tag, 'WorkspaceMissingDirectory')
-      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true })))._tag, 'WorkspaceMissingDirectory')
+      // What the status calls gone is a folder that is still there: removing it is the recovery, and nothing in it is lost.
+      // This kernel holds no runs engine, so the removal happens in place (`startRemoval`) rather than in a run.
+      const removed = yield* kernel.invoke(workspacesRemove, { thread: 't1', confirm: true })
+      assert.strictEqual(removed.runId, '')
+      assert.isFalse(yield* fs.exists(directory))
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: 't1' })))._tag, 'WorkspaceNotFound')
     }).pipe(Effect.provide(services)),
   )
 

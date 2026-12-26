@@ -60,7 +60,7 @@ export class Repair extends Command.Service<Repair>()('missing-workspace/Repair'
       const threadId = (yield* IslandParams).threadId ?? ''
 
       return ({ recreate }) =>
-        client.invoke(workspacesRemove, { thread: threadId, confirm: true, force: true }).pipe(
+        client.invoke(workspacesRemove, { thread: threadId, confirm: true, force: true, wait: true }).pipe(
           Effect.andThen(recreate ? client.invoke(workspacesCreate, { thread: threadId }) : Effect.void),
           Effect.as(Message.Fixed()),
           Effect.catch(error => Effect.succeed(Message.Failed({ message: describeError(error) }))),

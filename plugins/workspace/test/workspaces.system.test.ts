@@ -874,7 +874,9 @@ describe.concurrent('jj thread workspaces', () => {
         assert.strictEqual(held._tag, 'WorkspaceInUse')
         if (held._tag === 'WorkspaceInUse') assert.deepStrictEqual(held.holders, [`${(yield* Path.Path).basename(root)}: jj workspace other@`])
 
-        yield* kernel.invoke(workspacesRemove, { thread: 't1', confirm: true, force: true })
+        // This kernel loads the runs engine, so the removal is a run of its own: `wait` drives it to its end here.
+        const removedNow = yield* kernel.invoke(workspacesRemove, { thread: 't1', confirm: true, force: true, wait: true })
+        assert.notStrictEqual(removedNow.runId, '')
         assert.isFalse(yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.exists(workspace.path))))
       }).pipe(Effect.provide(services)),
     45_000,

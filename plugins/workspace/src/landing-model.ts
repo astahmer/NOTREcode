@@ -25,6 +25,8 @@ export interface LandingFacts {
   readonly working: boolean
   /** What the thread waits on the person for, if anything. */
   readonly waiting: 'question' | 'approval' | null
+  /** The removal run taking this workspace apart, if one does: nothing lands in a folder that is being deleted. */
+  readonly removing: string | null
 }
 
 /** What a row says when its revisions could not be read: unknown, never "nothing to land". */
@@ -57,6 +59,8 @@ const classify = (input: {
   readonly base: string
 }): LandingVerdict => {
   const facts = input.facts
+  // A workspace on its way out lands nothing and waits on nobody: the run that deletes it says the rest.
+  if (facts.removing !== null) return { state: 'blocked', reason: 'Being deleted' }
   if (facts.missing) return { state: 'blocked', reason: 'The workspace folder is gone' }
   if (facts.pending === 0) return { state: 'clean', reason: '' }
   if (facts.waiting === 'question') return { state: 'needs-you', reason: 'Waiting for your answer' }

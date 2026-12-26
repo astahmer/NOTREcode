@@ -4,13 +4,15 @@ import { callerIsPerson, CurrentInvocation, withInvocation } from '@notrecode/ke
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
-import { agentRun } from '@notrecode/agent-loop/contracts'
-import { runsList } from '@notrecode/runs/contracts'
+import { AgentLoopFailure, agentRun } from '@notrecode/agent-loop/contracts'
+import { runsList, runsStart } from '@notrecode/runs/contracts'
 import { WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Config, Effect, Exit, FileSystem, Match, Option, Path } from 'effect'
+import { Clock, Config, Effect, Exit, FileSystem, Match, Option, Path, Schema, type Scope } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
-import { removeFolder } from './folder-removal.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { FolderRemoval } from './folder-removal.ts'
+import { workspaceRemovalInFlight, workspaceRemovalKind, WorkspaceRemoval, workspaceRemovalRun } from './removal-run.ts'
 import {
   GitCommandFailed,
   JjCommandFailed,
@@ -24,6 +26,9 @@ import {
   WorkspaceMissingDirectory,
   WorkspaceNotFound,
   WorkspaceProjectNotFound,
+  WorkspaceRemovalInProgress,
+  WorkspaceRemovalFailed,
+  type RemovedFolder,
   type WorkspaceRepo,
   type WorkspaceRepoDiff,
   type WorkspaceRepoPaths,
@@ -46,6 +51,7 @@ import {
   workspacesProject,
   workspacesRecipe,
   workspacesRemove,
+  workspacesForget,
   workspacesRepairBase,
   workspacesRevision,
   workspacesSnapshot,
@@ -130,6 +136,11 @@ export interface WorkspaceDependencies {
   /** A setup command still running after this long is killed. Default 10 min. */
   readonly setupTimeoutMs: number
   /** The landed-copy answers this installation keeps; without them they last as long as the plugin. */
+  /**
+   * The plugin's own scope: the drive of a removal run is forked here, so the person's call answers before the folder
+   * comes apart while the server keeps the removal going.
+   */
+  readonly forkScope: Scope.Scope
   readonly landedVerdicts?: LandedVerdicts | undefined
   /** `thread.pullRequest.*`: absent keeps publishing off; a `secret:ALIAS` and the transport publish through. */
   readonly pullRequests?:
@@ -196,6 +207,7 @@ export const workspaceContributions = ({
   setupTimeoutMs,
   landedVerdicts,
   pullRequests,
+  forkScope,
 }: WorkspaceDependencies): ReadonlyArray<Contribution | EachContribution> => {
   // The VCS seam: one backend per VCS, chosen per repository. A workspace's lifecycle (create, remove, integrate, stack)
   // stays with its own backend; every read and snapshot below goes through these two objects instead of branching.
@@ -413,16 +425,36 @@ export const workspaceContributions = ({
     )
 
   /**
-   * Who still works in a workspace: the thread's runs that are queued, running or waiting on an approval (a runs plugin
-   * that is not loaded answers none), other jj workspaces whose `@` is one of its revisions above the base or builds on
-   * them, and processes whose working folder is inside it. Removing it under any of them deletes the folder it works in.
+   * The thread's own runs that still work: queued, running or waiting on an approval (a runs plugin that is not loaded
+   * answers none). A removal run of the same thread is never one of them: it is the removal reading the folder, not work in
+   * it, which is what lets the run's own first step make the same checks a person's call made. `since` splits what started
+   * after a moment the caller names — a turn that began after the person answered is a holder whatever `force` said. This
+   * reads the journal only, so it answers for a folder whose repository can no longer be read.
    */
-  const holdersOf = (workspace: Workspace) =>
+  const runHoldersOf = (workspace: Workspace, options: { readonly since?: number } = {}) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const runs = yield* kernel
         .invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], threadId: workspace.thread, limit: 20 })
         .pipe(Effect.orElseSucceed(() => []))
+      const live = runs.filter(run => run.kind !== workspaceRemovalKind)
+      const since = options.since
+
+      return {
+        holders: live.map(run => `run ${run.runId} (${run.state})`),
+        /** The runs that started after the moment the caller named: someone new works in the folder since then. */
+        startedSince:
+          since === undefined ? [] : live.filter(run => run.createdAt > since).map(run => `run ${run.runId} (${run.state}, started after the answer)`),
+      }
+    })
+
+  /**
+   * Who else works in a workspace: other jj workspaces whose `@` is one of its revisions above the base or builds on them,
+   * and processes whose working folder is inside it. Removing it under any of them deletes the folder it works in. This
+   * asks the folder's own repositories, so a folder whose repository cannot be read answers none of them here.
+   */
+  const folderHoldersOf = (workspace: Workspace) =>
+    Effect.gen(function* () {
       const others = yield* Effect.forEach(
         workspaceRepos(workspace).filter(repo => repo.role !== 'submodule' && !isGit(repo)),
         repo =>
@@ -439,6 +471,9 @@ export const workspaceContributions = ({
                     .filter(name => name.length > 0)
                     .map(name => `${repo.name}: jj workspace ${name}`),
                 ),
+                // jj refuses a folder whose workspace it already forgot (".jj" is there, the store no longer knows it):
+                // that answers no holder here, and the checks that follow decide by what the folder holds.
+                Effect.orElseSucceed((): ReadonlyArray<string> => []),
               ),
           ),
         { concurrency: 1 },
@@ -446,7 +481,7 @@ export const workspaceContributions = ({
 
       const processes = yield* FolderProcesses.workingIn({ fs, spawner }, workspace.path)
 
-      return [...runs.map(run => `run ${run.runId} (${run.state})`), ...others.flat(), ...processes]
+      return [...others.flat(), ...processes]
     })
 
   const ioFailure = (target: string) => (error: { readonly message: string }) =>
@@ -454,6 +489,292 @@ export const workspaceContributions = ({
       path: target,
       message: error.message,
       hint: 'Check that the parent directory is writable and that no process holds a file open inside the workspace.',
+    })
+
+  /**
+   * Every check a removal makes, before anything is forgotten or deleted: what still works in the folder, what it holds that
+   * no commit carries, and whether it is a checkout at all. A person's call makes them, and the removal run's first step
+   * makes them again — a file written between the answer and that step keeps the folder, so the run reads it then.
+   *
+   * `force` discards work only for a person; a turn that started after they answered refuses all the same, because what was
+   * agreed to be deleted was the folder as it stood then.
+   */
+  const checkRemovable = (workspace: Workspace, options: { readonly force: boolean; readonly person: boolean; readonly askedAt?: number }) =>
+    Effect.gen(function* () {
+      const present = yield* directoryExists(workspace.path)
+      const exists = present && (yield* checkoutExists(workspace))
+      const discards = options.force && options.person
+      const wayOut = (forced: string) => (options.person ? forced : 'or ask the person to remove it: only they can discard it.')
+      // A folder that is gone leaves only its record; a folder that is there without a checkout is decided below by what is
+      // in it, since a removal that already forgot the workspace leaves exactly that behind and can still be asked again.
+      if (!present && !options.force) return yield* Effect.fail(missingDirectory(workspace))
+      // The journal first, and on its own: a folder whose repository can no longer be read (a removal already forgot it)
+      // still has runs of its thread to answer for.
+      const runs = yield* runHoldersOf(workspace, options.askedAt === undefined ? {} : { since: options.askedAt })
+      // A person's `force` covers the folder they were shown, not work that started after they answered.
+      if (discards && runs.startedSince.length > 0)
+        return yield* new WorkspaceInUse({
+          thread: workspace.thread,
+          path: workspace.path,
+          holders: runs.startedSince,
+          hint: 'A run started in this workspace after the removal was asked for, so nothing was deleted: what it does now is not what was agreed. Ask for the removal again once it ended.',
+        })
+      if (exists && !discards) {
+        const holders = [...runs.holders, ...(yield* folderHoldersOf(workspace))]
+        if (holders.length > 0)
+          return yield* new WorkspaceInUse({
+            thread: workspace.thread,
+            path: workspace.path,
+            holders,
+            hint: 'Wait for the run to settle (or cancel it), move the other workspace off these revisions and end the process or shell that works in the folder, or pass `force: true` to remove it anyway.',
+          })
+        // A repository that cannot be read is a folder that lost its checkout (a removal forgot it before its files went):
+        // what is in it decides, exactly as for a folder that is there without one.
+        const read = yield* Effect.result(
+          Effect.gen(function* () {
+            // Read first: listing jj's files records the folder's edits, so the revisions counted next include them.
+            const ignored = yield* Ignored.inWorkspace({ fs, path, home, jj, git }, workspace)
+            const pending = yield* pendingRevisions(workspace)
+
+            return { ignored, pending }
+          }),
+        )
+        if (read._tag === 'Success') {
+          const changed = read.success.pending.flatMap(entry =>
+            entry.revisions.map(revision => `${entry.repo.name}: ${revision.changeId} ${revision.description}`.trim()),
+          )
+          if (changed.length > 0)
+            return yield* new WorkspaceHasChanges({
+              thread: workspace.thread,
+              path: workspace.path,
+              changed,
+              hint: `Land the work first with \`notre landing enqueue --thread <id>\`, ${wayOut('or pass `force: true` to discard it.')}`,
+            })
+          const loss = Ignored.loss(workspace.path, read.success.ignored)
+          if (loss !== null)
+            return yield* new WorkspaceHasIgnoredFiles({
+              thread: workspace.thread,
+              path: workspace.path,
+              files: loss.files,
+              hint: `${loss.reason} Move what you need out of it first, ${wayOut('or pass `force: true` to delete the folder with everything in it.')}`,
+            })
+
+          return { present, exists }
+        }
+        // What the repository cannot say, the folder can: every file in it counts, as for a folder without a checkout.
+        const loss = Ignored.loss(
+          workspace.path,
+          yield* Ignored.inUnreadable({ fs, path, jj }, workspace.path, { origin: { id: `workspace:${workspace.thread}`, project: workspace.project } }),
+        )
+        if (loss !== null)
+          return yield* new WorkspaceHasIgnoredFiles({
+            thread: workspace.thread,
+            path: workspace.path,
+            files: loss.files.slice(0, 5),
+            hint: `Its repository can no longer be read — a removal that stopped before this one forgot it — so every file left in the folder counts. ${loss.reason} Move what you need out of it first, or pass \`force: true\` to delete the folder with everything in it.`,
+          })
+
+        return { present, exists: false }
+      }
+      // A folder that is there and no longer a checkout cannot say what it holds. `force` does not discard it either, for a
+      // person too: "the folder is gone" is what they were told, not that files in it would go.
+      if (present && !exists) {
+        const loss = Ignored.loss(workspace.path, yield* Ignored.inWorkspace({ fs, path, home, jj, git }, workspace))
+        if (loss !== null)
+          return yield* new WorkspaceHasIgnoredFiles({
+            thread: workspace.thread,
+            path: workspace.path,
+            files: loss.files.slice(0, 5),
+            hint: `The folder is no longer a checkout, but files are still in it. ${loss.reason} ${options.person ? 'Save them from the Leftovers panel or move them, delete the folder by hand, then try again.' : 'Ask the person to save them and delete the folder.'}`,
+          })
+      }
+
+      return { present, exists }
+    })
+
+  /**
+   * The removal runs in flight, by thread: one row per workspace on its way out. The record stays until the run's last
+   * step, so this is what makes a workspace read as "being deleted" and what refuses a second removal of the same folder.
+   */
+  const removalsInFlight = (
+    threads: ReadonlyArray<string>,
+  ): Effect.Effect<ReadonlyMap<string, { readonly runId: string; readonly startedAt: number }>, never, Kernel> =>
+    Effect.gen(function* () {
+      if (threads.length === 0) return new Map<string, { readonly runId: string; readonly startedAt: number }>()
+      const kernel = yield* Kernel
+      // Two rows per thread at most (a parked one beside a queued one), newest first: the rest of the rows are never read.
+      const runs = yield* kernel
+        .invoke(runsList, { kind: workspaceRemovalKind, threadIds: [...threads], states: [...workspaceRemovalInFlight], limit: threads.length * 2 })
+        .pipe(Effect.orElseSucceed(() => []))
+      const found = new Map<string, { readonly runId: string; readonly startedAt: number }>()
+      for (const run of runs) {
+        if (run.threadId === null || found.has(run.threadId)) continue
+        found.set(run.threadId, { runId: run.runId, startedAt: run.createdAt })
+      }
+
+      return found
+    })
+
+  /** The removal run this thread's workspace is in the middle of, if any. */
+  const removalOf = (thread: string) => Effect.map(removalsInFlight([thread]), found => Option.fromUndefinedOr(found.get(thread)))
+
+  /**
+   * Forgets the workspace in each repository, leaving every folder where it is: a submodule's checkout goes with the
+   * superproject's worktree that holds it, and a jj workspace whose folder is already gone stays registered as a git
+   * worktree until it is pruned, which would fail the next `jj workspace add` at that path.
+   */
+  const forgetRepos = (workspace: Workspace): Effect.Effect<ReadonlyArray<string>, JjCommandFailed | GitCommandFailed> =>
+    Effect.gen(function* () {
+      const present = yield* directoryExists(workspace.path)
+      const exists = present && (yield* checkoutExists(workspace))
+      const forgotten: Array<string> = []
+      // Submodules first: removing the superproject's worktree also removes their folders.
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- removal order matters: a submodule before the superproject that contains it
+      for (const repo of workspaceRepos(workspace).toReversed()) {
+        // A submodule's checkout lives inside its superproject's worktree: removing that removes it, and its branch
+        // lives in the superproject's module clone, not in the repository the project path points at.
+        if (repo.role === 'submodule') continue
+        if (isGit(repo)) {
+          if (yield* directoryExists(repo.path)) yield* git.worktreeRemove({ project: repo.project, path: repo.path })
+          yield* git.branchDelete({ project: repo.project, branch: workspace.name }).pipe(Effect.ignore)
+          forgotten.push(`${repo.name}: branch ${workspace.name}`)
+        } else {
+          // A copy made from another thread's copy records that copy as its project; once it is removed, the store is still reached from this checkout.
+          const cwd = (yield* directoryExists(repo.project)) ? repo.project : exists ? repo.path : null
+          if (cwd === null) continue
+          const name = repoWorkspaceName(workspace, repo)
+          yield* jj.text(['workspace', 'forget', name], { cwd })
+          forgotten.push(`${repo.name}: jj workspace ${name}`)
+          // jj adds a workspace as a git worktree of its store: one whose folder is already gone stays registered there,
+          // and the next `jj workspace add` at that path fails ("a missing but already registered worktree").
+          if (!exists)
+            yield* jj.text(['git', 'root'], { cwd, ignoreWorkingCopy: true }).pipe(
+              Effect.flatMap(gitDir => git.text(['--git-dir', gitDir.trim(), 'worktree', 'prune'], { cwd: repo.project })),
+              Effect.catch(error => Effect.logWarning('a gone workspace stayed registered as a git worktree', { path: workspace.path, error: error.message })),
+            )
+        }
+      }
+
+      return forgotten
+    })
+
+  /** Drops the record and its recipe slot: the last step of a removal, and the same for the sweep's own path. */
+  const dropRecord = (thread: string): Effect.Effect<void, WorkspaceStorageFailure> =>
+    Effect.andThen(
+      store.remove(thread),
+      // The slot goes with the workspace: the next one of this project may reuse it.
+      recipes.remove(thread),
+    )
+
+  /** What every step of a removal shares: the record, the checks, the folder it set out to delete, and the version control behind it. */
+  const removalDeps = {
+    record: (thread: string): Effect.Effect<Option.Option<Workspace>, WorkspaceStorageFailure> =>
+      load(thread).pipe(
+        Effect.map(Option.some),
+        Effect.catchTag('WorkspaceNotFound', () => Effect.succeed(Option.none<Workspace>())),
+      ),
+    // The same function the caller's checks ran, so the rules cannot drift apart: the run reads the folder again, minutes later.
+    checks: (removal: WorkspaceRemoval, workspace: Workspace) =>
+      Effect.asVoid(checkRemovable(workspace, { force: removal.force, person: removal.person, askedAt: removal.askedAt })),
+    unchanged: (removal: WorkspaceRemoval) => Effect.asVoid(FolderRemoval.stillTheSame({ fs, thread: removal.thread }, removal.path, removal.folder)),
+    // The step is an operation of its own, so both paths run the same one and a plugin may wrap what it does.
+    forget: (thread: string) =>
+      Effect.flatMap(Kernel, kernel => kernel.invoke(workspacesForget, { thread })).pipe(Effect.map(forgotten => forgotten.forgotten)),
+    removeFiles: (removal: WorkspaceRemoval) => FolderRemoval.removeWhen({ fs, spawner, thread: removal.thread }, removal.path, removal.folder),
+    dropRecord,
+  }
+
+  /**
+   * The removal, with no run to report it: the whole of it. Only a kernel without the runs engine comes here (a harness
+   * that loads the workspace plugin alone, a degraded installation); everywhere else the run kind below does the same
+   * steps, and the sweep's own background fiber waits for them the same way.
+   */
+  const removeNow = (removal: WorkspaceRemoval) =>
+    Effect.gen(function* () {
+      const record = yield* removalDeps.record(removal.thread)
+      if (Option.isSome(record)) yield* removalDeps.unchanged(removal).pipe(Effect.andThen(removalDeps.forget(removal.thread)))
+      const folderRemoved = yield* removalDeps.removeFiles(removal)
+      yield* removalDeps.dropRecord(removal.thread)
+
+      return folderRemoved
+    })
+
+  /** A removal that could not be started, or that ended short of the record: the reason, and what to do next. */
+  const removalFailed = (input: { readonly thread: string; readonly runId: string; readonly message: string }) =>
+    new WorkspaceRemovalFailed({
+      thread: input.thread,
+      runId: input.runId,
+      message: input.message,
+      hint: `The workspace is still recorded. Read the run with \`notre runs get ${input.runId}\`, fix what it names, then ask for the removal again: \`notre workspaces remove ${input.thread} --yes\`.`,
+    })
+
+  /**
+   * Starts the removal of a workspace whose checks all passed, and answers with the run that goes on without the caller:
+   * the row is journaled here (`deferDrive`) and the drive is forked into the plugin's own scope, so nothing a person's
+   * call waits on ever touches the folder. `wait` drives the same run to its end in this call — the sweep and a test want
+   * the outcome, a person does not.
+   *
+   * A server that stops between the journal and the fork leaves the row `queued`, and `runs.recover` drives it at the next
+   * boot: the folder is deleted once, by whichever process gets there, because each step is journaled.
+   */
+  const startRemoval = (
+    workspace: Workspace,
+    folder: RemovedFolder | null,
+    options: { readonly wait: boolean; readonly force: boolean; readonly person: boolean; readonly askedAt: number },
+  ) =>
+    Effect.gen(function* () {
+      const removal: WorkspaceRemoval = {
+        thread: workspace.thread,
+        name: workspace.name,
+        path: workspace.path,
+        folder,
+        force: options.force,
+        person: options.person,
+        askedAt: options.askedAt,
+      }
+      const kernel = yield* Kernel
+      const engine = yield* Effect.option(kernel.operation(runsStart.id))
+      // An installation without the runs engine has nowhere to report a background removal to: it removes in place.
+      if (Option.isNone(engine)) {
+        yield* removeNow(removal).pipe(Effect.mapError(error => removalFailed({ thread: workspace.thread, runId: '', message: reasonOfStorage(error) })))
+        return Option.none<string>()
+      }
+      const input = yield* Effect.orDie(Schema.decodeUnknownEffect(Schema.Json)(removal))
+      const runId = WallClock.randomId()
+      const start = (deferDrive: boolean) =>
+        kernel
+          .invoke(runsStart, {
+            kind: workspaceRemovalKind,
+            input,
+            threadId: workspace.thread,
+            runId,
+            // One removal per workspace, whatever two calls at the same moment do: the second answers the first.
+            exclusiveKey: `${workspaceRemovalKind}:${workspace.thread}`,
+            ...(deferDrive ? { deferDrive: true } : {}),
+          })
+          .pipe(Effect.mapError(error => removalFailed({ thread: workspace.thread, runId, message: reasonOfStorage(error) })))
+      const journaled = yield* start(true)
+      // Another call got there first between the check above and this start: it is the removal, not this one.
+      if (journaled.runId !== runId)
+        return yield* new WorkspaceRemovalInProgress({
+          thread: workspace.thread,
+          runId: journaled.runId,
+          hint: `It is already being removed: follow that run with \`notre runs follow ${journaled.runId}\`, and ask again only once it ended.`,
+        })
+      if (options.wait) {
+        const ended = yield* start(false)
+        if (ended.state !== 'completed') return yield* removalFailed({ thread: workspace.thread, runId, message: ended.reason ?? 'the removal did not finish' })
+
+        return Option.some(runId)
+      }
+      // The answer is the run, not the folder: the drive goes on in the plugin's scope and says how it went.
+      yield* Effect.forkIn(
+        start(false).pipe(Effect.catchCause(cause => Effect.logWarning('workspace: the removal run stopped', { runId, cause: String(cause) }))),
+        forkScope,
+        { startImmediately: true },
+      )
+
+      return Option.some(runId)
     })
 
   /** Why provisioning failed, in one readable clause; the failing operation's error keeps the recovery hint. */
@@ -621,7 +942,7 @@ export const workspaceContributions = ({
           yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd: repo.project, ignoreWorkingCopy: true }).pipe(Effect.ignore)
         }
       }
-      yield* removeFolder({ fs, spawner }, workspace.path).pipe(Effect.ignore)
+      yield* FolderRemoval.remove({ fs, spawner }, workspace.path).pipe(Effect.ignore)
     })
 
   const discard = (workspace: Workspace, created: ReadonlyArray<WorkspaceRepo>): Effect.Effect<void> =>
@@ -721,7 +1042,7 @@ export const workspaceContributions = ({
             hint: `A JJ workspace named ${name} was left at ${strayRoot}, and creating it again would delete that folder. ${loss.reason} Move what you need out of it, then forget it with \`jj workspace forget ${name}\` and delete the folder before creating the workspace again.`,
           })
         yield* jj.text(['workspace', 'forget', name], { cwd: repo.project, ignoreWorkingCopy: true })
-        yield* removeFolder({ fs, spawner }, strayRoot).pipe(Effect.mapError(ioFailure(strayRoot)))
+        yield* FolderRemoval.remove({ fs, spawner }, strayRoot).pipe(Effect.mapError(ioFailure(strayRoot)))
       }
     })
 
@@ -948,7 +1269,17 @@ export const workspaceContributions = ({
                         }),
                     ),
                   )
-                  if (Option.isSome(existing)) return yield* next(input)
+                  if (Option.isSome(existing)) {
+                    // A folder on its way out is no place to start a turn: the record outlives the removal's first step, so
+                    // knowing there is one says nothing about what is still in it. Say what is happening, and when to send again.
+                    const removing = yield* removalOf(input.threadId)
+                    if (Option.isSome(removing))
+                      return yield* new AgentLoopFailure({
+                        message: `This thread's workspace is being deleted. Send again when it is gone (\`notre runs follow ${removing.value.runId}\` says when).`,
+                        hint: 'The removal run deletes the folder; a turn started now would write into it while it comes apart. Nothing of this message was sent.',
+                      })
+                    return yield* next(input)
+                  }
                   const when = autoWorkspace.when
                   if (when !== undefined && !(yield* when({ thread: input.threadId }))) return yield* next(input)
                   const kernel = yield* Kernel
@@ -987,12 +1318,21 @@ export const workspaceContributions = ({
         Effect.gen(function* () {
           const name = workspaceName(input.thread)
           const existing = yield* store.find(input.thread)
-          if (Option.isSome(existing))
+          if (Option.isSome(existing)) {
+            // A removal is taking that folder apart: naming it "already has a workspace" would invite a second folder beside it.
+            const removing = yield* removalOf(input.thread)
+            if (Option.isSome(removing))
+              return yield* new WorkspaceRemovalInProgress({
+                thread: input.thread,
+                runId: removing.value.runId,
+                hint: `This thread's workspace is being deleted: \`notre runs follow ${removing.value.runId}\` says when it is gone, and creating it again works then.`,
+              })
             return yield* new WorkspaceExists({
               thread: input.thread,
               path: existing.value.path,
               hint: 'This thread already has a workspace; `workspaces.get` shows it. Remove it with `workspaces.remove` before creating another.',
             })
+          }
           // Which project this runs in is decided here, on the machine that creates the directory: the caller names one,
           // else the thread's own record decides, else this installation's workspace root.
           const target = yield* targetProject(input.thread, input.project)
@@ -1045,7 +1385,21 @@ export const workspaceContributions = ({
         }),
     }),
 
-    contribute(workspacesList).impl({ name: 'sqlite', strength: 'default', run: input => store.list(input.project) }),
+    contribute(workspacesList).impl({
+      name: 'sqlite',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspaces = yield* store.list(input.project)
+          const inFlight = yield* removalsInFlight(workspaces.map(workspace => workspace.thread))
+
+          return workspaces.map(workspace => {
+            const removal = inFlight.get(workspace.thread)
+
+            return removal === undefined ? workspace : { ...workspace, removal }
+          })
+        }),
+    }),
 
     contribute(workspacesForgeInspection).impl({ name: 'workspace', strength: 'default', run: input => inspectForge(input.thread) }),
     contribute(workspacesBase).impl({
@@ -1822,87 +2176,37 @@ export const workspaceContributions = ({
       run: input =>
         Effect.gen(function* () {
           const workspace = yield* load(input.thread)
-          const present = yield* directoryExists(workspace.path)
-          const exists = present && (yield* checkoutExists(workspace))
-          if (!exists && input.force !== true) return yield* Effect.fail(missingDirectory(workspace))
+          // A removal already on its way answers first, before the reads below: it is the removal, and its checks are
+          // against a folder the run is deleting. `force` does not start a second one either.
+          const already = yield* removalOf(workspace.thread)
+          if (Option.isSome(already))
+            return yield* new WorkspaceRemovalInProgress({
+              thread: workspace.thread,
+              runId: already.value.runId,
+              hint: `It is already being removed: follow that run with \`notre runs follow ${already.value.runId}\`, and ask again only once it ended.`,
+            })
           // `force` discards work only for a person: an agent, a plan or a trigger still gets the loss named and nothing deleted.
           const person = yield* callerIsPerson
-          const discards = input.force === true && person
-          const wayOut = (forced: string) => (person ? forced : 'or ask the person to remove it: only they can discard it.')
-          if (exists && input.force !== true) {
-            const holders = yield* holdersOf(workspace)
-            if (holders.length > 0)
-              return yield* new WorkspaceInUse({
-                thread: workspace.thread,
-                path: workspace.path,
-                holders,
-                hint: 'Wait for the run to settle (or cancel it), move the other workspace off these revisions and end the process or shell that works in the folder, or pass `force: true` to remove it anyway.',
-              })
-          }
-          if (exists && !discards) {
-            // Read first: listing jj's files records the folder's edits, so the revisions counted next include them.
-            const ignored = yield* Ignored.inWorkspace({ fs, path, home, jj, git }, workspace)
-            const pending = yield* pendingRevisions(workspace)
-            const changed = pending.flatMap(entry => entry.revisions.map(revision => `${entry.repo.name}: ${revision.changeId} ${revision.description}`.trim()))
-            if (changed.length > 0)
-              return yield* new WorkspaceHasChanges({
-                thread: workspace.thread,
-                path: workspace.path,
-                changed,
-                hint: `Land the work first with \`notre landing enqueue --thread <id>\`, ${wayOut('or pass `force: true` to discard it.')}`,
-              })
-            const loss = Ignored.loss(workspace.path, ignored)
-            if (loss !== null)
-              return yield* new WorkspaceHasIgnoredFiles({
-                thread: workspace.thread,
-                path: workspace.path,
-                files: loss.files,
-                hint: `${loss.reason} Move what you need out of it first, ${wayOut('or pass `force: true` to delete the folder with everything in it.')}`,
-              })
-          }
-          // A folder that is there and no longer a checkout cannot say what it holds. `force` does not discard it either, for
-          // a person too: "the folder is gone" is what they were told, not that files in it would go.
-          if (present && !exists) {
-            const loss = Ignored.loss(workspace.path, yield* Ignored.inWorkspace({ fs, path, home, jj, git }, workspace))
-            if (loss !== null)
-              return yield* new WorkspaceHasIgnoredFiles({
-                thread: workspace.thread,
-                path: workspace.path,
-                files: loss.files.slice(0, 5),
-                hint: `The folder is no longer a checkout, but files are still in it. ${loss.reason} ${person ? 'Save them from the Leftovers panel or move them, delete the folder by hand, then try again.' : 'Ask the person to save them and delete the folder.'}`,
-              })
-          }
-          // Submodules first: removing the superproject's worktree also removes their folders.
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- removal order matters: a submodule before the superproject that contains it
-          for (const repo of workspaceRepos(workspace).toReversed()) {
-            // A submodule's checkout lives inside its superproject's worktree: removing that removes it, and its branch
-            // lives in the superproject's module clone, not in the repository the project path points at.
-            if (repo.role === 'submodule') continue
-            if (isGit(repo)) {
-              if (yield* directoryExists(repo.path)) yield* git.worktreeRemove({ project: repo.project, path: repo.path })
-              yield* git.branchDelete({ project: repo.project, branch: workspace.name }).pipe(Effect.ignore)
-            } else {
-              // A copy made from another thread's copy records that copy as its project; once it is removed, the store is still reached from this checkout.
-              const cwd = (yield* directoryExists(repo.project)) ? repo.project : exists ? repo.path : null
-              if (cwd === null) continue
-              yield* jj.text(['workspace', 'forget', repoWorkspaceName(workspace, repo)], { cwd })
-              // jj adds a workspace as a git worktree of its store: one whose folder is already gone stays registered there,
-              // and the next `jj workspace add` at that path fails ("a missing but already registered worktree").
-              if (!exists)
-                yield* jj.text(['git', 'root'], { cwd, ignoreWorkingCopy: true }).pipe(
-                  Effect.flatMap(gitDir => git.text(['--git-dir', gitDir.trim(), 'worktree', 'prune'], { cwd: repo.project })),
-                  Effect.catch(error =>
-                    Effect.logWarning('a gone workspace stayed registered as a git worktree', { path: workspace.path, error: error.message }),
-                  ),
-                )
-            }
-          }
-          if (present) yield* removeFolder({ fs, spawner }, workspace.path).pipe(Effect.mapError(ioFailure(workspace.path)))
-          yield* store.remove(workspace.thread)
-          // The slot goes with the workspace: the next one of this project may reuse it.
-          yield* recipes.remove(workspace.thread)
+          const askedAt = yield* Clock.currentTimeMillis
+          const checked = yield* checkRemovable(workspace, { force: input.force === true, person, askedAt })
+          // Every check passed. The folder as it is right now: the removal deletes this folder, or nothing — a folder made
+          // anew under the same path while the run waits out a crash is not this one, and stays.
+          const folder = checked.present ? yield* FolderRemoval.at(fs, workspace.path) : null
+          // What the run may do travels with it: it has no caller of its own, and it makes these checks again in minutes.
+          const runId = yield* startRemoval(workspace, folder, { wait: input.wait === true, force: input.force === true, person, askedAt })
 
-          return { thread: workspace.thread, name: workspace.name, path: workspace.path }
+          return { thread: workspace.thread, name: workspace.name, path: workspace.path, runId: Option.getOrElse(runId, () => '') }
+        }),
+    }),
+
+    contribute(workspacesForget).impl({
+      name: 'workspace',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const workspace = yield* load(input.thread)
+
+          return { thread: workspace.thread, name: workspace.name, path: workspace.path, forgotten: [...(yield* forgetRepos(workspace))] }
         }),
     }),
 
@@ -2020,5 +2324,9 @@ export const workspaceContributions = ({
     // Always registered, so an installation that never configured a token still gets a refusal naming the command that
     // turns publishing on instead of a missing implementation.
     ...pullRequestContributions({ load, requireDirectory, jj, git, secret: pullRequests?.secret, http: pullRequests?.http, apiBase: pullRequests?.apiBase }),
+    // A removal that goes on after the answer is a durable run of its own, so a restart continues it and `runs.get` says
+    // which step it is on. Skipped where the runs engine is not loaded: there the removal runs in place, and
+    // `workspaces.remove` answers once it ended.
+    ...workspaceRemovalRun(removalDeps).map(whenLoaded),
   ]
 }

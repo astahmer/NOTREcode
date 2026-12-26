@@ -246,6 +246,71 @@ describe.concurrent('automatic thread workspaces', () => {
   )
 })
 
+describe.concurrent('removing a workspace from the command line', () => {
+  live(
+    'notre workspaces remove answers with the removal run and stays until the folder is gone; --no-wait leaves the run to the server',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* initRepo(dirs.project)
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const created = (title: string) =>
+          Effect.gen(function* () {
+            const thread = parse<{ id: string }>((yield* run(['threads', 'new', title, '--json'])).stdout).id
+            const workspace = parse<{ path: string }>((yield* run(['workspaces', 'create', thread, '--base', 'main', '--json'])).stdout)
+
+            return { thread, workspace }
+          })
+
+        // One-shot in this process: the command waits for the removal run, so the folder is gone when it answers (`--wait`
+        // is the default here because nothing else would drive the run once the process ends).
+        const waited = yield* created('Delete me now')
+        const removed = yield* run(['workspaces', 'remove', waited.thread, '--yes'])
+        assert.isTrue(removed.success, removed.output)
+        // The run is a status line: the CLI writes those to stderr, and `output` is both streams as a person reads them.
+        const runId = /removal run (\S+):/u.exec(removed.output)?.[1] ?? ''
+        assert.notStrictEqual(runId, '', `the answer names the run that did it (${removed.output})`)
+        assert.isFalse(yield* fs.exists(waited.workspace.path), 'and the folder is gone: nothing waits on the folder')
+        const shown = yield* run(['runs', 'show', runId, '--json'])
+        assert.strictEqual(parse<{ state: string }>(shown.stdout).state, 'completed')
+
+        // `--no-wait` asks for the answer alone: the run is journaled and this process does not drive it.
+        const soon = yield* created('Delete me later')
+        const answered = yield* run(['workspaces', 'remove', soon.thread, '--yes', '--no-wait'])
+        assert.isTrue(answered.success, answered.output)
+        assert.include(answered.output, 'removal run ')
+        const answeredRunId = /removal run (\S+):/u.exec(answered.output)?.[1] ?? ''
+        assert.notStrictEqual(answeredRunId, '', `the run it left is named too (${answered.output})`)
+        assert.isTrue(yield* fs.exists(soon.workspace.path), 'nothing deleted it yet')
+
+        // The recorded session is what a person reads: the two answers, ids and paths as placeholders.
+        const transcript = [
+          `$ notre workspaces remove <thread> --yes\n${removed.output.trim()}\n`,
+          `$ notre workspaces remove <thread> --yes --no-wait\n${answered.output.trim()}\n`,
+        ].join('\n')
+        yield* recordOutput({
+          directory: path.resolve(import.meta.dirname, '..', '..', '..', 'plugins', 'workspace', 'artifacts'),
+          name: 'workspaces-remove',
+          command: 'notre workspaces remove <thread> --yes [--no-wait]',
+          text: transcript,
+          // The folder and the run ids first: a thread id sits inside both, and a pair that no longer matches is no
+          // placeholder at all (the default scrubbers then cut the path down to `<tmp>/…`).
+          replace: [
+            [waited.workspace.path, '<workspace>'],
+            [soon.workspace.path, '<workspace>'],
+            [runId, '<run>'],
+            [answeredRunId, '<run>'],
+            [waited.thread, '<thread>'],
+            [soon.thread, '<thread>'],
+          ],
+        })
+      }),
+    90_000,
+  )
+})
+
 describe.concurrent('a thread with no workspace yet', () => {
   live(
     'notre workspaces recipe previews and names the command that creates the workspace',

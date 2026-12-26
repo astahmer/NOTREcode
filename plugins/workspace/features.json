@@ -169,18 +169,48 @@
     },
     {
       "id": "remove",
-      "title": "Remove a workspace, refusing unintegrated work",
-      "summary": "Removal needs an explicit confirm, refuses a workspace that still holds unintegrated changes unless forced, and deletes the folder and its record only once; the TUI arms it on the first `x` and runs it on the second. `notre workspaces remove <thread> --yes` does the same.",
+      "title": "Remove a workspace in the background, refusing what the person did not agree to lose",
+      "summary": "Removal makes every check at once and refuses a workspace that still holds unintegrated changes unless a person forces it; what it actually deletes is a run of its own, started after the answer: it makes the same checks again before it forgets anything, so a file written in the meantime keeps the folder and the run names it, then it forgets the workspace in jj, deletes its folder and drops the record. The row reads as being deleted until then and offers no Remove, a second removal is refused with that run, a turn sent meanwhile is refused instead of writing into a folder that is coming apart, and a failure keeps the record: the row says what stopped it and offers Remove again. A restart finishes it, and never deletes a folder made anew under the same name. The TUI arms it on the first `x` and runs it on the second, its row saying it is being deleted; `notre workspaces remove <thread> --yes` answers with the run and waits in a one-shot command, with `--no-wait` to leave the run to the server.",
       "surfaces": ["web", "tui", "agent"],
       "evidence": {
         "tui": {
           "scenes": ["workspace-populated"],
           "screenshots": ["plugins/workspace/artifacts/workspaces-02-rows-desktop.png", "plugins/workspace/artifacts/workspaces-02-rows-phone.png"],
           "recordings": []
+        },
+        "web": {
+          "scenes": ["workspace-removing", "workspace-removing-phone", "workspace-removal-failed", "workspace-removal-failed-phone"],
+          "screenshots": [
+            "apps/web/artifacts/scene-workspace-removing-1280-dark.webp",
+            "apps/web/artifacts/scene-workspace-removing-phone-390-dark.webp",
+            "apps/web/artifacts/scene-workspace-removal-failed-1280-dark.webp",
+            "apps/web/artifacts/scene-workspace-removal-failed-phone-390-dark.webp"
+          ],
+          "recordings": ["plugins/workspace/artifacts/workspaces-remove.txt"]
         }
       },
       "operations": ["workspaces.remove"],
       "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "the answer comes before the files are gone, and the run says which step it is on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "a second request while it runs is refused with the run that is already removing it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "a removal that fails in the middle keeps the record, says why, and can be asked for again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "a server that stops in the middle finishes the removal after its restart, and never deletes a folder made anew"
+        },
         {
           "kind": "unit",
           "file": "plugins/workspace/test/workspaces.test.ts",
@@ -198,13 +228,47 @@
         },
         {
           "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "a note written after the answer keeps the folder when the removal runs after a restart"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "a run that started after the answer refuses the removal, even with a person's force"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "asked again without force after the files step failed, an agent finishes the removal"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace/test/removal-run.test.ts",
+          "test": "a turn sent while the removal runs is refused, and works once the folder is gone"
+        },
+        {
+          "kind": "unit",
           "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
           "test": "scene: the ⋯ menu shows the diff, copies the path, and Remove asks first"
         },
         {
+          "kind": "unit",
+          "file": "plugins/workspace/test/workspaces-ui.effect.test.ts",
+          "test": "scene: a removal that failed leaves its reason on the row, and Remove is offered again"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/workspace/artifacts/workspaces-remove.txt"
+        },
+        {
           "kind": "screenshot",
-          "desktop": "plugins/workspace/artifacts/workspaces-04-confirm-desktop.png",
-          "phone": "plugins/workspace/artifacts/workspaces-04-confirm-phone.png"
+          "desktop": "plugins/workspace/artifacts/workspaces-removing-desktop.webp",
+          "phone": "plugins/workspace/artifacts/workspaces-removing-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/workspace/artifacts/workspaces-removal-failed-desktop.webp",
+          "phone": "plugins/workspace/artifacts/workspaces-removal-failed-phone.webp"
         }
       ]
     },

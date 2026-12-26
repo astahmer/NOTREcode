@@ -155,8 +155,11 @@ export const runsWorkspaceKernel = (kinds: Plugin) =>
     ])
   })
 
-/** Threads, workspaces and the real agent loop in one kernel, with auto-workspace on: the first `agent.run` provisions. */
-export const agentWorkspaceKernel = (projectRoot: string) =>
+/**
+ * Threads, workspaces and the real agent loop in one kernel, with auto-workspace on: the first `agent.run` provisions.
+ * `extra` adds a plugin beside them, for a test that holds or watches one step.
+ */
+export const agentWorkspaceKernel = (projectRoot: string, extra?: Plugin) =>
   Effect.gen(function* () {
     const jj = yield* executable('jj')
     const git = yield* executable('git')
@@ -166,8 +169,9 @@ export const agentWorkspaceKernel = (projectRoot: string) =>
       workspacePlugin({ command: jj, git: { command: git }, environment: gitEnvironment, autoWorkspace: { projectRoot } }),
       toolsCorePlugin(),
       modelsPlugin({ usage: false }),
-      scriptedModels({ turns: [{ text: ['Done.'] }] }),
+      scriptedModels({ turns: [{ text: ['Done.'] }, { text: ['Done again.'] }] }),
       agentLoopPlugin({ defaultModel: 'scripted/default' }),
+      ...(extra === undefined ? [] : [extra]),
     ])
   })
 

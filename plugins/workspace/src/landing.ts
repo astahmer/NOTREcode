@@ -21,6 +21,7 @@ import {
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { type LandingFacts, LandingModel, queueOff } from './landing-model.ts'
+import { workspaceRemovalInFlight, workspaceRemovalKind } from './removal-run.ts'
 import type { WorkspaceStore } from './store.ts'
 
 /** DSH's default stale window: work main moved past and nobody touched for a week is not offered as Ready. */
@@ -140,21 +141,39 @@ export const landingContributions = (deps: {
   const withRepos = (workspace: Workspace) =>
     workspace.vcs === 'multi' ? Effect.map(store.repos(workspace.thread), repos => ({ ...workspace, repos })) : Effect.succeed(workspace)
 
-  /** Who is working and who waits on the person: `unknown` when neither the runs nor the questions plugin answered. */
+  /**
+   * Who is working, who waits on the person, whose removal is taking the workspace apart, and whose last removal failed:
+   * `unknown` when neither the runs nor the questions plugin answered.
+   */
   const activity = Effect.gen(function* () {
     const kernel = yield* Kernel
-    const runs = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waitingApproval'], limit: 1000 }).pipe(Effect.option)
+    // One list of states for every run a row reads, the removal's own included: a removal the list left out would read as a
+    // workspace at rest.
+    const runs = yield* kernel.invoke(runsList, { states: [...workspaceRemovalInFlight], limit: 1000 }).pipe(Effect.option)
+    // The last removal that failed, per thread: the record stayed because of it, so the row says so until one goes through.
+    const failed = yield* kernel.invoke(runsList, { kind: workspaceRemovalKind, states: ['failed'], perThread: 1, limit: 1000 }).pipe(Effect.option)
     const questions = yield* kernel.invoke(questionsList, { status: 'open', limit: 200 }).pipe(Effect.option)
 
     const working = new Set<string>()
     const waiting = new Map<string, 'question' | 'approval'>()
+    const removals = new Map<string, { readonly runId: string; readonly startedAt: number }>()
+    const removalFailures = new Map<string, { readonly runId: string; readonly message: string }>()
     for (const run of runs._tag === 'Some' ? runs.value : []) {
       if (run.threadId === null) continue
+      // A removal is not an agent at work: the row says it is being deleted instead (LandingModel.classify).
+      if (run.kind === workspaceRemovalKind) {
+        if (!removals.has(run.threadId)) removals.set(run.threadId, { runId: run.runId, startedAt: run.createdAt })
+        continue
+      }
+      // `waiting` and `paused` rest: they work nothing, and only the two states above say the thread is busy.
       if (run.state === 'waitingApproval') waiting.set(run.threadId, 'approval')
-      else working.add(run.threadId)
+      else if (run.state === 'queued' || run.state === 'running') working.add(run.threadId)
     }
+    for (const run of failed._tag === 'Some' ? failed.value : [])
+      if (run.threadId !== null && !removalFailures.has(run.threadId))
+        removalFailures.set(run.threadId, { runId: run.runId, message: run.reason ?? 'the removal did not finish' })
     for (const question of questions._tag === 'Some' ? questions.value : []) if (question.threadId !== null) waiting.set(question.threadId, 'question')
-    return { working, waiting, known: runs._tag === 'Some' || questions._tag === 'Some' }
+    return { working, waiting, removals, removalFailures, known: runs._tag === 'Some' || questions._tag === 'Some' }
   })
 
   type Live = Effect.Success<typeof activity>
@@ -179,9 +198,13 @@ export const landingContributions = (deps: {
         missing,
         working: live.working.has(workspace.thread),
         waiting: live.waiting.get(workspace.thread) ?? null,
+        removing: live.removals.get(workspace.thread)?.runId ?? null,
       }
       const base = baseBookmarkName(workspace.base)
       const verdict = LandingModel.classify({ facts, now, staleAfterDays, base })
+      const removal = live.removals.get(workspace.thread)
+      // A removal still on its way says that; one that failed says why the record is still here. Only one of the two.
+      const removalFailure = removal === undefined ? live.removalFailures.get(workspace.thread) : undefined
       const title = yield* kernel.invoke(threadsGet, { thread: workspace.thread }).pipe(
         Effect.map(thread => thread.title),
         Effect.orElseSucceed(() => ''),
@@ -198,6 +221,8 @@ export const landingContributions = (deps: {
         state: verdict.state,
         reason: verdict.reason,
         changedAt: facts.changedAt,
+        ...(removal === undefined ? {} : { removal }),
+        ...(removalFailure === undefined ? {} : { removalFailure }),
       } satisfies LandingRow
     })
 
