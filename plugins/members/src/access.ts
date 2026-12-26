@@ -18,6 +18,7 @@ import {
   threadsGet,
   threadsList,
   threadsMany,
+  threadsLink,
   threadsPurge,
   threadsSearch,
   threadsTitles,
@@ -69,6 +70,8 @@ const resolvesOwnThread = new Set(['portals.close', 'portals.extend', 'portals.t
 export interface CachedSnapshot {
   readonly snapshot: Snapshot
   readonly at: number
+  /** Whether any thread is private (`Policy.keepsPrivate`): counted once for a snapshot, not for every row of a list. */
+  readonly keepsPrivate: boolean
 }
 
 /** What a shared draft or a space names: the thread and project its rights are decided on (both null when it names none). */
@@ -77,11 +80,23 @@ export interface TargetFacts {
   readonly project: string | null
 }
 
+/** What a thread's row says that never changes, as the guards keep it. */
+type FactsRow = Pick<Thread, 'id' | 'project' | 'createdBy' | 'forkedFrom'>
+interface Lineage extends Required<Pick<ThreadFacts, 'above' | 'worksFor'>> {
+  /** Whether the way up was read to its end. */
+  readonly complete: boolean
+  readonly at: number
+}
+
+const noLineage: Lineage = { above: [], worksFor: [], complete: true, at: 0 }
+
 /** The state guards share across generations of one database: the cached snapshot and what they learned about threads, runs, drafts and spaces. */
 export interface AccessState {
   readonly bus: EventBusShape
   readonly cache: Ref.Ref<CachedSnapshot | undefined>
-  readonly threads: Map<string, ThreadFacts>
+  readonly threads: Map<string, FactsRow>
+  /** What each thread was made from, trusted for `cacheMillis` and dropped when a link is made. */
+  readonly lineages: Map<string, Lineage>
   readonly runs: Map<string, string | null>
   /** Draft id → the thread and project it belongs to (`null`s: linked to none), learned through `drafts.get`. */
   readonly drafts: Map<string, TargetFacts>
@@ -309,31 +324,28 @@ export interface AccessOptions {
 export const makeAccess = (options: AccessOptions) => {
   const state = options.state
 
-  const current: Effect.Effect<Snapshot, MembersFailure> = Effect.gen(function* () {
+  const cached: Effect.Effect<CachedSnapshot, MembersFailure> = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
-    const cached = yield* Ref.get(state.cache)
-    if (cached !== undefined && now - cached.at < options.cacheMillis) return cached.snapshot
+    const kept = yield* Ref.get(state.cache)
+    if (kept !== undefined && now - kept.at < options.cacheMillis) return kept
     const snapshot = yield* options.store.snapshot
-    yield* Ref.set(state.cache, { snapshot, at: now })
+    const read = { snapshot, at: now, keepsPrivate: Policy.keepsPrivate({ snapshot, defaultVisibility: options.defaultVisibility }) }
+    yield* Ref.set(state.cache, read)
 
-    return snapshot
+    return read
   })
+  const current = Effect.map(cached, read => read.snapshot)
 
-  const invalidate = Ref.set(state.cache, undefined)
+  const invalidate = Effect.andThen(
+    Ref.set(state.cache, undefined),
+    Effect.sync(() => state.lineages.clear()),
+  )
 
   /** After a write: this process decides on fresh state at once, other processes on the next bus delivery. */
   const changed = Effect.gen(function* () {
     yield* invalidate
     yield* state.bus.publish(changesTopic, { at: yield* Clock.currentTimeMillis })
   })
-
-  /** Every thread a fork goes back to, nearest first, also past one deleted since: what a thread was forked from never changes. */
-  const forkSources = (fork: { readonly id: string; readonly from: string }) =>
-    invoke(threadsAncestry, { threadId: fork.id }).pipe(
-      asLookup,
-      Effect.map(({ ancestors }) => [...new Set([fork.from, ...ancestors.map(ancestor => ancestor.threadId)])]),
-      Effect.catch(() => Effect.fail(unavailable(`read what thread ${fork.id} was forked from`))),
-    )
 
   /** One thread as it is stored, or `undefined` when no such thread exists here. */
   const storedThread = (thread: string) =>
@@ -359,16 +371,47 @@ export const makeAccess = (options: AccessOptions) => {
       return served
     })
 
-  const factsOfThread = (thread: Pick<Thread, 'id' | 'project' | 'createdBy' | 'forkedFrom'>): Effect.Effect<ThreadFacts, MembersFailure, Kernel> =>
+  /**
+   * The threads one was made from, nearest first, also past one deleted since, and those of them it works for. A link can
+   * be made or changed later, here or by another process, so it is trusted as long as the membership snapshot.
+   */
+  const lineageOf = (thread: Pick<Thread, 'id' | 'createdBy' | 'forkedFrom'>): Effect.Effect<Lineage, MembersFailure, Kernel> =>
     Effect.gen(function* () {
-      const facts = { id: thread.id, project: thread.project, createdBy: thread.createdBy.id }
-      if (thread.forkedFrom === null) return remember(state.threads, thread.id, facts)
-      const known = state.threads.get(thread.id)
-      if (known?.forkedFrom !== undefined) return known
-      const forkedFrom = yield* forkSources({ id: thread.id, from: thread.forkedFrom.threadId })
-      const worksFor = thread.createdBy.kind === 'agent' ? yield* threadsServed(forkedFrom) : []
+      // Only a private thread makes the ones above count: where none is, a long list reads nothing more.
+      if (!(yield* cached).keepsPrivate) return noLineage
+      const now = yield* Clock.currentTimeMillis
+      const known = state.lineages.get(thread.id)
+      if (known !== undefined && now - known.at < options.cacheMillis) return known
+      const read = yield* invoke(threadsAncestry, { threadId: thread.id }).pipe(
+        asLookup,
+        Effect.catch(error =>
+          error._tag === 'ThreadNotFound' ? Effect.succeed(undefined) : Effect.fail(unavailable(`read what thread ${thread.id} was made from`)),
+        ),
+      )
+      // Deleted since: what was known of it still holds for the last events that name it.
+      if (read === undefined && known !== undefined) return known
+      const above = [
+        ...new Set([...(thread.forkedFrom === null ? [] : [thread.forkedFrom.threadId]), ...(read?.ancestors ?? []).map(ancestor => ancestor.threadId)]),
+      ]
+      const worksFor = thread.createdBy.kind === 'agent' ? yield* threadsServed(above) : []
 
-      return remember(state.threads, thread.id, { ...facts, forkedFrom, ...(worksFor.length === 0 ? {} : { worksFor }) })
+      return remember(state.lineages, thread.id, { above, worksFor, complete: read?.complete === true, at: now })
+    })
+
+  const factsOfThread = (thread: FactsRow): Effect.Effect<ThreadFacts, MembersFailure, Kernel> =>
+    Effect.gen(function* () {
+      const { id, project, createdBy, forkedFrom } = thread
+      remember(state.threads, id, { id, project, createdBy, forkedFrom })
+      const { above, worksFor, complete } = yield* lineageOf(thread)
+
+      return {
+        id,
+        project,
+        createdBy: createdBy.id,
+        ...(above.length === 0 ? {} : { above }),
+        ...(complete ? {} : { aboveUnknown: true }),
+        ...(worksFor.length === 0 ? {} : { worksFor }),
+      }
     })
 
   /**
@@ -379,7 +422,7 @@ export const makeAccess = (options: AccessOptions) => {
   const factsOf = (named: string): Effect.Effect<ThreadFacts | undefined, MembersFailure, Kernel> => {
     const thread = localThreadOf(named)
     const known = state.threads.get(thread)
-    if (known !== undefined) return Effect.succeed(known)
+    if (known !== undefined) return factsOfThread(known)
     return storedThread(thread).pipe(Effect.flatMap(found => (found === undefined ? Effect.succeed(undefined) : factsOfThread(found))))
   }
 
@@ -639,12 +682,13 @@ export const makeAccess = (options: AccessOptions) => {
       if (!decision.allowed) return Verdict.deny(decision.reason)
       // Decided before anything is copied: a fork its maker could not open would stay behind with nobody to use it.
       if (operation === 'threads.fork' && target.thread !== undefined) {
-        const { id, project, createdBy, forkedFrom = [], worksFor = [] } = target.thread
+        const { id, project, createdBy, above = [], aboveUnknown, worksFor = [] } = target.thread
         const fork: ThreadFacts = {
           id: `a fork of ${id}`,
           project,
           createdBy: invocation.participant.id,
-          forkedFrom: [id, ...forkedFrom],
+          above: [id, ...above],
+          ...(aboveUnknown === undefined ? {} : { aboveUnknown }),
           ...(invocation.participant.kind === 'agent' ? { worksFor: [{ id, createdBy }, ...worksFor] } : {}),
         }
         const opened = decide({ snapshot, invocation, operation: 'threads.get', right: 'read', thread: fork, project })
@@ -1082,13 +1126,15 @@ export const makeAccess = (options: AccessOptions) => {
         const snapshot = yield* current
 
         if (exempt(snapshot, options_.invocation)) return { allowed: true } satisfies Decision
+        const thread = (yield* factsOf(options_.thread.id)) ?? options_.thread
+
         return decide({
           snapshot,
           invocation: options_.invocation,
           operation: options_.operation,
           right: options_.right,
-          thread: options_.thread,
-          project: options_.thread.project,
+          thread,
+          project: thread.project,
         })
       }).pipe(Effect.mapError(error => denied(options_.operation, error.message)))
       const cut = changes.pipe(
@@ -1254,9 +1300,19 @@ export const makeAccess = (options: AccessOptions) => {
         name: 'forget-purged-threads',
         map: output =>
           Effect.sync(() => {
-            for (const thread of output.purged) state.threads.delete(thread)
+            for (const thread of output.purged) {
+              state.threads.delete(thread)
+              state.lineages.delete(thread)
+            }
             return output
           }),
+      }),
+    ),
+    whenLoaded(
+      // A thread linked under another is as private as that one from now on, and so are those below it: an open watch is checked again.
+      contribute(threadsLink).finalize({
+        name: 'follow-linked-threads',
+        map: output => Effect.as(Effect.ignore(changed), output),
       }),
     ),
     whenLoaded(

@@ -42,9 +42,11 @@ export interface ThreadFacts {
   readonly id: string
   readonly project: string | null
   readonly createdBy: string
-  /** The threads it was forked from, nearest first; absent for a thread that is no fork. */
-  readonly forkedFrom?: ReadonlyArray<string>
-  /** Of a fork an agent made: the thread it works for, and those above it up to the first a person made. Their people keep it. */
+  /** The threads it was made from (forked, delegated, handed off…), nearest first; absent for a thread made from none. */
+  readonly above?: ReadonlyArray<string>
+  /** The way up is not known in full: it breaks off, or is longer than one read follows. */
+  readonly aboveUnknown?: true
+  /** Of a thread an agent made: the thread it works for, and those above it up to the first a person made. Their people keep it. */
   readonly worksFor?: ReadonlyArray<Pick<ThreadFacts, 'id' | 'createdBy'>>
 }
 
@@ -331,21 +333,26 @@ export interface DecideOptions {
   readonly defaultVisibility: Visibility
 }
 
-const settingOf = (options: {
-  readonly snapshot: Snapshot
-  readonly thread: ThreadFacts
-  readonly defaultVisibility: Visibility
-}): ThreadSetting & { readonly inherited?: true } => {
+/** Whether any thread is private: by the default, or because somebody chose it. */
+const keepsPrivate = (options: { readonly snapshot: Snapshot; readonly defaultVisibility: Visibility }): boolean =>
+  options.defaultVisibility === 'private' || options.snapshot.threads.values().some(setting => setting.visibility === 'private' && setting.unchosen !== true)
+
+const settingOf = (options: { readonly snapshot: Snapshot; readonly thread: ThreadFacts; readonly defaultVisibility: Visibility }): ThreadSetting => {
   const chosen = (thread: string) => {
     const setting = options.snapshot.threads.get(thread)
     return setting === undefined || setting.unchosen === true ? undefined : setting
   }
-  const own = options.snapshot.threads.get(options.thread.id) ?? { visibility: options.defaultVisibility, grants: [] }
-  if (chosen(options.thread.id) !== undefined) return own
-  // A fork holds what its thread says: while nobody chose for the fork itself, it is as private as the nearest one chosen.
-  const source = options.thread.forkedFrom?.map(chosen).find(setting => setting !== undefined)
+  const own = chosen(options.thread.id)
+  if (own !== undefined) return own
+  const named: ThreadSetting = { grants: [], ...options.snapshot.threads.get(options.thread.id), visibility: options.defaultVisibility, unchosen: true }
+  // It holds what the thread above it says: while nobody chose for it, it is as private as the nearest one chosen.
+  const source = options.thread.above?.map(chosen).find(setting => setting !== undefined)
+  // What is not known above it counts as private.
+  const kept = source === undefined ? options.thread.aboveUnknown === true : source.visibility === 'private'
+  if (!kept) return named
 
-  return source?.visibility === 'private' ? { ...own, visibility: 'private', inherited: true } : own
+  // A project rule shares new threads of the project, not what a thread kept private leads to.
+  return { ...named, visibility: 'private', grants: named.grants.filter(grant => grant.via !== 'project-rule') }
 }
 
 /**
@@ -378,11 +385,11 @@ const decide = (options: DecideOptions): Decision => {
     const granted = (grants: ReadonlyArray<ThreadGrant>) =>
       right !== undefined && grants.some(grant => grantHolds(options.snapshot, grant.participant, options.subject) && grant.rights.includes(right))
     if (granted(setting.grants)) return allow
-    // The people of the thread an agent made it for are not shut out by that thread's privacy; their role still decides, below.
+    // The people of the thread an agent made it for are not shut out of it while nobody chose for it; their role still decides, below.
     const theirs = (options.thread.worksFor ?? []).some(
       thread => thread.createdBy === options.subject || granted(options.snapshot.threads.get(thread.id)?.grants ?? []),
     )
-    if (setting.visibility === 'private' && !(setting.inherited === true && theirs))
+    if (setting.visibility === 'private' && !(setting.unchosen === true && theirs))
       return deny(
         `thread ${options.thread.id} is private and ${options.subject} has no ${right ?? 'access'} grant on it; ask its creator or an admin of ${org.id} to run \`notre threads share ${options.thread.id} --with ${options.subject}\``,
       )
@@ -478,6 +485,7 @@ export const Policy = {
   threadRights,
   roleIn,
   settingOf,
+  keepsPrivate,
   approvalPolicyOf,
   asksApproval,
 }
