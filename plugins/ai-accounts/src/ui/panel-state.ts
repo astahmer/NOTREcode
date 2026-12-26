@@ -202,7 +202,7 @@ export const liveAccounts = Stream.unwrap(
     const focus = (yield* IslandParams).account ?? ''
 
     return LiveRead.follow({
-      changes: changeEvents({ watch: [accountWatch(change => change !== 'working')] }),
+      changes: changeEvents({ watch: [accountWatch(change => change !== 'working')], reloads: true }),
       read: Effect.all({ accounts: client.invoke(accountsList, {}), now: Clock.currentTimeMillis }).pipe(
         Effect.map(answer => PanelMessage.Loaded({ ...answer, focus })),
       ),

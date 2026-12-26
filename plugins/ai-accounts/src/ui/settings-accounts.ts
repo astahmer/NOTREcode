@@ -209,7 +209,7 @@ const readAccounts = Effect.fn('accounts read')(function* (client: Kernel) {
 })
 
 /** Every account written anywhere, unsettled (`LiveRead` paces it), and a connection that is back after a drop. */
-const accountsChanged = changeEvents({ watch: [accountWatch(change => change !== 'working')] })
+const accountsChanged = changeEvents({ watch: [accountWatch(change => change !== 'working')], reloads: true })
 
 const accountsRead = () =>
   LiveRead.follow({

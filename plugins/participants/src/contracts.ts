@@ -217,6 +217,7 @@ export const participantsAnnounce = defineOperation({
 export const participantsWatch = defineOperation({
   id: 'participants.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['default', 'guest'],
   description:
     'Once on subscribing with no ids, then each time the profile of a participant the caller named changes here (its name, color or avatar set, set for it by the owner, announced by its installation, or nicknamed by the caller), with the ids that changed: what a live view follows to read `participants.resolve` again. At most 200 ids; a change written by another process shows at the view’s next read. Read-only.',

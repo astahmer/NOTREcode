@@ -282,6 +282,7 @@ const liveChips = (edits: number) =>
       LiveRead.follow({
         changes: changeEvents({
           watch: [accountWatch(change => change !== 'checked' && change !== 'working')],
+          reloads: true,
           settings: key => key === prefsKey || key === barKey || key === offKey,
         }),
         read: read({ edits }),
@@ -307,7 +308,7 @@ export class RefreshAccounts extends Command.Service<RefreshAccounts>()('ai-acco
 /** Only the working counts, read again when a run started or ended for a thread an account serves; the first ones come with the chips. */
 const workingRead = LiveRead.follow({
   alreadyRead: true,
-  changes: changeEvents({ watch: [accountWatch(change => change === 'working')] }),
+  changes: changeEvents({ watch: [accountWatch(change => change === 'working')], reloads: true }),
   read: KernelClient.use(client => client.invoke(accountsWorking, {})).pipe(
     Effect.map(working => Message.LoadedWorking({ working: working.map(entry => ({ account: entry.account, count: entry.threads.length })) })),
   ),

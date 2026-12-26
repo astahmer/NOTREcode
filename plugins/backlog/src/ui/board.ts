@@ -247,7 +247,7 @@ const changeOne = (client: Context.Service.Shape<typeof KernelClient>, write: It
 /** The board kept up to date: runs, reviews and syncs move items on the server, and the watch says so. */
 const boardRead = () =>
   LiveRead.follow({
-    changes: changeEvents({ watch: [watchOf(backlogWatch, { about: change => change._tag === 'Changed' })] }),
+    changes: changeEvents({ watch: [watchOf(backlogWatch, { about: change => change._tag === 'Changed' })], reloads: true }),
     read: Effect.gen(function* () {
       const params = yield* IslandParams
       const client = yield* KernelClient

@@ -733,6 +733,7 @@ export const integrationsCancel = defineOperation({
 export const integrationsWatch = defineOperation({
   id: 'integrations.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['ui'],
   description: 'The matching integrations now, then each change (a new entry, a status move). Read-only.',
   input: Schema.Struct({

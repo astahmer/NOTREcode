@@ -262,6 +262,7 @@ export const budgetsResume = defineOperation({
 export const budgetsWatch = defineOperation({
   id: 'budgets.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['default'],
   description:
     'Once on subscribing, then each time a budget is set, removed, overridden or resumed, each time a counted model call or a quota reading moves what `budgets.status` draws (a percent, a state, a held run or an override), and every 5 min for a window that rolls over, with when it was seen: what a live view follows to read `budgets.status` again. Read-only.',

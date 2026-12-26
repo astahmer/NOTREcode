@@ -324,6 +324,7 @@ export type WatchtowerChange = typeof WatchtowerChange.Type
 export const watchtowerWatch = defineOperation({
   id: 'watchtower.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['ui'],
   description:
     'Every write that changes what `watchtower.diff` answers, as it is written (a scan, a report, a model summary): what a live view follows to read it again. Read-only.',

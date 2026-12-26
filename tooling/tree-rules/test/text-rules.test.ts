@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { TreeRule } from '../rule.ts'
 import { diskFloor, watchTail } from '../rules/calls.ts'
-import { followedWatches, silentWatches } from '../rules/followed-watches.ts'
+import { followedWatches, silentWatches, undecidedWatches } from '../rules/followed-watches.ts'
 import { oneHighlighter } from '../rules/highlighter.ts'
 import { readMarks, unmarkedReads } from '../rules/read-marks.ts'
 import { conflictMarkers, jjSpawns, shellPolls, shellSleeps } from '../rules/scripts.ts'
@@ -140,6 +140,24 @@ describe('the change stream of a kept answer', () => {
     assert.deepStrictEqual(judged('yield* following(aWatch)'), [])
     assert.deepStrictEqual(judged('yield* following(bWatch)'), ['aWatch'])
     assert.deepStrictEqual(judged("const aWatch = defineOperation({ id: 'a.watch', fanout: true })\nyield* following(aWatch)"), ['aWatch'])
+  })
+})
+
+describe('a subscription when the plugins are replaced', () => {
+  const watch = (id: string, says = '') =>
+    `export const x = defineOperation({\n  id: '${id}',\n  kind: 'subscription',\n${says}  output: Schema.Struct({ at: Schema.Number }),\n})\n`
+  const judged = (text: string, ...left: ReadonlyArray<string>) => {
+    const fact = followedWatches.scan({ path: 'plugins/a/src/contracts.ts', text })
+    return undecidedWatches(new Map(fact === undefined ? [] : [['plugins/a/src/contracts.ts', fact]]), new Set(left)).map(found => found.watch)
+  }
+
+  it('says whether it starts over or stays, and the list of those that do not only gets shorter', () => {
+    assert.deepStrictEqual(judged(watch('a.watch')), ['a.watch'])
+    for (const says of ['restart', 'keep']) assert.deepStrictEqual(judged(watch('a.watch', `  onGenerationChange: '${says}',\n`)), [])
+    assert.deepStrictEqual(judged(`${watch('a.watch', "  onGenerationChange: 'keep',\n")}${watch('b.watch')}`), ['b.watch'])
+    assert.deepStrictEqual(judged(watch('a.watch'), 'a.watch'), [])
+    assert.deepStrictEqual(judged(watch('a.watch', "  onGenerationChange: 'restart',\n"), 'a.watch'), ['a.watch'])
+    assert.deepStrictEqual(judged(watch('a.get').replace('subscription', 'query')), [])
   })
 })
 

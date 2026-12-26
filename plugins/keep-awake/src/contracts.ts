@@ -51,6 +51,7 @@ export const keepAwakeStatus = defineOperation({
 export const keepAwakeWatch = defineOperation({
   id: 'keepAwake.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['ui'],
   description:
     'What `keepAwake.status` answers, once on subscribing and again each time the work holding this machine awake starts, ends or is let go: what a live view follows instead of reading the status on every run event. Read-only.',

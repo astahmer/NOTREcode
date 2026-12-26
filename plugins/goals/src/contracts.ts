@@ -359,6 +359,7 @@ export const goalsExtend = defineOperation({
 export const goalsWatch = defineOperation({
   id: 'goals.watch',
   kind: 'subscription',
+  onGenerationChange: 'restart',
   exposure: ['default'],
   description: 'The current goal of a thread, then the goal again each time it changes (rounds, phase, evidence). Read-only.',
   input: Schema.Struct({ threadId: Schema.NonEmptyString }),

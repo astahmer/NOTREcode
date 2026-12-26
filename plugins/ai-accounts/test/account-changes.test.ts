@@ -37,13 +37,15 @@ describe('accounts.watch announces only what changed', () => {
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude', displayName: 'Claude A' })
+      const follows = yield* Deferred.make<void>()
       const seen = yield* Effect.forkScoped(
         kernel.stream(accountsWatch, {}).pipe(
+          onFollowing(accountsWatch.id, Effect.asVoid(Deferred.succeed(follows, undefined))),
           Stream.takeUntil(change => change.change === 'updated'),
           Stream.runCollect,
         ),
       )
-      yield* Effect.yieldNow
+      yield* Deferred.await(follows)
       yield* kernel.invoke(accountsObserveRateLimits, { account: 'claude-a', windows: [window] })
       yield* kernel.invoke(accountsObserveRateLimits, { account: 'claude-a', windows: [window] })
       yield* kernel.invoke(accountsSelect, { kind: 'claude', thread: 't' })
