@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./account-turn": "./src/account-turn.ts",
     "./context": "./src/context-contracts.ts",
     "./modes": "./src/mode-contracts.ts",
     "./only-reads": "./src/only-reads-contracts.ts",
@@ -72,6 +73,7 @@
   "notrecode": {
     "id": "agent-loop",
     "extends": [
+      "./account-turn",
       "./cli/turn",
       "./cli/turn-render",
       "./context",

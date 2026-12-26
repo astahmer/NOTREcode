@@ -321,6 +321,11 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '030-run-passes-gone',
     run: statements('DROP TABLE run_passes'),
   },
+  {
+    // migration-guard-allow: the partial index holds only hidden runs, nearly empty by construction
+    id: '031-run-hidden',
+    run: statements('ALTER TABLE runs ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0', 'CREATE INDEX runs_hidden ON runs (run_id) WHERE hidden = 1'),
+  },
   ...sharedValueMigrations,
 ]
 
@@ -378,6 +383,7 @@ const RunRow = Schema.Struct({
   /** The project whose settings hold it, and whether trusting that project is what is missing. */
   held_project: Schema.NullOr(Schema.String),
   held_untrusted: Schema.Number,
+  hidden: Schema.Number,
 })
 export type RunRow = typeof RunRow.Type
 
@@ -403,6 +409,7 @@ const summaryFields = {
   held_command: RunRow.fields.held_command,
   held_project: RunRow.fields.held_project,
   held_untrusted: RunRow.fields.held_untrusted,
+  hidden: RunRow.fields.hidden,
 }
 
 /**
@@ -443,6 +450,7 @@ interface RunFilter {
   readonly scope?: ProjectScope | undefined
   /** At most this many of each thread's most recently updated runs of the ones kept; runs with no thread are left out. */
   readonly perThread?: number | undefined
+  readonly withoutHidden?: boolean | undefined
   readonly limit: number
 }
 
@@ -482,7 +490,13 @@ const SignalHistoryRow = Schema.Struct({ ...SignalRow.fields, received_at: Schem
 export type SignalHistoryRow = typeof SignalHistoryRow.Type
 const decodeSignalHistory = Schema.decodeUnknownEffect(Schema.Array(SignalHistoryRow))
 export type SignalRow = typeof SignalRow.Type
-const EventRow = Schema.Struct({ seq: Schema.Number, run_id: Schema.String, at: Schema.Number, body: Schema.fromJsonString(RunEventBody) })
+const EventRow = Schema.Struct({
+  seq: Schema.Number,
+  run_id: Schema.String,
+  at: Schema.Number,
+  body: Schema.fromJsonString(RunEventBody),
+  hidden: Schema.optionalKey(Schema.Number),
+})
 export type EventRow = typeof EventRow.Type
 
 const decodeStoredRuns = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ ...RunRow.fields, shared_pin: Schema.NullOr(RunRow.fields.pin_plugins) })))
@@ -574,6 +588,7 @@ export interface NewRun {
   readonly dependsOn?: ReadonlyArray<string> | null | undefined
   /** Written down for the server of this home to drive: its first drive spends no redrive. */
   readonly handedOver?: boolean | undefined
+  readonly hidden?: boolean | undefined
 }
 
 export interface Snapshot {
@@ -695,15 +710,18 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     const states = [...new Set(filter.states ?? allStates)]
     const kinds = kindsOf(filter) ?? undefined
     const ofProject = filter.project === undefined ? [] : [sql`project = ${filter.project}`]
+    const withoutHidden = (alias: string) =>
+      filter.withoutHidden === true ? [sql`${sql.literal(alias)}.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`] : []
     if (filter.perThread !== undefined)
       return sql`SELECT rowid FROM (SELECT rowid, run_id, updated_at, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY updated_at DESC, run_id) AS place
-          FROM runs INDEXED BY runs_listed WHERE ${sql.and([sql.in('state', states), ...(kinds === undefined ? [] : [sql.in('kind', kinds)]), ...ofProject, sql`thread_id IS NOT NULL`])})
+          FROM runs INDEXED BY runs_listed WHERE ${sql.and([sql.in('state', states), ...(kinds === undefined ? [] : [sql.in('kind', kinds)]), ...ofProject, ...withoutHidden('runs'), sql`thread_id IS NOT NULL`])})
         WHERE place <= ${filter.perThread} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
     const index = sql.literal(kinds !== undefined ? 'runs_listed' : filter.project !== undefined ? 'runs_project' : 'runs_state')
-    const each = sql.and([sql`state = s.value`, ...(kinds === undefined ? [] : [sql`kind = k.value`]), ...ofProject])
+    const each = (alias: string) =>
+      sql.and([sql`state = s.value`, ...(kinds === undefined ? [] : [sql`kind = k.value`]), ...ofProject, ...withoutHidden(alias)])
     return sql`SELECT rowid FROM (SELECT p.rowid, RANK() OVER (ORDER BY p.updated_at DESC) AS place
         FROM json_each(${JSON.stringify(states)}) AS s CROSS JOIN json_each(${JSON.stringify(kinds ?? [''])}) AS k CROSS JOIN runs AS p INDEXED BY ${index}
-        WHERE ${each} AND p.updated_at >= COALESCE((SELECT updated_at FROM runs INDEXED BY ${index} WHERE ${each} ORDER BY updated_at DESC LIMIT 1 OFFSET ${filter.limit - 1}), 0))
+        WHERE ${each('p')} AND p.updated_at >= COALESCE((SELECT updated_at FROM runs INDEXED BY ${index} WHERE ${each('runs')} ORDER BY updated_at DESC LIMIT 1 OFFSET ${filter.limit - 1}), 0))
       WHERE place <= ${filter.limit}`
   }
   const selectRuns = (columns: ReturnType<typeof sql.literal>, filter: RunFilter) => {
@@ -724,6 +742,7 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     const source = sql.literal(filter.compensations === undefined ? 'runs' : 'runs INDEXED BY runs_compensation')
     const ofKind = [...(filter.kind === undefined ? [] : [sql`kind = ${filter.kind}`]), ...(filter.kinds === undefined ? [] : [sql.in('kind', filter.kinds)])]
     const where = sql.and([
+      ...(filter.withoutHidden === true ? [sql`runs.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`] : []),
       ...(filter.states === undefined ? [] : [sql.in('state', filter.states)]),
       ...(filter.compensations === undefined ? [] : [sql.in('compensation', filter.compensations)]),
       ...ofKind,
@@ -967,7 +986,9 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       const chosen =
         narrowed === undefined
           ? // whole-table-read: it stops after the asked number of entries, the newest first, and reads the index only.
-            sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+            filter.withoutHidden === true
+            ? sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest WHERE ${sql`runs.rowid NOT IN (SELECT rowid FROM runs INDEXED BY runs_hidden WHERE hidden = 1)`} ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
+            : sql`SELECT rowid AS at FROM runs INDEXED BY runs_newest ORDER BY updated_at DESC, run_id LIMIT ${filter.limit}`
           : sql`SELECT rowid AS at FROM (${newestOfHome(filter)})`
 
       return Effect.flatMap(chosen, decodePicked).pipe(
@@ -1080,8 +1101,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
           const dependsOn = run.dependsOn === undefined || run.dependsOn === null ? null : JSON.stringify(run.dependsOn)
           yield* keepPin(run.pin)
           const rows =
-            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, last_activity_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on, handed_over)
-              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${pinToStore(run.pin)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn}, ${run.handedOver === true ? 1 : 0})
+            yield* sql`INSERT OR IGNORE INTO runs (run_id, kind, thread_id, input, snapshot, state, pin_identity, pin_plugins, created_at, updated_at, last_activity_at, parent_run_id, timeout_millis, deadline_at, project, exclusive_key, depends_on, handed_over, hidden)
+              VALUES (${run.runId}, ${run.kind}, ${run.threadId}, ${input}, ${run.snapshot}, 'queued', ${run.pin.identity}, ${pinToStore(run.pin)}, ${at}, ${at}, ${at}, ${run.parentRunId ?? null}, ${timeoutMillis}, ${deadlineAt}, ${run.project ?? null}, ${run.exclusiveKey ?? null}, ${dependsOn}, ${run.handedOver === true ? 1 : 0}, ${run.hidden === true ? 1 : 0})
               RETURNING run_id`
 
           return rows.length > 0
@@ -1601,8 +1622,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
       query('events')(
         Effect.flatMap(
           filter.runId === undefined
-            ? sql`SELECT seq, run_id, at, body FROM run_events WHERE seq > ${filter.after} ORDER BY seq LIMIT ${filter.limit}`
-            : sql`SELECT seq, run_id, at, body FROM run_events WHERE run_id = ${filter.runId} AND seq > ${filter.after} ORDER BY seq LIMIT ${filter.limit}`,
+            ? sql`SELECT e.seq, e.run_id, e.at, e.body, EXISTS (SELECT 1 FROM runs INDEXED BY runs_hidden WHERE run_id = e.run_id AND hidden = 1) AS hidden FROM run_events e WHERE e.seq > ${filter.after} ORDER BY e.seq LIMIT ${filter.limit}`
+            : sql`SELECT e.seq, e.run_id, e.at, e.body, EXISTS (SELECT 1 FROM runs INDEXED BY runs_hidden WHERE run_id = e.run_id AND hidden = 1) AS hidden FROM run_events e WHERE e.run_id = ${filter.runId} AND e.seq > ${filter.after} ORDER BY e.seq LIMIT ${filter.limit}`,
           decodeEvents,
         ),
       ),
@@ -1626,8 +1647,8 @@ export const makeJournal = Effect.fn('journal make')(function* (listeners: {
     threadEvents: (filter: { readonly threadId: string; readonly after: number; readonly upto: number; readonly limit: number }) =>
       query('threadEvents')(
         Effect.flatMap(
-          sql`SELECT e.seq, e.run_id, e.at, e.body FROM run_events e
-              JOIN runs r ON r.run_id = e.run_id
+          sql`SELECT e.seq, e.run_id, e.at, e.body, EXISTS (SELECT 1 FROM runs INDEXED BY runs_hidden WHERE run_id = e.run_id AND hidden = 1) AS hidden FROM run_events e
+              LEFT JOIN runs r ON r.run_id = e.run_id
               LEFT JOIN runs parent ON parent.run_id = r.parent_run_id
               WHERE e.seq > ${filter.after} AND e.seq <= ${filter.upto}
                 AND (r.thread_id = ${filter.threadId} OR parent.thread_id = ${filter.threadId})

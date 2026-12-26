@@ -3,7 +3,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsRecommend } from '@notrecode/models/contracts'
 import { type Message, messagesList, threadsGet, ThreadTitles } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import type { ThreadTitlesConfig } from './config.ts'
+import { type ThreadTitlesConfig, titlesAutomatically } from './config.ts'
 import { firstExchangeMessages, firstExchangeOf, textOf } from './exchange.ts'
 
 /**
@@ -51,8 +51,10 @@ type Settled = Map<string, string>
  */
 const needsAgentTitle = (config: ThreadTitlesConfig, settled: Settled, threadId: string) =>
   Effect.gen(function* () {
+    if (!titlesAutomatically(config)) return false
     const kernel = yield* Kernel
     const thread = yield* kernel.invoke(threadsGet, { thread: threadId })
+    if (thread.temporary === true) return false
     if (thread.forkedFrom !== null || thread.importedFrom !== null || thread.createdBy.kind !== 'human') return false
     if (settled.get(thread.id) === thread.title) return false
     const [first] = (yield* kernel.invoke(messagesList, { thread: thread.id, order: 'asc', limit: 1 })).messages

@@ -2,7 +2,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type ModelPart, type ModelRequest, modelsInvoke, ModelRouteAudit, RouteAttempt, routeAttemptSink } from '../src/contracts.ts'
+import { type ModelPart, type ModelRequest, modelsInvoke, ModelOneAttempt, ModelRouteAudit, RouteAttempt, routeAttemptSink } from '../src/contracts.ts'
 import { type ModelsSettings, type ScriptedStep } from '../src/settings.ts'
 import { scriptedModels } from '../src/scripted.ts'
 import { ask, collect, modelsKernelWith, textOf } from './harness.ts'
@@ -164,6 +164,23 @@ describe('route attempts', () => {
       assert.deepStrictEqual(audit.attempts(), [
         { attempt: 0, rung: 0, model: 'a/m', outcome: 'failed', reason: 'rate-limited', status: null, nextDelayMillis: null },
       ])
+    }),
+  )
+
+  it.effect('ModelOneAttempt calls once: no retry wait and no configured fallback chain', () =>
+    Effect.gen(function* () {
+      let calls = 0
+      const kernel = yield* modelsKernelWith(
+        [
+          scriptedModels({ provider: 'a', models: ['m'], turns: [{ fail: 'rate-limited' }, { text: ['retried'] }], onPrompt: () => void (calls += 1) }),
+          scriptedModels({ provider: 'b', models: ['m'], turns: [{ text: ['fallback'] }], onPrompt: () => void (calls += 1) }),
+        ],
+        { fallbacks: [['a/m', 'b/m']], retry: retrying },
+      )
+      const error = yield* Effect.flip(Stream.runCollect(kernel.stream(modelsInvoke, ask('a/m', 'hi')).pipe(Stream.provideService(ModelOneAttempt, true))))
+      assert(error._tag === 'ModelError')
+      assert.strictEqual(error.reason, 'rate-limited')
+      assert.strictEqual(calls, 1)
     }),
   )
 

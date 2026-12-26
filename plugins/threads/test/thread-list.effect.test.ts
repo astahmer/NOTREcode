@@ -15,7 +15,7 @@ import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { shellChannel, threadOrderChannel } from '@notrecode/web-plugin/shell-channel'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
-import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
+import { pageOperations, pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
 import { isToastUndoKey, toasts, type ToastInput } from '@notrecode/web-plugin/toast'
 import {
   ArchiveSelected,
@@ -23,6 +23,7 @@ import {
   LoadChildren,
   LoadThreadsPage,
   CopyLink,
+  GenerateTitle,
   MarkAllRead,
   MarkThread,
   ReadClock,
@@ -3026,6 +3027,161 @@ describe('the thread list puts the rows a run is working on first', () => {
  * threads unless it is asked for them. The Archived view asks, and its rows offer Restore — the one action an archived
  * thread can take — instead of Archive.
  */
+describe('the thread list generates a title from a row', () => {
+  it.effect(
+    'scene: Generate title sits in the row menu while the operation is served, keeps the row busy until the result, then shows the new title and Undo',
+    () =>
+      Effect.gen(function* () {
+        pageOperations.provide(new Set(['threads.generateTitle']))
+        const s = yield* loadedScene([thread('a', 2)])
+        const row = Locator.attr('data-thread', 'a')
+        const raised = raisedToasts()
+        s.click(Locator.attr('data-row-actions', 'a'))
+        s.expect(Locator.attr('data-row-menu-item', 'generate-title')).toHaveText(/Generate title/u)
+        s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'generate-title' }))
+          .expect(row)
+          .toHaveAttribute('aria-busy', 'true')
+          .expect(Locator.attr('data-shimmer'))
+          .toExist()
+          .expect(Locator.inside(row, Locator.attr('data-part', 'row-title')))
+          .toHaveText('a')
+          .expectExact(GenerateTitle.make({ threadId: 'a' }))
+          .keepPending(GenerateTitle)
+        s.click(Locator.attr('data-row-actions', 'a'))
+          .childEmit(Menu, 'row-menu', MenuEvents.Picked({ value: 'generate-title' }))
+          .expectExact(GenerateTitle.make({ threadId: 'a' }))
+        s.resolve(
+          GenerateTitle,
+          ThreadListMessage.TitleGenerationDone({ outcome: { _tag: 'Renamed', threadId: 'a', title: 'Plan the launch', previousTitle: 'a' } }),
+        )
+        raised.off()
+        s.expect(Locator.attr('data-shimmer')).toBeAbsent()
+        s.expect(Locator.inside(row, Locator.attr('data-part', 'row-title'))).toHaveText('Plan the launch')
+        assert.deepStrictEqual(raised.seen, [
+          {
+            message: 'Renamed thread to “Plan the launch”',
+            action: { label: 'Undo', command: 'thread.rename', input: { threadId: 'a', title: 'a', expectedTitle: 'Plan the launch' } },
+          },
+        ])
+      }).pipe(Effect.ensuring(Effect.sync(() => pageOperations.provide(null)))),
+  )
+
+  it.effect('scene: no Generate title on an archived row, on a row while the operation is not served, and G runs it when served', () =>
+    Effect.gen(function* () {
+      pageOperations.provide(new Set(['threads.generateTitle']))
+      const served = yield* loadedScene([thread('live', 2)])
+      served.keydown(Locator.attr('id', 'select-live'), 'g').expectExact(GenerateTitle.make({ threadId: 'live' }))
+      served.resolve(GenerateTitle, ThreadListMessage.TitleGenerationDone({ outcome: { _tag: 'Unchanged', threadId: 'live' } }))
+      pageOperations.provide(new Set(['models.list']))
+      const unserved = yield* loadedScene([thread('a', 2)])
+      unserved.click(Locator.attr('data-row-actions', 'a'))
+      unserved.expect(Locator.attr('data-row-menu-item', 'generate-title')).toBeAbsent()
+      pageOperations.provide(new Set(['threads.generateTitle']))
+      const archived = yield* loadedScene([thread('a', 2)])
+      listOption(archived, 'filter:archived')
+      archived
+        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('gone', 1, 900)], next: null, append: false, empty: [] }))
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      archived.click(Locator.attr('data-row-actions', 'gone'))
+      archived.expect(Locator.attr('data-row-menu-item', 'generate-title')).toBeAbsent()
+    }).pipe(Effect.ensuring(Effect.sync(() => pageOperations.provide(null)))),
+  )
+
+  it.effect('the list asks once for two picks while one runs and turns unchanged, failed and no-model outcomes into the page toast', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2)])
+      const raised = raisedToasts()
+      s.send(ThreadListMessage.GenerateTitle({ threadId: 'a' }))
+        .keepPending(GenerateTitle)
+        .send(ThreadListMessage.GenerateTitle({ threadId: 'a' }))
+        .expectExact(GenerateTitle.make({ threadId: 'a' }))
+        .check(current => assert.deepStrictEqual(current.model.generatingTitles, ['a']))
+        .resolve(
+          GenerateTitle,
+          ThreadListMessage.TitleGenerationDone({ outcome: { _tag: 'Renamed', threadId: 'a', title: 'Plan the launch', previousTitle: 'a' } }),
+        )
+      assert.strictEqual(s.model.threads[0]?.title, 'Plan the launch')
+      assert.deepStrictEqual(s.model.generatingTitles, [])
+      assert.deepStrictEqual(raised.seen, [
+        {
+          message: 'Renamed thread to “Plan the launch”',
+          action: { label: 'Undo', command: 'thread.rename', input: { threadId: 'a', title: 'a', expectedTitle: 'Plan the launch' } },
+        },
+      ])
+      raised.seen.length = 0
+      s.send(ThreadListMessage.GenerateTitle({ threadId: 'a' }))
+        .expectExact(GenerateTitle.make({ threadId: 'a' }))
+        .resolve(GenerateTitle, ThreadListMessage.TitleGenerationDone({ outcome: { _tag: 'Unchanged', threadId: 'a' } }))
+      assert.deepStrictEqual(raised.seen, [{ message: 'The title still fits' }])
+      assert.strictEqual(s.model.threads[0]?.title, 'Plan the launch')
+      raised.seen.length = 0
+      s.send(ThreadListMessage.GenerateTitle({ threadId: 'a' }))
+        .expectExact(GenerateTitle.make({ threadId: 'a' }))
+        .resolve(
+          GenerateTitle,
+          ThreadListMessage.TitleGenerationDone({
+            outcome: {
+              _tag: 'Failed',
+              threadId: 'a',
+              reason: 'no title model is chosen — Choose one in Settings › Plugins › Generated titles.',
+              modelNotChosen: true,
+            },
+          }),
+        )
+      assert.deepStrictEqual(raised.seen, [
+        {
+          message: 'Could not generate a title: no title model is chosen — Choose one in Settings › Plugins › Generated titles.',
+          action: { label: 'Open settings', command: 'settings.section', input: { section: 'config:thread-titles' } },
+        },
+      ])
+      raised.off()
+    }),
+  )
+
+  it.effect('a lost connection, a removed thread and an archived thread each clear the busy mark, and a failed result keeps the old title', () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([thread('a', 2), thread('b', 1), thread('c', 0)])
+      const raised = raisedToasts()
+      s.send(ThreadListMessage.GenerateTitle({ threadId: 'a' }))
+        .keepPending(GenerateTitle)
+        .send(ThreadListMessage.TitleGeneratingChanged({ threads: [] }))
+        .check(current => assert.deepStrictEqual(current.model.generatingTitles, []))
+        .resolve(
+          GenerateTitle,
+          ThreadListMessage.TitleGenerationDone({ outcome: { _tag: 'Failed', threadId: 'a', reason: 'the connection dropped', modelNotChosen: false } }),
+        )
+      s.send(ThreadListMessage.GenerateTitle({ threadId: 'b' }))
+        .keepPending(GenerateTitle)
+        .send(ThreadListMessage.Watched({ event: { _tag: 'Removed', thread: 'b' } }))
+        .check(current => assert.deepStrictEqual(current.model.generatingTitles, []))
+        .resolve(
+          GenerateTitle,
+          ThreadListMessage.TitleGenerationDone({ outcome: { _tag: 'Failed', threadId: 'b', reason: 'the thread is gone', modelNotChosen: false } }),
+        )
+      s.send(ThreadListMessage.GenerateTitle({ threadId: 'c' }))
+        .keepPending(GenerateTitle)
+        .send(ThreadListMessage.Watched({ event: { _tag: 'Upserted', thread: { ...thread('c', 0), archivedAt: 500 } } }))
+        .check(current => assert.deepStrictEqual(current.model.generatingTitles, []))
+        .resolve(
+          GenerateTitle,
+          ThreadListMessage.TitleGenerationDone({ outcome: { _tag: 'Failed', threadId: 'c', reason: 'the thread is archived', modelNotChosen: false } }),
+        )
+      raised.off()
+      assert.strictEqual(s.model.threads.find(thread => thread.id === 'a')?.title, 'a')
+      assert.deepStrictEqual(
+        raised.seen.map(toast => toast.message),
+        [
+          'Could not generate a title: the connection dropped',
+          'Could not generate a title: the thread is gone',
+          'Could not generate a title: the thread is archived',
+        ],
+      )
+    }),
+  )
+})
+
 describe('the thread list archived view', () => {
   it.effect('scene: the Archived filter reads the archived page and a row there offers Restore, which restores it once', () =>
     Effect.gen(function* () {

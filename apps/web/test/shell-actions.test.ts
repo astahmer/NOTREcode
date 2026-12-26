@@ -837,6 +837,19 @@ describe('run control: agent-loop page commands under their old ids', () => {
     }
   })
 
+  it('renames a thread through page.thread.rename with an optional expectedTitle for Undo', () => {
+    const action = pageActions().find(each => each.name === 'thread.rename')
+    const plain = action?.run({ m: ShellMessage, model: withThread(''), input: { threadId: 't1', title: 'Hello' }, correlationId: '' })
+    assert.deepStrictEqual(plain, [ShellMessage.ActedOnThread({ threadId: 't1', act: { _tag: 'Rename', title: 'Hello' } })])
+    const undo = action?.run({
+      m: ShellMessage,
+      model: withThread(''),
+      input: { threadId: 't1', title: 'Hello', expectedTitle: 'Plan the launch' },
+      correlationId: '',
+    })
+    assert.deepStrictEqual(undo, [ShellMessage.ActedOnThread({ threadId: 't1', act: { _tag: 'Rename', title: 'Hello', expectedTitle: 'Plan the launch' } })])
+  })
+
   it('keeps the decisions in the human UI under both ids', () => {
     const removes = runControl.map(command => registry.registerPageCommand(command))
     try {

@@ -31,7 +31,7 @@ export const evalsBuiltin = {
           'models.invoke',
           'accounts.list',
           // One turn on a listed account, on a thread that is deleted afterwards.
-          'threads.create',
+          'threads.createTemporary',
           'threads.archive',
           'threads.purge',
           'agent.run',

@@ -230,10 +230,90 @@ describe('the models picker', () => {
         .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
         .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
       s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
+      s.expect(Locator.attr('id', 'picker-start')).toExist()
+      s.expect(Locator.attr('data-part', 'picker-fallbacks')).toExist()
       s.click(Locator.attr('data-value', 'model:scripted/alt'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/alt', effort: null, account: null }))
         .emitted(applied({ agent: 'default', model: 'scripted/alt', effort: 'high' }))
         .resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
+  it.effect('a target picker choosing a setting value hides Use for new threads and fallbacks', () =>
+    Effect.gen(function* () {
+      const target = { anchor: 'title-model-setting', agent: '', model: 'scripted/default', effort: '', account: '', accountName: '' }
+      const s = yield* HtmlScene.make(PickerNoDeps, { target, fullRoute: true, setting: true })
+      const chip = Locator.attr('id', 'model-chip-title-model-setting')
+      s.click(chip)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .resolve(LoadDetails, PickerMessage.LoadedDetails({ chains: [['scripted/default', 'scripted/alt']], startRoute: null }))
+        .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: false }))
+        .expectMount(RevealActiveListRow({ id: revealOf(baseCatalog, { ...thread, threadId: '' }) }))
+        .resolve(LoadCatalog, PickerMessage.LoadedCatalog({ catalog: baseCatalog, read: true }))
+      s.expect(Locator.attr('data-value', 'model:scripted/default')).toHaveAttribute('data-selected', 'true')
+      s.expect(Locator.attr('id', 'picker-start')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'picker-fallbacks')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a target picker with nothing chosen can name that empty state, and a chosen target shows its account and effort', () =>
+    Effect.gen(function* () {
+      const empty = yield* HtmlScene.make(PickerNoDeps, { emptyLabel: 'New threads keep their first message as title' })
+      empty.resolve(
+        ReadFacts,
+        PickerMessage.GotFacts({
+          facts: { threadId: '', anchor: 'title-model-setting', agent: '', model: '', effort: '', account: '', accountName: '' },
+        }),
+      )
+      empty.expect(Locator.attr('data-part', 'chip-label')).toHaveText('New threads keep their first message as title')
+      const chosen = yield* HtmlScene.make(PickerNoDeps, {})
+      chosen.resolve(
+        ReadFacts,
+        PickerMessage.GotFacts({
+          facts: {
+            threadId: '',
+            anchor: 'title-model-setting',
+            agent: '',
+            model: 'codex/gpt-6-sol',
+            effort: 'high',
+            account: 'codex-work',
+            accountName: 'Codex Work',
+          },
+        }),
+      )
+      chosen.expect(Locator.attr('data-part', 'chip-label')).toHaveText('gpt-6-sol')
+      chosen.expect(Locator.attr('id', 'model-chip-title-model-setting')).toHaveAttribute('data-tip', 'Codex Work · gpt-6-sol · High')
+    }),
+  )
+
+  it.effect('a full-route target chip keeps the whole model, account and effort in view, with no shortened seat label', () =>
+    Effect.gen(function* () {
+      const chosen = yield* HtmlScene.make(PickerNoDeps, {
+        target: {
+          anchor: 'title-model-setting',
+          agent: 'default',
+          model: 'codex/gpt-6-sol',
+          effort: 'high',
+          account: 'codex-work',
+          accountName: 'Codex Work',
+        },
+        fullRoute: true,
+      })
+      chosen.expect(Locator.attr('data-part', 'chip-account')).toHaveText('Codex Work')
+      chosen.expect(Locator.attr('data-part', 'chip-label')).toHaveText('gpt-6-sol')
+      chosen.expect(Locator.attr('data-part', 'chip-effort')).toHaveText('· High')
+      chosen.expect(Locator.attr('data-part', 'chip-short')).toBeAbsent()
+      const target = yield* HtmlScene.make(PickerNoDeps, {
+        target: {
+          anchor: 'backlog-start-route-x2ct',
+          agent: 'default',
+          model: 'scripted/default',
+          effort: '',
+          account: '',
+          accountName: '',
+        },
+      })
+      target.expect(Locator.attr('data-part', 'chip-short')).toExist()
     }),
   )
 

@@ -42,7 +42,6 @@
     "plugins/assist/src/sessions.ts → @notrecode/relay/client",
     "plugins/backlog/src/executor-dispatch.ts → @notrecode/runs/authoring",
     "plugins/backlog/src/service.ts → @notrecode/runs",
-    "plugins/backlog/src/ui/start-route.ts → @notrecode/models/picker-contracts",
     "plugins/backlog/src/ui/start-route.ts → @notrecode/models/picker-rows",
     "plugins/best-of/src/plugin.ts → @notrecode/runs",
     "plugins/budgets/src/engine.ts → @notrecode/runs",

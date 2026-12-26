@@ -9,7 +9,7 @@ import { keptUnderIsolation } from '@notrecode/runtime-contracts/turn-isolation'
 import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Record, Redacted, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { accountTurn, agentOfKind, type CliSeat, isCliKind, throwawayFolder } from './account-turn.ts'
+import { accountTurn, agentOfKind, type CliSeat, isCliKind, throwawayFolder } from '@notrecode/agent-loop/account-turn'
 import {
   type EvalConfig,
   EvalFailure,
@@ -935,10 +935,12 @@ export const makeRunner = (services: RunnerServices) => {
   const playOnAccount = (input: Playing, at: { readonly workspace: string; readonly seat: CliSeat }) =>
     Effect.gen(function* () {
       const cell = input.cell
+      const agent = agentOfKind[at.seat.kind]
       const ran = yield* accountTurn({
         kernel: yield* Kernel,
-        seat: at.seat,
-        model: cell.config.model ?? '',
+        agent,
+        account: at.seat.id,
+        model: `${agent}/${cell.config.model ?? ''}`,
         effort: Option.getOrNull(decodeEffort(cell.config.settings?.[effortKey])),
         isolation: 'workspace',
         folder: at.workspace,
@@ -995,7 +997,13 @@ export const makeRunner = (services: RunnerServices) => {
       Effect.gen(function* () {
         const cell = input.cell
         const started = yield* Clock.currentTimeMillis
-        const root = yield* throwawayFolder({ fs, path, scratchRoot: options.scratchRoot, prefix: `eval-${input.evalId}-` })
+        const root = yield* throwawayFolder({
+          fs,
+          path,
+          scratchRoot: options.scratchRoot,
+          prefix: `eval-${input.evalId}-`,
+          hint: 'point `evals.scratchRoot` at a folder outside it, or unset it (`notre config unset evals.scratchRoot`)',
+        })
         const workspace = path.join(root, 'workspace')
         // An empty $HOME for the run and its checks: neither reads the person's own skills, logins or settings.
         const user = path.join(root, 'user')

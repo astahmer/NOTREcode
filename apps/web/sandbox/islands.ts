@@ -953,6 +953,33 @@ const drawn = {
         })
       }),
   },
+  'thread-titles': {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const module = yield* loading(() => import('@notrecode/thread-titles/ui/title-model'))
+        const value = scene === 'thread-titles-empty' ? null : { model: 'codex/gpt-6-sol', account: 'codex-work', effort: 'high' }
+        yield* mountIsland({
+          component: module.default.component,
+          events: module.default.events,
+          props: {},
+          element,
+          layer: Layer.merge(
+            kernelLayer(client),
+            Layer.succeed(IslandParams, {
+              id: 'setting-thread-titles-model',
+              setting: 'thread-titles.model',
+              label: 'Model',
+              value: JSON.stringify(value),
+              kind: 'title-model',
+              requires: '[]',
+              optional: 'true',
+              invalid: 'false',
+            }),
+          ),
+          onEvent: () => {},
+        })
+      }),
+  },
   team: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {

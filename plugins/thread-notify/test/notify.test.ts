@@ -1,13 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentRun } from '@notrecode/agent-loop'
 import { agentDelegate } from '@notrecode/delegation'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import type { ModelRequest } from '@notrecode/models/contracts'
 import { runsList } from '@notrecode/runs/contracts'
-import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
-import { Effect } from 'effect'
-import { threadsUnsubscribe } from '../src/index.ts'
+import { messagesSend, threadsCreate, threadsGet, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { Effect, Logger } from 'effect'
+import { threadsSubscriptions, threadsUnsubscribe } from '../src/index.ts'
 import { WatchModel } from '../src/watch-model.ts'
 import { agentOn, agentThread, nextNotice, noticeFeed, noticesOf, prompt, scratch, session, settled, textOf } from './harness.ts'
 
@@ -156,6 +158,101 @@ describe('thread-notify', () => {
             assert.include(textOf(notice), 'Watched thread')
             const notices = yield* noticesOf(kernel, lead.id)
             assert.strictEqual(notices.length, 1)
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'a failed threads.get keeps the watch a prompt asked for and logs a warning',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const failFor = { thread: '' }
+        const failReads = definePlugin({
+          id: 'fixture-fail-watched-read',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(threadsGet).around({
+              name: 'fail-watched-read',
+              wrap: next => input =>
+                input.thread === failFor.thread
+                  ? Effect.fail(new ThreadsStorageFailure({ message: 'the thread store is locked', hint: 'Read it again once the store opens.' }))
+                  : next(input),
+            }),
+          ]),
+        })
+        yield* session(
+          { home: dirs.home, script, plugins: [failReads] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const lead = yield* kernel.invoke(threadsCreate, { title: 'Lead' })
+            const watched = yield* kernel.invoke(threadsCreate, { title: 'Watched thread' })
+            failFor.thread = watched.id
+            const warnings: Array<string> = []
+            const logger = Logger.make(options => {
+              if (options.logLevel === 'Warn') warnings.push(String(options.message))
+            })
+            yield* kernel
+              .invoke(messagesSend, { thread: watched.id, parts: [{ _tag: 'Text', text: 'status?' }], watch: true })
+              .pipe(withInvocation(agentOn(lead.id)), Effect.provideService(Logger.CurrentLoggers, new Set([logger])))
+            const listed = yield* kernel.invoke(threadsSubscriptions, { thread: watched.id }).pipe(
+              Effect.repeat({
+                until: answer => answer.watchers.some(entry => entry.thread === lead.id && entry.source === 'prompt'),
+              }),
+              Effect.timeout('5 seconds'),
+            )
+            assert.deepInclude(
+              listed.watchers.map(entry => ({ thread: entry.thread, source: entry.source })),
+              { thread: lead.id, source: 'prompt' },
+            )
+            assert.isTrue(
+              warnings.some(line => /watched thread/.test(line) && /watch/.test(line)),
+              `expected a warning about the failed watched-thread read, got ${JSON.stringify(warnings)}`,
+            )
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'a ThreadNotFound watched read records no watch and logs no warning',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const goneFor = { thread: '' }
+        const goneReads = definePlugin({
+          id: 'fixture-gone-watched-read',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(threadsGet).around({
+              name: 'gone-watched-read',
+              wrap: next => input =>
+                input.thread === goneFor.thread
+                  ? Effect.fail(new ThreadNotFound({ thread: input.thread, hint: 'Use a thread that still exists.' }))
+                  : next(input),
+            }),
+          ]),
+        })
+        yield* session(
+          { home: dirs.home, script, plugins: [goneReads] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const lead = yield* kernel.invoke(threadsCreate, { title: 'Lead' })
+            const watched = yield* kernel.invoke(threadsCreate, { title: 'Watched thread' })
+            goneFor.thread = watched.id
+            const warnings: Array<string> = []
+            const logger = Logger.make(options => {
+              if (options.logLevel === 'Warn') warnings.push(String(options.message))
+            })
+            yield* kernel
+              .invoke(messagesSend, { thread: watched.id, parts: [{ _tag: 'Text', text: 'status?' }], watch: true })
+              .pipe(withInvocation(agentOn(lead.id)), Effect.provideService(Logger.CurrentLoggers, new Set([logger])))
+            const listed = yield* kernel.invoke(threadsSubscriptions, { thread: watched.id })
+            assert.deepStrictEqual(listed.watchers, [])
+            assert.deepStrictEqual(warnings, [])
           }),
         )
       }),

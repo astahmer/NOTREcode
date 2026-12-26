@@ -102,7 +102,24 @@ describe('row actions', () => {
       pluginsUpdate,
       pluginsPermissions,
       pluginsRemove,
-    ].map(described)
+    ]
+      .map(described)
+      .concat([
+        {
+          operation: 'threads.generateTitle',
+          kind: 'mutation',
+          description: 'Generate a new title for a thread.',
+          readOnly: false,
+          destructive: false,
+          inputSchema: toJson({
+            type: 'object',
+            properties: { thread: { type: 'string' } },
+            required: ['thread'],
+            additionalProperties: false,
+          }),
+          outputSchema: {},
+        } satisfies PaletteTool,
+      ])
     for (const kind of [threadRowKind, runRowKind, backlogItemRowKind, pluginRowKind])
       expect(
         rowActions({ kind, tools: every }).map(action => action.operation),

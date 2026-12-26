@@ -39,7 +39,16 @@ export const threadRowKind = {
   attribute: 'data-thread',
   labelPart: 'row-title',
   fields: ['threadId', 'thread'],
-  rowActions: ['threads.archive', 'threads.fork', 'threads.rename', 'threads.unarchive', 'threads.export', 'threads.setProject', 'threads.diff'],
+  rowActions: [
+    'threads.archive',
+    'threads.fork',
+    'threads.rename',
+    'threads.generateTitle',
+    'threads.unarchive',
+    'threads.export',
+    'threads.setProject',
+    'threads.diff',
+  ],
 } satisfies UiContribution
 
 /**

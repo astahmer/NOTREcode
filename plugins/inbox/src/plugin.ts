@@ -554,6 +554,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly notify: boolean
       }) =>
         Effect.gen(function* () {
+          if (input.thread !== null) {
+            const thread = yield* threadOf(input.thread)
+            if (thread?.temporary === true) return undefined
+          }
           const at = yield* Clock.currentTimeMillis
           const route = input.route ?? routeFor({ categories, kind: input.kind, source: input.source ?? null })
           const row: AttentionItem = {
@@ -741,6 +745,10 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const syncRun = (observed: RunSummary) =>
         Effect.gen(function* () {
           const run = yield* runNow(observed)
+          if (run.threadId !== null) {
+            const thread = yield* threadOf(run.threadId)
+            if (thread?.temporary === true) return
+          }
           const invocation = yield* CurrentInvocation
           const kind = attentionKindFor(run)
           const existing = yield* store.itemsForRun(run.runId)
@@ -978,7 +986,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const threadVisible = (thread: string | null) => {
         if (thread === null) return Effect.succeed(true)
         return invoke(threadsGet, { thread }).pipe(
-          Effect.as(true),
+          Effect.map(found => found.temporary !== true),
           Effect.catchTags({ OperationDenied: () => Effect.succeed(false), ThreadNotFound: () => Effect.succeed(false) }),
           Effect.mapError(() => new InboxStorageFailure({ message: 'Could not verify thread access', hint: 'Check that threads.get is available and retry.' })),
         )
@@ -1492,6 +1500,12 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               const owner = kindOwners.get(JSON.stringify([event.producer, event.kind]))
               if (!authenticated(owner, invocation, yield* CallerGrant)) return refused('Register and invoke this kind as its trusted in-process producer.')
               if (!validEvent(event)) return refused('Use the registered kind version, payload, severity and a safe app URL.')
+              const subjectThread =
+                event.subject.thread ?? (event.audience._tag === 'Thread' || event.audience._tag === 'Deciders' ? event.audience.thread : undefined)
+              if (subjectThread !== undefined) {
+                const thread = yield* threadOf(subjectThread)
+                if (thread?.temporary === true) return { _tag: 'Accepted' as const }
+              }
               const audience = yield* Effect.result(recipients(event, invocation))
               if (Result.isFailure(audience)) {
                 // The store's own failure keeps its tag and its hint; a resolver's refusal is reported with its own.
@@ -1762,25 +1776,46 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           strength: 'default',
           run: input =>
             withWrites(
-              record({
-                participant: input.participant,
-                thread: input.thread ?? null,
-                runId: null,
-                kind: 'notification',
-                title: input.title,
-                body: input.body,
-                url: input.url ?? null,
-                source: input.source ?? null,
-                route: input.route ?? null,
-                dedupeKey: `notification:${WallClock.randomId()}`,
-                notify: true,
-              }).pipe(
-                Effect.flatMap(item =>
-                  item === undefined
-                    ? Effect.fail(new InboxStorageFailure({ message: 'the notification was not recorded', hint: 'Send it again.' }))
-                    : Effect.succeed(item),
-                ),
-              ),
+              Effect.gen(function* () {
+                const item = yield* record({
+                  participant: input.participant,
+                  thread: input.thread ?? null,
+                  runId: null,
+                  kind: 'notification',
+                  title: input.title,
+                  body: input.body,
+                  url: input.url ?? null,
+                  source: input.source ?? null,
+                  route: input.route ?? null,
+                  dedupeKey: `notification:${WallClock.randomId()}`,
+                  notify: true,
+                })
+                if (item !== undefined) return item
+                if (input.thread !== undefined) {
+                  const thread = yield* threadOf(input.thread)
+                  if (thread?.temporary === true) {
+                    const at = yield* Clock.currentTimeMillis
+
+                    return {
+                      id: WallClock.randomId(),
+                      participant: input.participant,
+                      thread: input.thread,
+                      runId: null,
+                      kind: 'notification' as const,
+                      needsYou: needsYou('notification'),
+                      title: TextKit.clip({ text: input.title, max: 200 }),
+                      body: TextKit.clip({ text: input.body, max: 2_000 }),
+                      url: input.url ?? null,
+                      source: input.source ?? null,
+                      status: 'read' as const,
+                      createdAt: at,
+                      updatedAt: at,
+                    } satisfies AttentionItem
+                  }
+                }
+
+                return yield* new InboxStorageFailure({ message: 'the notification was not recorded', hint: 'Send it again.' })
+              }),
             ),
         }),
         contribute(notificationsTerminal).impl({

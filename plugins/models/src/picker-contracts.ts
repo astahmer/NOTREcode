@@ -1,5 +1,6 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { Schema } from 'effect'
+import type { IslandEvents } from '@notrecode/web-plugin'
+import { Option, Schema } from 'effect'
 import { ModelId } from './contracts.ts'
 import { ReasoningEffort, reasoningEfforts } from '@notrecode/runtime-contracts/reasoning-effort'
 import { RoutePickedBy } from '@notrecode/runtime-contracts/route-pick'
@@ -85,3 +86,35 @@ export const modelsFallbacksSet = defineOperation({
   output: FallbackChains,
   error: ModelSettingFailed,
 })
+
+/**
+ * What a model picker reports when a host mounts it for a target (`target`: a backlog item's Start agent, a title model
+ * setting): the runtime, the model, who pays and the effort, `''` when unsaid. One contract for every target, so every
+ * host reads `picker.applied` alike.
+ */
+export const PickerPick = Schema.Struct({
+  agent: Schema.String,
+  model: Schema.String,
+  effort: Schema.String,
+  account: Schema.String,
+  accountName: Schema.String,
+})
+export type PickerPick = typeof PickerPick.Type
+
+/** The pick a target picker reported (`IslandEvents.RunCommand` `picker.applied`), or none for another event. */
+export const pickerPickOf = (event: IslandEvents): PickerPick | undefined => {
+  if (event._tag !== 'RunCommand' || event.command !== 'picker.applied') return undefined
+  return Option.getOrUndefined(Schema.decodeUnknownOption(PickerPick)(event.input))
+}
+
+const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
+
+/** The model route a pick names: the model, its account (`null` for any) and effort (`null` for the provider's default). */
+export const routeOfPickerPick = (pick: PickerPick): PickedRoute | undefined => {
+  if (pick.model === '') return undefined
+  return {
+    model: pick.model,
+    account: pick.account === '' ? null : pick.account,
+    effort: Option.getOrUndefined(decodeEffort(pick.effort)) ?? null,
+  }
+}

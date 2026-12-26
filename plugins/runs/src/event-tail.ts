@@ -66,15 +66,22 @@ export const makeEventTail = () => {
       Effect.gen(function* () {
         const { runId, threadId, after, limit } = filter
         const { from, to, events } = yield* latest(journal)
-        const page = (rows: ReadonlyArray<EventRow>): EventPage => ({
-          rows,
-          next: rows.length === limit ? (rows.at(-1)?.seq ?? after) : Math.max(after, to, rows.at(-1)?.seq ?? after),
-        })
+        const namedRunOrThread = runId !== undefined || threadId !== undefined
+        const page = (raw: ReadonlyArray<EventRow>): EventPage => {
+          const rows = namedRunOrThread ? raw : raw.filter(row => row.hidden !== 1)
+          return {
+            rows,
+            next: raw.length === limit ? (raw.at(-1)?.seq ?? after) : Math.max(after, to, raw.at(-1)?.seq ?? after),
+          }
+        }
         // Which runs are a thread's is in the database, so only a read that would find nothing is saved.
         if (threadId !== undefined && runId === undefined) return page(to <= after ? [] : yield* journal.threadEvents({ threadId, after, upto: to, limit }))
         if (after < from) return page(yield* journal.events({ runId, after, limit }))
 
-        return page(events.filter(event => event.seq > after && (runId === undefined || event.run_id === runId)).slice(0, limit))
+        const matching = events.filter(
+          event => event.seq > after && (runId === undefined || event.run_id === runId) && (namedRunOrThread || event.hidden !== 1),
+        )
+        return page(matching.slice(0, limit))
       }),
   }
 }

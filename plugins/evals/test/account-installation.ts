@@ -10,7 +10,7 @@ import { modelsList } from '@notrecode/models/contracts'
 import { runsGet } from '@notrecode/runs/contracts'
 import { SecretNotFound, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { usageReport } from '@notrecode/runtime-contracts/usage'
-import { type Message, messagesList, type Thread, threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
+import { type Message, messagesList, type Thread, threadsArchive, threadsCreateTemporary, threadsPurge } from '@notrecode/threads/contracts'
 import { Deferred, Effect, FileSystem, Layer, Path, Redacted } from 'effect'
 
 /** One `agent.run` the installation was asked for, and the folder its thread works in. */
@@ -84,10 +84,10 @@ export const accountInstallation = Effect.fnUntraced(function* (input: {
   const installation = definePlugin({
     id: 'test-installation',
     version: '0.0.0',
-    operations: [accountsList, threadsCreate, threadsArchive, threadsPurge, messagesList, agentRun, agentInterrupt, runsGet, usageReport, modelsList],
+    operations: [accountsList, threadsCreateTemporary, threadsArchive, threadsPurge, messagesList, agentRun, agentInterrupt, runsGet, usageReport, modelsList],
     setup: Effect.succeed([
       contribute(accountsList).impl({ name: 'test', run: () => Effect.succeed(input.accounts) }),
-      contribute(threadsCreate).impl({
+      contribute(threadsCreateTemporary).impl({
         name: 'test',
         run: ({ title, project }) =>
           Effect.sync(() => {

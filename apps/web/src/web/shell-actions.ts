@@ -3184,8 +3184,31 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Rename a thread',
     description: "Renames a thread (`threads.rename`), as a thread tab's Edit title does; every tab and list showing it follows. Run only when the user asked.",
-    input: Schema.Struct({ threadId: ThreadId, title: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)) }),
-    run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Rename', title: call.input.title.trim() } })],
+    input: Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)),
+      expectedTitle: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200))),
+    }),
+    run: call => [
+      call.m.ActedOnThread({
+        threadId: call.input.threadId,
+        act: {
+          _tag: 'Rename',
+          title: call.input.title.trim(),
+          ...(call.input.expectedTitle === undefined ? {} : { expectedTitle: call.input.expectedTitle }),
+        },
+      }),
+    ],
+  }),
+  action({
+    name: 'thread.generatetitle',
+    affects: ['items.threads', WebPaths.tabs],
+    paletteless: 'a thread tab’s Generate title, next to its Edit title, runs it; the row’s palette lists the threads.generateTitle operation itself',
+    title: 'Generate a new title for a thread',
+    description:
+      "Asks the chosen title model for a new title for a thread from its messages as they are now (`threads.generateTitle`), as a thread tab's Generate title does; every tab and list showing it follows, and Undo in the notice puts the old title back. Run only when the user asked.",
+    input: Schema.Struct({ threadId: ThreadId }),
+    run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'GenerateTitle' } })],
   }),
   action({
     name: 'thread.unarchive',

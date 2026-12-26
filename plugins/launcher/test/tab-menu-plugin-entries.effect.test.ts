@@ -25,6 +25,7 @@ const facts = (over: Partial<TabFacts>): TabFacts => ({
   threadId: 't1',
   pinned: false,
   editable: true,
+  generateTitle: false,
   othersClosable: false,
   rightClosable: false,
   place: 'main',

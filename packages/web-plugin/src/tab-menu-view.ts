@@ -35,6 +35,8 @@ const TabFacts = Schema.Struct({
   pinned: Schema.Boolean,
   /** The title edits in place: a thread tab in a strip (a sidebar's rail shows a short label). */
   editable: Schema.Boolean,
+  /** Generate title is offered: a thread tab whose generation operation is served. */
+  generateTitle: Schema.Boolean,
   othersClosable: Schema.Boolean,
   rightClosable: Schema.Boolean,
   place: Schema.Literals(['main', 'floating', 'left', 'right']),
@@ -197,6 +199,7 @@ const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<Readonly
           } satisfies Entry,
         ]),
     ...(facts.editable ? [{ value: 'rename', label: facts.threadId === '' ? 'Rename' : 'Edit title', icon: 'pencil' } satisfies Entry] : []),
+    ...(facts.generateTitle && facts.threadId !== '' ? [{ value: 'generate-title', label: 'Generate title', icon: 'bolt' } satisfies Entry] : []),
     // VS Code's Outline follows the editor; its preview's Lock keeps one. A thread view offers the other binding.
     ...(facts.binding === 'follow' ? [{ value: 'bind:pin', label: 'Pin to this thread', icon: 'pin' } satisfies Entry] : []),
     ...(facts.binding === 'pinned' ? [{ value: 'bind:follow', label: 'Follow the focused thread', icon: 'target' } satisfies Entry] : []),
@@ -267,6 +270,8 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return run('tab.pin', { ...tab, pinned: verb === 'pin' })
     case 'rename':
       return run('tab.rename', tab)
+    case 'generate-title':
+      return run('thread.generatetitle', thread)
     case 'bind':
       return run('tab.bind', { ...tab, follow: option === 'follow' })
     case 'mention':

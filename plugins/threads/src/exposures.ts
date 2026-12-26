@@ -407,6 +407,12 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Internal',
+    operation: 'threads.createTemporary',
+    reason: 'Internal to the agent loop: one isolated CLI turn creates its hidden temporary thread here; threads.create is the public create',
+  },
+
+  {
+    _tag: 'Internal',
     operation: 'threads.ancestry',
     reason: 'Internal to the approval mode and to only reads, which a thread takes from the threads above it; threads.tree is the exposed read',
   },

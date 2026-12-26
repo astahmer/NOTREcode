@@ -291,6 +291,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       ...(query.provider === undefined ? [] : [sql`+provider = ${query.provider}`]),
       ...(query.account === undefined ? [] : [sql`+account = ${query.account}`]),
       ...(query.project === undefined ? [] : [sql`+project = ${query.project}`]),
+      ...(query.run === undefined ? [] : [sql`run_id = ${query.run}`]),
     ]
     /** Whether a report tells threads or participants apart, which the oldest archived hours cannot. */
     const needsNames = (query: UsageQuery) =>
@@ -303,7 +304,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
       }
       const groups = new Map<string | null, UsageGroup>()
       const key = sql.literal(groupColumns[query.groupBy])
-      const byRun = query.groupBy === 'run'
+      const byRun = query.groupBy === 'run' || query.run !== undefined
       // An archived call names no run, and neither does an hour.
       yield* UsageHours.eachCall({ from, to, thread, single: byRun, archived: byRun ? 'none' : needsNames(query) ? 'named' : 'all' }, calls =>
         Effect.map(
@@ -324,6 +325,7 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
     const uncountedBefore = Effect.fnUntraced(function* (query: UsageQuery) {
       const { from, to, thread } = query
       const { participant: _participant, ...unnamed } = query
+      if (query.run !== undefined) return undefined
       if (query.groupBy !== 'run' && !needsNames(query)) return undefined
       const last = yield* UsageHours.lastUnnamed({ from, to, where: sql.and(namesOf(unnamed)) })
 

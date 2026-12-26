@@ -16,8 +16,26 @@ import { Schema } from 'effect'
  * one its first message gave it: a title a person typed always wins.
  */
 
-/** No model can answer on this installation, and none could be recommended. */
+/** No model can answer on this installation, and none could be recommended, or the chosen title model could not answer. */
 export class ThreadTitleUnavailable extends Schema.TaggedError<ThreadTitleUnavailable>()('ThreadTitleUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** No title model is chosen: `thread-titles.model` is unset. */
+export class ThreadTitleModelNotChosen extends Schema.TaggedError<ThreadTitleModelNotChosen>()('ThreadTitleModelNotChosen', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The thread was renamed while the title model was answering; the new title stays. */
+export class ThreadTitleRenamedMeanwhile extends Schema.TaggedError<ThreadTitleRenamedMeanwhile>()('ThreadTitleRenamedMeanwhile', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A title is already being generated for this thread. */
+export class ThreadTitleAlreadyRunning extends Schema.TaggedError<ThreadTitleAlreadyRunning>()('ThreadTitleAlreadyRunning', {
   message: Schema.String,
   hint: Schema.String,
 }) {}
@@ -42,13 +60,19 @@ export const ThreadTitleSuggestion = Schema.Struct({
 })
 export type ThreadTitleSuggestion = typeof ThreadTitleSuggestion.Type
 
+const TitleSource = Schema.Literals(['first-exchange', 'current-thread'])
+
 export const threadsSuggestTitle = defineOperation({
   id: 'threads.suggestTitle',
   kind: 'mutation',
   description:
-    'Suggests a short title for a thread from its first message and the start of the first answer; it renames nothing. The default implementation spends a few tokens on the cheapest available model unless `model` names one; a plugin may replace it. Runs only when the user asked, or when the thread-titles plugin titles a thread after its first exchange.',
+    'Suggests a short title for a thread from its first message and the start of the first answer, or from the thread as it is now; it renames nothing. The default implementation spends a few tokens on the chosen title route unless `model` names one; a plugin may replace it. Runs only when the user asked, or when the thread-titles plugin titles a thread after its first exchange.',
   input: Schema.Struct({
     thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }),
+    source: Schema.optionalKey(TitleSource).annotate({
+      description:
+        'Which text to name it from: `first-exchange` (default: the first message from a person and the start of the first answer, for automatic titles) or `current-thread` (the thread’s messages as they are now, for a title asked for).',
+    }),
     model: Schema.optionalKey(ModelId).annotate({
       description: 'The model this call asks; defaults to the configured title model, else the cheapest available one.',
     }),
@@ -74,4 +98,31 @@ export const threadsRetitle = defineOperation({
   error: Schema.Union([ThreadTitleUnavailable, ThreadTitleRefused, ModelError, ReadError, ThreadArchived]),
 })
 
-export const operations = [threadsSuggestTitle, threadsRetitle] as const
+const ThreadTitleGeneration = Schema.Struct({
+  thread: Schema.String,
+  title: Schema.String,
+  previousTitle: Schema.String,
+  outcome: Schema.Literals(['renamed', 'unchanged']),
+  model: Schema.String,
+})
+
+export const threadsGenerateTitle = defineOperation({
+  id: 'threads.generateTitle',
+  kind: 'mutation',
+  exposure: ['default'],
+  description:
+    'Suggests and applies a new title for a thread from the thread’s messages as they are now, using the title model chosen in `thread-titles.model` (an API model or a CLI subscription). Leaves an archived thread alone and never sends a message or a turn to the thread. `outcome` says whether the title changed. Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
+  output: ThreadTitleGeneration,
+  error: Schema.Union([
+    ThreadTitleModelNotChosen,
+    ThreadTitleUnavailable,
+    ThreadTitleRefused,
+    ThreadTitleRenamedMeanwhile,
+    ThreadTitleAlreadyRunning,
+    ReadError,
+    ThreadArchived,
+  ]),
+})
+
+export const operations = [threadsSuggestTitle, threadsRetitle, threadsGenerateTitle] as const

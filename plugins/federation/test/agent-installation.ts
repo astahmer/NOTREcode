@@ -5,7 +5,7 @@ import { instructionsPlugin } from '@notrecode/instructions'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, type BuiltinPlugin, local, distributionBuiltins } from '@notrecode/runtime'
+import { builtin, type BuiltinPlugin, local, distributionBuiltins, type RuntimeServices } from '@notrecode/runtime'
 import { approvalsPlugin, type ApprovalsOptions, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { ConfigProvider, Context, Deferred, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { identitiesEnsure } from '../src/contracts.ts'
@@ -43,6 +43,7 @@ export interface AgentInstallationOptions {
    * the built-in of that id, since the profile loads one entry per id.
    */
   readonly builtins?: ReadonlyArray<BuiltinPlugin> | undefined
+  readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>> | undefined
   /** The model the loop's own agent names (and a person's new thread starts on); any name under the scripted provider. */
   readonly defaultModel?: string
   /** More agents beside `default`, each on the scripted model unless it names one (M54: a host's agents seen from a peer). */
@@ -138,7 +139,7 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
     ...(options.builtins ?? []),
   ]
   const builtins = options.withConfig === true ? withConfigBuiltin(listed) : listed
-  const runtime = local({ project: workspace, pluginLoad: 'off', builtins: () => builtins, plugins: [federationBuiltin] })
+  const runtime = local({ project: workspace, pluginLoad: 'off', builtins: () => builtins, plugins: [federationBuiltin, ...(options.plugins ?? [])] })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
   const context = yield* Layer.build(runtime.pipe(Layer.provide(environment)))
   const kernel = Context.get(context, Kernel)

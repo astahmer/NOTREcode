@@ -17,6 +17,7 @@ import {
   type Finish,
   ModelError,
   ModelInfo,
+  ModelOneAttempt,
   type ModelPart,
   type ModelRecommendation,
   type ModelRequest,
@@ -309,7 +310,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
           if (!chain) return next(asked)
           return Stream.unwrap(
             Effect.gen(function* () {
-              if (yield* InsideFallback) return next(asked)
+              if ((yield* InsideFallback) || (yield* ModelOneAttempt)) return next(asked)
               const kernel = yield* Kernel
               const planned = yield* kernel.invoke(modelsRoutes, { routes: chain })
 
@@ -424,6 +425,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         wrap: next => request =>
           Stream.unwrap(
             Effect.gen(function* () {
+              if (yield* ModelOneAttempt) return next(request)
               const audit = yield* ModelRouteAudit
               const rung = yield* CurrentRung
 

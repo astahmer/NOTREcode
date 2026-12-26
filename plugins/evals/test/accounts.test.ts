@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { evalsAsk, evalsEstimate, evalsRoutes, evalsRun, type EvalTask } from '@notrecode/evals/contracts'
 import { type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Effect, type Schema } from 'effect'
+import { evalsBuiltin } from '../src/builtin.ts'
 import { accountInstallation, accountView, loginMarker, meeting, profileAndRuns, quotaAt } from './account-installation.ts'
 
 const writes: EvalTask = {
@@ -17,6 +18,14 @@ const writes: EvalTask = {
 const judged: EvalTask = { ...writes, id: 'judged', scorers: [{ type: 'judge', rubric: 'The file says done.' }] }
 
 const open = { budgetMicros: 1, acceptTotalMicros: 0 }
+
+describe('the eval access list', () => {
+  it('lists the internal temporary-thread create an isolated account turn uses, not threads.create', () => {
+    const operations = evalsBuiltin.manifest.capabilities.access.operations
+    assert.include(operations, 'threads.createTemporary')
+    assert.notInclude(operations, 'threads.create')
+  })
+})
 
 describe('the accounts an eval may use', () => {
   it.effect('refuses an account nobody listed, for a contestant and for a judge, and says how to list it', () =>

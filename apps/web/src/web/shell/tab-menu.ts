@@ -71,6 +71,7 @@ const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | nu
     pinned: panel.pinned === true,
     // A thread tab's title edits in a strip; any other tab's names its kind, in a strip or a sidebar's header.
     editable: panel.kind === shellKinds.thread ? threadId !== '' && dock === undefined : true,
+    generateTitle: threadId !== '' && model.enabledPlugins.includes('thread-titles'),
     othersClosable: group.panels.some(closable),
     rightClosable: group.panels.slice(group.panels.indexOf(panel.id) + 1).some(closable),
     place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),

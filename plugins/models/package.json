@@ -43,6 +43,7 @@
   "notrecode": {
     "id": "models",
     "extends": [
+      "./picker-contracts",
       "./ui/picker"
     ],
     "tui": [

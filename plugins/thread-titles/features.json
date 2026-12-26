@@ -4,10 +4,10 @@
     {
       "id": "title-after-first-answer",
       "title": "A thread is named in a few words after its first answer",
-      "summary": "Off by default. Once enabled, the first agent answer in a thread a person started runs threads.retitle, which asks threads.suggestTitle for a short title (the cheapest available model, or thread-titles.model) and renames the thread with it, but only while its title is still the one its first message gave it: a title a person typed before or during the call wins, a fork or an import keeps its name, an agent-started thread without a subagent link keeps its name, a subagent's own thread is renamed while its title is only Subagent or its task's first line, and later answers ask nothing. threads.retitle says why a title stayed (skipped: not-first-answer, not-started-by-a-person, named, renamed-meanwhile, same-title).",
+      "summary": "On by default and idle until a title model is chosen or automatic titles are set to always. When automatic titles are on, the first agent answer in a thread a person started runs threads.retitle, which asks threads.suggestTitle for a short title from the first exchange through the chosen route (an API model with its account and effort, or a CLI subscription) and renames the thread with it, but only while its title is still the one its first message gave it: a title a person typed before or during the call wins, a fork or an import keeps its name, an agent-started thread without a subagent link keeps its name, a subagent's own thread is renamed while its title is only Subagent or its task's first line, a temporary thread is skipped, and later answers ask nothing. threads.retitle uses threads.rename with expectedTitle and says why a title stayed (skipped: not-first-answer, not-started-by-a-person, named, renamed-meanwhile, same-title). automatic is a choice of three: model (when a title model is chosen, the default) names new threads only while thread-titles.model is set; always picks the cheapest API model when none is chosen, else the answering agent names the thread; asked (only when asked) titles only when a person asks for one.",
       "surfaces": ["agent"],
       "operations": ["threads.retitle", "threads.suggestTitle", "threads.rename"],
-      "settings": ["thread-titles.model", "thread-titles.maxOutputTokens"],
+      "settings": ["thread-titles.model", "thread-titles.automatic", "thread-titles.maxOutputTokens"],
       "vision": ["5.29"],
       "proof": [
         {
@@ -29,15 +29,36 @@
           "kind": "unit",
           "file": "plugins/thread-titles/test/thread-titles.test.ts",
           "test": "names a subagent's own thread when its title is only the generic one or its task's first line"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "a chosen CLI route names a new thread automatically after its first answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "default configuration makes no model call and no brief; automatic asked does not title either"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "threads.retitle writes with expectedTitle and skips when renamed meanwhile"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "a temporary thread is never retitled by the automatic observer"
         }
       ]
     },
     {
       "id": "suggest-title-seam",
       "title": "One replaceable operation suggests a title without renaming",
-      "summary": "threads.suggestTitle reads the first message and the start of the first answer and returns { title, suggestedBy, model, costMicros }; it renames nothing. The default implementation thread-titles/model is a separate model call whose answer is read as its first line, without a Title: label, emphasis or quotes; an answer with no title is refused with ThreadTitleRefused. A plugin replaces it with an impl that overrides thread-titles/model.",
+      "summary": "threads.suggestTitle reads either the first exchange (source omitted or first-exchange) or the thread as it is now (current-thread) and returns { title, suggestedBy, model, costMicros }; it renames nothing. The default implementation thread-titles/model calls the chosen route (an API model with its account and effort, or one isolated agent.run CLI turn with isolation no-tools on a temporary hidden thread, each with a 60-second limit) and reads the answer with readTitle: its first line without a Title: label, emphasis or quotes; an empty answer is refused with ThreadTitleRefused. The current-thread text is at most 8,000 characters, the person's first message up to 2,000, later person messages newest first sharing the rest with at least 160 each and 2,000 kept for newest agent answers up to 2,000 each; long messages keep head and tail, reasoning/tools/system/automated mail are left out, and bounded pages are read. A plugin replaces it with an impl that overrides thread-titles/model, and both automatic titles and threads.generateTitle use it.",
       "surfaces": ["agent"],
       "operations": ["threads.suggestTitle"],
+      "settings": ["thread-titles.model", "thread-titles.maxOutputTokens"],
       "vision": ["5.29"],
       "proof": [
         {
@@ -49,13 +70,84 @@
           "kind": "unit",
           "file": "plugins/thread-titles/test/thread-titles.test.ts",
           "test": "takes the first line, without a label, emphasis or quotes around it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "passes the chosen account and effort to models.invoke"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "answers through one isolated agent.run turn on the chosen account and effort"
+        }
+      ]
+    },
+    {
+      "id": "generate-title",
+      "title": "Ask for a new title for any thread from its messages as they are now",
+      "summary": "threads.generateTitle is exposed on every channel and runs only when the person asks. It needs a chosen thread-titles.model (an API model or a subscription CLI route) or fails with ThreadTitleModelNotChosen whose hint names Settings › Plugins › Generated titles. It goes through the replaceable threads.suggestTitle with source current-thread, applies the answer through threads.rename with expectedTitle (keeping updated_at unchanged), returns unchanged for the same title, fails with ThreadTitleRefused for an unusable answer and keeps the old title, fails with ThreadTitleRenamedMeanwhile when the thread changed during the call (nothing written), refuses archived threads as ThreadArchived, and fails with ThreadTitleAlreadyRunning on a second call for the same thread while one runs. It never sends a message or starts a turn in the thread and touches neither its messages, unread marks nor runs.",
+      "surfaces": ["agent"],
+      "operations": ["threads.generateTitle", "threads.suggestTitle", "threads.rename"],
+      "settings": ["thread-titles.model", "thread-titles.maxOutputTokens"],
+      "vision": ["5.29"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "keeps a title that still fits: same answer is unchanged and writes nothing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "a model failure keeps the title and carries the provider’s reason"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "does not touch messages, unread marks, runs or updated_at"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "a second call while one is running gets AlreadyRunning and the CLI starts once"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "a rename during the call wins over the generated title"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "with no model chosen it says so and names Settings › Plugins › Generated titles, calling no model"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "an archived thread is refused with ThreadArchived before any model call"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "an unusable answer is refused and keeps the old title"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "reads bounded pages on a 400-message thread and carries a late message of the person"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-generate.test.ts",
+          "test": "keeps the messages at most 8,000 characters, newest people first and answers reserved"
         }
       ]
     },
     {
       "id": "agent-named-without-title-model",
       "title": "Without a title model, the answering agent names the thread",
-      "summary": "When threads.suggestTitle has no model to call (no thread-titles.model and models.recommend recommends none, as on an installation with only CLI subscriptions), the first turn of a thread a person started carries a brief asking the agent to call threads.rename once with a short title, the way a coordinator names a subagent. A CLI turn gets it appended to its instructions (runs.start of an agent.external.* kind); a native loop step gets it as a notification entry of agent.context.inject. It stops once the thread is renamed or answered, and spends no model call of its own.",
+      "summary": "When automatic titles are on (automatic always, or the default when a title model is chosen; only when asked titles automatically never) and threads.suggestTitle has no model to call (no thread-titles.model and models.recommend recommends none, as on an installation with only CLI subscriptions), the first turn of a thread a person started carries a brief asking the agent to call threads.rename once with a short title, the way a coordinator names a subagent. A CLI turn gets it appended to its instructions (runs.start of an agent.external.* kind); a native loop step gets it as a notification entry of agent.context.inject. It stops once the thread is renamed or answered, skips temporary threads, and spends no model call of its own.",
       "surfaces": ["agent"],
       "operations": ["threads.rename", "agent.context.inject", "runs.start"],
       "vision": ["5.29"],
@@ -74,6 +166,60 @@
           "kind": "unit",
           "file": "plugins/thread-titles/test/agent-named.test.ts",
           "test": "asks nothing of the agent when a title model can name the thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/agent-named.test.ts",
+          "test": "does nothing with no configuration: no brief and no thread read"
+        }
+      ]
+    },
+    {
+      "id": "generate-title-web",
+      "title": "Choose the title model in Settings, and ask for a new title from a thread’s menu",
+      "summary": "Settings › Plugins › Generated titles › Title model draws the composer's own model picker for the thread-titles.model route (model, account, effort and CLI subscriptions included), writes a pick as { model, account, effort }, hides Use for new threads and fallbacks because the choice is for this one field, and still names a model whose account was removed while saying the account is no longer connected. With threads.generateTitle served, a thread's row menu (right-click, long press, ⋯ or G), the row's Mod+. action panel and the open thread's tab menu offer Generate title next to Rename (never on an archived row). While it runs the row's title shimmers under aria-busy, a second press calls nothing, a removed/archived thread or lost connection ends the mark, and the page toast shows a rename with Undo (thread.rename back to the previous title), The title still fits, or the server's message and next step (a refused overlong answer, an account limit with its reset time, a rename meanwhile; no title model chosen offers Open settings to the Generated titles page).",
+      "surfaces": ["web"],
+      "evidenceVersion": 1,
+      "evidence": {
+        "web": {
+          "scenes": ["thread-titles-empty", "thread-titles-loading", "thread-titles-error", "thread-titles-populated", "thread-titles-phone"],
+          "screenshots": ["plugins/thread-titles/artifacts/title-model-setting-desktop.png", "plugins/thread-titles/artifacts/title-model-setting-phone.png"],
+          "recordings": []
+        }
+      },
+      "operations": ["threads.generateTitle", "threads.rename", "threads.suggestTitle", "models.list", "accounts.list"],
+      "settings": ["thread-titles.model", "thread-titles.automatic", "thread-titles.maxOutputTokens"],
+      "vision": ["5.29"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-model.effect.test.ts",
+          "test": "scene: nothing chosen has no route and no Clear"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-model.effect.test.ts",
+          "test": "scene: reads a chosen route with its account and effort, and writes a pick as that route"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-model.effect.test.ts",
+          "test": "scene: a chosen model whose account is gone still shows the model and says the account is no longer connected"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/title-model.effect.test.ts",
+          "test": "scene: two fields keep their own route and their own picks"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/thread-titles/test/scenes.test.ts",
+          "test": "declares the four states and a phone viewport"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/thread-titles/artifacts/title-model-setting-desktop.png",
+          "phone": "plugins/thread-titles/artifacts/title-model-setting-phone.png"
         }
       ]
     }

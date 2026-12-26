@@ -237,6 +237,7 @@ const summary = (row: RunRow): RunSummary => {
       held_command: row.held_command,
       held_project: row.held_project,
       held_untrusted: row.held_untrusted,
+      hidden: row.hidden,
       agent_id: Option.isSome(turn) ? turn.value.agent : null,
       agent_model: Option.isSome(turn) ? (turn.value.model ?? turn.value.selectedModel ?? null) : null,
       agent_account: Option.isSome(turn) ? (row.account ?? turn.value.account ?? turn.value.sessionAccount ?? null) : null,
@@ -745,12 +746,7 @@ const makeEngine = (options: {
       ),
     )
   /** The project of a turn's thread, or `undefined` when there is no such thread, it names no project or it cannot be read. */
-  const projectOfThread = (threadId: string) =>
-    Effect.gen(function* () {
-      const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: threadId }))
-
-      return thread._tag === 'Success' ? (threadProjectOf(thread.success) ?? undefined) : undefined
-    })
+  const projectOfThread = (threadId: string) => Effect.map(threadFactsOf(threadId), facts => facts?.project)
   /**
    * The guard of `agent.run`. A turn records its thread's project, so the caller's is compared here, on the call: one
    * whose settings neither this process nor a server applies is refused, instead of leaving a waiting run in the way of
@@ -778,13 +774,15 @@ const makeEngine = (options: {
    * The project a turn's run records: its thread's, where its work happens, not the caller's. A caller's whose settings
    * are not applied here stays on the run, which then waits: a start that never passed `agent.run` met no guard.
    */
-  const turnProject = (threadId: string, caller: string | null) =>
+  const turnSeat = (threadId: string, caller: string | null) =>
     Effect.gen(function* () {
-      const project = yield* projectOfThread(threadId)
-      if (project === undefined || project === caller) return caller
-      if (caller !== null && (yield* startDiffers(caller)) !== undefined) return caller
+      const facts = yield* threadFactsOf(threadId)
+      const project = facts?.project
+      const hidden = facts?.temporary === true
+      if (project === undefined || project === caller) return { project: caller, hidden }
+      if (caller !== null && (yield* startDiffers(caller)) !== undefined) return { project: caller, hidden }
 
-      return project
+      return { project, hidden }
     })
   /** Runs this process refused because their project's settings could not be read. */
   const heldHere = new Set<string>()
@@ -1642,6 +1640,7 @@ const makeEngine = (options: {
               timeoutMillis,
               project: spec.parent.project,
               dependsOn: yield* kindDependencies(kernel, spec.kind),
+              hidden: spec.parent.hidden === 1,
             })
             if (created) yield* ownRun(spec.childRunId)
             if (created) yield* journal.appendEvent(spec.childRunId, lifecycleEvent(initial.view))
@@ -2679,9 +2678,22 @@ const makeEngine = (options: {
   const taggedFailure = Schema.decodeUnknownOption(TaggedFailure)
   const TurnThread = Schema.Struct({ threadId: Schema.String })
   const ThreadProject = Schema.Struct({ project: Schema.NullOr(Schema.String) })
+  const ThreadFacts = Schema.Struct({ project: Schema.NullOr(Schema.String), temporary: Schema.optionalKey(Schema.Boolean) })
   /** The project a thread records, from the encoded answer of `threads.get`; `undefined` when the answer is not one. */
   const threadProjectOf = (value: Schema.Json): string | null | undefined =>
     Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(ThreadProject)(value), decoded => decoded.project))
+  const threadFactsOf = (threadId: string) =>
+    Effect.gen(function* () {
+      const thread = yield* Effect.result((yield* Kernel).invokeEncoded('threads.get', { thread: threadId }))
+      if (thread._tag === 'Failure') return undefined
+
+      return Option.getOrUndefined(
+        Option.map(Schema.decodeUnknownOption(ThreadFacts)(thread.success), decoded => ({
+          project: decoded.project ?? undefined,
+          temporary: decoded.temporary === true,
+        })),
+      )
+    })
 
   const failureTagOf = (failure: { readonly _tag: string; readonly error?: unknown }): string =>
     failure._tag === 'OperationFailed'
@@ -2690,6 +2702,27 @@ const makeEngine = (options: {
           () => failure._tag,
         )
       : failure._tag
+
+  const threadGone = (threadId: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const read = yield* Effect.result(kernel.invokeEncoded('threads.get', { thread: threadId }))
+
+      return read._tag === 'Failure' && failureTagOf(read.failure) === 'ThreadNotFound'
+    })
+
+  const hiddenThreadGone = (row: RunRow) => (row.hidden === 1 && row.thread_id !== null ? threadGone(row.thread_id) : Effect.succeed(false))
+
+  const cancelHiddenRun = (row: RunRow) =>
+    Effect.gen(function* () {
+      yield* journal.recordSignal({
+        runId: row.run_id,
+        signalId: 'cancel',
+        kind: 'cancel',
+        payload: { key: null, by: 'runs:recovery', as: 'service', reason: 'its temporary thread was removed; the hidden run cannot continue' },
+      })
+      yield* settleDriverless(row.run_id)
+    })
 
   const recoveryScope: Effect.Effect<
     { readonly scope: ProjectScope | undefined; readonly parked: ReadonlyArray<RecoveryReport['parked'][number]> },
@@ -2782,7 +2815,14 @@ const makeEngine = (options: {
         row =>
           Effect.suspend(() => {
             options.drivers.recovering.add(row.run_id)
-            return takeBack(row)
+            return Effect.gen(function* () {
+              if (yield* hiddenThreadGone(row)) {
+                yield* cancelHiddenRun(row)
+                return Option.some(advanced(summary(yield* load(row.run_id))))
+              }
+
+              return yield* takeBack(row)
+            })
           }).pipe(
             Effect.map(recoveredAs(row.run_id)),
             Effect.tap(awaitLease),
@@ -2918,6 +2958,7 @@ const makeEngine = (options: {
     seed: Effect.Effect<void, JournalError | StaleEpoch>,
     /** The project the run acts on: a fork keeps its source's, a turn takes its thread's, any other start the caller's project scope. */
     projectOf?: string | null,
+    hiddenOf?: boolean,
   ) =>
     Effect.gen(function* () {
       // `runs.start` checks this in its admit guard; a fork creates a run without passing through it.
@@ -2938,7 +2979,13 @@ const makeEngine = (options: {
       }
       const isTurn = kinds.some(entry => entry.kind === input.kind && entry.startOperation === turnOperation)
       const caller = (yield* CurrentInvocation).scope.project ?? null
-      const project = projectOf !== undefined ? projectOf : isTurn && input.threadId !== undefined ? yield* turnProject(input.threadId, caller) : caller
+      const seat =
+        hiddenOf !== undefined
+          ? { project: caller, hidden: hiddenOf }
+          : isTurn && input.threadId !== undefined
+            ? yield* turnSeat(input.threadId, caller)
+            : { project: caller, hidden: false }
+      const project = projectOf !== undefined ? projectOf : seat.project
       const runId = input.runId ?? WallClock.randomId()
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
@@ -2963,6 +3010,7 @@ const makeEngine = (options: {
             exclusiveKey: input.exclusiveKey,
             dependsOn: yield* kindDependencies(kernel, input.kind),
             handedOver: leave !== undefined,
+            hidden: seat.hidden,
           }
           if (input.parentRunId !== undefined) spec.parentRunId = input.parentRunId
           const drivenNext = input.deferDrive === true && leave === undefined
@@ -3433,6 +3481,16 @@ const makeEngine = (options: {
         // A recovery pass that found the other server's lease on it waits for that lease to end; it just did.
         options.drivers.awaitingRecovery.delete(runId)
         taken.push(runId)
+        if (yield* hiddenThreadGone(row)) {
+          yield* cancelHiddenRun(row).pipe(
+            Effect.catchTag('RunNotFound', () => Effect.logInfo(`handed-over hidden run ${runId} vanished before it could be cancelled`)),
+            Effect.catchTag('RunStateConflict', error =>
+              Effect.logInfo(`handed-over hidden run ${runId} changed state before it could be cancelled: ${error.message}`),
+            ),
+            Effect.catchTag('StaleEpoch', () => Effect.logInfo(`handed-over hidden run ${runId} was resumed elsewhere before it could be cancelled`)),
+          )
+          continue
+        }
         yield* driveLeft(row).pipe(
           Effect.catchCause(cause =>
             Effect.logWarning(`run ${runId} was handed over and could not be resumed; run it again with \`notre runs resume ${runId}\``, cause),
@@ -3577,7 +3635,7 @@ const makeEngine = (options: {
       )
       const startInput: StartInput = { kind: row.kind, input: forked.input, runId }
       if (forked.threadId !== null) startInput.threadId = forked.threadId
-      const run = yield* startSeeded(startInput, seed, row.project)
+      const run = yield* startSeeded(startInput, seed, row.project, row.hidden === 1)
 
       const result: RunForked = { run, from: row.run_id, through: input.through, threadId: forked.threadId }
       return result
@@ -4086,7 +4144,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         })
       /** `runs approve` without a run id: the one run waiting for approval, when exactly one is. */
       const oneWaitingApproval: Effect.Effect<string, RunNotFound | RunStateConflict | JournalError> = Effect.gen(function* () {
-        const waiting = yield* journal.listRuns({ states: ['waitingApproval'], limit: 2 })
+        const waiting = yield* journal.listRuns({ states: ['waitingApproval'], withoutHidden: true, limit: 2 })
         const [first, second] = waiting
         if (first === undefined)
           return yield* Effect.fail(
@@ -4346,8 +4404,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           run: input =>
             Effect.gen(function* () {
               const threadId = input.threadId === undefined ? undefined : yield* resolveThreadId(input.threadId)
-              const rows = yield* journal.listRunSummaries({
-                limit: input.limit ?? 100,
+              const filter = {
                 states: input.states?.flatMap(state => (state === 'parked' ? parkedStates : [state])),
                 kind: input.kind,
                 kinds: input.kinds,
@@ -4356,7 +4413,9 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 project: input.project,
                 runIds: input.runIds,
                 perThread: input.perThread,
-              })
+              }
+              const withoutHidden = threadId === undefined && input.threadIds === undefined && input.runIds === undefined
+              const rows = yield* journal.listRunSummaries({ ...filter, withoutHidden, limit: input.limit ?? 100 })
 
               return yield* engine.withSlotReasons(rows.map(row => summaryOf(row, viewOf(row.snapshot))))
             }),

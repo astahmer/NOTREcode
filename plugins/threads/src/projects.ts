@@ -73,7 +73,7 @@ const listProjects = (sql: SqlClient.SqlClient) =>
   Effect.gen(function* () {
     const rows = yield* sql`SELECT path, added_at, removed_at, position, image FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
     const usage = yield* sql`SELECT project AS path, max(updated_at) AS last_used, sum(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) AS open
-      FROM threads WHERE project LIKE '/%' GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
+      FROM threads WHERE project LIKE '/%' AND temporary = 0 GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
 
     const used = new Map(usage.map(row => [row.path, row]))
     const marked = new Map(rows.map(row => [row.path, row]))

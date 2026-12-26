@@ -59,7 +59,7 @@ const titled = <A, E>(input: {
       threadsPlugin,
       modelsPlugin(),
       scriptedModels({ provider: 'scripted', models: ['titler'], price, turns: input.turns, onPrompt: prompt => prompts.push(prompt) }),
-      threadTitlesPlugin({ model: 'scripted/titler' }),
+      threadTitlesPlugin({ model: { model: 'scripted/titler', account: null, effort: null } }),
       probe,
     ])
     return yield* input.use({ kernel, prompts, settled: Queue.take(settled) })

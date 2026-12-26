@@ -596,6 +596,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       correlationId: runId,
     }
     const isolation = input.isolation
+    const ownerThread = yield* kernel.invoke(threadsGet, { thread: input.threadId }).pipe(withInvocation(as), Effect.option)
+    const temporary = Option.exists(ownerThread, found => found.temporary === true)
     if (isolation !== undefined && deps.protocol.isolated === undefined)
       return yield* new ExternalAgentFailure({
         message: `${deps.protocol.id} cannot run a turn apart from the skills and instructions of its profile, so this turn was not started`,
@@ -1328,7 +1330,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * Who paid and which project the call belongs to, for the usage row: the lease this attempt ran under, and the
      * thread's project. Either is left out when unknown, so the row groups under "no account" / "no project".
      */
-    const attribution = (account: string | null) => (input.project === undefined ? accountOf(account) : { ...accountOf(account), project: input.project })
+    const attribution = (account: string | null) =>
+      temporary || input.project === undefined ? accountOf(account) : { ...accountOf(account), project: input.project }
 
     const throughGateway = gatewayCalls(deps.mcpGateway?.name)
     /**
@@ -1528,7 +1531,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               .invoke(usageRecord, {
                 provider: event.provider,
                 model: event.model ?? (yield* Ref.get(model)) ?? runModel ?? deps.protocol.defaultModel,
-                thread: input.threadId,
+                ...(temporary ? {} : { thread: input.threadId }),
                 ...attribution(account),
                 inputTokens: spent.inputTokens,
                 outputTokens: spent.outputTokens,
@@ -2785,7 +2788,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                         .invoke(usageRecord, {
                           provider: read.usage.provider,
                           model: read.usage.model ?? runModel ?? deps.protocol.defaultModel,
-                          thread: input.threadId,
+                          ...(temporary ? {} : { thread: input.threadId }),
                           ...attribution(leased.account),
                           ...read.own,
                           measured: true,

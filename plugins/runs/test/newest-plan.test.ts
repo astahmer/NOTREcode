@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { migrate } from '@notrecode/storage'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
@@ -6,7 +7,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Effect, Layer, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { recoverRuns, runsChangedSince, runsCountByKind, runsDriving, runsList, runsStorage } from '../src/index.ts'
-import { makeJournal } from '../src/journal.ts'
+import { makeJournal, migrations } from '../src/journal.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /** The statement `read` answers from the `runs` table with, and how SQLite plans it. */
@@ -48,7 +49,12 @@ describe('reads of the runs table that name no thread', () => {
       const kernel = yield* bootKernel({ db })
 
       const newest = yield* planOf({ db, read: kernel.invoke(runsList, {}), like: /FROM runs .*ORDER BY updated_at DESC/su })
-      assert.deepStrictEqual(newest, ['SCAN runs USING COVERING INDEX runs_newest'])
+      assert.deepStrictEqual(newest, [
+        'SCAN runs USING COVERING INDEX runs_newest',
+        'LIST SUBQUERY 1',
+        'SCAN runs USING COVERING INDEX runs_hidden',
+        'CREATE BLOOM FILTER',
+      ])
 
       const driven = yield* planOf({ db, read: kernel.invoke(runsDriving, {}), like: /FROM runs WHERE owner = /u })
       assert.deepStrictEqual(driven, ['SEARCH runs USING COVERING INDEX runs_driven (owner=?)'])
@@ -421,6 +427,86 @@ describe('the turns at work', () => {
         }
         assert.strictEqual((yield* take(6))._tag, 'full')
         assert.strictEqual((yield* take(7))._tag, 'held')
+      }).pipe(Effect.provide(Layer.fresh(SqlitePlatform.node({ filename: db }))))
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+})
+
+// 2026-12-26: hidden runs forced event reads to join runs and lists to read its big rows; the partial index keeps both on indexes.
+describe('reads of the hidden-run index', () => {
+  it.live('event reads and counts stay on covering indexes with the small hidden index', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      yield* Effect.gen(function* () {
+        yield* migrate({ plugin: 'runs', migrations })
+        const journal = yield* makeJournal({ onEvent: Effect.void, onSignal: Effect.void })
+        const eventsAll = yield* planOf({ db, read: journal.events({ after: 0, limit: 10 }), like: /FROM run_events e WHERE e.seq >/su })
+        assert.deepStrictEqual(eventsAll, [
+          'SEARCH e USING INTEGER PRIMARY KEY (rowid>?)',
+          'CORRELATED SCALAR SUBQUERY 1',
+          'SEARCH runs USING COVERING INDEX runs_hidden (run_id=?)',
+        ])
+        const eventsRun = yield* planOf({
+          db,
+          read: journal.events({ runId: 'r', after: 0, limit: 10 }),
+          like: /FROM run_events e WHERE e.run_id =/su,
+        })
+        assert.deepStrictEqual(eventsRun, [
+          'SEARCH e USING INDEX run_events_run (run_id=? AND seq>?)',
+          'CORRELATED SCALAR SUBQUERY 1',
+          'SEARCH runs USING COVERING INDEX runs_hidden (run_id=?)',
+        ])
+        const threadEvents = yield* planOf({
+          db,
+          read: journal.threadEvents({ threadId: 't', after: 0, upto: 100, limit: 10 }),
+          like: /FROM run_events e/u,
+        })
+        assert.deepStrictEqual(threadEvents, [
+          'SEARCH e USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)',
+          'SEARCH r USING INDEX sqlite_autoindex_runs_1 (run_id=?) LEFT-JOIN',
+          'SEARCH parent USING INDEX sqlite_autoindex_runs_1 (run_id=?) LEFT-JOIN',
+          'CORRELATED SCALAR SUBQUERY 1',
+          'SEARCH runs USING COVERING INDEX runs_hidden (run_id=?)',
+        ])
+        const countByKind = yield* planOf({
+          db,
+          read: journal.countByKind('t'),
+          like: /COUNT\(\*\) AS runs FROM runs/u,
+        })
+        assert.deepStrictEqual(countByKind, ['SEARCH runs USING COVERING INDEX runs_thread_kind (thread_id=?)'])
+        const size = yield* planOf({ db, read: journal.size, like: /FROM runs\) AS runs/u })
+        assert.deepStrictEqual(size, [
+          'SCAN CONSTANT ROW',
+          'SCALAR SUBQUERY 1',
+          'SCAN runs USING COVERING INDEX runs_compensation',
+          'SCALAR SUBQUERY 2',
+          'SEARCH runs USING COVERING INDEX runs_state (state=?)',
+          'SCALAR SUBQUERY 3',
+          'SEARCH runs USING INDEX runs_parent (parent_run_id>?)',
+        ])
+        const newestOfHome = yield* planOf({
+          db,
+          read: journal.listRunSummaries({ limit: 10, withoutHidden: true, states: ['failed'] }),
+          like: /FROM json_each.*AS s/u,
+        })
+        assert.deepStrictEqual(newestOfHome, [
+          'CO-ROUTINE (subquery-4)',
+          'CO-ROUTINE (subquery-7)',
+          'SCAN s VIRTUAL TABLE INDEX 1:',
+          'SCAN k VIRTUAL TABLE INDEX 1:',
+          'SEARCH p USING COVERING INDEX runs_state (state=? AND updated_at>?)',
+          'CORRELATED SCALAR SUBQUERY 3',
+          'SEARCH runs USING COVERING INDEX runs_state (state=?)',
+          'LIST SUBQUERY 2',
+          'SCAN runs USING COVERING INDEX runs_hidden',
+          'CREATE BLOOM FILTER',
+          'LIST SUBQUERY 1',
+          'SCAN runs USING COVERING INDEX runs_hidden',
+          'CREATE BLOOM FILTER',
+          'USE TEMP B-TREE FOR ORDER BY',
+          'SCAN (subquery-7)',
+          'SCAN (subquery-4)',
+        ])
       }).pipe(Effect.provide(Layer.fresh(SqlitePlatform.node({ filename: db }))))
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )

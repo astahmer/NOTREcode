@@ -4,7 +4,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@notrecode/goals/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
-import { KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
+import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -178,7 +178,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         contribute(threadsCreate).observe({
           name: 'creator-turn-notices',
           tap: event => {
-            if (event._tag !== 'Succeeded' || event.input.notifyCreator === false) return Effect.void
+            if (event._tag !== 'Succeeded' || event.input.notifyCreator === false || event.output.temporary === true) return Effect.void
             return Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const subscriber = creatorThreadOf(invocation)
@@ -199,11 +199,22 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           tap: event => {
             if (event._tag !== 'Succeeded' || event.input.watch !== true) return Effect.void
             return Effect.gen(function* () {
+              const kernel = yield* Kernel
               const invocation = yield* CurrentInvocation
               const subscriber = creatorThreadOf(invocation)
               if (subscriber === undefined || subscriber === event.output.thread) return
+              const read = yield* Effect.result(kernel.invoke(threadsGet, { thread: event.output.thread }))
+              if (read._tag === 'Success') {
+                if (read.success.temporary === true) return
+              } else if (read.failure._tag === 'ThreadNotFound') {
+                return
+              } else {
+                yield* Effect.logWarning('thread-notify: could not read the watched thread; the watch is recorded', {
+                  thread: event.output.thread,
+                })
+              }
               yield* recordEdge({ subscriber, target: event.output.thread, by: invocation.participant.id, source: 'prompt' })
-            })
+            }).pipe(Effect.catchCause(cause => Effect.logWarning('thread-notify: the watched prompt watch could not be recorded', cause)))
           },
         }),
       )
@@ -460,6 +471,8 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
         Effect.gen(function* () {
           const notice = yield* noticeOf(kernel, runId)
           if (notice === null) return
+          const target = yield* kernel.invoke(threadsGet, { thread: notice.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
+          if (target === null || target.temporary === true) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
           for (const { subscriber, muted } of notice.wakes.filter(wake => wake.events.includes('turn'))) {
             const data: NotifyTurnData = { runId, target: notice.target, subscriber, status: notice.run.state }
@@ -497,7 +510,7 @@ export const threadNotifyPlugin = (options: ThreadNotifyOptions = {}) =>
           const wakes = (yield* store.wakesOf(input.target)).filter(wake => wake.events.includes(input.event))
           if (wakes.length === 0) return
           const targetThread = yield* kernel.invoke(threadsGet, { thread: input.target }).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
-          if (targetThread === null || targetThread.archivedAt !== null) return
+          if (targetThread === null || targetThread.archivedAt !== null || targetThread.temporary === true) return
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one notice per subscriber, in recorded order
           for (const { subscriber, muted } of wakes) {
             yield* deliver(kernel, {

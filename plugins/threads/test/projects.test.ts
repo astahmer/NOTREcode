@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
-import { threadsArchive } from '../src/contracts.ts'
+import { threadsArchive, threadsCreateTemporary } from '../src/contracts.ts'
 import { byPlacement, projectsAdd, projectsBrowse, projectsList, projectsMove, projectsRemove } from '../src/projects-contracts.ts'
 import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { threadsPlugin } from '../src/index.ts'
@@ -139,6 +139,17 @@ describe('projects', () => {
       )
       const notAFolder = yield* Effect.flip(kernel.invoke(projectsAdd, { path: path.join(home, 'dev', 'README.md') }))
       assert.strictEqual(notAFolder._tag, 'ProjectUnavailable')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a temporary thread folder is not listed as a project and counts in no project', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const folder = path.join(home, 'dev', 'notes')
+      yield* kernel.invoke(threadsCreateTemporary, { title: 'Hidden title', project: folder }).pipe(withInvocation(alice))
+      const listed = yield* kernel.invoke(projectsList, {})
+      assert.deepStrictEqual(listed.projects, [])
     }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
   )
 

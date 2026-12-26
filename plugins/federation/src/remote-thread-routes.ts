@@ -10,6 +10,7 @@ import {
   ThreadArchived,
   ThreadNotFound,
   ThreadsStorageFailure,
+  ThreadTitleChanged,
   type Presence,
   type Thread,
   type ThreadExport,
@@ -212,9 +213,20 @@ const describePeerError = (error: PeerError): string =>
     InvalidRecord: failure => `${failure._tag}: ${failure.reason}`,
   })
 
-/** The operation's own error when the peer sent one this installation knows. */
-const decodedFailure = <E>(codec: Schema.Codec<E, unknown> | undefined, failure: PeerCallFailed): E | undefined =>
-  codec === undefined ? undefined : decodeOptional(codec, failure.error)
+const failureEnvelopeHops = 4
+
+const decodedFailure = <E>(codec: Schema.Codec<E, unknown> | undefined, failure: PeerCallFailed): E | undefined => {
+  if (codec === undefined) return undefined
+  let payload = failure.error
+  for (let hop = 0; hop < failureEnvelopeHops; hop += 1) {
+    const decoded = decodeOptional(codec, payload)
+    if (decoded !== undefined) return decoded
+    const nested = decodeOptional(PeerCallFailed, payload)
+    if (nested === undefined) return undefined
+    payload = nested.error
+  }
+  return undefined
+}
 
 /**
  * A failed routed call as the run operations see it: their own error when the peer sent one, a journal failure naming
@@ -255,7 +267,7 @@ type ManagedThreadFailure<O extends ManagedThreadOperation> = NonNullable<O['err
  * error channel names thread failures, so a host that cannot answer reads as a storage failure of the thread it hosts.
  */
 const asThreadFailure =
-  <E extends ThreadNotFound | ThreadArchived | ThreadsStorageFailure>(options: {
+  <E extends ThreadNotFound | ThreadArchived | ThreadsStorageFailure | ThreadTitleChanged>(options: {
     readonly operation: string
     readonly error?: Schema.Codec<E, unknown> | undefined
   }) =>

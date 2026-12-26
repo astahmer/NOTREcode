@@ -52,6 +52,7 @@ describe('a generated flag describes itself', () => {
     })
     const thread = 'Thread id, as `notre threads list` prints it; omitted reads $NOTRE_THREAD_ID.'
     for (const operation of ['threads.get', 'threads.archive', 'threads.unarchive']) assert.deepStrictEqual(described(operation), { thread })
+    assert.notProperty(described('threads.create'), 'temporary')
   })
 
   it('describes a redacted field: a pasted secret keeps its text in the flag help', () => {

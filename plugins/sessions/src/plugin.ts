@@ -545,13 +545,13 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         whenLoaded(
           contribute(threadsCreate).observe({
             name: 'sessions-index-new-thread',
-            tap: event => (event._tag === 'Succeeded' ? indexThread(event.output, false) : Effect.void),
+            tap: event => (event._tag === 'Succeeded' && event.output.temporary !== true ? indexThread(event.output, false) : Effect.void),
           }),
         ),
         whenLoaded(
           contribute(threadsRename).observe({
             name: 'sessions-index-renamed-thread',
-            tap: event => (event._tag === 'Succeeded' ? indexThread(event.output, true) : Effect.void),
+            tap: event => (event._tag === 'Succeeded' && event.output.temporary !== true ? indexThread(event.output, true) : Effect.void),
           }),
         ),
         // A purged thread leaves the archive with its messages: a search never offers a session that no longer opens.

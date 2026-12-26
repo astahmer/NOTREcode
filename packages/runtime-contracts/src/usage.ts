@@ -160,6 +160,8 @@ export const UsageQuery = Schema.Struct({
   to: Schema.optionalKey(Count),
   participant: Schema.optionalKey(Schema.String),
   thread: Schema.optionalKey(Schema.String),
+  /** Only calls made in the turn run `run` (the correlation id an agent turn records). */
+  run: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls to this model, as a report grouped by model names it or as provider/model.' })),
   provider: Schema.optionalKey(Schema.String.annotate({ description: 'Only calls served by this provider.' })),
   account: Schema.optionalKey(Schema.String),

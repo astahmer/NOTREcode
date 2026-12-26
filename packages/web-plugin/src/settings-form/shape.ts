@@ -24,6 +24,8 @@ interface ShapeAnnotations {
    * the fallback that kind's `SettingControl` declares; with neither, the field draws the control for its shape.
    */
   readonly fallback?: string
+  /** The `x-kind` word a value other than text declares (a route object, `title-model`): a control for it draws the field. */
+  readonly kindWord?: SettingKind
 }
 
 /** What a field's shape is, with the keywords any shape may carry. */
@@ -242,9 +244,17 @@ const withAllOf = (object: JsonObject): JsonObject => {
   return Object.assign({}, rest, ...members)
 }
 
-/** The `x-kind` a text setting declares: the ids of a list the installation keeps (models, accounts), or a secret. */
+/**
+ * The `x-kind` a field declares: the ids of a list the installation keeps (models, accounts), a secret, or the control
+ * kind of a value other than text (`title-model`).
+ */
 const namesOf = (object: JsonObject | undefined): SettingKind | undefined =>
   object === undefined ? undefined : Option.getOrUndefined(Schema.decodeUnknownOption(SettingKind)(object[settingKindKey]))
+
+const withKindWord = (shape: Shape, object: JsonObject): Shape => {
+  const word = namesOf(object)
+  return shape.kind === 'string' || word === undefined ? shape : { ...shape, kindWord: word }
+}
 
 /**
  * The `format` a field declares (`secret-ref`), its own or in the `allOf` Effect writes a checked value's annotations into:
@@ -407,7 +417,7 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   const shape = shapeBody(schema, options)
   if (read === undefined) return shape
   const object = withAllOf(read)
-  return withFallback(withFormat(shape, object), object)
+  return withKindWord(withFallback(withFormat(shape, object), object), object)
 }
 
 /** The JSON Schema key a record names its entries' names and slots with (`web.regions`: `{ id: { title, slot } }`). */

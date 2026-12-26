@@ -1,10 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { agentEvents, agentRun, agentSteer, agentInterrupt } from '@notrecode/agent-loop/contracts'
+import { contribute } from '@notrecode/kernel/contribution'
 import { OperationDenied } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { membersPlugin, orgsCreate } from '@notrecode/members'
 import { builtin } from '@notrecode/runtime'
 import { type RunSummary, runsApprove, runsGet, runsList, runsWatch } from '@notrecode/runs'
+import { threadTitlesBuiltin } from '@notrecode/thread-titles/builtin'
+import { threadsGenerateTitle, threadsSuggestTitle } from '@notrecode/thread-titles/contracts'
+import { threadTitlesPlugin } from '@notrecode/thread-titles'
 import {
   messagesList,
   messagesSend,
@@ -26,6 +32,12 @@ import { as, invocationOf, overTheWire, text } from './harness.ts'
 
 const ownerKey = 'did:key:z6MkfV3wZk9pQ2mS8JxW1yBb4vQzN7mCkR1s2t3u4v5w6x'
 const resource = ResourceIds.of({ owner: ownerKey, thread: 't1' })
+
+interface RaceHost {
+  readonly kernel: KernelShape
+  readonly thread: string
+  readonly alice: Parameters<typeof as>[0]
+}
 
 describe('RemoteRunIds', () => {
   it('of and parse round trip an owner-keyed run id; a bare thread resource is not a run', () => {
@@ -137,7 +149,15 @@ const TurnInput = Schema.Struct({ threadId: Schema.String })
  * A on its own runtime (agent loop, runs, approvals asking) with a thread shared to bob on B, and one turn parked on the
  * host's approval guard. Both sides run the full runtime: the caller needs runs.* and agent.* registered to route them.
  */
-const startShared = (options: { readonly operations?: ReadonlyArray<string>; readonly withMembers?: boolean; readonly hostModel?: string } = {}) =>
+const startShared = (
+  options: {
+    readonly operations?: ReadonlyArray<string>
+    readonly withMembers?: boolean
+    readonly hostModel?: string
+    readonly bBuiltins?: AgentInstallationOptions['builtins']
+    readonly bPlugins?: AgentInstallationOptions['plugins']
+  } = {},
+) =>
   Effect.gen(function* () {
     const hostDefaults: AgentInstallationOptions = {
       name: 'a',
@@ -146,7 +166,12 @@ const startShared = (options: { readonly operations?: ReadonlyArray<string>; rea
     }
     const hostBase = options.hostModel === undefined ? hostDefaults : { ...hostDefaults, defaultModel: options.hostModel }
     const a = yield* startAgentInstallation(options.withMembers === true ? { ...hostBase, builtins: [membersBuiltin] } : hostBase)
-    const b = yield* startAgentInstallation({ name: 'b', turns: [{ text: ['b answered'] }] })
+    const b = yield* startAgentInstallation({
+      name: 'b',
+      turns: [{ text: ['b answered'] }],
+      ...(options.bBuiltins === undefined ? {} : { builtins: options.bBuiltins }),
+      ...(options.bPlugins === undefined ? {} : { plugins: options.bPlugins }),
+    })
     const alice = yield* a.participant('alice')
     const bob = yield* b.participant('bob')
 
@@ -266,6 +291,63 @@ describe('federation: runs, approvals, steering and agent events routed to the t
       }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
     // Two full installations, a refused peer call and an approval that resumes the parked turn.
     15_000,
+  )
+
+  it.live(
+    'a title generated on a shared thread renames the host with expectedTitle and a meanwhile rename comes back as ThreadTitleRenamedMeanwhile',
+    () =>
+      Effect.gen(function* () {
+        const race = { renameHost: false, nextTitle: 'Model title' }
+        let raceHost: RaceHost | undefined
+        const racePlugin = definePlugin({
+          id: 'test-title-race',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(threadsSuggestTitle).impl({
+              name: 'race',
+              overrides: ['thread-titles/model'],
+              run: () =>
+                Effect.gen(function* () {
+                  if (raceHost === undefined) return yield* Effect.die('host not ready')
+                  if (race.renameHost)
+                    yield* raceHost.kernel
+                      .invoke(threadsRename, { thread: raceHost.thread, title: 'Host changed meanwhile' })
+                      .pipe(as(raceHost.alice), Effect.orDie)
+
+                  return { title: race.nextTitle, suggestedBy: 'test/race', model: 'test/model', costMicros: 0 }
+                }),
+            }),
+          ]),
+        })
+        const configuredTitles = builtin({
+          ...threadTitlesBuiltin,
+          load: async () => [threadTitlesPlugin({ model: { model: 'scripted/default', account: null, effort: null } })],
+        })
+        const shared = yield* startShared({ bBuiltins: [configuredTitles], bPlugins: [racePlugin] })
+        raceHost = { kernel: shared.a.kernel, thread: shared.localThread, alice: shared.alice }
+        const generous = yield* shared.a.kernel
+          .invoke(capabilitiesGrant, {
+            resource: shared.resource,
+            grantee: shared.bob.id,
+            operations: [...managingOperations],
+            ttlMs: 3_600_000,
+          })
+          .pipe(as(shared.alice))
+        yield* shared.b.kernel.invoke(capabilitiesAccept, overTheWire(Invitation, generous))
+
+        const first = yield* shared.b.kernel.invoke(threadsGenerateTitle, { thread: shared.resource }).pipe(as(shared.bob))
+        assert.strictEqual(first.title, 'Model title')
+        assert.strictEqual(first.outcome, 'renamed')
+        assert.strictEqual((yield* shared.a.kernel.invoke(threadsGet, { thread: shared.localThread })).title, 'Model title')
+
+        race.renameHost = true
+        race.nextTitle = 'Second title'
+        const failed = yield* Effect.flip(shared.b.kernel.invoke(threadsGenerateTitle, { thread: shared.resource }).pipe(as(shared.bob)))
+        assert.strictEqual(failed._tag, 'ThreadTitleRenamedMeanwhile', JSON.stringify(failed))
+        assert.include(failed.message, 'Host changed meanwhile')
+        assert.strictEqual((yield* shared.a.kernel.invoke(threadsGet, { thread: shared.localThread })).title, 'Host changed meanwhile')
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    20_000,
   )
 
   it.live(

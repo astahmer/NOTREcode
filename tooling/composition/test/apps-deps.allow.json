@@ -5,6 +5,6 @@
     "apps/landing-store-worker": 1,
     "apps/cli": 72,
     "apps/tui": 69,
-    "apps/web": 109
+    "apps/web": 110
   }
 }

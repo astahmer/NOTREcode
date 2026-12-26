@@ -130,6 +130,11 @@ export const Thread = Schema.Struct({
    * one (`threads.setProject`) instead of working in the server's own folder. Absent for every other thread.
    */
   folder: Schema.optionalKey(Schema.Literal('none')),
+  /**
+   * A temporary thread (a CLI turn's own thread, deleted with its turn): hidden from every thread list, watch, count and
+   * search, and from the inbox and notifications. Absent for every ordinary thread.
+   */
+  temporary: Schema.optionalKey(Schema.Literal(true)),
 })
 export type Thread = typeof Thread.Type
 
@@ -217,6 +222,15 @@ export class ThreadsStorageFailure extends Schema.TaggedError<ThreadsStorageFail
   hint: Schema.String,
 }) {}
 
+/** `threads.rename` was given an `expectedTitle` the thread no longer carries: nothing was written. */
+export class ThreadTitleChanged extends Schema.TaggedError<ThreadTitleChanged>()('ThreadTitleChanged', {
+  thread: Schema.String,
+  /** The title the thread carries now. */
+  title: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** `threads.create` was given an absolute project path that is not a directory on the machine recording the thread. */
 export class ThreadProjectUnavailable extends Schema.TaggedError<ThreadProjectUnavailable>()('ThreadProjectUnavailable', {
   project: Schema.String,
@@ -243,7 +257,7 @@ export const threadsCreate = defineOperation({
   exposure: ['default'],
   description: 'Create a thread, recorded as created by the calling participant. Runs only when the user asked.',
   input: Schema.Struct({
-    title: Title,
+    title: Title.annotate({ description: 'The thread title shown in lists and tabs.' }),
     /**
      * The project the thread works in. An absolute path claims a location on the machine recording the thread, so it must
      * exist there; a relative path is a label (the caller supplies it, it is not this process's project).
@@ -278,6 +292,22 @@ export const threadsCreate = defineOperation({
     idempotencyKey: idempotencyKeyField,
   }),
   idempotencyKey: input => input.idempotencyKey,
+  output: Thread,
+  error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable, ThreadParentRefused]),
+})
+
+/**
+ * Internal, unexposed: creates one temporary thread for an isolated CLI turn, hidden from lists, watches, counts, search,
+ * the inbox and notifications, and removed with the turn. `threads.create` takes no temporary flag.
+ */
+export const threadsCreateTemporary = defineOperation({
+  id: 'threads.createTemporary',
+  kind: 'mutation',
+  description: 'Internal: creates a temporary thread for one isolated turn, hidden from people and removed with its turn. Only the agent loop calls it.',
+  input: Schema.Struct({
+    title: Title.annotate({ description: 'The thread title shown while the turn runs.' }),
+    project: Schema.optionalKey(Schema.String.annotate({ description: 'The throwaway folder the turn works in.' })),
+  }),
   output: Thread,
   error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadProjectUnavailable, ThreadParentRefused]),
 })

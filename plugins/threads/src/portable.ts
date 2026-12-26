@@ -50,6 +50,7 @@ import {
   threadsArchive,
   threadsArchiveHolds,
   threadsCreate,
+  threadsCreateTemporary,
   threadsDiff,
   threadsLink,
   threadsTree,
@@ -516,6 +517,13 @@ export const makePortableThreadsPlugin = (
             Effect.catchCause(cause => Effect.logWarning('threads: a thread is still half deleted; the next server start goes on with it', cause)),
           ),
         )
+      if (serves) {
+        const freshProcess = Option.isNone(yield* Effect.option(handle.current))
+        if (freshProcess) {
+          const temporary = yield* store.temporaryThreads()
+          for (const thread of temporary) yield* store.removeTemporary(thread)
+        }
+      }
       const live = yield* liveFor(sql)
       const provided = yield* Effect.serviceOption(Digest.Digest)
       const digest = Option.isSome(provided) ? provided.value : Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
@@ -611,21 +619,25 @@ export const makePortableThreadsPlugin = (
       }
       const searchFor = (input: typeof threadsSearch.input.Type) =>
         Effect.gen(function* () {
-          if (input.thread !== undefined)
+          if (input.thread !== undefined) {
+            const named = yield* store.resolveThread(input.thread)
+            if (named.temporary === true) return { hits: [] }
             return yield* MessageSearch.run({
               store,
               indexed: yield* Ref.get(wordsReady),
-              thread: yield* store.resolveThread(input.thread),
+              thread: named,
               query: input.query,
               limit: input.limit,
               toolOutput: input.toolOutput === true,
               toolOutputBytes: options.toolOutputBytes,
             })
+          }
           const limit = input.limit ?? defaultSearchLimit
           // A pasted id or link names one thread, archived or not: it leads, ahead of the text matches.
           const candidate = ThreadSearch.namedThread(input.query)
-          const named =
+          const resolved =
             candidate === undefined ? null : yield* store.resolveThread(candidate).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(null)))
+          const named = resolved === null || resolved.temporary === true ? null : resolved
           const idHits =
             named === null || (input.project !== undefined && (named.project ?? '') !== input.project) || !StartedBy.keeps(named.createdBy, input.startedBy)
               ? []
@@ -656,6 +668,80 @@ export const makePortableThreadsPlugin = (
           const notSearched = ThreadSearch.leftOut(words)
 
           return notSearched.length === 0 ? answer : { ...answer, notSearched }
+        })
+
+      const createThreadRecord = (
+        input: {
+          readonly title: string
+          readonly project?: string | undefined
+          readonly folder?: 'none' | undefined
+          readonly parent?: string | undefined
+          readonly idempotencyKey?: string | undefined
+        },
+        temporary: boolean,
+      ) =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          // Read through `threads.get`, so its guards decide whether the caller may read the parent; checked before the
+          // create, so a refused parent leaves no thread behind.
+          const named = input.parent === undefined ? undefined : yield* readableParent(input.parent)
+          if (named !== undefined) yield* ThreadLineage.refuseParentElsewhere(store, { caller: invocation, parent: named.id })
+          // A child takes its parent's recorded project, and stays without one when the parent has none or cannot be read.
+          // Any other thread records the server's own project, the default this operation documents: no tool guesses it later.
+          const caller = invocation.scope.thread
+          const defaultProject = Effect.gen(function* () {
+            if (named !== undefined) return named.project ?? undefined
+            if (caller === undefined || !ThreadLineage.byProgram(invocation)) return options.serverProject
+            const own = yield* readableParent(caller).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
+
+            return own?.project ?? undefined
+          })
+          const requested = input.project ?? (input.folder === 'none' ? undefined : yield* defaultProject)
+          const project = options.checkProject === undefined ? requested : yield* options.checkProject(requested)
+          yield* checkRemoteProject(projects, project)
+          const once =
+            input.idempotencyKey !== undefined && (yield* callerIsPerson)
+              ? yield* threadIdOnce(digest, invocation.participant, input.idempotencyKey)
+              : undefined
+          const before = once === undefined ? undefined : yield* store.linkedThread(once)
+          if (before !== undefined) return before.thread
+          const created = yield* changeThread(at => {
+            const thread: Types.Mutable<Thread> = {
+              id: once ?? WallClock.randomId(),
+              title: input.title,
+              project: project ?? null,
+              archivedAt: null,
+              forkedFrom: null,
+              importedFrom: null,
+              createdBy: toRef(invocation.participant),
+              createdAt: at,
+              updatedAt: at,
+            }
+            if (project === undefined && input.folder === 'none') thread.folder = 'none'
+            if (temporary) thread.temporary = true
+            return store.createThread(thread)
+          })
+          if (named !== undefined) {
+            yield* store.link({ thread: created.id, parent: named.id, kind: 'subagent', seq: null, at: created.createdAt })
+            return created
+          }
+          // A thread an agent or MCP caller creates from another thread is that thread's sub-thread, linked like a CLI
+          // subagent's: the caller's scope thread (`fromThread`) is its parent, and a person's new thread stays a root.
+          const parent = invocation.scope.thread
+          if (parent !== undefined && parent !== created.id && ThreadLineage.byProgram(invocation))
+            yield* Effect.gen(function* () {
+              const found = yield* store.linkedThread(parent)
+              if (found === undefined) return
+              yield* ThreadLineage.refuseCycle(store, { thread: created.id, parent })
+              yield* store.link({ thread: created.id, parent, kind: 'subagent', seq: null, at: created.createdAt })
+            }).pipe(
+              Effect.catchTag('ThreadLinkCycle', () => Effect.logDebug(`thread ${created.id}: caller thread ${parent} would cycle, so no parent was recorded`)),
+              Effect.catchTag('ThreadNotFound', () =>
+                Effect.logDebug(`thread ${created.id}: caller thread ${parent} is not readable, so no parent was recorded`),
+              ),
+            )
+
+          return created
         })
 
       return [
@@ -734,71 +820,12 @@ export const makePortableThreadsPlugin = (
         contribute(threadsCreate).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input =>
-            Effect.gen(function* () {
-              const invocation = yield* CurrentInvocation
-              // Read through `threads.get`, so its guards decide whether the caller may read the parent; checked before the
-              // create, so a refused parent leaves no thread behind.
-              const named = input.parent === undefined ? undefined : yield* readableParent(input.parent)
-              if (named !== undefined) yield* ThreadLineage.refuseParentElsewhere(store, { caller: invocation, parent: named.id })
-              // A child takes its parent's recorded project, and stays without one when the parent has none or cannot be read.
-              // Any other thread records the server's own project, the default this operation documents: no tool guesses it later.
-              const caller = invocation.scope.thread
-              const defaultProject = Effect.gen(function* () {
-                if (named !== undefined) return named.project ?? undefined
-                if (caller === undefined || !ThreadLineage.byProgram(invocation)) return options.serverProject
-                const own = yield* readableParent(caller).pipe(Effect.catchTag('ThreadNotFound', () => Effect.succeed(undefined)))
-
-                return own?.project ?? undefined
-              })
-              const requested = input.project ?? (input.folder === 'none' ? undefined : yield* defaultProject)
-              const project = options.checkProject === undefined ? requested : yield* options.checkProject(requested)
-              yield* checkRemoteProject(projects, project)
-              const once =
-                input.idempotencyKey !== undefined && (yield* callerIsPerson)
-                  ? yield* threadIdOnce(digest, invocation.participant, input.idempotencyKey)
-                  : undefined
-              const before = once === undefined ? undefined : yield* store.linkedThread(once)
-              if (before !== undefined) return before.thread
-              const created = yield* changeThread(at => {
-                const thread: Types.Mutable<Thread> = {
-                  id: once ?? WallClock.randomId(),
-                  title: input.title,
-                  project: project ?? null,
-                  archivedAt: null,
-                  forkedFrom: null,
-                  importedFrom: null,
-                  createdBy: toRef(invocation.participant),
-                  createdAt: at,
-                  updatedAt: at,
-                }
-                if (project === undefined && input.folder === 'none') thread.folder = 'none'
-                return store.createThread(thread)
-              })
-              if (named !== undefined) {
-                yield* store.link({ thread: created.id, parent: named.id, kind: 'subagent', seq: null, at: created.createdAt })
-                return created
-              }
-              // A thread an agent or MCP caller creates from another thread is that thread's sub-thread, linked like a CLI
-              // subagent's: the caller's scope thread (`fromThread`) is its parent, and a person's new thread stays a root.
-              const parent = invocation.scope.thread
-              if (parent !== undefined && parent !== created.id && ThreadLineage.byProgram(invocation))
-                yield* Effect.gen(function* () {
-                  const found = yield* store.linkedThread(parent)
-                  if (found === undefined) return
-                  yield* ThreadLineage.refuseCycle(store, { thread: created.id, parent })
-                  yield* store.link({ thread: created.id, parent, kind: 'subagent', seq: null, at: created.createdAt })
-                }).pipe(
-                  Effect.catchTag('ThreadLinkCycle', () =>
-                    Effect.logDebug(`thread ${created.id}: caller thread ${parent} would cycle, so no parent was recorded`),
-                  ),
-                  Effect.catchTag('ThreadNotFound', () =>
-                    Effect.logDebug(`thread ${created.id}: caller thread ${parent} is not readable, so no parent was recorded`),
-                  ),
-                )
-
-              return created
-            }),
+          run: input => createThreadRecord(input, false),
+        }),
+        contribute(threadsCreateTemporary).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input => createThreadRecord(input, true),
         }),
         // A first message travels with the create (QA 2026-12-11 codex-b E): a page closed between two calls left a titled
         // thread with no message. It is sent through `messages.send`, so its guards and observers run as for any send.
@@ -1198,7 +1225,7 @@ export const makePortableThreadsPlugin = (
           run: ({ since, ...input }) =>
             Stream.unwrap(
               Effect.gen(function* () {
-                const watched = (thread: Thread) => input.project === undefined || thread.project === input.project
+                const watched = (thread: Thread) => thread.temporary !== true && (input.project === undefined || thread.project === input.project)
                 const eventOf = (change: ThreadChange): ThreadsEvent => {
                   const cursor = changes.cursorOf(change.revision)
                   return change.thread.archivedAt !== null && input.includeArchived !== true
@@ -1447,7 +1474,7 @@ export const makePortableThreadsPlugin = (
         contribute(threadsRename).impl({
           name: 'sqlite',
           strength: 'default',
-          run: input => changeThread(at => store.renameThread({ thread: input.thread, title: input.title, at })),
+          run: input => changeThread(at => store.renameThread({ thread: input.thread, title: input.title, at, expectedTitle: input.expectedTitle })),
         }),
         // A plain chat has no folder: its file and shell tools ask the person for one instead of working in the server's
         // own folder. Selected by id, so the threads plugin needs no tools package; every other caller is untouched.

@@ -247,6 +247,14 @@ export const ModelRouteAudit = Context.Reference<RouteAttemptSink | undefined>('
 })
 
 /**
+ * True: one attempted model call only. `fallback` runs no configured chain and no second attempt, and `retry` schedules
+ * nothing; a refusal or rate limit reaches the caller as it came. A caller asking once (`thread-titles`) provides it.
+ */
+export const ModelOneAttempt = Context.Reference<boolean>('notrecode/models/ModelOneAttempt', {
+  defaultValue: () => false,
+})
+
+/**
  * A sink a caller or a test can read back: it keeps the first `maxRouteAttempts` attempts it is given and counts the
  * rest as dropped, so a retry loop that never settles cannot grow the record.
  */

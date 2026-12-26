@@ -2,8 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { css } from '@notrecode/design/css'
-import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
-import { FallbackChains, modelsFallbacksGet, modelsRouteGet } from '@notrecode/models/picker-contracts'
+import { FallbackChains, modelsFallbacksGet, modelsRouteGet, PickerPick, pickerPickOf, routeOfPickerPick } from '@notrecode/models/picker-contracts'
 import { AccountView } from '@notrecode/models/picker-rows'
 import { ModelPicker } from '@notrecode/models/ui/picker'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -24,32 +23,20 @@ import { Effect, Schema } from 'effect'
 /** The storage key of the route this browser last started a backlog item on. */
 const lastStartRouteKey = 'notrecode.backlog.startRoute'
 
-/** A pick as the picker reports it (`picker.applied`): the runtime, the model, who pays and the effort, `''` when unsaid. */
-const StartPick = Schema.Struct({
-  agent: Schema.String,
-  model: Schema.String,
-  effort: Schema.String,
-  account: Schema.String,
-  accountName: Schema.String,
-})
-type StartPick = typeof StartPick.Type
+const noPick: PickerPick = { agent: '', model: '', effort: '', account: '', accountName: '' }
 
-const noPick: StartPick = { agent: '', model: '', effort: '', account: '', accountName: '' }
-
-const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StartPick))
-const decodePick = Schema.decodeUnknownOption(StartPick)
+const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(PickerPick))
 const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(AccountView))
-const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
 
-const readLastStart = (): StartPick | null => {
+const readLastStart = (): PickerPick | null => {
   const stored = decodeStored(globalThis.localStorage?.getItem(lastStartRouteKey) ?? '')
   return stored._tag === 'Some' && stored.value.model !== '' ? stored.value : null
 }
 
 export const StartRouteMessage = UiSchema.TaggedEnum({
-  Loaded: { prefill: StartPick, chains: FallbackChains },
+  Loaded: { prefill: PickerPick, chains: FallbackChains },
   /** The picker kept a pick (`picker.applied`). */
-  Picked: { pick: StartPick },
+  Picked: { pick: PickerPick },
   /** Anything else the picker asks of the page (a Settings section, Use for new threads saved). */
   PickerAsked: { event: IslandEvents },
   Confirmed: {},
@@ -85,7 +72,7 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
         ).pipe(
           Effect.map(([chains, installation, accounts]) => {
             const named = (account: string | null) => accounts.find(view => view.account.id === account)?.account.displayName ?? ''
-            const fromInstallation: StartPick | null =
+            const fromInstallation: PickerPick | null =
               installation === null
                 ? null
                 : {
@@ -104,7 +91,7 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
 }
 
 /** Keeps the pick a start ran on, so this browser's next Start agent begins from it. */
-export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: { pick: StartPick } }, ({ pick }) =>
+export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: { pick: PickerPick } }, ({ pick }) =>
   Effect.sync(() => {
     globalThis.localStorage?.setItem(lastStartRouteKey, JSON.stringify(pick))
     return Component.noop
@@ -113,17 +100,15 @@ export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute
 
 const StartRouteModel = Schema.Struct({
   loaded: Schema.Boolean,
-  pick: StartPick,
+  pick: PickerPick,
   chains: FallbackChains,
 })
 type StartRouteModel = typeof StartRouteModel.Type
 
 /** The route the pick names, or null while no model is picked. */
-const routeOf = (pick: StartPick): ThreadModelRoute | null => {
-  if (pick.model === '') return null
-  const effort = decodeEffort(pick.effort)
-  const route = { model: pick.model, effort: effort._tag === 'Some' ? effort.value : null }
-  return pick.account === '' ? { ...route, account: null } : { ...route, account: pick.account, pickedBy: 'person' }
+const routeOf = (pick: PickerPick): ThreadModelRoute | null => {
+  const route = routeOfPickerPick(pick)
+  return route === undefined ? null : pick.account === '' ? route : { ...route, pickedBy: 'person' }
 }
 
 /** What the line says runs: the model, who pays, the effort, then the models a retryable failure moves to. */
@@ -182,9 +167,8 @@ export const StartRouteNoDeps = StartRouteDef.make({
             key: `picker-${h.props.item}`,
             props: { target: { anchor, ...model.pick } },
             onEmit: event => {
-              if (event._tag !== 'RunCommand' || event.command !== 'picker.applied') return StartRouteMessage.PickerAsked({ event })
-              const pick = decodePick(event.input)
-              return pick._tag === 'Some' ? StartRouteMessage.Picked({ pick: pick.value }) : undefined
+              const pick = pickerPickOf(event)
+              return pick === undefined ? StartRouteMessage.PickerAsked({ event }) : StartRouteMessage.Picked({ pick })
             },
           }),
         ]

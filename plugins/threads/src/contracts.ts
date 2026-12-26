@@ -13,11 +13,13 @@ import {
   ThreadParentRefused,
   ThreadProjectUnavailable,
   ThreadsStorageFailure,
+  ThreadTitleChanged,
   Title,
   messagesList,
   messagesSend,
   messagesWatch,
   threadsCreate,
+  threadsCreateTemporary,
   threadsReplay,
   threadsTurns,
   threadsWatch,
@@ -48,6 +50,7 @@ export {
   ThreadReplay,
   ThreadsEvent,
   ThreadsStorageFailure,
+  ThreadTitleChanged,
   TurnState,
   TurnSummary,
   TurnWork,
@@ -59,6 +62,7 @@ export {
   cutOffPartKind,
   participantKinds,
   threadsCreate,
+  threadsCreateTemporary,
   threadsReplay,
   threadsTurns,
   threadsWatch,
@@ -102,7 +106,7 @@ export class ThreadLinkCycle extends Schema.TaggedError<ThreadLinkCycle>()('Thre
   hint: Schema.String,
 }) {}
 
-const WriteError = Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure])
+const WriteError = Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, ThreadTitleChanged])
 
 const ThreadId = Schema.Struct({
   thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it; omitted reads $NOTRE_THREAD_ID.' }),
@@ -489,8 +493,16 @@ export const threadsRename = defineOperation({
   id: 'threads.rename',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Rename a thread. Runs only when the user asked; renaming again restores the old title.',
-  input: Schema.Struct({ thread: Schema.String, title: Title }),
+  description:
+    'Rename a thread. Runs only when the user asked; renaming again restores the old title. With `expectedTitle`, writes only while the title is still exactly that one, in one statement, and leaves `updated_at` alone so the thread keeps its place in the list.',
+  input: Schema.Struct({
+    thread: Schema.String,
+    title: Title,
+    expectedTitle: Schema.optionalKey(Title).annotate({
+      description:
+        'Write only while the thread still carries exactly this title; fails with ThreadTitleChanged (nothing written) when it does not, and keeps updated_at unchanged.',
+    }),
+  }),
   output: Thread,
   error: WriteError,
 })
@@ -709,6 +721,7 @@ export const presenceGet = defineOperation({
 
 export const operations = [
   threadsCreate,
+  threadsCreateTemporary,
   threadsGet,
   threadsTitles,
   threadsMany,

@@ -59,6 +59,17 @@ describe('setting shapes from Effect JSON Schemas', () => {
     expect(shapeOf({ type: 'string', 'x-requires': ['vision'] })).toEqual({ kind: 'string', secret: false })
   })
 
+  it('keeps the x-kind a route object declares, so a control for it draws the field', () => {
+    expect(
+      shapeOf({
+        type: 'object',
+        properties: { model: { type: 'string' } },
+        required: ['model'],
+        'x-kind': 'title-model',
+      }),
+    ).toMatchObject({ kind: 'object', kindWord: 'title-model' })
+  })
+
   it('reads the control a field falls back to (x-fallback) and the format a control draws it for', () => {
     expect(shapeOf({ type: 'string', 'x-kind': 'color', 'x-fallback': 'color-text' })).toEqual({
       kind: 'string',

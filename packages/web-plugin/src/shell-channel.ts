@@ -112,6 +112,12 @@ const makePageEvents = <A>(): PageEvents<A> => {
   }
 }
 
+/**
+ * The threads whose title is being generated right now, by the row's menu or the open thread's menu: the person sees
+ * the row's title at work until the answer lands, the thread is closed or gone, or the call fails.
+ */
+export const generatingTitles = makePageChannel<ReadonlyArray<string>>([], sameIds)
+
 /** A thread pin toggled from a tab's own menu: the open list applies it at once, then reconciles with `threads.facts`. */
 interface ThreadPinMark {
   readonly threadId: string

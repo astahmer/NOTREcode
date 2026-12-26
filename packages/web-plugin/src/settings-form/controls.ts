@@ -314,14 +314,15 @@ const control = <Msg>(
  * optional value looks into what it wraps, so an optional model is still a model.
  */
 const kindsOf = (shape: Shape): ReadonlyArray<string> => {
-  if (shape.kind === 'nullable') return kindsOf(shape.inner)
+  const declared = shape.kindWord === undefined ? [] : [shape.kindWord]
+  if (shape.kind === 'nullable') return [...new Set([...declared, ...kindsOf(shape.inner)])]
   if (shape.kind === 'list') {
     const item = shape.item.kind === 'nullable' ? shape.item.inner : shape.item
-    const inherited = item.kind === 'string' ? [item.names, item.format].flatMap(kind => (kind === undefined ? [] : [kind])) : []
-    return [...new Set([...inherited, shape.kind])]
+    const inherited = [item.kindWord, item.kind === 'string' ? item.names : undefined, item.format].flatMap(kind => (kind === undefined ? [] : [kind]))
+    return [...new Set([...declared, ...inherited, shape.kind])]
   }
   const named = shape.kind === 'string' ? shape.names : undefined
-  return [...new Set([named, shape.format, shape.kind].flatMap(kind => (kind === undefined ? [] : [kind])))]
+  return [...new Set([...declared, named, shape.format, shape.kind].flatMap(kind => (kind === undefined ? [] : [kind])))]
 }
 
 /**

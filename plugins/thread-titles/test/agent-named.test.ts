@@ -54,13 +54,18 @@ const countedPages = (pages: Array<number>) =>
   })
 
 /** A kernel with threads, the seams and the plugin; `withModel` adds a model `threads.suggestTitle` could call. */
-const briefed = <A, E>(withModel: boolean, use: (kernel: KernelShape) => Effect.Effect<A, E>, pages: Array<number> = []) =>
+const briefed = <A, E>(
+  withModel: boolean,
+  use: (kernel: KernelShape) => Effect.Effect<A, E>,
+  pages: Array<number> = [],
+  config: Parameters<typeof threadTitlesPlugin>[0] = withModel ? { model: { model: 'scripted/titler', account: null, effort: null } } : { automatic: 'always' },
+) =>
   Effect.gen(function* () {
     const kernel = yield* makeKernelWithBus([
       threadsPlugin,
       modelsPlugin(),
       ...(withModel ? [scriptedModels({ provider: 'scripted', models: ['titler'], turns: [] })] : []),
-      threadTitlesPlugin(withModel ? { model: 'scripted/titler' } : {}),
+      threadTitlesPlugin(config),
       seams,
       countedPages(pages),
     ])
@@ -94,6 +99,20 @@ const loopEntries = (kernel: KernelShape, threadId: string) =>
   kernel.invoke(contextInject, { threadId, agent: 'notrecode', step: 0 }).pipe(withInvocation(alice))
 
 describe('thread-titles without a title model', () => {
+  it.effect('does nothing with no configuration: no brief and no thread read', () =>
+    briefed(
+      false,
+      kernel =>
+        Effect.gen(function* () {
+          const thread = yield* started(kernel, 'the login page loops back to /login')
+          assert.isUndefined(yield* cliInstructions(kernel, thread.id))
+          assert.deepStrictEqual(yield* loopEntries(kernel, thread.id), [])
+        }),
+      [],
+      {},
+    ),
+  )
+
   it.effect('asks the first CLI turn and loop step to name the thread, after the profile brief', () =>
     briefed(false, kernel =>
       Effect.gen(function* () {

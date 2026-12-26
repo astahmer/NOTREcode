@@ -1,7 +1,7 @@
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { agentOfKind, accountTurn, type CliSeat, throwawayFolder } from '@notrecode/agent-loop/account-turn'
 import { modelsInvoke } from '@notrecode/models/contracts'
 import { Data, Effect, type FileSystem, type Path, Stream } from 'effect'
-import { accountTurn, type CliSeat, throwawayFolder } from './account-turn.ts'
 
 /** What one judge call answered: its text, what it spent, and whether it stopped at the output cap. */
 interface JudgeAnswer {
@@ -65,11 +65,19 @@ export const accountCall =
   request =>
     Effect.scoped(
       Effect.gen(function* () {
-        const folder = yield* throwawayFolder({ fs: input.fs, path: input.path, scratchRoot: input.scratchRoot, prefix: 'eval-judge-' })
+        const folder = yield* throwawayFolder({
+          fs: input.fs,
+          path: input.path,
+          scratchRoot: input.scratchRoot,
+          prefix: 'eval-judge-',
+          hint: 'point `evals.scratchRoot` at a folder outside it, or unset it (`notre config unset evals.scratchRoot`)',
+        })
+        const agent = agentOfKind[input.seat.kind]
         const turn = yield* accountTurn({
           kernel: input.kernel,
-          seat: input.seat,
-          model: input.model,
+          agent,
+          account: input.seat.id,
+          model: `${agent}/${input.model}`,
           effort: input.seat.kind === 'codex' ? 'low' : null,
           isolation: 'no-tools',
           folder,

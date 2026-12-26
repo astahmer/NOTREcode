@@ -929,6 +929,7 @@ export const makeFederationPlugin = (options: FederationOptions = {}) =>
           band: 'default',
           map: output =>
             Effect.gen(function* () {
+              if (output.temporary === true) return output
               const record: HostRecord = {
                 resource: ResourceIds.of({ owner: self.did, thread: output.id }),
                 installation: self.did,

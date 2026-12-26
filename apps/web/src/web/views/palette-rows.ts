@@ -511,7 +511,7 @@ const destructiveVerbs: ReadonlySet<string> = new Set(['archive', 'delete', 'pur
  * The verbs that apply only in one archived state (`unarchive` restores an archived object, `archive` sets one aside): the
  * actions page lists the one the object is in, as Linear offers Archive or Unarchive, never both (council 2026-12-14).
  */
-const archivedVerbs: Readonly<Record<string, boolean>> = { archive: false, unarchive: true }
+const archivedVerbs: Readonly<Record<string, boolean>> = { archive: false, unarchive: true, generatetitle: false }
 
 /** The glyph an action's own verb names, or the command glyph the plate falls back to. */
 const actionGlyph = (operation: string): string => actionGlyphs[(operation.split('.').pop() ?? '').toLowerCase()] ?? ''

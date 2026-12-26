@@ -16,6 +16,7 @@
     "@notrecode/models": "workspace:*",
     "@notrecode/runtime": "workspace:*",
     "@notrecode/storage": "workspace:*",
+    "@notrecode/thread-titles": "workspace:*",
     "@notrecode/tools-core": "workspace:*"
   }
 }

@@ -105,6 +105,7 @@ const matches = (entry: UsageEntry, query: UsageQuery) =>
   (query.to === undefined || entry.at < query.to) &&
   (query.participant === undefined || entry.participant === query.participant) &&
   (query.thread === undefined || entry.thread === query.thread) &&
+  (query.run === undefined || entry.run === query.run) &&
   (query.model === undefined || isModelNamed(entry, query.model)) &&
   (query.provider === undefined || entry.provider === query.provider) &&
   (query.account === undefined || entry.account === query.account) &&

@@ -33662,6 +33662,119 @@
     ]
   },
   {
+    "plugin": "thread-titles",
+    "file": "plugins/thread-titles/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "thread-titles-empty",
+        "label": "No title model chosen",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": []
+            }
+          }
+        ]
+      },
+      {
+        "id": "thread-titles-loading",
+        "label": "Reading the chosen account",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "thread-titles-error",
+        "label": "The account list could not be read",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": false,
+              "error": "accounts.list failed: the store is locked"
+            }
+          }
+        ]
+      },
+      {
+        "id": "thread-titles-populated",
+        "label": "A title model chosen",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": {
+                    "id": "codex-work",
+                    "kind": "codex",
+                    "displayName": "Codex Work",
+                    "host": "local",
+                    "profileDir": "/home/sandbox/.codex/codex-work",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1765913600000
+                  },
+                  "auth": null,
+                  "quota": null,
+                  "readDueAt": null
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "thread-titles-phone",
+        "label": "A title model chosen on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "accounts.list",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "account": {
+                    "id": "codex-work",
+                    "kind": "codex",
+                    "displayName": "Codex Work",
+                    "host": "local",
+                    "profileDir": "/home/sandbox/.codex/codex-work",
+                    "secret": null,
+                    "provider": null,
+                    "enabled": true,
+                    "priority": 0,
+                    "labels": [],
+                    "allowExtraUsage": false,
+                    "createdAt": 1765913600000
+                  },
+                  "auth": null,
+                  "quota": null,
+                  "readDueAt": null
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "plugin": "threads",
     "file": "plugins/threads/ui/scenes.ts",
     "scenes": [

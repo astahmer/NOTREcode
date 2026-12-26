@@ -1,5 +1,3 @@
-import { threadsMark } from '@notrecode/threads/facts'
-import { threadsRename, threadsUnarchive } from '@notrecode/threads/contracts'
 import { Clock, Effect, Match } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { threadPinMarks } from '@notrecode/web-plugin/shell-channel'
@@ -7,6 +5,7 @@ import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { describeError } from '../errors.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import { toasts } from '@notrecode/web-plugin/toast'
+import { ThreadTabOps } from '@notrecode/threads/web/thread-tab-ops'
 import type { ThreadAct } from './thread-tab-act.ts'
 
 /**
@@ -59,13 +58,18 @@ export const runThreadAct = (options: {
   const act = options.act
   return Match.valueTags(act, {
     Rename: act =>
-      options.client.invoke(threadsRename, { thread: options.threadId, title: act.title }).pipe(
+      ThreadTabOps.rename(options.client, {
+        thread: options.threadId,
+        title: act.title,
+        ...(act.expectedTitle === undefined ? {} : { expectedTitle: act.expectedTitle }),
+      }).pipe(
         Effect.asVoid,
+        Effect.catchTag('ThreadTitleChanged', error => told(`Kept “${error.title}”: it changed since this title was generated.`)),
         Effect.catch(error => told(`Could not rename the thread: ${describeError(error)}. Try Edit title again from the tab's menu.`)),
       ),
     Mark: act =>
       Clock.currentTimeMillis.pipe(
-        Effect.flatMap(now => options.client.invoke(threadsMark, { thread: options.threadId, ...markInput(act.mark, now) })),
+        Effect.flatMap(now => ThreadTabOps.mark(options.client, { thread: options.threadId, ...markInput(act.mark, now) })),
         Effect.tap(() =>
           Effect.sync(() => {
             if (act.mark === 'pin' || act.mark === 'unpin') threadPinMarks.publish({ threadId: options.threadId, pinned: act.mark === 'pin' })
@@ -75,9 +79,19 @@ export const runThreadAct = (options: {
         Effect.catch(error => told(`Could not change the thread's status: ${describeError(error)}. Try again from the tab's menu.`)),
       ),
     Copy: act => copied({ client: options.client, threadId: options.threadId, what: act.what }),
+    GenerateTitle: () =>
+      ThreadTabOps.generateTitle(options.client, options.threadId).pipe(
+        Effect.tap(outcome =>
+          Effect.sync(() => {
+            const toast = ThreadTabOps.titleOutcomeToast(outcome)
+            if (toast !== null) toasts.show(toast)
+          }),
+        ),
+        Effect.asVoid,
+      ),
     // The page's toast Undo after an archive: the thread comes back through `threads.watch`.
     Unarchive: () =>
-      options.client.invoke(threadsUnarchive, { thread: options.threadId }).pipe(
+      ThreadTabOps.unarchive(options.client, { thread: options.threadId }).pipe(
         Effect.asVoid,
         Effect.catch(error => told(`Could not restore the thread: ${describeError(error)}. Try Restore from its row.`)),
       ),

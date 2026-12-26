@@ -8,22 +8,31 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
-    "./prompt": "./src/prompt.ts"
+    "./prompt": "./src/prompt.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/title-model": "./src/ui/title-model.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/ai-accounts": "workspace:*",
+    "@notrecode/design": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
+    "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {
     "id": "thread-titles",
     "name": "Generated titles",
-    "description": "After a thread's first answer, the cheapest available model names it in a few words, unless someone renamed it first. Off by default: each title spends a model call.",
+    "description": "A model or subscription you choose names a thread when asked, or after a thread’s first answer when automatic titles are on. On by default and idle until a title model is chosen.",
     "capabilities": {
       "operations": [
-        "threads.suggestTitle"
+        "threads.suggestTitle",
+        "threads.generateTitle"
       ]
     },
     "extends": [
