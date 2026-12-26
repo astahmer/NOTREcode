@@ -538,7 +538,8 @@ export const threadsArchive = defineOperation({
   id: 'threads.archive',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Archive a thread: hidden from lists, read-only, nothing deleted. Runs only when the user asked; `threads.unarchive` reverses it.',
+  description:
+    'Archive a thread: hidden from lists, read-only, nothing deleted. Its side chats are archived with it. Runs only when the user asked; `threads.unarchive` reverses it.',
   input: ThreadId,
   output: Thread,
   error: ReadError,
@@ -548,7 +549,7 @@ export const threadsUnarchive = defineOperation({
   id: 'threads.unarchive',
   kind: 'mutation',
   exposure: ['default'],
-  description: 'Restore an archived thread. Runs only when the user asked.',
+  description: 'Restore an archived thread, with the side chats archived together with it. Runs only when the user asked.',
   input: ThreadId,
   output: Thread,
   error: ReadError,
@@ -600,7 +601,14 @@ const PurgePreview = Schema.Struct({
   messages: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Every fork of it, also those `forks` leaves out: past the first 200, or hidden from the caller. */
   forkCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  forks: Schema.Array(Schema.Struct({ thread: Schema.String, title: Schema.String })),
+  forks: Schema.Array(
+    Schema.Struct({
+      thread: Schema.String,
+      title: Schema.String,
+      /** The kind of link it was recorded with (`side-chat`, …); null for a plain fork. */
+      kind: Schema.NullOr(LinkKind),
+    }),
+  ),
 })
 type PurgePreview = typeof PurgePreview.Type
 

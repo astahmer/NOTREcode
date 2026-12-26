@@ -216,6 +216,8 @@ export const openRowMenu = (page: Page, row: Locator) =>
       await page.locator('#thread-row-menu [data-row-menu-item]').first().waitFor({ state: 'visible', timeout: 5_000 })
       return lift()
     }
+    // A row can be drawn again as the list settles: its title is measured once it is on screen.
+    await title.waitFor({ state: 'visible', timeout: 5_000 })
     const box = await title.boundingBox()
     if (box === null) throw new Error('the row has no title on screen to hold')
     const point = { x: box.x + Math.min(24, box.width / 2), y: box.y + box.height / 2 }

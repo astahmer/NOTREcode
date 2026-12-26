@@ -4,7 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Duration, Effect, Option, Queue, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { threadsArchive, threadsArchiveHolds, threadsHousekeeping } from '../src/contracts.ts'
+import { threadsArchive, threadsArchiveHolds, threadsFork, threadsHousekeeping, threadsUnlistedKinds } from '../src/contracts.ts'
 import type { ThreadsHousekeepingOptions } from '../src/housekeeping.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
 import { agent, createThread, database, send, watchMessages } from './harness.ts'
@@ -37,6 +37,15 @@ const holdThread = (held: Ref.Ref<string>) =>
       }),
     ]),
   })
+
+/** Forks linked as a side chat get no row of their own. */
+const unlistedSideChats = definePlugin({
+  id: 'fixture-unlisted',
+  version: '1.0.0',
+  setup: Effect.succeed([
+    contribute(threadsUnlistedKinds).finalize({ name: 'fixture-unlisted', map: output => Effect.succeed({ kinds: [...output.kinds, 'side-chat'] }) }),
+  ]),
+})
 
 const housekeepingOptions = (options: { readonly keep?: ThreadsHousekeepingOptions['keep'] } = {}): ThreadsHousekeepingOptions => ({
   settleAfter: '1 day',
@@ -76,6 +85,47 @@ describe('auto-archive housekeeping', () => {
         assert.deepStrictEqual(state.threads, [], 'an archived thread is no longer a settlement candidate')
       }).pipe(Effect.provide(database)),
     // 169 hourly sweeps under TestClock cost ~1 s on a loaded machine: the default 2 s timeout is too tight.
+    5000,
+  )
+
+  it.effect(
+    'a thread is kept while its side chat is used or held, and the side chat is never archived on its own',
+    () =>
+      Effect.gen(function* () {
+        const archived = yield* Queue.unbounded<string>()
+        const held = yield* Ref.make('')
+        const kernel = yield* makeKernelWithBus([
+          makeThreadsPlugin({ housekeeping: housekeepingOptions() }),
+          unlistedSideChats,
+          holdThread(held),
+          observeArchives(archived),
+        ])
+        const main = yield* createThread(kernel, { title: 'Main' })
+        yield* send(kernel, main.id, 'hello')
+        const side = yield* kernel.invoke(threadsFork, { threadId: main.id, title: 'Side chat', linkKind: 'side-chat' })
+        yield* TestClock.adjust('5 days')
+        yield* send(kernel, side.id, 'still asking')
+        const usedAt = main.updatedAt + Duration.toMillis('5 days')
+
+        yield* TestClock.adjust('3 days')
+        assert.isTrue(Option.isNone(yield* Queue.poll(archived)), 'its side chat was used three days ago')
+        const [row] = (yield* kernel.invoke(threadsHousekeeping, {})).threads
+        assert.deepStrictEqual([row?.thread.id, row?.archivesAt], [main.id, usedAt + Duration.toMillis('7 days')])
+
+        yield* Ref.set(held, side.id)
+        yield* TestClock.adjust('5 days')
+        assert.isTrue(Option.isNone(yield* Queue.poll(archived)), 'its side chat holds unfinished work')
+        const state = yield* kernel.invoke(threadsHousekeeping, {})
+        assert.deepStrictEqual(
+          state.threads.map(each => [each.thread.id, each.kept]),
+          [[main.id, 'held']],
+        )
+
+        yield* Ref.set(held, '')
+        yield* TestClock.adjust('1 hour')
+        assert.strictEqual(yield* Queue.take(archived), main.id)
+      }).pipe(Effect.provide(database)),
+    // 313 hourly sweeps under TestClock: same reason as the first test.
     5000,
   )
 
