@@ -8,7 +8,8 @@ servers add`), opened by name, and their threads listed beside this server's own
   them. A stored token stays server-side.
 - `web.serverInvoke` / `web.serverStart`: the new-thread page's start bar reads a paired server's folders and start
   options, and starts a thread there, with the token this installation keeps for it. The owner gets the link that opens it
-  signed in; a thread an agent starts is the agent's there, and it gets the plain address.
+  signed in; a thread an agent starts is the agent's there, and it gets the plain address. A project an agent adds or
+  clones there carries the agent's name too, and a server whose version cannot show that name refuses it.
 - Fleet threads: `threads.list` adds each paired server's threads as `server:<name>/<id>` rows, and `threads.facts`
   reads their row facts there with `host` set to the server's name. Only a caller rooted at the owner gets them. One
   WebSocket per paired server is dialed on first use and redials by itself; a server that misses the 1.5 s budget keeps
@@ -38,9 +39,9 @@ servers add`), opened by name, and their threads listed beside this server's own
 
 ## Operations
 
-| Operation          | Kind     | Exposure        | Purpose                                                                                                       |
-| ------------------ | -------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
-| `web.servers`      | query    | `@admin`        | The configured servers: names, URLs and how each link stands.                                                 |
-| `web.open`         | mutation | `@admin`        | A fresh login link from a configured server, for the owner alone.                                             |
-| `web.serverInvoke` | mutation | none (Internal) | One allowlisted read on a paired server: the start bar, Settings › Secrets and a fleet thread's model picker. |
-| `web.serverStart`  | mutation | `@admin`        | Start a thread on a paired server and return the link that opens it.                                          |
+| Operation          | Kind     | Exposure        | Purpose                                                                                                                                                                 |
+| ------------------ | -------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web.servers`      | query    | `@admin`        | The configured servers: names, URLs and how each link stands.                                                                                                           |
+| `web.open`         | mutation | `@admin`        | A fresh login link from a configured server, for the owner alone.                                                                                                       |
+| `web.serverInvoke` | mutation | none (Internal) | One allowlisted read on a paired server, or the set-up of a project there under the caller's name: the start bar, Settings › Secrets and a fleet thread's model picker. |
+| `web.serverStart`  | mutation | `@admin`        | Start a thread on a paired server and return the link that opens it.                                                                                                    |

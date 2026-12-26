@@ -2,7 +2,7 @@ import { agentRun, agentSteer } from '@notrecode/agent-loop/contracts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
-import { contribute } from '@notrecode/kernel/contribution'
+import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -13,10 +13,11 @@ import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { threadsPlugin } from '@notrecode/threads'
 import { messagesList, messagesSend, threadsCreate, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { projectsAdd, projectsList } from '@notrecode/threads/projects'
 import { layerStaticTokens, serve } from '@notrecode/transport'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, FileSystem, Layer, Schema } from 'effect'
 import { Socket } from 'effect/socket'
-import { webOpen, webServerStart } from '../src/contracts.ts'
+import { webOpen, webServerInvoke, webServerStart } from '../src/contracts.ts'
 import { pairedServersPlugin } from '../src/plugin.ts'
 
 /** Who a message on a paired server is by: the person for their own words, the agent for an agent's. Two real servers. */
@@ -32,6 +33,10 @@ const webLogin = defineOperation({
   input: Schema.Struct({}),
   output: Schema.Struct({ link: Schema.String, expiresAt: Schema.Number }),
 })
+/** The other two ways a project there is set up; its workspaces plugin is not loaded. */
+const projectWrites = ['projects.clone', 'workspaces.startDefault'].map(id =>
+  defineOperation({ id, kind: 'mutation', description: 'Sets up a project.', input: Schema.Struct({}), output: Schema.Null }),
+)
 /** The turns of a server without its models: who asked for each. */
 const turns = (asked: Array<string>) => {
   const note = (operation: string) =>
@@ -41,10 +46,12 @@ const turns = (asked: Array<string>) => {
   return definePlugin({
     id: 'turns',
     version: '0.1.0',
-    operations: [agentRun, agentSteer, webLogin],
+    operations: [agentRun, agentSteer, webLogin, ...projectWrites],
     setup: Effect.succeed([
       contribute(agentRun).impl({ name: 'turns', run: () => Effect.as(note('run'), { runId: 'r1', started: true, state: 'running' as const }) }),
       contribute(agentSteer).impl({ name: 'turns', run: input => Effect.as(note('steer'), { runId: input.runId, delivered: 'next-step' as const }) }),
+      contribute(projectsAdd).admit({ name: 'turns', guard: () => Effect.as(note('projects.add'), Verdict.allow) }),
+      ...projectWrites.map(write => contribute(write).impl({ name: 'turns', run: () => Effect.as(note(write.id), null) })),
       contribute(webLogin).impl({ name: 'turns', run: () => Effect.as(note('login'), { link: 'http://b.test/#login=abc', expiresAt: 1 }) }),
     ]),
   })
@@ -71,7 +78,19 @@ const paired = (options: { readonly older?: boolean; readonly ownerToken?: boole
       })
     const asked: Array<string> = []
     const b = yield* kernelOn('b', [turns(asked)])
-    const server = yield* serve({ expose: [threadsCreate.id, messagesSend.id, messagesList.id, agentRun.id, agentSteer.id, webLogin.id] }).pipe(
+    const server = yield* serve({
+      expose: [
+        threadsCreate.id,
+        messagesSend.id,
+        messagesList.id,
+        agentRun.id,
+        agentSteer.id,
+        webLogin.id,
+        projectsAdd.id,
+        projectsList.id,
+        ...projectWrites.map(write => write.id),
+      ],
+    }).pipe(
       Effect.provideService(Kernel, b),
       Effect.provide(layerStaticTokens(new Map([[token, { participant: owner.participant, scope: {}, owner: options.ownerToken !== false }]]))),
     )
@@ -111,7 +130,17 @@ const paired = (options: { readonly older?: boolean; readonly ownerToken?: boole
         Effect.map(found => found.createdBy.id),
       )
 
-    return { send, authors, steer, start, open, authorsOf, starterOf, threads, asked, url: server.url }
+    const folder = yield* Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped())
+    const invoke = (operation: typeof webServerInvoke.input.Type.operation, input: Schema.Json, as: Invocation) =>
+      a.invoke(webServerInvoke, { server: 'b', operation, input }).pipe(withInvocation(as))
+    /** Each way a project on b is set up, asked for by one caller. */
+    const setUp = (as: Invocation) => [
+      invoke('projects.add', { path: folder }, as),
+      invoke('projects.clone', {}, as),
+      invoke('workspaces.startDefault', {}, as),
+    ]
+
+    return { send, authors, steer, start, open, invoke, setUp, authorsOf, starterOf, threads, asked, url: server.url }
   })
 
 describe('a message sent to a paired server', () => {
@@ -215,6 +244,39 @@ describe('the link that signs a browser in to a paired server', () => {
       assert.strictEqual(refused._tag, 'OperationDenied')
       assert.include(JSON.stringify(refused), 'Ask the owner to invite you on that server')
       assert.strictEqual(yield* threads, before)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})
+
+describe('a project set up on a paired server', () => {
+  const noted = (kind: string, id: string) => ['projects.add', 'projects.clone', 'workspaces.startDefault'].map(operation => `${operation} ${kind} ${id}`)
+
+  it.live("is the person's when they did it, and the agent's when an agent or its mail did", () =>
+    Effect.gen(function* () {
+      const { setUp, asked } = yield* paired()
+      yield* Effect.all(setUp(owner))
+      yield* Effect.all(setUp(agent))
+      yield* Effect.all(setUp(mail))
+      assert.deepStrictEqual(asked, [...noted('human', 'owner'), ...noted('agent', 'agent:helper@paired'), ...noted('agent', 'mail:agent:helper@paired')])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('is refused to an agent where the server cannot show its name, and to a guest; the person still can', () =>
+    Effect.gen(function* () {
+      const { setUp, asked } = yield* paired({ older: true })
+      for (const refused of yield* Effect.forEach(setUp(agent), each => Effect.flip(each))) assert.include(JSON.stringify(refused), 'Update NOTREcode on b')
+      const guest = setUp(human('guest:1')).map(each => each.pipe(Effect.provideService(CallerGrant, new Set([webServerInvoke.id]))))
+      for (const refused of yield* Effect.forEach(guest, each => Effect.flip(each))) assert.strictEqual(refused._tag, 'OperationDenied')
+      assert.deepStrictEqual(asked, [])
+      yield* Effect.all(setUp(owner))
+      assert.deepStrictEqual(asked, noted('human', 'owner'))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('is still read by an agent', () =>
+    Effect.gen(function* () {
+      const { invoke } = yield* paired({ older: true })
+      assert.deepStrictEqual(yield* invoke('projects.list', {}, agent), { projects: [] })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

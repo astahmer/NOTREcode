@@ -66,7 +66,7 @@ gets the reason and the one next step. How: [plugins/paired-servers/README.md](.
 
 **The link that opens a paired machine signed in is the owner's** (`DECIDED`, orchestrator for the owner, 2026-12-26; the
 owner may veto). A thread an agent starts there carries the agent's name and comes with its plain address, which opens for
-a person who is signed in there.
+a person who is signed in there. A project an agent adds or clones there carries the agent's name too.
 
 ## Consistency per resource (`PREFERRED`)
 
