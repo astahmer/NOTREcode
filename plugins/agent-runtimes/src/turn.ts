@@ -26,7 +26,7 @@ import {
 } from '@notrecode/threads/contracts'
 import type { ApprovalIssuerShape } from '@notrecode/kernel/approval'
 import { CardApprovals, type ParkedCall } from '@notrecode/mcp/card-approvals'
-import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { lockedThreads } from '@notrecode/threads/ancestry'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -690,7 +690,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         })
       : 'restricted'
     /** The thread, or one above it, only reads, whatever its approval mode says, or it is in plan mode; an isolated turn without tools has nothing to write with. */
-    const hold = yield* OnlyReads.holdOf(input.threadId, threadsAncestry)
+    const hold = yield* OnlyReads.holdOf(input.threadId, lockedThreads)
     const held = isolation !== 'no-tools' && hold.state !== 'free'
     const writes = isolation !== 'no-tools' && !held
     // Told at once: a lock set from here on comes too late for this turn, and nothing is journaled before its dispatch.

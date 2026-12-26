@@ -22,3 +22,11 @@ export const threadsAncestry = defineOperation({
   }),
   error: ReadError,
 })
+
+/** What the lock on threads that only read (`OnlyReads`) asks about a thread: those above it, and whether it is planning. */
+export const lockedThreads = {
+  above: threadsAncestry,
+  mode: 'agent.mode',
+  // Asking the person, and its own plan.
+  planning: ['questions.ask', 'todos.write'],
+}

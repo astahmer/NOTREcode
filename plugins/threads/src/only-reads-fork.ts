@@ -3,7 +3,7 @@ import { OperationDenied } from '@notrecode/kernel/errors'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { Effect, Option } from 'effect'
-import { threadsAncestry } from './ancestry-contracts.ts'
+import { lockedThreads } from './ancestry-contracts.ts'
 import { threadsFork } from './contracts.ts'
 
 /**
@@ -18,7 +18,7 @@ export const onlyReadsFork = Effect.gen(function* () {
     contribute(threadsFork).admit({
       name: 'only-reads-known',
       guard: input =>
-        Effect.map(OnlyReads.holdOf(input.threadId, threadsAncestry), ({ state, why }) => {
+        Effect.map(OnlyReads.holdOf(input.threadId, lockedThreads), ({ state, why }) => {
           if (state === 'unknown')
             return Verdict.deny('the settings of this thread could not be read, so nobody can say whether its fork may write. Fix them, then fork again.')
           if (state === 'held' && why === 'setting' && Option.isNone(live))
@@ -31,7 +31,7 @@ export const onlyReadsFork = Effect.gen(function* () {
       name: 'only-reads-copied',
       wrap: next => input =>
         Effect.gen(function* () {
-          const { state, why } = yield* OnlyReads.holdOf(input.threadId, threadsAncestry)
+          const { state, why } = yield* OnlyReads.holdOf(input.threadId, lockedThreads)
           const child = yield* next(input)
           // `unknown` here means the settings broke between the guard and this line: the copy is held, never let free.
           if (state === 'free' || (state === 'held' && why === 'plan') || Option.isNone(live)) return child

@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
-import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { lockedThreads, threadsAncestry } from '@notrecode/threads/ancestry'
 import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import {
@@ -266,7 +266,7 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
             operationId,
             input: call,
             apart: { sandboxed: shellRun.id, forwards: 'tools.call' },
-            above: threadsAncestry,
+            threads: lockedThreads,
           })
           if (onlyReads !== undefined) return Verdict.deny(onlyReads)
           const mode = (yield* modeOf(invocation.scope)).mode

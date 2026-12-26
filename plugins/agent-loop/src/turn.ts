@@ -16,7 +16,7 @@ import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAtt
 import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
-import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { lockedThreads } from '@notrecode/threads/ancestry'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Exit, Random, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
@@ -288,7 +288,7 @@ const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invoc
       isError: true,
     } satisfies ToolOutcome
   // Here and not only at the approval guard: most operations have no guard, and an approval or an envelope runs through here too.
-  const onlyReads = yield* OnlyReads.refusal({ threadId: as.scope.thread, operationId: call.operationId, input: call.input, apart, above: threadsAncestry })
+  const onlyReads = yield* OnlyReads.refusal({ threadId: as.scope.thread, operationId: call.operationId, input: call.input, apart, threads: lockedThreads })
   if (onlyReads !== undefined) return { _tag: 'Done', output: { error: onlyReads }, isError: true } satisfies ToolOutcome
   if (mode === 'plan') {
     const operation = yield* Effect.option(kernel.operation(call.operationId))
@@ -814,7 +814,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               // The call itself answers with the refusal, so a person is not asked about a change that cannot run.
               const asks =
                 asksFirst &&
-                (yield* OnlyReads.refusal({ threadId: as.scope.thread, operationId: operation.id, input: call.input, apart, above: threadsAncestry })) ===
+                (yield* OnlyReads.refusal({ threadId: as.scope.thread, operationId: operation.id, input: call.input, apart, threads: lockedThreads })) ===
                   undefined
               // An envelope runs the call here too, so a cut-off attempt may have happened even when the agent asks first.
               const tried = yield* unlessCutOff(

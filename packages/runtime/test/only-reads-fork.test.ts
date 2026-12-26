@@ -4,7 +4,7 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore } from '@notrecode/runtime-contracts/services'
-import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { lockedThreads } from '@notrecode/threads/ancestry'
 import { threadsArchive, threadsCreate, threadsFork, threadsList, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer } from 'effect'
 import { local, type ProfileOptions } from '../src/index.ts'
@@ -30,21 +30,21 @@ describe('a fork of a thread that only reads', () => {
         const child = yield* kernel.invoke(threadsFork, { threadId: held.id })
         const grandchild = yield* kernel.invoke(threadsFork, { threadId: child.id })
         const other = yield* kernel.invoke(threadsFork, { threadId: free.id })
-        assert.strictEqual(yield* OnlyReads.stateOf(child.id, threadsAncestry), 'held')
-        assert.strictEqual(yield* OnlyReads.stateOf(grandchild.id, threadsAncestry), 'held')
-        assert.strictEqual(yield* OnlyReads.stateOf(other.id, threadsAncestry), 'free')
+        assert.strictEqual(yield* OnlyReads.stateOf(child.id, lockedThreads), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(grandchild.id, lockedThreads), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(other.id, lockedThreads), 'free')
         // Only a person writes the setting, and a fork an agent makes of its own thread is held all the same.
         const asAgent = withInvocation({ ...agentCaller('agent:default', { correlationId: 'c' }), scope: { thread: held.id } })
         const byAgent = yield* kernel.invoke(threadsFork, { threadId: held.id }).pipe(asAgent)
-        assert.strictEqual(yield* OnlyReads.stateOf(byAgent.id, threadsAncestry), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(byAgent.id, lockedThreads), 'held')
         yield* Effect.flip(store.write({ scope: 'thread', thread: byAgent.id }, {}).pipe(asAgent))
-        assert.strictEqual(yield* OnlyReads.stateOf(byAgent.id, threadsAncestry), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(byAgent.id, lockedThreads), 'held')
 
         return { child: child.id, grandchild: grandchild.id }
       }).pipe(Effect.provide(booted(dirs)))
       yield* Effect.gen(function* () {
-        assert.strictEqual(yield* OnlyReads.stateOf(made.child, threadsAncestry), 'held')
-        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, threadsAncestry), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.child, lockedThreads), 'held')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, lockedThreads), 'held')
       }).pipe(Effect.provide(booted(dirs)))
     }).pipe(Effect.provide(platform)),
   )
@@ -59,7 +59,7 @@ describe('a fork of a thread that only reads', () => {
         const thread = yield* kernel.invoke(threadsCreate, { title: 'side' })
         yield* store.write({ scope: 'thread', thread: thread.id }, { approvals: { onlyReads: true } })
         yield* fs.writeFileString(store.location({ scope: 'thread', thread: thread.id }), '{ damaged')
-        assert.strictEqual(yield* OnlyReads.stateOf(thread.id, threadsAncestry), 'unknown')
+        assert.strictEqual(yield* OnlyReads.stateOf(thread.id, lockedThreads), 'unknown')
         const refused = yield* Effect.flip(kernel.invoke(threadsFork, { threadId: thread.id }))
         assert.strictEqual(refused._tag, 'OperationDenied')
         assert.lengthOf((yield* kernel.invoke(threadsList, {})).threads, 1, 'no copy was made')
@@ -86,18 +86,18 @@ describe('a thread started from one that a person sets to only read', () => {
         const grandchild = yield* startedBy(child)
         const kept = yield* startedBy(lead)
         yield* setTo(kept, true)
-        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, threadsAncestry), 'free')
+        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, lockedThreads), 'free')
         yield* setTo(lead, true)
-        for (const thread of [child, grandchild, kept]) assert.strictEqual(yield* OnlyReads.stateOf(thread, threadsAncestry), 'held')
+        for (const thread of [child, grandchild, kept]) assert.strictEqual(yield* OnlyReads.stateOf(thread, lockedThreads), 'held')
 
         return { lead, child, grandchild, kept }
       }).pipe(Effect.provide(booted(dirs)))
       yield* Effect.gen(function* () {
         for (const thread of [made.child, made.grandchild, made.kept])
-          assert.strictEqual(yield* OnlyReads.stateOf(thread, threadsAncestry), 'held', 'after the restart')
+          assert.strictEqual(yield* OnlyReads.stateOf(thread, lockedThreads), 'held', 'after the restart')
         yield* setTo(made.lead, false)
-        for (const thread of [made.child, made.grandchild]) assert.strictEqual(yield* OnlyReads.stateOf(thread, threadsAncestry), 'free')
-        assert.strictEqual(yield* OnlyReads.stateOf(made.kept, threadsAncestry), 'held')
+        for (const thread of [made.child, made.grandchild]) assert.strictEqual(yield* OnlyReads.stateOf(thread, lockedThreads), 'free')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.kept, lockedThreads), 'held')
       }).pipe(Effect.provide(booted(dirs)))
     }).pipe(Effect.provide(platform)),
   )
@@ -127,20 +127,20 @@ describe('a thread started from one that a person sets to only read', () => {
         const below = yield* startedBy(other)
         yield* setTo(lead, true)
         yield* remove(child)
-        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, threadsAncestry), 'held', 'the thread between them is gone')
+        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, lockedThreads), 'held', 'the thread between them is gone')
         yield* remove(lead)
-        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, threadsAncestry), 'held', 'both are gone')
+        assert.strictEqual(yield* OnlyReads.stateOf(grandchild, lockedThreads), 'held', 'both are gone')
         yield* remove(other)
-        assert.strictEqual(yield* OnlyReads.stateOf(below, threadsAncestry), 'free', 'nobody above it only read')
+        assert.strictEqual(yield* OnlyReads.stateOf(below, lockedThreads), 'free', 'nobody above it only read')
 
         return { lead, grandchild, below }
       }).pipe(Effect.provide(booted(dirs)))
       yield* Effect.gen(function* () {
-        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, threadsAncestry), 'held', 'after the restart')
-        assert.strictEqual(yield* OnlyReads.stateOf(made.below, threadsAncestry), 'free')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, lockedThreads), 'held', 'after the restart')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.below, lockedThreads), 'free')
         // The setting of a deleted thread can still be changed, so a person can let the ones below write again.
         yield* setTo(made.lead, false)
-        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, threadsAncestry), 'free')
+        assert.strictEqual(yield* OnlyReads.stateOf(made.grandchild, lockedThreads), 'free')
       }).pipe(Effect.provide(booted(dirs)))
     }).pipe(Effect.provide(platform)),
   )

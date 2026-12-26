@@ -18,9 +18,6 @@ const key = 'approvals.onlyReads'
  */
 const planKey = 'agent-loop.mode'
 
-/** What a planning thread may still change, beside running commands that cannot write: asking the person, and its plan. */
-const planning: ReadonlySet<string> = new Set(['questions.ask', 'todos.write'])
-
 /** `unknown`: the thread's settings could not be read. It refuses like `held`: a lock that cannot be checked stays shut. */
 type OnlyReadsState = 'free' | 'held' | 'unknown'
 
@@ -34,6 +31,15 @@ type AncestryRead = OperationDef<
   { readonly _tag: string },
   'query'
 >
+
+/** What the lock asks of the plugins that have threads and modes, named by the caller: this library knows none of them. */
+interface Threads {
+  readonly above: AncestryRead
+  /** The operation that switches a thread's mode. Without it no thread is in one. */
+  readonly mode: string
+  /** What a planning thread may still change, beside running commands that cannot write. */
+  readonly planning: ReadonlyArray<string>
+}
 
 /** Whether a thread only reads, and the thread that decides it: itself, or one it was started from. */
 interface Hold {
@@ -122,11 +128,11 @@ const settingOf = (threadId: string, above: AncestryRead): Effect.Effect<Omit<Ho
   )
 
 /** What the thread's mode says of it. */
-const modeOf = (threadId: string): Effect.Effect<OnlyReadsState, never, Kernel> =>
+const modeOf = (threadId: string, mode: string): Effect.Effect<OnlyReadsState, never, Kernel> =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     // Without the plugin that has modes, or without settings, no thread is in one.
-    for (const needed of ['agent.mode', configResolve.id]) if (Option.isNone(yield* Effect.option(kernel.operation(needed)))) return 'free' as const
+    for (const needed of [mode, configResolve.id]) if (Option.isNone(yield* Effect.option(kernel.operation(needed)))) return 'free' as const
     const { value } = yield* kernel.invoke(configResolve, { key: planKey, threadId }).pipe(withInvocation(reader))
     if (value === null || value === 'build') return 'free' as const
 
@@ -138,15 +144,15 @@ const modeOf = (threadId: string): Effect.Effect<OnlyReadsState, never, Kernel> 
   )
 
 /** Whether a thread only reads, read at each call: its setting or one above it says so, or it is in plan mode. */
-const holdOf = Effect.fn('only-reads hold')(function* (threadId: string, above: AncestryRead): Effect.fn.Return<Hold, never, Kernel> {
-  const setting = yield* settingOf(threadId, above)
+const holdOf = Effect.fn('only-reads hold')(function* (threadId: string, threads: Threads): Effect.fn.Return<Hold, never, Kernel> {
+  const setting = yield* settingOf(threadId, threads.above)
   if (setting.state !== 'free') return { ...setting, why: 'setting' }
 
-  return { state: yield* modeOf(threadId), by: threadId, why: 'plan' }
+  return { state: yield* modeOf(threadId, threads.mode), by: threadId, why: 'plan' }
 })
 
-const stateOf = (threadId: string | undefined, above: AncestryRead): Effect.Effect<OnlyReadsState, never, Kernel> =>
-  threadId === undefined ? Effect.succeed('free') : Effect.map(holdOf(threadId, above), hold => hold.state)
+const stateOf = (threadId: string | undefined, threads: Threads): Effect.Effect<OnlyReadsState, never, Kernel> =>
+  threadId === undefined ? Effect.succeed('free') : Effect.map(holdOf(threadId, threads), hold => hold.state)
 
 /** What the model reads when it tries a change in plan mode. */
 const planRefusal = (operationId: string) =>
@@ -174,16 +180,16 @@ const refusal = Effect.fn('only-reads check')(function* (call: {
   readonly operationId: string
   readonly input: unknown
   readonly apart: Apart
-  readonly above: AncestryRead
+  readonly threads: Threads
 }) {
   const operationId = targetOf(call.apart.forwards, call.operationId, call.input)
   const kernel = yield* Kernel
   const operation = yield* Effect.option(kernel.operation(operationId))
   if (Option.isSome(operation) && operation.value.kind === 'query') return undefined
   if (call.threadId === undefined) return undefined
-  const hold = yield* holdOf(call.threadId, call.above)
+  const hold = yield* holdOf(call.threadId, call.threads)
   if (hold.state === 'free' || (hold.state === 'held' && operationId === call.apart.sandboxed)) return undefined
-  if (hold.state === 'held' && hold.why === 'plan' && planning.has(operationId)) return undefined
+  if (hold.state === 'held' && hold.why === 'plan' && call.threads.planning.includes(operationId)) return undefined
 
   return reasonOf({ hold, threadId: call.threadId, operationId })
 })

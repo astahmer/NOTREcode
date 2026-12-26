@@ -1,6 +1,6 @@
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
-import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { lockedThreads } from '@notrecode/threads/ancestry'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Scope } from 'effect'
 import { ShellFailure, type ShellRunResult } from './contracts.ts'
 import { installationHome } from './installation-home.ts'
@@ -111,7 +111,7 @@ const heldThread = Effect.gen(function* () {
   const { participant, scope } = yield* CurrentInvocation
   if (participant.kind === 'human' || scope.thread === undefined) return undefined
 
-  return (yield* OnlyReads.stateOf(scope.thread, threadsAncestry)) === 'free' ? undefined : scope.thread
+  return (yield* OnlyReads.stateOf(scope.thread, lockedThreads)) === 'free' ? undefined : scope.thread
 })
 
 export const ReadingShell = { folders, heldThread, prelude, report, unavailable } as const
