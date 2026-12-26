@@ -53,7 +53,9 @@ describe('web: the dock after the lead’s review of round 33', () => {
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(JSON.stringify([{ text: ['ok'] }]), {
             devArgs: ['--token', 'web-test-owner'],
-            env: { NOTRECODE_WEB_OWNER: '1' },
+            // A login shell's own prompt prints `user@host`, and a picture may not carry this machine's name: the shell
+            // starts with a prompt that names neither, and sets it again before every prompt it draws.
+            env: { NOTRECODE_WEB_OWNER: '1', PS1: '$ ', PROMPT_COMMAND: 'PS1="$ "' },
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/dock-review`, { recursive: true })
