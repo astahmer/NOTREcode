@@ -358,3 +358,17 @@ The line for a run slot (orchestrator, 2026-12-23, `DECIDED`):
 
 - [x] A turn driven by another process on the same home (a terminal, the daemon) stands in the same line for a run slot. Drop this item if the plan "terminal joins the live server" (`j4t7kx2m`) lands and no other process drives turns — done 2026-12-24: main holds `8897a1d2fb59` and `9735e318a610` ^s7tq2wxn
 - [ ] The thread list says the same as the slot line: Running's header and a folded parent read `threads.counts`, and a subagent row cuts its title before its state ("Waiti…"). After thread 12556da8's row change is final (asks ae43hp24, cb1z5n51) ^w4nq8rtc
+
+## Restarting a finished subagent on its last words (measured 2026-12-26)
+
+`delegation.handbackAdvice` reads the last answer of a completed subagent (a regex, then `decide.ask`) and restarts the
+subagent once when it seems to have handed its task back. Between 20 and 26 December it read 369 endings and restarted
+99. Of the 92 restarted endings that could be read by hand, 2 were true stops, 51 were waiting for something (24 of the
+92 had an armed wake) and 27 were done. The regex alone was right on 0 of 9. None of a sample of 74 endings it left alone
+was a stop. One reader, not blind, labelled them; whether a restart still did useful work was not measured. The council
+(three seats, median 8 out of 10) prefers to switch it off and keep a record. The default is the owner's (2026-12-20), so
+it stays on until they agree.
+
+- [ ] Switch text-based restarts off by default and record, for each completed subagent, its armed wakes and live jobs, how its text ends and whether someone had to rescue it later; decide again after about 20 real stops, a small local classifier included. Waits for the owner's yes, their ask yg47yzaz ^hb7stp4r
+- [ ] A subagent that ends its turn with an armed wake is reported to its parent as waiting, not as finished; and count how many wait with nothing recorded that would wake them. Found under yg47yzaz; starts with hb7stp4r, which records the same facts ^hb4wkq2n
+- [ ] Say in Settings › Decide that Jev, an outside service, receives each subagent's task and last answer while restarts on text are on. Found under yg47yzaz; not needed if hb7stp4r switches them off ^hb9jevp3
