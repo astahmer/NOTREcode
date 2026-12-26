@@ -271,7 +271,11 @@ export class QuestionAnswer {
     readonly attachments?: AnswerDraft['attachments']
     readonly custom: string | null
   }): string =>
-    [...answer.selected, ...(answer.attachments ?? []).map(file => file.name ?? file.uri), ...(answer.custom === null ? [] : [`“${answer.custom}”`])].join(', ')
+    [
+      ...answer.selected,
+      ...(answer.attachments ?? []).map(file => file.name ?? file.uri),
+      ...(answer.custom === null || answer.custom === '' ? [] : [`“${answer.custom}”`]),
+    ].join(', ')
 
   /** A sandboxed preview frame: scripts run, but with no same origin and no network they reach neither the page nor the kernel. */
   static readonly preview = <M>(h: Html.H<M>, options: { readonly html: string; readonly label: string; readonly choice: boolean }) =>

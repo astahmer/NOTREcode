@@ -12,24 +12,25 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
 import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
 import { stackCard, stackIcons } from '@notrecode/web-plugin/stack-card'
-import { Context, Effect, Option, Result, Schema, Stream } from 'effect'
+import { Context, Effect, Option, Predicate, Result, Schema, Stream } from 'effect'
 import { QuestionLine } from '../question-board.ts'
 import { Question, QuestionRefused, questionsAnswer, questionsAnswerMany, questionsBatch, questionsPending } from '../question-contracts.ts'
 import { QuestionAnswer, stickyActions } from './question-answer.ts'
 import { AnswerOverlay, type PressedAnswer } from './answer-overlay.ts'
+import { QuestionCall } from './question-call.ts'
 import { questionChanges } from './question-changes.ts'
+import { QuestionCallRow } from './question-row.ts'
 
 /**
- * The ask-the-user card under a `questions.ask` tool row (`timeline.card:questions.ask`): the questions the call asked
- * (one, or a batch drawn as one form with a pager), their previews in sandboxed frames, and the composer the Questions
- * panel's open row draws (`QuestionAnswer.form`), so a question answers the same way in the timeline and in the panel.
- * The slot passes `{ threadId, callId }`.
+ * The questions of a call that asks the user. In the messages it is the call's own row (`timeline.card:questions.ask`,
+ * params `{ threadId, callId, input, output, isError }`): what was asked and where it stands, whole once opened
+ * (`question-row.ts`).
  *
- * A question of a thread is answered in one place, off the timeline, which keeps one waiting line for it: the same island
+ * A question of a thread is answered in one place, off the messages, and its row there follows it: the same island
  * docks on the composer (`thread.composer.dock`, params `{ threadId }` with no call) and holds every question something is
  * parked on, the thread's own and those its subagents passed up, oldest first as one form; `question-status.ts` puts it
  * among the bands of Status for the questions nobody waits for (plans/work/web-thread-ux.md RM-1, RM-4). A card outside a
- * thread has no composer above it and answers in place. Each card follows `questions.watch`, so a later ask or an answer
+ * thread has no composer above it and answers in place, with the form the Questions panel draws (`QuestionAnswer.form`). Each card follows `questions.watch`, so a later ask or an answer
  * given elsewhere redraws it.
  */
 
@@ -73,8 +74,12 @@ const formFields = {
 export const QuestionCardMessage = UiSchema.TaggedEnum({
   /** The questions as a read found them, at the start and after each change. */
   Read: formFields,
-  /** They could not be read: what the card showed stays, and the next change reads again. */
-  ReadFailed: { error: Schema.String },
+  /** They could not be read: what the card showed stays, and the next change reads again. `missing`: none is stored. */
+  ReadFailed: { error: Schema.String, missing: Schema.Boolean },
+  /** The call as the messages hold it, before anything is read. */
+  Called: { call: QuestionCall.Data },
+  /** The row in the messages, opened or closed. */
+  ToggledRow: {},
   /** The questions as an answer given here left them. */
   Loaded: formFields,
   Reloaded: { ...formFields, error: Schema.NullOr(Schema.String) },
@@ -154,11 +159,15 @@ const readCard = () =>
       const place = yield* QuestionPlace
       const thread = params['threadId'] ?? ''
 
-      return LiveRead.follow({
+      const follow = LiveRead.follow({
         changes: thread === '' ? Stream.empty : questionChanges(thread),
         read: readForm(client, params, place).pipe(Effect.map(form => QuestionCardMessage.Read(form))),
-        ...(params['callId'] === undefined ? {} : { failed: (error: unknown) => QuestionCardMessage.ReadFailed({ error: describeError(error) }) }),
+        ...(params['callId'] === undefined
+          ? {}
+          : { failed: error => QuestionCardMessage.ReadFailed({ error: describeError(error), missing: Predicate.isTagged(error, 'QuestionNotFound') }) }),
       })
+
+      return params['callId'] === undefined ? follow : Stream.concat(Stream.make(QuestionCardMessage.Called({ call: QuestionCall.of(params) })), follow)
     }),
   )
 
@@ -365,21 +374,6 @@ const styles = {
   }),
 }
 
-/** What a settled question reads as: its answer in words and who gave it, or why none came; null while it waits. */
-const settledText = (question: Question): string | null => {
-  if (question.status === 'open') return null
-  if (question.status === 'withdrawn') return 'Withdrawn without an answer'
-  if (question.status === 'skipped') return 'Skipped'
-  if (question.status === 'expired') return 'Expired without an answer'
-  const words = question.answer === null ? '' : QuestionAnswer.wordsOf(question.answer)
-  if (question.answer?.via === 'parent') return `Answered by the parent agent: ${words}`
-  if (question.answer?.via === 'recommended') return `Recommended choice applied: ${words}`
-  return `Answered: ${words}`
-}
-
-/** Where an open question of this card waits when it is not answered here: with the parent agent, or in a later form. */
-const waitingText = (question: Question) => (question.heldBy === undefined ? 'Waiting' : 'With the parent agent')
-
 const labelOf = (question: Question) => (question.header === undefined || question.header === '' ? question.question : question.header)
 
 const mergedQuestions = (existing: ReadonlyArray<Question>, incoming: ReadonlyArray<Question>): ReadonlyArray<Question> => {
@@ -418,6 +412,11 @@ const QuestionCardModel = Schema.Struct({
   loaded: Schema.Boolean,
   /** Why they could not be read, until they are. */
   readError: Schema.NullOr(Schema.String),
+  /** The server holds no question of this call: only the call itself tells of one. */
+  missing: Schema.Boolean,
+  call: Schema.NullOr(QuestionCall.Data),
+  /** The row in the messages shows the questions whole. */
+  opened: Schema.Boolean,
   /** Above the composer (no call) it holds only what waits, and folds to one line. */
   place: Place,
   folded: Schema.Boolean,
@@ -545,6 +544,9 @@ export const QuestionCardNoDeps = Def.make({
       error: null,
       loaded: false,
       readError: null,
+      missing: false,
+      call: null,
+      opened: false,
       place: 'timeline',
       folded: false,
       panel: '',
@@ -584,9 +586,17 @@ export const QuestionCardNoDeps = Def.make({
     Read: ($, read) => {
       const next = { ...$.model, ...settledForm($.model, read) }
       const before = new Set(formOf($.model).map(question => question.id))
-      return $.evolve({ ...next, loaded: true, readError: null, error: formOf(next).some(question => before.has(question.id)) ? $.model.error : null })
+      return $.evolve({
+        ...next,
+        loaded: true,
+        readError: null,
+        missing: false,
+        error: formOf(next).some(question => before.has(question.id)) ? $.model.error : null,
+      })
     },
-    ReadFailed: ($, { error }) => $.evolve({ readError: error }),
+    ReadFailed: ($, { error, missing }) => $.evolve(missing ? { readError: null, missing } : { readError: error }),
+    Called: ($, { call }) => $.evolve({ call }),
+    ToggledRow: $ => $.evolve({ opened: !$.model.opened }),
     Loaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: null }),
     Reloaded: ($, loaded) => $.evolve({ ...settledForm($.model, loaded), busy: false, error: loaded.error }),
     WatchedBatch: ($, { questions }) => ($.model.place === 'timeline' ? $.evolve(settledForm($.model, { questions, guessed: true })) : $),
@@ -737,6 +747,10 @@ export const QuestionCardNoDeps = Def.make({
         .class(cardClass)
         .children(...looks, ...alert)
     if (docked && formOf(model).length === 0) return h.span.attr('data-question-dock', '').attr('hidden', '')
+    const open = formOf(model)
+    // In the messages the questions are told, never answered: their one form is above the composer.
+    const row = open.length === 0 ? QuestionCallRow.view(h, { model, toggled: QuestionCardMessage.ToggledRow() }) : null
+    if (row !== null) return row
     // A call still streaming its input, or one that asked nothing, has no question: a card only draws a real one.
     if (questions.length === 0)
       return error === null
@@ -745,7 +759,6 @@ export const QuestionCardNoDeps = Def.make({
             .attr('data-question', 'error')
             .class(cardClass)
             .children(...alert)
-    const open = formOf(model)
     const settled = questions.filter(question => question.status !== 'open')
     const prompt = (question: Question) =>
       h.div
@@ -810,14 +823,8 @@ export const QuestionCardNoDeps = Def.make({
         .key(`settled:${question.id}`)
         .attr('data-question-settled', question.id)
         .class(styles.settled)
-        .children(`${labelOf(question)} — ${settledText(question) ?? ''}`)
+        .children(`${labelOf(question)} — ${QuestionCallRow.standing(question)}`)
     const picturesOf = (question: Question) => answerPictures(h, { files: question.answer?.attachments, threadId: question.threadId ?? model.thread })
-    const waitingLine = (question: Question) =>
-      h.p
-        .key(`waiting:${question.id}`)
-        .attr('data-question-waiting', question.id)
-        .class(styles.settled)
-        .children(`${labelOf(question)} — ${waitingText(question)}`)
     const settledView = (list: ReadonlyArray<Question>) =>
       list.length === 0
         ? []
@@ -828,39 +835,6 @@ export const QuestionCardNoDeps = Def.make({
               .class(styles.settledList)
               .children(...list.flatMap(question => [settledLine(question), ...picturesOf(question)])),
           ]
-    if (open.length === 0) {
-      const waiting = questions.filter(question => question.status === 'open')
-      if (waiting.length > 0)
-        return h.section
-          .attr('data-question', 'waiting')
-          .attr('aria-label', questions.length === 1 ? 'Question from the agent' : 'Questions from the agent')
-          .class(cardClass)
-          .children(...settledView(settled), h.div.class(styles.settledList).children(...waiting.map(waitingLine)), ...alert)
-      const status = questions.every(question => question.status === questions[0]?.status) ? (questions[0]?.status ?? 'withdrawn') : 'settled'
-      const only = questions.length === 1 ? questions[0] : undefined
-      if (only !== undefined) {
-        return h.section
-          .attr('data-question', status)
-          .attr('aria-label', 'Question from the agent')
-          .class(cardClass)
-          .children(
-            ...head(only, null),
-            prompt(only),
-            ...(only.preview == null ? [] : [QuestionAnswer.preview(h, { html: only.preview, label: 'Preview', choice: false })]),
-            h.p
-              .attr('data-answer', '')
-              .class(styles.settled)
-              .children(settledText(only) ?? ''),
-            ...picturesOf(only),
-            ...alert,
-          )
-      }
-      return h.section
-        .attr('data-question', status)
-        .attr('aria-label', 'Questions from the agent')
-        .class(cardClass)
-        .children(...settledView(questions), ...alert)
-    }
     const optionsOf = (question: Question) =>
       question.options.map(option => ({
         label: option.label,

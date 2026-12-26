@@ -212,6 +212,12 @@ implemented it, which is the part notrecode adds; it also answers in place from 
    that thread, each question with its choices, and where it stands, read from `questions.get` and followed while it is open. The text the
    agent reads, ids and instructions included, is folded away. The facts are data on the message (`SubagentQuestions`); a message from
    before that is read from its text. The card has no way to answer. The terminals print who asks, the question and its choices.
+7. **The row of a question in the messages** (`src/ui/question-row.ts`). Closed, it says what was asked in plain words (several: how
+   many, and the first one) and where it stands: waiting for you, answered with the answer, skipped or timed out. Opened, each
+   question is whole with its choices and its answer, in the drawing the subagent card uses (`src/ui/question-told.ts`): a chosen
+   choice is marked, and a line below gives the answer only when the marks do not say it all (typed words, files, who else answered). It follows
+   the stored questions and never answers: an open question has one form, above the message box. A call the server holds no question
+   of is read from the call itself (`src/ui/question-call.ts`), for every agent CLI; its JSON is not shown.
 
 ### Turn summary and tool timing (`turns.*`)
 

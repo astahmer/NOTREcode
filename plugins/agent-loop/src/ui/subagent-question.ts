@@ -8,14 +8,14 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { LiveRead } from '@notrecode/web-plugin/live-read'
-import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
-import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { chipStyles } from '@notrecode/web-plugin/reference-chip'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Question, questionsGet } from '../question-contracts.ts'
 import { type Asked, SubagentQuestions } from '../subagent-question.ts'
 import { KeepPlace } from './keep-place.ts'
+import { QuestionAnswer } from './question-answer.ts'
 import { questionChanges } from './question-changes.ts'
+import { type ToldQuestion, type ToldState, toldQuestions, plainAnswer } from './question-told.ts'
 
 /**
  * What a subagent asks the agent of this thread (`timeline.part:agent-loop.subagent-question`), in the look of a mail
@@ -100,27 +100,20 @@ const followStanding = ([asking, ids]: readonly [string, string]) =>
 const canChange = (model: Model) =>
   model.asked !== null && model.asked.questions.some(({ id }) => (model.standing.find(each => each.id === id)?.question?.status ?? 'open') === 'open')
 
-interface State {
-  /** What a script or a test reads it by. */
-  readonly name: string
-  readonly words: string
-  readonly waits?: boolean
-}
-
 const answeredWords = (question: Question, thread: string): string => {
   if (question.answer?.via === 'recommended') return 'Applied on its own, no answer in time:'
-  if (question.answer?.via !== 'parent') return 'Answered:'
+  if (question.answer?.via !== 'parent') return plainAnswer
   return question.heldBy?.threadId === thread ? 'Answered by this agent:' : 'Answered by the agent above:'
 }
 
-const openState = (question: Question, thread: string): State => {
+const openState = (question: Question, thread: string): ToldState => {
   if (question.heldBy === undefined) return { name: 'passed-up', words: 'Passed up, waiting for a person', waits: true }
   return question.heldBy.threadId === thread
     ? { name: 'waiting', words: 'Waiting for this agent', waits: true }
     : { name: 'passed-up', words: 'Passed up, waiting for the agent above', waits: true }
 }
 
-const stateOf = (standing: Standing | undefined, thread: string): State => {
+const stateOf = (standing: Standing | undefined, thread: string): ToldState => {
   if (standing === undefined) return { name: 'reading', words: 'Reading where it stands…' }
   const question = standing.question
   // Never "waiting": nobody checked.
@@ -129,7 +122,11 @@ const stateOf = (standing: Standing | undefined, thread: string): State => {
     case 'open':
       return openState(question, thread)
     case 'answered':
-      return { name: 'answered', words: answeredWords(question, thread) }
+      return {
+        name: 'answered',
+        words: answeredWords(question, thread),
+        ...(question.answer === null ? {} : { said: QuestionAnswer.wordsOf(question.answer) }),
+      }
     case 'skipped':
       return { name: 'skipped', words: 'Skipped, no answer given' }
     case 'withdrawn':
@@ -137,16 +134,6 @@ const stateOf = (standing: Standing | undefined, thread: string): State => {
     case 'expired':
       return { name: 'expired', words: 'Timed out without an answer' }
   }
-}
-
-const saidOf = (question: Question): string => {
-  const answer = question.answer
-  if (answer === null) return ''
-  return [
-    ...answer.selected,
-    ...(answer.attachments ?? []).map(file => file.name ?? file.uri),
-    ...(answer.custom === null || answer.custom === '' ? [] : [`“${answer.custom}”`]),
-  ].join(', ')
 }
 
 const styles = {
@@ -177,17 +164,6 @@ const styles = {
   headIcon: css.class({ flex: 'none', width: '14px', height: '14px' }),
   asker: css.class({ minWidth: 0, touch: { minHeight: '44px', alignItems: 'center' } }),
   reason: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
-  questions: css.class({ display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' }),
-  question: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
-  choices: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
-  choice: css.class({ display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr)', columnGap: 0.75, alignItems: 'baseline', overflowWrap: 'anywhere' }),
-  mark: css.class({ alignSelf: 'start', width: '14px', height: '14px', marginTop: 0.5 }),
-  dot: css.class({ justifySelf: 'center', color: 'fg-subtle' }),
-  chosen: css.class({ fontWeight: 'medium' }),
-  quiet: css.class({ color: 'fg-muted', fontWeight: 'normal' }),
-  state: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  waits: css.class({ color: 'warning-ink' }),
-  said: css.class({ color: 'fg', fontWeight: 'medium', whiteSpace: 'pre-wrap' }),
   fold: css.class({
     alignSelf: 'flex-start',
     minHeight: '24px',
@@ -260,53 +236,13 @@ export const SubagentQuestionNoDeps = Def.make({
           ).children(...face)
     const reason = asked.passedUp?.reason ?? null
 
-    const choices = (options: Asked['options'], selected: ReadonlyArray<string>) =>
-      h.ul.class(styles.choices).children(
-        ...options.map((option, index) => {
-          const chosen = selected.includes(option.label)
-          return h.li
-            .key(String(index))
-            .class(styles.choice)
-            .attr('data-part', 'subagent-choice')
-            .attr('data-chosen', chosen ? 'true' : undefined)
-            .children(
-              chosen
-                ? h.span.class(classes(iconMasks.check, styles.mark)).attr('role', 'img').attr('aria-label', 'Chosen')
-                : h.span.class(styles.dot).attr('aria-hidden', 'true').children('·'),
-              h.span.children(
-                h.span.class(chosen ? styles.chosen : undefined).children(option.label),
-                option.recommended === true && h.span.class(styles.quiet).children(' (recommended)'),
-                option.description !== undefined && h.span.class(styles.quiet).children(': ', ...InlineMarkdown(h, option.description)),
-              ),
-            )
-        }),
-      )
-
-    const questionView = (stored: Asked) => {
+    const told = (stored: Asked): ToldQuestion => {
       const standing = model.standing.find(each => each.id === stored.id)
-      // An old text does not say where a label ends and its description starts: what the server holds does.
-      const question = standing?.question ?? stored
-      const answer = standing?.question?.answer ?? null
+      const held = standing?.question ?? null
       const state = stateOf(standing, model.thread)
-      return h.li
-        .key(stored.id)
-        .class(styles.question)
-        .attr('data-part', 'subagent-question')
-        .attr('data-state', state.name)
-        .children(
-          h.div
-            .class(prose)
-            .attr('data-part', 'subagent-asks')
-            .children(...markdownNodes(h, question.question)),
-          question.options.length > 0 && choices(question.options, answer?.selected ?? []),
-          h.p
-            .class(classes(styles.state, state.waits === true && styles.waits))
-            .attr('data-part', 'subagent-state')
-            .children(
-              state.words,
-              ...(state.name === 'answered' && standing?.question != null ? [' ', h.span.class(styles.said).children(saidOf(standing.question))] : []),
-            ),
-        )
+      if (held === null) return { id: stored.id, question: stored.question, options: stored.options, selected: [], state }
+      // An old text does not say where a label ends and its description starts: what the server holds does.
+      return { id: stored.id, question: held.question, options: held.options, preview: held.preview, selected: held.answer?.selected ?? [], state }
     }
 
     return h.div
@@ -322,7 +258,7 @@ export const SubagentQuestionNoDeps = Def.make({
             asker,
             h.span.class(styles.reason).children(asked.passedUp === undefined ? 'asks' : `asks, passed up${reason === null ? '' : `: ${reason}`}`),
           ),
-        h.ul.class(styles.questions).children(...asked.questions.map(questionView)),
+        toldQuestions(h, { part: 'subagent', questions: asked.questions.map(told) }),
         h.button
           .attr('type', 'button')
           .class(styles.fold)

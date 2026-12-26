@@ -85,6 +85,48 @@ describe('the text of a subagent’s questions', () => {
     assert.isFalse(new RegExp(SubagentQuestions.oldText, 'u').test('He wrote [subagent question] Your subagent in “x”'))
   })
 
+  // The owner's picture of 2026-12-26: asked through Claude Code, stored as text alone, drawn as the raw text.
+  it('reads three questions asked through Claude Code, each with long choices that hold colons and prices', () => {
+    const ids = ['0d60234e-4322-45ec-8b7a-caea3703d22b', 'e5588b4b-8d6e-40e2-b93f-5b8ee2e0f93b', '06506b55-eca8-4f23-95ba-16746a2405bf']
+    const text = [
+      '[subagent question] Your subagent in “Share the planned work with contributors: how it works, then set up” (thread 9f5ac02c-f687-43e9-9e6a-18c8e44e936e) asks:',
+      `- ${ids[0]}: You want to share the planned work without putting it in the repository. Where should they see it? Free and Basic plans cannot hide anything from a member, so inviting people shows them all of it. Nothing is created until you answer.`,
+      '    - A new, free workspace (recommended): $0. Your current workspace stays private. Everyone in the new one is an administrator.',
+      '    - Your current workspace: Hiding teams from contributors needs the Business plan: $80 a month for five people, billed yearly.',
+      '    - Public issues only: Simplest, if every planned item may be public.',
+      `- ${ids[1]}: Who should be invited first? In a free workspace each person can change or delete everything and invite others.`,
+      '    - The four who can already write to the repository (recommended): Ana, Bo, Cy and Dee.',
+      '    - One or two of them first: Name them in your answer.',
+      `- ${ids[2]}: What may contributors see in the shared place?`,
+      '    - Only items I approve one by one (recommended): Nothing is shared by accident.',
+      '    - Every work item not marked internal: Less work, more risk.',
+      'Answer each one you can from what you know with questions.answerSubagent (id, selected or custom), or pass them one level up with questions.escalate (id, reason): to the agent that delegated your thread, or to the user when none did. Without either, they go up in 300 s.',
+    ].join('\n')
+    const read = Option.getOrThrow(SubagentQuestions.inMessage([{ _tag: 'Text', text }]))
+    assert.strictEqual(read.threadTitle, 'Share the planned work with contributors: how it works, then set up')
+    assert.deepStrictEqual(
+      read.questions.map(each => each.id),
+      ids,
+    )
+    assert.deepStrictEqual(
+      read.questions.map(each => each.options.map(option => option.label)),
+      [
+        ['A new, free workspace', 'Your current workspace', 'Public issues only'],
+        ['The four who can already write to the repository', 'One or two of them first'],
+        ['Only items I approve one by one', 'Every work item not marked internal'],
+      ],
+    )
+    assert.deepStrictEqual(
+      read.questions.map(each => each.options.map(option => option.recommended === true)),
+      [
+        [true, false, false],
+        [true, false],
+        [true, false],
+      ],
+    )
+    assert.isTrue(new RegExp(SubagentQuestions.oldText, 'u').test(text))
+  })
+
   it('a terminal reads who asks, each question and its choices, with no id and no instruction', () => {
     const data = SubagentQuestions.of([question()])
     const words = { _tag: 'Text' as const, text: SubagentQuestions.text(data, 240) }
@@ -159,9 +201,9 @@ describe('the card of a subagent’s question', () => {
         [question({ status: 'skipped' }), 'Skipped, no answer given'],
         [question({ status: 'withdrawn', withdrawnReason: 'asked again' }), 'Withdrawn: asked again'],
         [question({ status: 'expired' }), 'Timed out without an answer'],
-        [answered({ via: 'recommended' }), 'Applied on its own, no answer in time: Cmd+W'],
-        [{ ...answered(), heldBy: { threadId: 't-top', until: 1 } }, 'Answered by the agent above: Cmd+W'],
-        [{ ...person, answer: { selected: ['Ctrl+Q'], custom: null, by: 'person:alice', at: 5 } }, 'Answered: Ctrl+Q'],
+        [answered({ via: 'recommended' }), 'Applied on its own, no answer in time'],
+        [{ ...answered(), heldBy: { threadId: 't-top', until: 1 } }, 'Answered by the agent above'],
+        [{ ...person, answer: { selected: [], custom: 'Ctrl+Q', by: 'person:alice', at: 5 } }, 'Answered: “Ctrl+Q”'],
       ] satisfies ReadonlyArray<readonly [Question, string]>) {
         const s = yield* drawn(params([question()]))
         s.expectMount(KeepPlace({}))
@@ -169,6 +211,12 @@ describe('the card of a subagent’s question', () => {
         s.expect(part('subagent-state')).toHaveText(words)
         assert.isFalse(follows(s))
       }
+      // A person's marked choice is the whole answer: no line says it again.
+      const s = yield* drawn(params([question()]))
+      s.expectMount(KeepPlace({}))
+      s.subscription(key(id), stands({ ...person, answer: { selected: ['Cmd+W'], custom: null, by: 'person:alice', at: 5 } }))
+      s.expect(Locator.attr('data-chosen', 'true')).toHaveText(/^Cmd\+W/u)
+      s.expect(part('subagent-state')).toBeAbsent()
     }),
   )
 

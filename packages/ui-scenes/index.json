@@ -241,7 +241,7 @@
       },
       {
         "id": "agent-loop-question-card-populated",
-        "label": "A question waiting with a choice preview and the agent’s proposed reply",
+        "label": "A question that waits for an answer",
         "state": "populated",
         "viewport": "desktop",
         "fixtures": [
@@ -449,6 +449,97 @@
                       }
                     ]
                   }
+                }
+              ]
+            }
+          },
+          {
+            "operation": "turns.summary",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": []
+              }
+            }
+          },
+          {
+            "operation": "turns.timing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "calls": []
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "agent-loop-question-card-several",
+        "label": "One call that asked two questions: one answered, one waiting",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "questions.batch",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "q-2",
+                  "askedBy": "agent:coder",
+                  "recipient": "person:alice",
+                  "threadId": "t-1",
+                  "question": "Ship the composer behind a flag today, or wait for the review?",
+                  "options": [
+                    {
+                      "label": "Ship behind a flag",
+                      "description": "off for everyone until the review lands",
+                      "preview": "<p>Settings → Labs → New composer</p>"
+                    },
+                    {
+                      "label": "Wait for the review",
+                      "description": "about two days"
+                    }
+                  ],
+                  "multiSelect": false,
+                  "allowCustom": true,
+                  "preview": null,
+                  "status": "answered",
+                  "answer": {
+                    "selected": ["Ship behind a flag"],
+                    "custom": null,
+                    "by": "person:alice",
+                    "at": 1796490060000
+                  },
+                  "links": [],
+                  "createdAt": 1796490000000,
+                  "expiresAt": 1796491800000
+                },
+                {
+                  "id": "q-1",
+                  "askedBy": "agent:coder",
+                  "recipient": "person:alice",
+                  "threadId": "t-1",
+                  "question": "Which database do we keep?",
+                  "options": [
+                    {
+                      "label": "Ship behind a flag",
+                      "description": "off for everyone until the review lands",
+                      "preview": "<p>Settings → Labs → New composer</p>"
+                    },
+                    {
+                      "label": "Wait for the review",
+                      "description": "about two days"
+                    }
+                  ],
+                  "multiSelect": false,
+                  "allowCustom": true,
+                  "preview": null,
+                  "status": "open",
+                  "answer": null,
+                  "links": [],
+                  "createdAt": 1796490000000,
+                  "expiresAt": 1796491800000
                 }
               ]
             }

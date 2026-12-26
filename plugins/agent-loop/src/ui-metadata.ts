@@ -103,16 +103,14 @@ export const questionsCard = {
   ],
 } satisfies UiContribution
 
-/**
- * The question's timeline row is a bare "Ask": the card under it carries the question, so the row does not say it twice
- * (flat-UI council, round 1).
- */
+/** A question's row is its card's own: what was asked and where it stands, never the call's name and raw input. */
 export const askToolView = {
   _tag: 'ToolView',
   plugin: 'agent-loop',
   id: 'agent-loop.view.questions.ask',
   tool: 'questions.ask',
   label: 'Ask',
+  row: 'hidden',
 } satisfies UiContribution
 
 /** A compaction while it runs, as the Working card names it: "Waiting for · Shortening this thread · 1m 12s". */
@@ -217,6 +215,7 @@ export const askUserQuestionView = {
   id: 'agent-loop.view.ask-user-question',
   tool: 'AskUserQuestion',
   label: 'Ask',
+  row: 'hidden',
 } satisfies UiContribution
 
 export const askUserQuestionTimelineCard = {

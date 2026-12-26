@@ -6,8 +6,8 @@ import { SubagentQuestions } from '../src/subagent-question.ts'
 import type { ToolTiming, TurnSummary } from '../src/turn-summary-contracts.ts'
 
 /**
- * The agent loop's timeline islands: the question card under a `questions.ask` row (`src/ui/question-card.ts`) still
- * reading, refused, waiting with choice previews and a proposed reply, and answered; the line under a finished turn
+ * The agent loop's timeline islands: the row of a question in the messages (`src/ui/question-card.ts`) still
+ * reading, refused, waiting, answered, and with several questions of one call; the line under a finished turn
  * (`src/ui/turn-footer.ts`) and the timing beside a tool row (`src/ui/tool-meta.ts`), on a desktop and on a phone; and
  * the message of answers sent together, which the record (`src/ui/answers-record.ts`) draws; what a subagent asks the
  * agent of the thread (`src/ui/subagent-question.ts`); and the notice of a thread
@@ -76,7 +76,7 @@ const turn: TurnSummary = {
 
 const timing: ToolTiming = { callId: 'c-1', runId: 'r-1', tool: 'shell_run', step: 1, startedAt: at, endedAt: at + 1_200, durationMs: 1_200, isError: false }
 
-const question = (output: Question) => ({ operation: 'questions.batch', reply: { ok: true as const, output: [output] } })
+const question = (...output: ReadonlyArray<Question>) => ({ operation: 'questions.batch', reply: { ok: true as const, output } })
 const summary = (turns: ReadonlyArray<TurnSummary>) => ({ operation: 'turns.summary', reply: { ok: true as const, output: { turns } } })
 const timings = (calls: ReadonlyArray<ToolTiming>) => ({ operation: 'turns.timing', reply: { ok: true as const, output: { calls } } })
 
@@ -174,7 +174,7 @@ export default defineScenes({
     },
     {
       id: 'agent-loop-question-card-populated',
-      label: 'A question waiting with a choice preview and the agent’s proposed reply',
+      label: 'A question that waits for an answer',
       state: 'populated',
       viewport: 'desktop',
       fixtures: [question(open), summary([turn]), timings([timing])],
@@ -192,6 +192,13 @@ export default defineScenes({
       state: 'populated',
       viewport: 'desktop',
       fixtures: [question(review), summary([]), timings([])],
+    },
+    {
+      id: 'agent-loop-question-card-several',
+      label: 'One call that asked two questions: one answered, one waiting',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [question(answered, { ...base, question: 'Which database do we keep?' }), summary([]), timings([])],
     },
     {
       id: 'agent-loop-question-card-phone',

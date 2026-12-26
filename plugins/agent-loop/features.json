@@ -271,7 +271,7 @@
     {
       "id": "ask-the-user",
       "title": "An agent asks a question and waits for the answer",
-      "summary": "questions.ask shows a question with choices (and an optional sandboxed HTML preview), becomes an inbox notification for the person behind the agent, and the waiting call resumes when a person answers: choices, typed words and attached files, or skip. A question stores where it was asked, so its card and a read by call never rescan the thread; a chat reply only proposes an answer the person confirms, and one reply answers one question; the agent can withdraw its own open question; an unanswered question expires after its timeout with a note the model can act on; the same call asked again by a resumed turn finds its question instead of asking twice; the CLI has notre questions list|get|answer|propose-answer|withdraw and a subagent's question is relayed to the top thread of its chain.",
+      "summary": "questions.ask shows a question with choices (and an optional sandboxed HTML preview), becomes an inbox notification for the person behind the agent, and the waiting call resumes when a person answers: choices, typed words and attached files, or skip. A question stores where it was asked, so its card and a read by call never rescan the thread; a chat reply only proposes an answer the person confirms, and one reply answers one question; the agent can withdraw its own open question; an unanswered question expires after its timeout with a note the model can act on; the same call asked again by a resumed turn finds its question instead of asking twice; the CLI has notre questions list|get|answer|propose-answer|withdraw and a subagent's question is relayed to the top thread of its chain. In the messages the call's row says what was asked and where it stands, and opens on each question with its answer.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["questions.ask", "questions.answer", "questions.proposeAnswer", "questions.withdraw", "questions.get", "questions.list"],
       "settings": ["agent-loop.questions"],
@@ -315,6 +315,46 @@
           "kind": "unit",
           "file": "plugins/agent-loop/test/questions-provenance.test.ts",
           "test": "the list reads open by default, any status with \"all\", and answers are part of the ledger"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-card.effect.test.ts",
+          "test": "closed, one question reads as its text and its state, never its short header"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-card.effect.test.ts",
+          "test": "closed, several questions read as how many, the first one, and where they stand"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-card.effect.test.ts",
+          "test": "opened, it draws each question whole with its choices and answer, follows them, and never shows JSON"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-card.effect.test.ts",
+          "test": "an old call nothing is stored for reads from the call itself, and says so when its answer is not known"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/question-row/desktop-waiting.webp",
+          "phone": "plugins/agent-loop/artifacts/question-row/phone-waiting.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/question-row/desktop-waiting-opened.webp",
+          "phone": "plugins/agent-loop/artifacts/question-row/phone-waiting-opened.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/question-row/desktop-answered.webp",
+          "phone": "plugins/agent-loop/artifacts/question-row/phone-answered.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/question-row/desktop-answered-opened.webp",
+          "phone": "plugins/agent-loop/artifacts/question-row/phone-answered-opened.webp"
         },
         {
           "kind": "cli",

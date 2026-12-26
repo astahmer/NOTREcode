@@ -133,7 +133,7 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         'page.agentloop.remember',
         'page.agentloop.reject',
         'page.agentloop.interrupt',
-        // The Questions panel and the thread's Questions card (thread-questions, slice 3), the bare Ask row and its card.
+        // The Questions panel and the thread's Questions card (thread-questions, slice 3), the row of a question in the messages.
         'questions.questions',
         'questions',
         'agent-loop.view.questions.ask',

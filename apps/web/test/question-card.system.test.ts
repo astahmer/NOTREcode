@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { builtCli, fill, platform, press, seeAttached, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
+import { builtCli, fill, platform, press, seeAttached, seeCount, seeText, seeVisible, shootInto, type Viewport } from '@notrecode/web-testing'
 import { inBrowser, liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
@@ -213,7 +213,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* seeAttached(page, `${card}[data-question="answered"]`)
           yield* seeText(page, card, 'Answered: Yes')
           yield* seeText(page, '#messages', 'Noted the answer.')
-          yield* seeAttached(page, '[data-part="tool"][data-status="done"]')
+          yield* seeCount(page, '#messages [data-part="tool"]', 0)
           yield* seeAttached(page, '#run-state[data-state="completed"]')
           assert.strictEqual(
             yield* Effect.promise(() => page.getByRole('button', { name: 'Answer', exact: true }).count()),
@@ -241,6 +241,34 @@ describe('web: the question card after leaving the thread and coming back', () =
           // kept on the run card. `NOTRECODE_SCREENSHOTS=1` writes the captures to `.tmp/question-form/2026-12-22/`.
           const shots = path.resolve(import.meta.dirname, '..', '..', '..', '.tmp', 'question-form', '2026-12-22')
           const shoot = shootInto({ directory: shots })
+          const shootRow = shootInto({ directory: path.resolve(import.meta.dirname, '../../../plugins/agent-loop/artifacts/question-row') })
+          /** The batch's row in the messages: its words closed, then each question whole, never the call's JSON. */
+          const rowTold = Effect.fnUntraced(function* (page: Page, options: { readonly size: string; readonly state: string; readonly words: string }) {
+            const row = page.locator(`${card} [data-question-call]`)
+            yield* seeText(page, `${card} [data-question-call]`, options.words)
+            yield* seeText(page, `${card} [data-question-call]`, '3 questions')
+            yield* Effect.promise(() => row.evaluate(node => node.scrollIntoView({ block: 'center' })))
+            yield* shootRow(page, `${options.size}-${options.state}.png`)
+            yield* Effect.promise(() => row.click())
+            yield* seeCount(page, `${card} [data-part="asked-question"]`, 3)
+            // A picture has no source until its file is read, and leaves the row shorter than it is.
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                pictures => [...document.querySelectorAll<HTMLImageElement>(pictures)].every(picture => picture.naturalWidth > 0),
+                `${card} [data-answer-pictures] img`,
+                { timeout: 10_000 },
+              ),
+            )
+            const cut = yield* Effect.promise(() => row.evaluate(node => [...node.children].filter(part => part.scrollWidth > part.clientWidth + 1).length))
+            if (inBrowser) assert.strictEqual(cut, 0, 'the opened head is whole')
+            const told = yield* Effect.promise(() => page.locator(card).innerText())
+            assert.notInclude(told, '{', 'the opened row holds no JSON')
+            assert.strictEqual(yield* Effect.promise(() => page.locator(`${card} [data-question-answer]`).count()), 0, 'nor a second form')
+            yield* Effect.promise(() => row.evaluate(node => node.scrollIntoView({ block: 'start' })))
+            yield* shootRow(page, `${options.size}-${options.state}-opened.png`)
+            yield* Effect.promise(() => row.click())
+            yield* seeCount(page, `${card} [data-part="asked-question"]`, 0)
+          })
           const captureFiles = Effect.fnUntraced(function* (page: Page, size: string) {
             const item = page.locator('[data-question-item]').first()
             const attach = item.getByRole('button', { name: 'Attach files' })
@@ -312,6 +340,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           )
           yield* Effect.promise(() => first.locator('[id^="approval-title"]').evaluate(element => element.scrollIntoView({ block: 'center' })))
           yield* shoot(first, 'batch-desktop-04-run-card.png')
+          yield* rowTold(first, { size: 'desktop', state: 'waiting', words: 'Waiting for you' })
           yield* Effect.promise(() => first.locator(form).evaluate(element => element.scrollIntoView({ block: 'start' })))
           yield* shoot(first, 'batch-desktop-01-open.png')
           const items = first.locator('[data-question-item]')
@@ -333,6 +362,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* seeText(first, '#messages', '"Which runtime?":""')
           yield* seeText(first, '#messages', '"Which cache?":"Redis"')
           yield* shoot(first, 'batch-desktop-03-answered.png')
+          yield* rowTold(first, { size: 'desktop', state: 'answered', words: '1 skipped' })
 
           const single = yield* startTurn('ask single')
           yield* show(first, single.threadId)
@@ -386,6 +416,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* waitText(narrow, '[id^="approval-declared-0"]', 'Skip all')
           yield* Effect.promise(() => narrow.locator(form).evaluate(element => element.scrollIntoView({ block: 'start' })))
           yield* shoot(narrow, 'batch-phone-01-open.png')
+          yield* rowTold(narrow, { size: 'phone', state: 'waiting', words: 'Waiting for you' })
           const phoneItems = narrow.locator('[data-question-item]')
           yield* Effect.promise(() => phoneItems.nth(0).locator('[data-question-choice="SQLite"]').click())
           if (inBrowser) yield* captureFiles(narrow, 'phone')
@@ -395,6 +426,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           yield* waitText(narrow, '#messages', 'answers:')
           yield* seeAttached(narrow, '#run-state[data-state="completed"]')
           yield* shoot(narrow, 'batch-phone-02-answered.png')
+          yield* rowTold(narrow, { size: 'phone', state: 'answered', words: 'Answered' })
 
           // The in-process page loads no frame and says so for each one: that is not the page's error.
           const frameNotLoaded = 'Iframe page loading is disabled'
