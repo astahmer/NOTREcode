@@ -62,3 +62,4 @@ them draws one `staleLine` for all. References: Gmail's "Trying to connect… Tr
 
 - [x] In a thread: subagents (footers, row above the composer, card), automations and processes; a list with no rows says nothing (`plugins/delegation/test/turn-subagents-page-reads.effect.test.ts`, ask 2y70y95w) ^rcnqz7t2
 - [ ] Outside a thread: settings, Files, the board, Budgets, Plans and the branch map retry the same way but still say a lasting failure in their own red words. Each needs its line placed by hand; starts again when one of them is reported or next changed ^rcnqz8t3
+- [ ] A page of turns that itself holds a CLI subagent still reads that transcript on every look (300 subagents, 10,000 messages: 187 ms again, against 34 ms without one). Put off on 2026-12-26 because newer turns no longer pay for it (ask 2y70y95w); starts when such a page is reported slow or a trace names `delegation.pageTurnChildren` ^cksbp4rd
