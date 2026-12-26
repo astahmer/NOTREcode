@@ -135,6 +135,8 @@ export interface ExternalPermissionAsk {
   readonly callId: string
   readonly tool: string
   readonly input: Schema.Json
+  /** An MCP server's own form, not a permission: a person fills it as a question, or it is declined. No mode allows it. */
+  readonly form?: true
 }
 
 /**

@@ -419,6 +419,29 @@ if (mode === 'codex' && argv.includes('app-server')) {
       request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', tool_use_id: 'toolu-q', input },
     })
   }
+  /** An MCP server's form as Claude Code passes it on: the reply the CLI receives comes back in the assistant text. */
+  const passForm = properties => {
+    write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+    pending = response => {
+      const text = `form:${JSON.stringify(response.response?.response ?? null)}`
+      write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text }] } })
+      write({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session, usage: { input_tokens: 10, output_tokens: 5 } }, () =>
+        process.exit(0),
+      )
+    }
+    write({
+      type: 'control_request',
+      request_id: 'req-form',
+      request: {
+        subtype: 'elicitation',
+        mcp_server_name: 'notes',
+        message: 'Approve this call?',
+        mode: 'form',
+        requested_schema: { type: 'object', properties, required: Object.keys(properties) },
+        property_order: Object.keys(properties),
+      },
+    })
+  }
   const batchQuestions = [
     {
       question: 'Which database?',
@@ -443,6 +466,8 @@ if (mode === 'codex' && argv.includes('app-server')) {
         // Only this prompt asks; any other turn plays the recorded one, with its stdin still open until the result.
         if (text.includes('ask batch')) ask(batchQuestions)
         else if (text.includes('ask single')) ask(singleQuestions)
+        else if (text.includes('one-field form')) passForm({ approve: { type: 'boolean' } })
+        else if (text.includes('two-field form')) passForm({ name: { type: 'string' }, age: { type: 'integer' } })
         else if (text.includes('write hello')) start()
         else claude(prompt)
       }

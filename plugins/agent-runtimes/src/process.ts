@@ -836,6 +836,11 @@ export const runExternalProcess = <E>(
             yield* Queue.offer(answers, prompt.answerQuestion(asked, decided))
             return
           }
+          if (asked.form === true) {
+            // No surface can fill it, or nobody can be asked: declined at once, so the CLI does not wait on it.
+            yield* Queue.offer(answers, prompt.answer(asked, { behavior: 'deny', message: PermissionAnswers.nobodyAsked(request.approvalMode) }))
+            return
+          }
           if (person === undefined) {
             // Nobody puts this ask to a person, except the questions answered above. A full-access thread runs the
             // call unasked (its CLI still asks for a command its own parser cannot analyse); every other mode, an

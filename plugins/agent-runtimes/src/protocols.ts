@@ -5,6 +5,7 @@ import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { claudeCodeProtocolId, codexProtocolId, opencodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
 import type {
   ExternalImage,
+  ExternalPermissionAsk,
   ExternalPermissionPrompt,
   ExternalProtocol,
   ExternalProtocolArgs,
@@ -23,6 +24,7 @@ import { piProtocol } from './protocol-pi.ts'
 import { vibeProtocol } from './protocol-vibe.ts'
 import { codexFailureMessage } from './codex-failure.ts'
 import { jsonOf, short } from './protocol-lines.ts'
+import { McpForm, McpFormSchema } from './mcp-form.ts'
 import { Spend } from './spend.ts'
 import { cliAnswerWords } from '@notrecode/agent-runtime-contracts/protocol'
 import { cliActivity, codexToolViews } from './tool-views.ts'
@@ -835,6 +837,34 @@ const ClaudePermissionAsk = Schema.Struct({
 })
 const decodeClaudePermissionAsk = Schema.decodeUnknownOption(ClaudePermissionAsk)
 
+/** A form or a link an MCP server asks a person about, as Claude Code passes it on (recorded, claude 2.1.354). */
+const ClaudeElicitation = Schema.Struct({
+  mcp_server_name: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  mode: Schema.optionalKey(Schema.String),
+  requested_schema: Schema.optionalKey(McpFormSchema),
+})
+const decodeClaudeElicitation = Schema.decodeUnknownOption(ClaudeElicitation)
+const decodeClaudeElicitationAsk = Schema.decodeUnknownOption(
+  Schema.Struct({
+    type: Schema.Literal('control_request'),
+    request_id: Schema.String,
+    request: Schema.StructWithRest(Schema.Struct({ subtype: Schema.Literal('elicitation') }), [Schema.Record(Schema.String, Schema.Json)]),
+  }),
+)
+/** The form an elicitation carries; one that opens a link has none, and neither has one this protocol cannot read. */
+const claudeFormOf = (input: Schema.Json) =>
+  Option.map(
+    Option.filter(decodeClaudeElicitation(input), request => request.mode !== 'url'),
+    request => ({ server: request.mcp_server_name ?? 'an MCP server', message: request.message, schema: request.requested_schema }),
+  )
+/** Without `content` on a decline: Codex wants it null, Claude Code 2.1.354 passes a decline with null on as `cancel`. */
+const claudeElicitationAnswer = (asked: ExternalPermissionAsk, { action, content }: ReturnType<typeof McpForm.answer>) =>
+  `${JSON.stringify({
+    type: 'control_response',
+    response: { subtype: 'success', request_id: asked.id, response: content === null ? { action } : { action, content } },
+  })}\n`
+
 const ClaudeQuestionOption = Schema.Struct({
   label: Schema.String,
   description: Schema.optionalKey(Schema.String),
@@ -861,58 +891,80 @@ const ClaudeTurnLine = Schema.Struct({ type: Schema.String, subtype: Schema.opti
 const decodeClaudeTurnLine = Schema.decodeUnknownOption(ClaudeTurnLine)
 
 /**
- * Asks over stdin (the Agent SDK's `canUseTool`): each `can_use_tool` request is answered with `allow` and the input it
+ * Asks over stdin (the Agent SDK's `canUseTool` and `onElicitation`): each `can_use_tool` request is answered with `allow` and the input it
  * asked about, or `deny` and the reason it carries. The turn ends at a result with no background subagent left: one still
  * running makes the CLI print another result once it is done.
  */
 const claudePermissionPrompt: ExternalPermissionPrompt = {
-  request: line =>
-    Option.map(Option.flatMap(jsonOf(line), decodeClaudePermissionAsk), asked => ({
+  request: line => {
+    const json = jsonOf(line)
+    const permission = Option.map(Option.flatMap(json, decodeClaudePermissionAsk), (asked): ExternalPermissionAsk => ({
       id: asked.request_id,
       callId: asked.request.tool_use_id ?? asked.request_id,
       tool: asked.request.tool_name,
       input: asked.request.input,
-    })),
+    }))
+
+    return Option.orElse(permission, () =>
+      Option.map(Option.flatMap(json, decodeClaudeElicitationAsk), asked => ({
+        id: asked.request_id,
+        callId: asked.request_id,
+        tool: 'elicitation',
+        input: asked.request,
+        form: true as const,
+      })),
+    )
+  },
+  // A form is never allowed: only the person's own words fill it (`answerQuestion`), so every other answer declines it.
   answer: (asked, answer) =>
-    `${JSON.stringify({
-      type: 'control_response',
-      response: {
-        subtype: 'success',
-        request_id: asked.id,
-        response: answer.behavior === 'allow' ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: answer.message },
-      },
-    })}\n`,
+    asked.form === true
+      ? claudeElicitationAnswer(asked, McpForm.declined)
+      : `${JSON.stringify({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: asked.id,
+            response: answer.behavior === 'allow' ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: answer.message },
+          },
+        })}\n`,
   // Claude Code's AskUserQuestion rides the same permission channel: its questions become one notrecode form, and the
   // allow reply carries the answers map the CLI hands back to the model (keyed by question text, comma-joined).
   question: asked =>
-    asked.tool !== 'AskUserQuestion'
-      ? Option.none()
-      : Option.map(claudeQuestionsOf(asked.input), questions => ({
-          questions: questions.flatMap(question =>
-            question.question.trim() === ''
-              ? []
-              : [
-                  {
-                    question: question.question,
-                    ...(question.header === undefined || question.header === '' ? {} : { header: question.header }),
-                    options: (question.options ?? []).flatMap(option =>
-                      option.label === ''
-                        ? []
-                        : [
-                            {
-                              label: option.label,
-                              ...(option.description === undefined || option.description === '' ? {} : { description: option.description }),
-                              ...(option.preview === undefined ? {} : { preview: option.preview }),
-                            },
-                          ],
-                    ),
-                    multiSelect: question.multiSelect === true,
-                    allowCustom: true,
-                  },
-                ],
-          ),
-        })),
+    asked.form === true
+      ? Option.map(Option.flatMap(claudeFormOf(asked.input), McpForm.question), question => ({ questions: [question] }))
+      : asked.tool !== 'AskUserQuestion'
+        ? Option.none()
+        : Option.map(claudeQuestionsOf(asked.input), questions => ({
+            questions: questions.flatMap(question =>
+              question.question.trim() === ''
+                ? []
+                : [
+                    {
+                      question: question.question,
+                      ...(question.header === undefined || question.header === '' ? {} : { header: question.header }),
+                      options: (question.options ?? []).flatMap(option =>
+                        option.label === ''
+                          ? []
+                          : [
+                              {
+                                label: option.label,
+                                ...(option.description === undefined || option.description === '' ? {} : { description: option.description }),
+                                ...(option.preview === undefined ? {} : { preview: option.preview }),
+                              },
+                            ],
+                      ),
+                      multiSelect: question.multiSelect === true,
+                      allowCustom: true,
+                    },
+                  ],
+            ),
+          })),
   answerQuestion: (asked, answers) => {
+    if (asked.form === true)
+      return claudeElicitationAnswer(
+        asked,
+        Option.match(claudeFormOf(asked.input), { onNone: () => McpForm.declined, onSome: form => McpForm.answer(form, answers[0]) }),
+      )
     const questions = Option.getOrElse(claudeQuestionsOf(asked.input), () => [])
     const answersByQuestion: Record<string, string> = {}
     // Blank questions are dropped when asked, so their answers are dropped with them in the same order.

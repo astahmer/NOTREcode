@@ -781,6 +781,64 @@ describe('claude code arguments', () => {
       assert.isTrue(notAsked !== undefined && Option.isNone(notAsked))
     })
 
+    describe('a form an MCP server asks for', () => {
+      /** Recorded, claude 2.1.354. */
+      const form = (request: Schema.JsonObject = {}) =>
+        Option.getOrThrow(
+          prompt?.request(
+            JSON.stringify({
+              type: 'control_request',
+              request_id: 'dfd82178-eb91-43f3-9e98-cb9a6bac5997',
+              request: {
+                subtype: 'elicitation',
+                mcp_server_name: 'fake',
+                message: 'Approve this call?',
+                mode: 'form',
+                requested_schema: { type: 'object', properties: { approve: { type: 'boolean' } }, required: ['approve'] },
+                property_order: ['approve'],
+                ...request,
+              },
+            }),
+          ) ?? Option.none(),
+        )
+      const replyOf = (line: string | undefined) => JSON.parse(line ?? 'null').response
+      const declined = { action: 'decline' }
+
+      it('is one question, and the answer goes back as the field of the form', () => {
+        const asked = form()
+        assert.deepStrictEqual(Option.getOrThrow(prompt?.question?.(asked) ?? Option.none()), {
+          questions: [{ question: 'fake asks: Approve this call?', options: [{ label: 'true' }, { label: 'false' }], allowCustom: false }],
+        })
+        assert.deepStrictEqual(replyOf(prompt?.answerQuestion?.(asked, [{ selected: ['true'], custom: null }])), {
+          subtype: 'success',
+          request_id: 'dfd82178-eb91-43f3-9e98-cb9a6bac5997',
+          response: { action: 'accept', content: { approve: true } },
+        })
+      })
+
+      it('is declined when the question was skipped or withdrawn', () => {
+        for (const answer of [
+          { selected: [], custom: null },
+          { selected: ['true'], custom: null, withdrawn: true },
+        ])
+          assert.deepStrictEqual(replyOf(prompt?.answerQuestion?.(form(), [answer])).response, declined)
+      })
+
+      it('is no question when it has several fields or opens a link', () => {
+        const several = form({ requested_schema: { type: 'object', properties: { name: { type: 'string' }, age: { type: 'integer' } } } })
+        const link = form({ mode: 'url', url: 'https://example.com' })
+        for (const asked of [several, link]) {
+          assert.isTrue(Option.isNone(prompt?.question?.(asked) ?? Option.none()))
+          assert.deepStrictEqual(replyOf(prompt?.answerQuestion?.(asked, [{ selected: ['true'], custom: null }])).response, declined)
+        }
+      })
+
+      it('is declined by a permission answer, an allow included: only a person\u2019s own answer fills it', () => {
+        assert.deepStrictEqual(replyOf(prompt?.answer(form(), { behavior: 'allow' })).response, declined)
+        assert.deepStrictEqual(replyOf(prompt?.answer(form(), { behavior: 'deny', message: 'no' })).response, declined)
+      })
+    })
+
     it('ends the turn on the result line, but not while a background subagent still runs', () => {
       const ended = prompt?.turnEnds() ?? (() => false)
       const result = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, session_id: 's' })

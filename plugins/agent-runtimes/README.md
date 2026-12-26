@@ -142,6 +142,9 @@ account allows it (`spendCredit`). Any other key in a lease is dropped.
      once the question is answered; deciding the card withdraws the question), and a method notrecode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@notrecode/runs`): the run
      shows `waitingApproval`, the server waits, and `runs.approve` / `runs.reject` answers that process; `ask` mode opens
      the thread `untrusted` and read-only, `auto-edit` `on-request` and writable (t3code's mapping);
+   - a form an MCP server asks for in a Claude Code turn (`elicitation`, which the CLI waits on without an end) is answered in
+     every mode: one field becomes a notrecode question on the thread, and a form with more fields, a link, or a turn that
+     can ask no question declines it at once. Its answer fills the form and approves nothing;
    - a Claude Code subagent (its `Agent` tool, run in the background): the subagent's tool calls become rows, its
      narration and thinking are not posted as the agent's answer, and the `Agent` call's answer is the subagent's
      outcome (`task_notification`: status and summary), never the launch metadata the CLI says not to quote;

@@ -1,5 +1,6 @@
 import { Effect, Option, Record, Schema } from 'effect'
 import { cliAnswerWords } from '@notrecode/agent-runtime-contracts/protocol'
+import { McpForm, McpFormSchema } from './mcp-form.ts'
 import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
 
 /**
@@ -77,30 +78,13 @@ const userInputAnswers = Effect.fn('codex user input answer')(function* (answere
   return { answers }
 })
 
-/** One form field an MCP server asks for: the only form a notrecode question can fill, one value of a known type. */
-const FormField = Schema.Struct({
-  type: Schema.optionalKey(Schema.String),
-  title: Schema.optionalKey(Schema.String),
-  description: Schema.optionalKey(Schema.String),
-  enum: Schema.optionalKey(Schema.Array(Schema.String)),
-})
 const Elicitation = Schema.Struct({
   mode: Schema.String,
   serverName: Schema.optionalKey(Schema.String),
   message: Schema.optionalKey(Schema.String),
   url: Schema.optionalKey(Schema.String),
-  requestedSchema: Schema.optionalKey(Schema.Struct({ properties: Schema.optionalKey(Schema.Record(Schema.String, FormField)) })),
+  requestedSchema: Schema.optionalKey(McpFormSchema),
 })
-
-/** The typed content one answer becomes, or none when the answer does not read as the field's type. */
-const fieldValue = (field: typeof FormField.Type, text: string): Option.Option<Schema.Json> => {
-  if (field.type === 'number' || field.type === 'integer') {
-    const value = Number(text)
-    return Number.isFinite(value) && (field.type === 'number' || Number.isInteger(value)) ? Option.some(value) : Option.none()
-  }
-  if (field.type === 'boolean') return text === 'true' || text === 'false' ? Option.some(text === 'true') : Option.none()
-  return Option.some(text)
-}
 
 const cancel = { action: 'cancel', content: null } as const
 const decline = { action: 'decline', content: null } as const
@@ -129,26 +113,18 @@ const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
     })
     return approved ? { action: 'accept', content: null } : decline
   }
-  const fields = Object.entries(request.requestedSchema?.properties ?? {})
-  const parked = fields.length === 1 && fields[0]?.[0] === 'approval' ? fields[0][1].enum?.[0] : undefined
+  const form = { server, message: request.message, schema: request.requestedSchema }
+  const only = Option.getOrUndefined(McpForm.only(form))
+  const parked = only?.name === 'approval' ? only.field.enum?.[0] : undefined
   if (parked !== undefined && answerers.parkedCall !== undefined) {
     const approved = yield* answerers.parkedCall(parked)
     if (approved !== undefined) return approved ? { action: 'accept', content: { approval: parked } } : decline
   }
-  if (fields.length !== 1 || answerers.question === undefined) return answerers.question === undefined ? cancel : decline
-  const [name, field] = fields[0] ?? ['', {}]
-  const replied = yield* answerers.question([
-    {
-      question: `${server} asks: ${request.message ?? field.title ?? name}`,
-      options: (field.enum ?? (field.type === 'boolean' ? ['true', 'false'] : [])).map(label => ({ label })),
-      allowCustom: field.enum === undefined && field.type !== 'boolean',
-    },
-  ])
-  const answer = replied[0] ?? { selected: [], custom: null }
+  if (answerers.question === undefined) return cancel
+  const question = McpForm.question(form)
+  if (Option.isNone(question)) return decline
 
-  const text = answer.selected[0] ?? answer.custom
-  if (text === undefined || text === null) return decline
-  return Option.match(fieldValue(field, text), { onNone: () => decline, onSome: value => ({ action: 'accept', content: { [name]: value } }) })
+  return McpForm.answer(form, (yield* answerers.question([question.value]))[0])
 })
 
 /**
