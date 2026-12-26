@@ -681,6 +681,12 @@ const rowFrame = {
   phone: { height: '44px', minHeight: '44px', paddingInlineStart: '12px', paddingInlineEnd: '12px' },
 } as const
 
+/**
+ * A rail slot where width is short: an empty one gives its width to the title, a filled one brings its own space before
+ * it (the rail has no gap there), so the last filled slot still ends on the row's edge.
+ */
+const railFold = { '&:empty': { width: 0 }, '&:not(:empty)': { marginInlineStart: '8px' } } as const
+
 /** The changelog's Jump to day where the day rail has no room: a narrow pane or a phone. */
 const dayJumpShown = { display: 'block', position: 'sticky', top: 0, zIndex: 2, backgroundColor: 'bg', paddingBlock: 1 } as const
 
@@ -894,9 +900,17 @@ const styles = {
    * The row's right meta column (council round 15): only the cells some row of its group fills, each one fixed width, so
    * the rows of a group end on one scan line and a group nobody holds draws no owner cell at all.
    */
-  rowMeta: css.class({ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flex: 'none' }),
-  /** The rail's slots, each one fixed width whether it holds something or not. */
-  railTag: css.class({ display: 'inline-flex', justifyContent: 'flex-end', width: '32px', flex: 'none' }),
+  rowMeta: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 1,
+    flex: 'none',
+    paneCompact: { gap: 0 },
+    phone: { gap: 0 },
+  }),
+  /** The rail's slots, each one fixed width whether it holds something or not; a phone or a narrow pane folds an empty one (`railFold`). */
+  railTag: css.class({ display: 'inline-flex', justifyContent: 'flex-end', width: '32px', flex: 'none', paneCompact: railFold, phone: railFold }),
   railSource: css.class({
     display: 'inline-flex',
     justifyContent: 'flex-start',
@@ -906,14 +920,21 @@ const styles = {
     paneCompact: { display: 'none' },
     phone: { display: 'none' },
   }),
-  railOwner: css.class({ display: 'inline-flex', justifyContent: 'center', width: '36px', flex: 'none', phone: { width: '28px' } }),
+  railOwner: css.class({
+    display: 'inline-flex',
+    justifyContent: 'center',
+    width: '36px',
+    flex: 'none',
+    paneCompact: railFold,
+    phone: { width: '28px', ...railFold },
+  }),
   railAge: css.class({
     display: 'inline-flex',
     justifyContent: 'flex-end',
     width: '56px',
     flex: 'none',
-    paneCompact: { width: '40px' },
-    phone: { width: '40px' },
+    paneCompact: { width: '40px', ...railFold },
+    phone: { width: '40px', ...railFold },
   }),
   /** A `(P1)` tag lifted out of a title: the quiet chip, in mono so tags line up. */
   tagChip: css.class({ flex: 'none', fontFamily: 'mono', whiteSpace: 'nowrap' }),
@@ -2181,7 +2202,8 @@ const ageSlot = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, row: Boar
 /**
  * The row's right rail (council round 20): one width on every row, four fixed slots (tag, source, owner, age). A slot
  * with nothing in it stays empty and keeps its width, so every row of the list ends on the same columns; no dash stands
- * in for an unknown. A phone or a narrow pane keeps the tag, owner and age slots.
+ * in for an unknown. A phone or a narrow pane has the tag, owner and age slots, and an empty one leaves its width to the
+ * title.
  */
 const rowMeta = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, row: BoardRow, columns: MetaColumns) =>
   h.span
@@ -3263,6 +3285,8 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
       ? []
       : h.span
           .attr('data-work-actions', 'footer')
+          // It owns the phone's bottom right corner: the shell's New button would cover the last verb.
+          .attr('data-panel-bottom-bar', '')
           .class(styles.peekFooter)
           .children(
             Button(h, { props: { type: 'button' }, onPress: WorkMessage.OpenedThread({ threadId }) })
@@ -3274,6 +3298,8 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
     resolvable && model.resolving === ''
       ? h.span
           .attr('data-work-actions', 'footer')
+          // It owns the phone's bottom right corner: the shell's New button would cover the last verb.
+          .attr('data-panel-bottom-bar', '')
           .class(styles.peekFooter)
           .children(
             Button(h, { props: { type: 'button' }, onPress: WorkMessage.ClickedResolve({ state: 'closed-by-owner' }) })

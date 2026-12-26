@@ -549,6 +549,23 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
               page.locator('[data-work-row]').evaluateAll(nodes => [...new Set(nodes.map(node => Math.round(node.getBoundingClientRect().height)))]),
             )
             assert.deepStrictEqual(rowHeights, [viewport.width >= 768 ? 36 : 44], `every row is one height (${rowHeights.join(', ')})`)
+            if (viewport.width < 768) {
+              // A phone cuts a title only where something stands in its way: a filled rail slot, or the row's own end.
+              const unused = yield* Effect.promise(() =>
+                page.locator('[data-work-row]').evaluateAll(rows =>
+                  rows.flatMap(row => {
+                    const text = row.querySelector('[data-work-text]')
+                    if (text === null || text.scrollWidth <= text.clientWidth) return []
+                    const end = row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight)
+                    const filled = [...row.querySelectorAll('[data-work-row-meta] > :not(:empty)')].map(slot => slot.getBoundingClientRect())
+                    const next = Math.min(end, ...filled.filter(slot => slot.width > 0).map(slot => slot.left))
+                    return [Math.round(next - text.getBoundingClientRect().right)]
+                  }),
+                ),
+              )
+              assert.isAbove(unused.length, 0, 'the seed has titles longer than a phone row')
+              assert.isAtMost(Math.max(...unused), 24, `a cut title uses its row's free width (${unused.join(', ')} px left)`)
+            }
             const rankEdges = yield* Effect.promise(() =>
               page.locator('[data-work-group="queued"] [data-work-row]').evaluateAll(rows =>
                 rows.map(row => {
@@ -797,6 +814,17 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
                 .evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width))),
             )
             assert.ok(Math.abs((footerWidths[0] ?? 0) - (footerWidths[1] ?? -9)) <= 1, `the footer's verbs share its width (${footerWidths.join(', ')})`)
+            // Each verb takes the tap over its whole width: the shell's New button never lies over the last one.
+            const covered = yield* Effect.promise(() =>
+              page.locator('[data-work-actions="footer"] [data-work-footer-action]').evaluateAll(nodes =>
+                nodes.flatMap(node => {
+                  const box = node.getBoundingClientRect()
+                  const hit = document.elementFromPoint(box.right - 6, box.top + box.height / 2)
+                  return hit !== null && node.contains(hit) ? [] : [`${node.textContent ?? ''} under ${hit?.id ?? 'nothing'}`]
+                }),
+              ),
+            )
+            assert.deepStrictEqual(covered, [], "nothing covers the footer's verbs")
             // The sheet is one scrolling surface (council round 14): scrolled to its end, the last section ends above the
             // sticky footer, never under it.
             const underFooter = yield* Effect.promise(() =>
@@ -812,6 +840,7 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
             yield* workShot(page, `work-${viewport.name}-03-needs-you.png`)
             // A phone's peek leaves by its labelled Back; a desktop's by its ×.
             yield* click(page, viewport.width >= 768 ? '[data-work-action="close-detail"] button' : '[data-work-action="back"]')
+            if (viewport.width < 768) yield* waitStep({ page, step: 'New is back once the sheet closed', locator: page.locator('#phone-nav-new') })
 
             if (viewport.width >= 768) {
               yield* click(page, '[data-work-view="board"]')
