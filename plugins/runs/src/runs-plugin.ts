@@ -13,7 +13,6 @@ import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Match, Option, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
-import { approvalRequestOf } from './approval-digest.ts'
 import {
   type BatchDecision,
   ApprovalChanged,
@@ -102,7 +101,8 @@ import { runsSimulate, simulateRuns } from './simulate.ts'
 import { statusLines } from './status-lines.ts'
 import { keepLists, listStorage } from './shared-values.ts'
 import { type ListForm, runsArchiveSteps, runsCompactDatabase, runsReclaimSpace, runsStoreLists } from './storage-contracts.ts'
-import { elsewherePanel, elsewhereStatusItem, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
+import { elsewherePanel, elsewhereStatusItem, rightsPanel, runChip, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
+import { WaitRequests } from './wait-requests.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { DrivingSettings, HostLifetime } from '@notrecode/runtime-contracts/services'
 
@@ -1257,9 +1257,9 @@ const makeEngine = (options: {
             yield* transition({
               type: 'approvalRequested',
               key,
-              reason,
+              reason: WaitRequests.sentence(reason, request),
               onReject: onReject === 'return' ? 'return' : null,
-              request: request === undefined ? null : approvalRequestOf(request),
+              request: request === undefined ? null : WaitRequests.requestOf(request, yield* Clock.currentTimeMillis),
               live: null,
             })
             // An approval delivered before the wait was persisted is applied here instead of being lost.
@@ -1279,9 +1279,9 @@ const makeEngine = (options: {
             yield* transition({
               type: 'approvalRequested',
               key,
-              reason,
+              reason: WaitRequests.sentence(reason, request),
               onReject: 'return',
-              request: approvalRequestOf(request),
+              request: WaitRequests.requestOf(request, yield* Clock.currentTimeMillis),
               live: true,
             })
             yield* tellAsked
@@ -1313,6 +1313,15 @@ const makeEngine = (options: {
               yield* drain
               const decided = yield* decisionOf(key)
               if (Option.isNone(decided) && view().state === 'waitingApproval') {
+                if (WaitRequests.hasLapsed(view().pendingApproval, yield* Clock.currentTimeMillis)) {
+                  yield* journal.recordSignal({
+                    runId,
+                    signalId: `answer:${key}:${view().approvalRequests}`,
+                    kind: 'reject',
+                    payload: { key, ...WaitRequests.lapsed },
+                  })
+                  continue
+                }
                 yield* Effect.raceFirst(PubSub.take(answered), Effect.sleep(pollInterval))
                 continue
               }
@@ -2487,16 +2496,22 @@ const makeEngine = (options: {
           hint: 'Start the server with those plugins (`notre serve`, from a shell with the environment and plugin files the run was started with) and answer again, answer it in the terminal that started it (its /approve), or cancel it there with `notre runs cancel <id>`; nothing was changed here.',
         })
       if (pinned._tag === 'Failure') return yield* pinned.failure
-      const by = yield* caller
-      const answered = input.reason === undefined ? { key, by } : { key, by, reason: input.reason }
-      const payload = input.remember === undefined ? answered : { ...answered, remember: input.remember }
+      // Answered after its end, whatever the answer was: the agent learns that it lapsed, and the caller that nothing was approved.
+      const lapsed = WaitRequests.hasLapsed(view.pendingApproval, yield* Clock.currentTimeMillis)
+      const by = lapsed ? WaitRequests.lapsed.by : yield* caller
+      const kind = lapsed ? 'reject' : input.kind
+      const reason = lapsed ? WaitRequests.lapsed.reason : input.reason
+      const answered = reason === undefined ? { key, by } : { key, by, reason }
+      // A yes to a described change is for that change alone, however it was sent.
+      const remember = view.pendingApproval?.request?.change === undefined && !lapsed ? input.remember : undefined
+      const payload = remember === undefined ? answered : { ...answered, remember }
       const recorded = yield* journal.recordSignal({
         runId: input.runId,
         signalId: `answer:${key}:${view.approvalRequests}`,
-        kind: input.kind,
+        kind,
         payload,
       })
-      if (recorded) return { recorded, run: yield* kick(input.runId), decision: { kind: input.kind, by, at: yield* Clock.currentTimeMillis } }
+      if (recorded) return { recorded, run: yield* kick(input.runId), decision: { kind, by, at: yield* Clock.currentTimeMillis } }
       const decision = yield* answerDecision(input.runId, key, view.approvalRequests)
 
       return { recorded, run: yield* kick(input.runId), decision }
@@ -4428,7 +4443,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
               Effect.succeed(
                 input.slot === undefined
-                  ? [...entries, runsPanel, elsewherePanel, runRowKind, runsStatusItem, elsewhereStatusItem, runChip]
+                  ? [...entries, runsPanel, elsewherePanel, rightsPanel, runRowKind, runsStatusItem, elsewhereStatusItem, runChip]
                   : input.slot === runChip.slot
                     ? [...entries, runChip]
                     : entries,

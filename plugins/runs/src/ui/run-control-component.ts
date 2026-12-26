@@ -18,6 +18,7 @@ import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { RunControlFacts, runControlChannels, type WaitingQuestion } from '@notrecode/web-plugin/run-control'
 import { composerAnswers } from '@notrecode/web-plugin/composer-answers'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { longValue, shortFirst } from './long-value.ts'
 
 /** What the run control part calls only once the card is drawn: a held run's buttons, and the name on a receipt. */
 export { CardCalls } from './card-calls.ts'
@@ -260,6 +261,27 @@ const styles = {
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
+  // GitHub's and Terraform's before/after: one row per thing that changes, both sides beside each other. What it becomes gets
+  // the wider side, since that is what a yes decides. On a phone a row reads as one line, now → after, under its label.
+  change: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'fit-content(9rem) minmax(0, 2fr) minmax(0, 3fr)',
+    columnGap: 2,
+    rowGap: 0.75,
+    fontSize: 'sm',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  }),
+  // A new or removed preset has nothing on one side: one column less, and the head says so once.
+  changeOneSide: css.class({ gridTemplateColumns: 'fit-content(11rem) minmax(0, 1fr)', phone: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
+  changeRow: css.class({ display: 'contents', phone: { display: 'block' } }),
+  changeHeads: css.class({ display: 'contents', phone: { display: 'none' } }),
+  changeHead: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  changeLabel: css.class({ color: 'fg-muted', phone: { display: 'block', fontSize: 'xs' } }),
+  changeSide: css.class({ minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', phone: { display: 'inline' } }),
+  changeNow: css.class({ color: 'fg-muted', phone: { '&:not(:last-child)::after': { content: '" → "' } } }),
+  asker: css.class({ color: 'fg', fontWeight: 'medium' }),
+  changeAfter: css.class({ fontWeight: 'medium' }),
+  notes: css.class({ display: 'grid', gap: 0.25, margin: 0, padding: 0, listStyle: 'none', color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   more: css.class({ justifySelf: 'start', maxWidth: '100%', width: '100%' }),
   moreToggle: css.class({ color: 'fg-muted', cursor: 'pointer', fontSize: 'xs' }),
   reason: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'pre-line' }),
@@ -298,6 +320,28 @@ const styles = {
   failureText: css.class({ flex: '1', minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.25, overflowWrap: 'anywhere' }),
   failureGlyph: css.class({ display: 'inline-block', width: '14px', height: '14px', marginRight: 0.75, verticalAlign: '-2px', color: 'danger-ink' }),
   actions: css.class(answersRow),
+  // On the message box the card scrolls inside two fifths of the window: a change taller than that keeps its answers at the
+  // foot of what shows. The rows fade out above them while more follow; at the end the fade lies on the empty margin.
+  changeActions: css.class(answersRow, {
+    position: 'sticky',
+    bottom: 0,
+    zIndex: 1,
+    marginTop: 2,
+    paddingBlock: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    backgroundColor: 'bg-raised',
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      insetInline: 0,
+      bottom: 'calc(100% + 1px)',
+      height: '24px',
+      pointerEvents: 'none',
+      $raw: { backgroundImage: 'linear-gradient(to top, var(--notre-color-bg-raised), transparent)' },
+    },
+  }),
   rejectReason: css.class({
     boxSizing: 'border-box',
     width: '100%',
@@ -776,7 +820,70 @@ export const RunControl = RunControlDef.make({
     // on screen.
     const shownLines = reading.lines.slice(0, 8)
     const hiddenLines = reading.lines.slice(8)
+    // What a yes would change, for whoever may give it: anyone else reads the call as every other viewer does.
+    const change = facts.mayDecide && declared === null ? pending.request?.change : undefined
+    const changeOf = ({ rows, notes, notesNow }: NonNullable<typeof change>) => {
+      const shared = (side: 'now' | 'after') => (rows.length > 1 && rows.every(row => row[side] === rows[0]?.[side]) ? rows[0]?.[side] : undefined)
+      const sides = [
+        { side: 'now' as const, head: 'Now', look: styles.changeNow, all: shared('now') },
+        { side: 'after' as const, head: 'After', look: styles.changeAfter, all: shared('after') },
+      ]
+      const columns = sides.filter(each => each.all === undefined)
+      const until = pending.request?.until
+      return [
+        ...sides.flatMap(each =>
+          each.all === undefined
+            ? []
+            : [
+                h.p
+                  .attr('id', id(`approval-change-${each.side}`))
+                  .class(styles.where)
+                  .children(`${each.head}: ${each.all}`),
+              ],
+        ),
+        h.div
+          .attr('id', id('approval-change'))
+          .attr('role', 'table')
+          .attr('aria-label', 'What a yes changes')
+          .class(classes(styles.change, columns.length < 2 ? styles.changeOneSide : false))
+          .children(
+            h.div
+              .attr('role', 'row')
+              .class(styles.changeHeads)
+              .children(
+                h.span.attr('role', 'columnheader').children(h.span.class(srOnly).children('What')),
+                ...columns.map(each => h.span.attr('role', 'columnheader').class(styles.changeHead).children(each.head)),
+              ),
+            ...shortFirst({ rows, max: 72 }).map(row =>
+              h.div
+                .attr('role', 'row')
+                .class(styles.changeRow)
+                .children(
+                  h.span.attr('role', 'rowheader').class(styles.changeLabel).children(row.label),
+                  ...columns.map(each =>
+                    h.div
+                      .attr('role', 'cell')
+                      .class(classes(styles.changeSide, each.look))
+                      .children(longValue(h, { text: row[each.side], max: 72 })),
+                  ),
+                ),
+            ),
+          ),
+        h.ul
+          .attr('id', id('approval-change-notes'))
+          .class(styles.notes)
+          .children(
+            ...[
+              ...notes,
+              ...(facts.changeNotes ?? notesNow?.asked ?? []),
+              'A yes makes this one change and allows nothing else.',
+              ...(until === undefined ? [] : [`Without an answer the request ends ${RunWaits.clock({ at: until, now: WallClock.currentTimeMillis() })}.`]),
+            ].map(note => h.li.children(note)),
+          ),
+      ]
+    }
     const previewOf = () => {
+      if (change !== undefined) return changeOf(change)
       if (!hasArgs || declared !== null) return []
       if (!facts.mayDecide)
         return [
@@ -806,7 +913,12 @@ export const RunControl = RunControlDef.make({
     // two names: the full path stays in the tooltip.
     const agent = pending.request?.agent ?? null
     const account = pending.request?.account ?? null
-    const whereText = [agent, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })].filter(part => part !== null).join(' · ')
+    // A change says how many things it touches: the card may show only the first of them above its answers.
+    const things = change === undefined ? null : `${change.rows.length} ${change.rows.length === 1 ? 'thing changes' : 'things change'}`
+    const asksChange = agent !== null && change !== undefined
+    const whereText = [asksChange ? null : agent, things, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })]
+      .filter(part => part !== null)
+      .join(' · ')
     // A batch is answered in its form above the message box: this card keeps only the count and Skip all, never a second form.
     const question = facts.asksQuestion && facts.question !== null && facts.question.batch === undefined ? facts.question : null
     const where =
@@ -817,11 +929,11 @@ export const RunControl = RunControlDef.make({
               .attr('id', id('approval-where'))
               .attr('data-tip', [agent, account, cwd].filter(part => part !== null).join(' · '))
               .class(styles.where)
-              .children(whereText),
+              .children(...(asksChange ? ['Asked by agent ', h.span.class(styles.asker).children(agent), ' · '] : []), whereText),
           ]
     // An approval for one call names its input in the sentence it parked with, so a viewer who may not decide does not read it.
     const namesArgs = askedCommand !== null || (pending.request?.once === true && !facts.mayDecide)
-    const why = declared !== null || namesArgs ? '' : (afterAsk(pending.reason) ?? pending.reason)
+    const why = declared !== null || namesArgs || change !== undefined ? '' : (afterAsk(pending.reason) ?? pending.reason)
     // ⌘/Ctrl+Enter answers with the card's main button: Allow once, or the primary answer a declared wait offers.
     const primaryIndex = declared === null ? -1 : declared.findIndex(each => each.primary)
     // A question answered in place sends with Send when it has one (several choices); its own words go in the composer.
@@ -832,6 +944,12 @@ export const RunControl = RunControlDef.make({
       return primaryIndex === -1 || question !== null ? undefined : RunControlMessage.ClickedDeclared({ index: primaryIndex })
     }
     const primaryAnswer = primaryOf()
+    const title = () => {
+      if (change !== undefined) return [change.title]
+      if (declared !== null) return [question?.text ?? facts.question?.text ?? ApprovalQuestions.text({ text: pending.reason, agent })]
+      if (targetText === '') return [reading.noun === '' ? reading.verb : `${reading.verb} ${reading.noun}`]
+      return [reading.verb, ' ', h.code.attr('id', id('approval-target')).class(styles.target).children(targetText)]
+    }
     const answer = (label: string, style: string, buttonId: string, message: typeof RunControlMessage.Type, title?: string, seat = styles.answer) =>
       h.button
         .attr('type', 'button')
@@ -971,6 +1089,7 @@ export const RunControl = RunControlDef.make({
           const look = declaredLook(each)
           return answer(look.label, look.style, `approval-declared-${index}`, RunControlMessage.ClickedDeclared({ index }), look.tip, styles.declaredAnswer)
         })
+    const yes = change === undefined ? 'Allow once' : 'Allow this change'
     const actionButtons =
       declared === null
         ? [
@@ -978,7 +1097,8 @@ export const RunControl = RunControlDef.make({
             ...(facts.pendingApproval?.request?.once === true
               ? []
               : [answer('Allow for this thread', buttonClasses.secondarySm, 'approve-thread', RunControlMessage.ClickedApproveForThread())]),
-            answer('Allow once', buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), 'Allow once (⌘/Ctrl+Enter)'),
+            // A change stays after the call, so its yes does not say "once".
+            answer(yes, buttonClasses.primarySm, 'approve', RunControlMessage.ClickedApprove(), `${yes} (⌘/Ctrl+Enter)`),
           ]
         : declaredAnswers(declared)
     // A batch's count and an approval keep the quiet card; a single question has the one amber edge.
@@ -1009,14 +1129,8 @@ export const RunControl = RunControlDef.make({
               h.p
                 .attr('id', id('approval-title'))
                 .class(asks ? askCard.question : styles.title)
-                .children(
-                  ...(declared !== null
-                    ? [question?.text ?? facts.question?.text ?? ApprovalQuestions.text({ text: pending.reason, agent })]
-                    : targetText === ''
-                      ? [reading.noun === '' ? reading.verb : `${reading.verb} ${reading.noun}`]
-                      : [reading.verb, ' ', h.code.attr('id', id('approval-target')).class(styles.target).children(targetText)]),
-                ),
-              ...(reading.risk === null || !facts.mayDecide || declared !== null
+                .children(...title()),
+              ...(reading.risk === null || !facts.mayDecide || declared !== null || change !== undefined
                 ? []
                 : [h.span.attr('id', id('approval-risk')).class(styles.risk).children(reading.risk)]),
             ),
@@ -1038,7 +1152,7 @@ export const RunControl = RunControlDef.make({
                     // Keyed, with the field under it: the call's preview may come in above them while a thumb is on an answer.
                     h.div
                       .key('answers')
-                      .class(declared === null ? styles.actions : styles.declaredActions)
+                      .class(declared !== null ? styles.declaredActions : change === undefined ? styles.actions : styles.changeActions)
                       .attr('id', id('approval-actions'))
                       .children(...actionButtons),
                     // Orca's deny with words: what the agent should do instead goes with Reject, so a no is not a dead end.

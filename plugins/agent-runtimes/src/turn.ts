@@ -11,7 +11,7 @@ import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { reportHealth } from '@notrecode/health/contracts'
-import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
+import { activity, approvalDigest, type ApprovalGrantsShape, awaitApproval, RunScope, runsRecord, WaitRequests } from '@notrecode/runs'
 import {
   type MessagePart,
   type ModelChange,
@@ -27,6 +27,7 @@ import {
 import type { ApprovalIssuerShape } from '@notrecode/kernel/approval'
 import { CardApprovals, type ParkedCall } from '@notrecode/mcp/card-approvals'
 import { lockedThreads } from '@notrecode/threads/ancestry'
+import { ChangeAsks } from '@notrecode/threads/change-asks'
 import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
@@ -785,7 +786,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         ? undefined
         : {
             listen: CardApprovals.listen(input.threadId),
-            ask: (id: string) =>
+            ask: (id: string, gone?: Effect.Effect<void>) =>
               Effect.gen(function* () {
                 const at = { threadId: input.threadId, id }
                 const call = CardApprovals.find(at)
@@ -797,19 +798,38 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   agent: input.agent,
                   account: (yield* Ref.get(currentAccount)) ?? input.execution?.account ?? input.account ?? input.sessionAccount ?? null,
                 }
+                const { change } = call
+                if (change !== undefined && (yield* ChangeAsks.refusal({ refusals: deps.remembered, threadId: input.threadId, change })) !== undefined)
+                  return false
                 const reason = parkedCallReason({ agent: input.agent, call })
                 const decision = yield* Effect.andThen(
                   announceApproval(id, reason),
-                  awaitApproval(reason, { key: `call:${id}`, request: { ...asked, callId: id, once: true }, live: true }),
+                  awaitApproval(reason, {
+                    key: `call:${id}`,
+                    request: { ...asked, callId: id, once: true, change },
+                    live: true,
+                    settledElsewhere:
+                      gone === undefined
+                        ? undefined
+                        : Effect.as(gone, {
+                            by: 'agent-runtimes',
+                            rejected: `the ${input.agent} CLI that asked ended before anyone answered, so no answer can reach it`,
+                          }),
+                  }),
                 ).pipe(
                   Effect.provideService(RunScope, scope),
                   Effect.catch(() => Effect.succeed(undefined)),
                 )
+                if (change !== undefined && decision?._tag === 'Rejected' && decision.by !== WaitRequests.lapsed.by && decision.by !== 'agent-runtimes')
+                  yield* ChangeAsks.refused({ refusals: deps.remembered, threadId: input.threadId, change })
                 if (decision?._tag !== 'Approved') return false
-                yield* CardApprovals.settle({ ...at, grant: approvals.issue({ operationId: call.operationId, input: call.input, by: decision.by }) })
+                yield* CardApprovals.settle({
+                  ...at,
+                  grant: approvals.issue({ operationId: call.operationId, input: call.input, change, by: decision.by, person: true }),
+                })
 
                 return true
-              }),
+              }).pipe(Effect.provideService(Kernel, kernel)),
           }
     /** A full-access thread lets a call run unasked; only a request no turn was there to answer still asks (`askMissed`). */
     const askPermission = fullAccess ? undefined : askMissed

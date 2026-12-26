@@ -2,6 +2,7 @@ import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { runtimeSettings } from '@notrecode/runtime-contracts/settings'
 import { ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { Effect, Equal, Option, type Schema } from 'effect'
+import { ApprovedSetting } from './approved-setting.ts'
 import type { BuiltinPlugin } from './builtins.ts'
 import { UserProfiles } from './user-profiles.ts'
 
@@ -10,7 +11,7 @@ import { UserProfiles } from './user-profiles.ts'
  * (`RuntimeSetting.person`, `BuiltinPlugin.personSettings`, `BuiltinPlugin.personLoosens`), and every write of a configuration document compares the
  * marked ones before and after. A new setting is covered by its mark, and a new way to write one by the store it goes through.
  */
-type Marked = Pick<BuiltinPlugin, 'id' | 'personSettings' | 'personLoosens'>
+type Marked = Pick<BuiltinPlugin, 'id' | 'personSettings' | 'personAsks' | 'personLoosens'>
 
 const isObject = (value: Schema.Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -58,8 +59,13 @@ const changed = (options: {
   return composition.some(field => differs([field])) ? 'profile.default' : undefined
 }
 
+/** How an agent asks a person for a marked setting instead, when its plugin has a card for it. */
+const asks = (catalog: ReadonlyArray<Marked>, key: string): string | undefined =>
+  catalog.find(entry => key.startsWith(`${entry.id}.`))?.personAsks?.[key.slice(key.indexOf('.') + 1)]
+
 /** The one next step a refusal names. */
-const nextStep = (key: string) => {
+const nextStep = (key: string, ask: string | undefined) => {
+  if (ask !== undefined) return ask
   if (key.startsWith('profile.')) return 'Ask the user to do it themselves: `notre profiles use <name>` chooses a profile.'
   if (key.endsWith('.enabled')) return `Ask the user to switch it themselves: \`notre plugins enable|disable ${key.slice(0, -'.enabled'.length)}\`.`
   return `Ask the user to run \`notre config set ${key} …\` themselves.`
@@ -71,15 +77,22 @@ interface PersonRefusal {
 }
 
 /** Why the caller may not change `key`, or `undefined` for a person (and the process itself). */
-const refusal = (key: string): Effect.Effect<PersonRefusal | undefined> =>
+const refusal = (key: string, ask?: string): Effect.Effect<PersonRefusal | undefined> =>
   Effect.map(Effect.service(CurrentInvocation), ({ participant }) =>
     participant.kind === 'human'
       ? undefined
       : {
           message: `${participant.kind} "${participant.id}" cannot change ${key}`,
-          hint: `Only a person changes what they are asked and which profile applies. ${nextStep(key)}`,
+          hint: `Only a person changes what they are asked and which profile applies. ${nextStep(key, ask)}`,
         },
   )
+
+/**
+ * `refusal` for a writer that saves through the guarded store: the one write a person's yes covers passes here, because
+ * the store holds it to the value they were shown.
+ */
+const refusalBeforeStore = (key: string, ask?: string): Effect.Effect<PersonRefusal | undefined> =>
+  Effect.flatMap(ApprovedSetting.current, allowed => (allowed !== undefined && allowed.key === key ? Effect.succeed(undefined) : refusal(key, ask)))
 
 /** The profile names something already refers to: a choice in the configuration, or another profile that builds on it. */
 const referredTo = Effect.fn('profile references')(function* (options: {
@@ -115,6 +128,11 @@ const referredTo = Effect.fn('profile references')(function* (options: {
   return names
 })
 
+const catalogWithout = (catalog: ReadonlyArray<Marked>, key: string): ReadonlyArray<Marked> =>
+  catalog.map(entry =>
+    entry.personSettings === undefined ? entry : { ...entry, personSettings: entry.personSettings.filter(field => `${entry.id}.${field}` !== key) },
+  )
+
 /** The runtime's store as plugins write through it: a caller that is not a person cannot change a marked setting. */
 const guarded = (options: {
   readonly store: ConfigStoreShape
@@ -125,7 +143,7 @@ const guarded = (options: {
 }): ConfigStoreShape => {
   const { store, catalog } = options
   const refuse = (target: ConfigTarget, key: string) =>
-    Effect.flatMap(refusal(key), refused =>
+    Effect.flatMap(refusal(key, asks(catalog, key)), refused =>
       refused === undefined ? Effect.void : Effect.fail(new ConfigStoreFailure({ location: store.location(target), ...refused })),
     )
   /** The refusal itself comes first, so a person's write reads nothing more than before. */
@@ -139,7 +157,16 @@ const guarded = (options: {
           Effect.gen(function* () {
             const profile = target.scope === 'profile'
             const before = Option.getOrUndefined(yield* store.read(target))
-            const key = changed({ catalog, profile, before, after: document })
+            const allowed = yield* ApprovedSetting.current
+            const prefix = profile ? ['config'] : []
+            const path = allowed === undefined ? undefined : paths(catalog).find(marked => marked.key === allowed.key)?.path
+            const covered =
+              allowed !== undefined &&
+              path !== undefined &&
+              ApprovedSetting.covers(allowed, at(before ?? {}, [...prefix, ...path]), at(document, [...prefix, ...path]))
+            // The yes covers its own setting; every other marked one still needs a person.
+            const rest = covered ? catalogWithout(catalog, allowed.key) : catalog
+            const key = changed({ catalog: rest, profile, before, after: document })
             if (key !== undefined) return yield* refuse(target, key)
             if (profile && before === undefined && (yield* referredTo(options)).has(target.name)) return yield* refuse(target, 'profile.default')
           }),
@@ -154,5 +181,7 @@ export class PersonSettings {
   static readonly paths = paths
   static readonly changed = changed
   static readonly refusal = refusal
+  static readonly refusalBeforeStore = refusalBeforeStore
+  static readonly asks = asks
   static readonly guarded = guarded
 }

@@ -2,6 +2,31 @@ import { Schema, SchemaGetter } from 'effect'
 import { resolutionHint } from './hints.ts'
 
 /**
+ * What a call that needs a person would change, as its guard read it: what holds now beside what would hold after a yes.
+ * A guard gives it with its `Ask`, so every surface draws the same card without knowing the operation.
+ *
+ * A yes covers this change only: the grant names `target` and `stamp`, and the kernel asks again when the guard reads
+ * another one at the moment the call runs.
+ */
+export const ProposedChange = Schema.Struct({
+  /** What the change does, as a sentence a person reads first. */
+  title: Schema.String,
+  /** What would change, by a stable id: a "no" holds for it, and two asks about it are the same ask. */
+  target: Schema.String,
+  /** Differs as soon as the state the ask was made against, or what it asks for, differs. Never shown. */
+  stamp: Schema.String,
+  rows: Schema.Array(Schema.Struct({ label: Schema.String, now: Schema.String, after: Schema.String })),
+  /** What else the person should know before they answer: whom it touches, what is spent. Not part of what a yes covers. */
+  notes: Schema.Array(Schema.String),
+  /**
+   * Notes that move while the request waits: `asked` as they read then, and the query that answers `{ notes }` as they
+   * are now, so a card opened later shows today's numbers.
+   */
+  notesNow: Schema.optionalKey(Schema.Struct({ asked: Schema.Array(Schema.String), operationId: Schema.String, input: Schema.Json })),
+})
+export type ProposedChange = typeof ProposedChange.Type
+
+/**
  * The recovery path: what to change or do next. Optional on the wire so peers built before it still decode; every
  * kernel construction site fills it.
  */
@@ -19,6 +44,8 @@ export class ApprovalRequired extends Schema.TaggedError<ApprovalRequired>()('Ap
   reason: Schema.String,
   by: Schema.String,
   hint,
+  /** What a yes would change, when the guard described it: the card shows it, and the yes covers nothing else. */
+  change: Schema.optional(ProposedChange),
 }) {}
 
 export const resolutionErrorKinds = [

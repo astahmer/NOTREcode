@@ -1,5 +1,5 @@
 import type { Effect, Option } from 'effect'
-import type { InvokeError } from './errors.ts'
+import type { InvokeError, ProposedChange } from './errors.ts'
 import type { ParticipantKind, ScopeRef } from './invocation.ts'
 import type { Kernel } from './kernel-service.ts'
 import { erase } from './erase.ts'
@@ -16,13 +16,14 @@ export type Phase = 'admit' | 'prepare' | 'around' | 'impl' | 'finalize' | 'obse
 export type Verdict =
   | { readonly _tag: 'Allow' }
   | { readonly _tag: 'Defer' }
-  | { readonly _tag: 'Ask'; readonly reason: string }
+  | { readonly _tag: 'Ask'; readonly reason: string; readonly change?: ProposedChange }
   | { readonly _tag: 'Deny'; readonly reason: string }
 
 export const Verdict = {
   allow: { _tag: 'Allow' } satisfies Verdict,
   defer: { _tag: 'Defer' } satisfies Verdict,
-  ask: (reason: string): Verdict => ({ _tag: 'Ask', reason }),
+  /** `change` puts what holds now and what would hold after on the card; the yes then covers exactly that change. */
+  ask: (reason: string, change?: ProposedChange): Verdict => ({ _tag: 'Ask', reason, ...(change === undefined ? {} : { change }) }),
   deny: (reason: string): Verdict => ({ _tag: 'Deny', reason }),
 }
 

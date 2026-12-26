@@ -1,5 +1,5 @@
 import { withApproval } from '@notrecode/kernel/approval'
-import { OperationDenied, WireError } from '@notrecode/kernel/errors'
+import { OperationDenied, type ProposedChange, WireError } from '@notrecode/kernel/errors'
 import { CallerGrant, CallerOwner, type Invocation, type Participant, type ScopeChain, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { lockedThreads } from '@notrecode/threads/ancestry'
@@ -260,6 +260,7 @@ const cardApproval = Effect.fn('mcp card approval ask')(function* (options: {
   readonly operation: string
   readonly input: Schema.Json
   readonly reason: string
+  readonly change: ProposedChange | undefined
 }) {
   const reverse = yield* Effect.serviceOption(McpSchema.McpServerClient)
   const context = yield* McpSchema.McpRequestContext
@@ -270,7 +271,13 @@ const cardApproval = Effect.fn('mcp card approval ask')(function* (options: {
       const operation = yield* options.kernel.operation(options.operation)
       const input = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(options.input)
 
-      return { operationId: options.operation, input, shown: options.input, reason: options.reason }
+      return {
+        operationId: options.operation,
+        input,
+        shown: options.input,
+        reason: options.reason,
+        ...(options.change === undefined ? {} : { change: options.change }),
+      }
     }).pipe(Effect.orDie),
     ask: tellTurn(reverse.value, options.operation),
   })
@@ -316,6 +323,7 @@ const callTool = (options: McpServeOptions, tool: ToolDescriptor, payload: Schem
             operation: tool.operation,
             input: payload ?? {},
             reason: first.failure.reason,
+            change: first.failure.change,
           })
         : undefined
     const ran = approval === undefined ? first : yield* Effect.result(call.pipe(withApproval(approval)))

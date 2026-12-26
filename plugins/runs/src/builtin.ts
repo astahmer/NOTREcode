@@ -15,11 +15,13 @@ export const runsBuiltin = {
   manifest: { tags: ['agents'] as const, area: 'models' as const },
   // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
   load: async (config: RunsConfig) => {
-    const [{ runsPlugin }, { elsewhereProbeJobs }, { exposures }, { goesFirst }] = await Promise.all([
+    const [{ runsPlugin }, { elsewhereProbeJobs }, { exposures }, { goesFirst }, { rightsOperations }, { rightsContributions }] = await Promise.all([
       import('./runs-plugin.ts'),
       import('./elsewhere-server.ts'),
       import('./exposures.ts'),
       import('./goes-first.ts'),
+      import('./rights-contracts.ts'),
+      import('./rights.ts'),
     ])
     const options = runsOptionsOf(config)
     // Built once for its metadata: the run engine only exists inside a setup, which is where the probe's stores are.
@@ -28,7 +30,7 @@ export const runsBuiltin = {
       definePlugin({
         id: built.id,
         version: built.version,
-        operations: built.operations ?? [],
+        operations: [...(built.operations ?? []), ...rightsOperations],
         setup: Effect.gen(function* () {
           // `runs.elsewhere` probes with the installation's own paired-server and enrolled-machine tokens: the jobs read
           // installation-scope records only, so no caller and no project can redirect one.
@@ -40,7 +42,7 @@ export const runsBuiltin = {
           const contributions = yield* runsPlugin({ ...options, goesFirst, probes }).setup
 
           // `whenLoaded`: a generation without the mcp plugin has no `tools.exposed` to contribute to.
-          return [...contributions, whenLoaded(exposures)]
+          return [...contributions, ...(yield* rightsContributions), whenLoaded(exposures)]
         }),
       }),
     ]

@@ -1,4 +1,5 @@
 import type { ApprovalGrant } from '@notrecode/kernel/approval'
+import type { ProposedChange } from '@notrecode/kernel/errors'
 import { processState } from '@notrecode/kernel/process-state'
 import { Deferred, Effect, type Schema } from 'effect'
 
@@ -11,6 +12,8 @@ export interface ParkedCall {
   readonly shown: Schema.Json
   /** Why the call needs a person, in the guard's words. */
   readonly reason: string
+  /** What a yes would change, when the guard described it: the card shows it and the grant covers nothing else. */
+  readonly change?: ProposedChange | undefined
 }
 
 /** One turn that can put a call on its thread's card, for as long as it runs. */

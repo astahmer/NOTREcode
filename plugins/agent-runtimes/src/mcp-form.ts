@@ -29,6 +29,9 @@ const fieldValue = (field: typeof FormField.Type, text: string): Option.Option<S
   return Option.some(text)
 }
 
+/** A waiting call's id, which the server makes at random. */
+const callId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
 /** An MCP server's form as a notrecode question, for every CLI that passes one on. */
 export class McpForm {
   /** What the MCP server is told when nobody filled its form. */
@@ -39,6 +42,14 @@ export class McpForm {
     const [first, ...others] = Object.entries(ask.schema?.properties ?? {})
 
     return first === undefined || others.length > 0 ? Option.none() : Option.some({ name: first[0], field: first[1] })
+  }
+
+  /** The id of NOTREcode's own call that waits for a person, when that is what the form says (`CardApprovals`). */
+  static readonly waitingCall = (ask: McpFormAsk): string | undefined => {
+    const only = Option.getOrUndefined(McpForm.only(ask))
+    const [id, ...others] = only?.name === 'approval' ? (only.field.enum ?? []) : []
+
+    return id !== undefined && others.length === 0 && callId.test(id) ? id : undefined
   }
 
   /** The question a one-field form asks; none for any other form, because no notrecode surface can fill it. */

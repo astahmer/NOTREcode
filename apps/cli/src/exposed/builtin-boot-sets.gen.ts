@@ -190,6 +190,7 @@ export const builtinContributors: Contributors = {
   "annotations.update": ["mcp","members","self-improve"],
   "annotations.watch": ["members"],
   "approvals.setMode": ["mcp","self-improve"],
+  "approvals.takeBack": ["mcp","self-improve"],
   "artifacts.copyNamed": ["mcp","self-improve"],
   "artifacts.deliver": ["mcp","self-improve"],
   "artifacts.get": ["members"],

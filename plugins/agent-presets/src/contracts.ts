@@ -240,7 +240,7 @@ export const agentPresetsSet = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    "Chooses the agent preset of a thread (with threadId) or the installation default (without); `inherit` drops a thread's own choice so it follows the default; `none` runs the thread with no preset even under a default. Applies from the thread's next turn, never the running one. An agent may only switch its own thread to a preset that is not looser (same approvals, no wider tools, no higher step cap); anything else asks a person. Run only when the user asked.",
+    "Chooses the agent preset of a thread (with threadId) or the installation default (without); `inherit` drops a thread's own choice so it follows the default; `none` runs the thread with no preset even under a default. Applies from the thread's next turn, never the running one. An agent's switch always asks a person first, who sees what changes. Run only when the user asked.",
   input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String), preset: PresetChoice }),
   output: Schema.Struct({
     threadId: Schema.NullOr(Schema.String),
@@ -250,6 +250,22 @@ export const agentPresetsSet = defineOperation({
     scope: Schema.Literals(['thread', 'installation']),
   }),
   error: Errors,
+})
+
+export const agentPresetsReach = defineOperation({
+  id: 'agentPresets.reach',
+  kind: 'query',
+  exposure: ['ui'],
+  description:
+    'How many threads run with a preset now, and which agents name it; without `preset`, how many follow the default. A request to change a preset shows it.',
+  input: Schema.Struct({ preset: Schema.optionalKey(PresetId) }),
+  output: Schema.Struct({
+    /** `null`: the threads could not be read. */
+    threads: Schema.NullOr(Schema.Int),
+    agents: Schema.Array(Schema.String),
+    /** The same in sentences. */
+    notes: Schema.Array(Schema.String),
+  }),
 })
 
 export const operations = [
@@ -262,4 +278,5 @@ export const operations = [
   agentPresetsEnable,
   agentPresetsSet,
   agentPresetsResolve,
+  agentPresetsReach,
 ]

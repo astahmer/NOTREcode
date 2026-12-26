@@ -70,6 +70,27 @@ export const entries: ReadonlyArray<Exposure> = [
 
   {
     _tag: 'Tool',
+    operation: 'approvals.allowed',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'changes', lines: ['{at|time} {title} · asked by {askedBy}[[ · taken back {takenBackAt|time}]] · {id}'] },
+        { each: 'standing', lines: ['{at|time} {call} runs without asking[[ in “{thread.title}”]] · {id}'] },
+        '{changes|json|map:[]=no change to agents’ rights was allowed yet,*=}',
+        { status: 'next: notre approvals take-back <id>' },
+      ],
+    },
+  },
+
+  {
+    _tag: 'Tool',
+    operation: 'approvals.takeBack',
+    cli: { positional: [{ field: 'id' }] },
+    render: { _tag: 'Text', lines: ['taken back: {title}'] },
+  },
+
+  {
+    _tag: 'Tool',
     operation: 'runs.get',
     cli: { capabilities: [], path: ['runs', 'show'], aliases: [['runs', 'get']], positional: [runArgument], server: { orHere: true } },
     // The report a person reads: what the run is, where it stands, and the input and output cut to one screen. The rest of

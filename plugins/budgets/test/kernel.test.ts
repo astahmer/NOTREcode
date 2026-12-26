@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { accountsAdd, accountsObserveRateLimits, aiAccountsPlugin } from '@notrecode/ai-accounts'
+import { accountsUpdate } from '@notrecode/ai-accounts/panel-contracts'
 import { makeApprovalIssuer, withApproval } from '@notrecode/kernel/approval'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
@@ -40,7 +41,11 @@ const missingCli = {
 }
 
 /** A kernel over the SQLite file under `root`, with ai-accounts (no CLI ever runs) and the budgets guard on `echo.run`. */
-const kernelAt = (root: string, budgets: ReadonlyArray<Budget>, options: { readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer> } = {}) =>
+interface KernelOptions {
+  readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer>
+  readonly askUpTo?: Readonly<Record<string, number>>
+}
+const kernelAt = (root: string, budgets: ReadonlyArray<Budget>, options: KernelOptions = {}) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const services = yield* Layer.build(
@@ -51,14 +56,14 @@ const kernelAt = (root: string, budgets: ReadonlyArray<Budget>, options: { reado
         aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles'), cli: missingCli }),
         usagePlugin,
         echoPlugin,
-        budgetsPlugin({ operations: ['echo.run'], budgets }),
+        budgetsPlugin({ operations: ['echo.run'], budgets, askUpTo: options.askUpTo ?? {} }),
       ],
       options.approvalIssuer === undefined ? {} : { approvalIssuer: options.approvalIssuer },
     ).pipe(Effect.provideContext(services))
   }).pipe(Effect.provide(NodeServices.layer))
 
 /** A kernel over a fresh SQLite file, with ai-accounts (no CLI ever runs) and the budgets guard on `echo.run`. */
-const kernelWith = (budgets: ReadonlyArray<Budget>, options: { readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer> } = {}) =>
+const kernelWith = (budgets: ReadonlyArray<Budget>, options: KernelOptions = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-unit-' })
@@ -134,8 +139,8 @@ describe('budget definitions', () => {
         const kernel = yield* kernelWith([{ id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 10 }])
         const raise = kernel.invoke(budgetsSet, { budget: { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 20 } })
         const refused = yield* Effect.flip(raise.pipe(asAgent))
-        assert.strictEqual(refused._tag, 'BudgetsRefused')
-        assert.include(refused._tag === 'BudgetsRefused' ? refused.hint : '', 'Ask the user')
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'the owner set no limit up to which agents may ask for budget daily')
 
         const set = yield* raise
         assert.strictEqual(set.previous?.source, 'config')
@@ -153,6 +158,111 @@ describe('budget definitions', () => {
         assert.strictEqual(configOnly._tag, 'BudgetsRefused')
       }).pipe(Effect.scoped),
     // Opens a SQLite file and migrates two plugins.
+    5_000,
+  )
+
+  it.live(
+    'an agent asks for a higher limit: a person sees both limits and what is spent, and one yes makes that one raise',
+    () =>
+      Effect.gen(function* () {
+        const issuer = makeApprovalIssuer()
+        const daily: Budget = { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 10 }
+        const kernel = yield* kernelWith([daily], { approvalIssuer: issuer, askUpTo: { daily: 30 } })
+        const input = { budget: { ...daily, limit: 20 } }
+        const asked = yield* Effect.flip(kernel.invoke(budgetsSet, input).pipe(asAgent))
+        if (asked._tag !== 'ApprovalRequired' || asked.change === undefined) return assert.fail(`expected a described ask, got ${asked._tag}`)
+        assert.deepStrictEqual(asked.change.rows, [{ label: 'Limit', now: '10 calls', after: '20 calls' }])
+        assert.include(asked.change.notes[0], 'Already spent (this day): 0 calls')
+
+        const yes = (call: { readonly input: unknown; readonly change?: typeof asked.change }) =>
+          withApproval(issuer.issue({ operationId: budgetsSet.id, by: 'human:alice', ...call }))
+        const other = { budget: { ...daily, limit: 25 } }
+        const reused = yield* Effect.flip(kernel.invoke(budgetsSet, other).pipe(yes({ input, change: asked.change }), asAgent))
+        assert.strictEqual(reused._tag, 'ApprovalRequired', 'a yes to 20 is no yes to 25')
+        const blind = yield* Effect.flip(kernel.invoke(budgetsSet, input).pipe(yes({ input }), asAgent))
+        assert.strictEqual(blind._tag, 'ApprovalRequired', 'a yes that saw no limits covers none')
+
+        // The person changes the budget themselves while the card waits: the old yes no longer fits.
+        yield* kernel.invoke(budgetsSet, { budget: { ...daily, limit: 12 } })
+        const moved = yield* Effect.flip(kernel.invoke(budgetsSet, input).pipe(yes({ input, change: asked.change }), asAgent))
+        if (moved._tag !== 'ApprovalRequired' || moved.change === undefined) return assert.fail(`expected a new ask, got ${moved._tag}`)
+        assert.strictEqual(moved.change.rows[0]?.now, '12 calls')
+
+        const set = yield* kernel.invoke(budgetsSet, input).pipe(yes({ input, change: moved.change }), asAgent)
+        assert.strictEqual(set.entry.budget.limit, 20)
+        const again = yield* Effect.flip(kernel.invoke(budgetsSet, input).pipe(yes({ input, change: moved.change }), asAgent))
+        assert.strictEqual(again._tag, 'OperationDenied', 'the same yes raises nothing a second time')
+      }).pipe(Effect.scoped),
+    5_000,
+  )
+
+  it.live(
+    'an agent cannot even ask for anything else: no ceiling, above it, another field, a new budget, a restart, past 100 % of a plan',
+    () =>
+      Effect.gen(function* () {
+        const daily: Budget = { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 10 }
+        const plan: Budget = { id: 'plan', scope: 'installation', metric: 'quotaPercent', window: 'total', account: 'cc-a', limit: 90 }
+        const kernel = yield* kernelWith([daily, { ...daily, id: 'free' }, plan], { askUpTo: { daily: 30, plan: 500, fresh: 30 } })
+        const refusals: ReadonlyArray<readonly [string, typeof budgetsSet.input.Type, string]> = [
+          ['no ceiling', { budget: { ...daily, id: 'free', limit: 11 } }, 'the owner set no limit'],
+          ['above the ceiling', { budget: { ...daily, limit: 31 } }, 'at most 30 calls'],
+          ['lower', { budget: { ...daily, limit: 5 } }, 'can only ask for a higher limit'],
+          ['another field too', { budget: { ...daily, limit: 20, window: 'month' } }, 'can only ask for a higher limit'],
+          ['switched off', { budget: { ...daily, limit: 20, enabled: false } }, 'can only ask for a higher limit'],
+          ['a new budget', { budget: { ...daily, id: 'fresh', limit: 20 } }, 'only a person can create a budget'],
+          ['a restart', { budget: { ...daily, limit: 20 }, resume: true }, 'only a person restarts'],
+          ['past the plan', { budget: { ...plan, limit: 101 } }, 'cannot go above 100'],
+        ]
+        for (const [what, input, reason] of refusals) {
+          const refused = yield* Effect.flip(kernel.invoke(budgetsSet, input).pipe(asAgent))
+          assert.strictEqual(refused._tag, 'OperationDenied', what)
+          assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', reason, what)
+        }
+        const automation = withInvocation({ participant: { id: 'trigger:nightly', kind: 'automation' }, scope: {}, correlationId: 'nightly' })
+        const refused = yield* Effect.flip(kernel.invoke(budgetsSet, { budget: { ...daily, limit: 20 } }).pipe(automation))
+        assert.strictEqual(refused._tag, 'OperationDenied', 'an automation cannot ask')
+        const removed = yield* Effect.flip(kernel.invoke(budgetsRemove, { id: 'daily', confirm: true }).pipe(asAgent))
+        assert.strictEqual(removed._tag, 'BudgetsRefused', 'removing stays with a person')
+      }).pipe(Effect.scoped),
+    5_000,
+  )
+
+  it.live(
+    'an agent cannot ask for a budget that can reach money beyond a subscription, also when an account gets there after the yes',
+    () =>
+      Effect.gen(function* () {
+        const issuer = makeApprovalIssuer()
+        const daily: Budget = { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 10 }
+        const plan: Budget = { id: 'plan', scope: 'installation', metric: 'quotaPercent', window: 'total', account: 'cc-a', limit: 50 }
+        const kernel = yield* kernelWith([daily, plan], { approvalIssuer: issuer, askUpTo: { daily: 30, plan: 90 } })
+        const refusalOf = (budget: Budget) =>
+          Effect.map(Effect.flip(kernel.invoke(budgetsSet, { budget }).pipe(asAgent)), error => (error._tag === 'OperationDenied' ? error.reason : error._tag))
+        const input = { budget: { ...daily, limit: 20 } }
+
+        // A Mistral key whose credit is off spends nothing, so the raise can be asked for.
+        yield* kernel.invoke(accountsAdd, { id: 'mistral-1', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL' })
+        const asked = yield* Effect.flip(kernel.invoke(budgetsSet, input).pipe(asAgent))
+        if (asked._tag !== 'ApprovalRequired' || asked.change === undefined) return assert.fail(`expected a described ask, got ${JSON.stringify(asked)}`)
+        // Its credit is switched on while the card waits: the yes given for the raise makes nothing.
+        yield* kernel.invoke(accountsUpdate, { account: 'mistral-1', spendCredit: true })
+        const yes = withApproval(issuer.issue({ operationId: budgetsSet.id, by: 'human:alice', input, change: asked.change, person: true }))
+        const used = yield* Effect.flip(kernel.invoke(budgetsSet, input).pipe(yes, asAgent))
+        assert.include(used._tag === 'OperationDenied' ? used.reason : used._tag, 'account mistral-1 pays with API credit')
+        assert.strictEqual((yield* kernel.invoke(budgetsList, {})).find(entry => entry.budget.id === 'daily')?.budget.limit, 10)
+        yield* kernel.invoke(accountsUpdate, { account: 'mistral-1', spendCredit: false })
+
+        // A plan account nobody read yet: whether it can spend more is unknown, so it is refused and says so.
+        yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+        for (const budget of [
+          { ...daily, limit: 20 },
+          { ...plan, limit: 60 },
+        ])
+          assert.include(yield* refusalOf(budget), 'nobody can tell whether account cc-a can spend beyond its plan', budget.id)
+        yield* kernel.invoke(accountsUpdate, { account: 'cc-a', allowExtraUsage: true })
+        assert.include(yield* refusalOf({ ...plan, limit: 60 }), 'account cc-a can spend extra usage beyond its plan')
+        // A person still raises it.
+        assert.strictEqual((yield* kernel.invoke(budgetsSet, input)).entry.budget.limit, 20)
+      }).pipe(Effect.scoped),
     5_000,
   )
 

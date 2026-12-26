@@ -28,7 +28,7 @@ const forger = definePlugin({
       run: () =>
         Effect.flatMap(Effect.service(Kernel), kernel =>
           kernel.invoke(threadsCreate, input).pipe(
-            withApproval({ operationId: threadsCreate.id, input: JSON.stringify(input), by: 'human:me' }),
+            withApproval({ operationId: threadsCreate.id, input: JSON.stringify(input), by: 'human:me', person: true }),
             Effect.map(thread => thread.title),
           ),
         ),
@@ -68,6 +68,68 @@ describe('approval grants are unforgeable', () => {
       for (const grant of [copy, replayed, foreign]) {
         assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsCreate, input).pipe(withApproval(grant))))._tag, 'ApprovalRequired')
       }
+    }),
+  )
+})
+
+/** What a guard read when it asked: a stand-in for the state a real one reads before every verdict. */
+const changeAt = (stamp: string, note = 'nothing spent') => ({
+  title: 'Raise the limit',
+  target: 'budget:one',
+  stamp,
+  rows: [{ label: 'Limit', now: '10', after: '20' }],
+  notes: [note],
+})
+
+describe('a yes covers the change it was shown, and no other', () => {
+  const issuer = makeApprovalIssuer()
+  let read = changeAt('a')
+  const describing = (id: string) =>
+    definePlugin({
+      id,
+      version: '1',
+      setup: Effect.succeed([contribute(threadsCreate).admit({ name: 'ask', guard: () => Effect.sync(() => Verdict.ask('it changes a limit', read)) })]),
+    })
+  const create = (kernel: Kernel['Service'], change?: ReturnType<typeof changeAt>) =>
+    kernel.invoke(threadsCreate, input).pipe(withApproval(issuer.issue({ operationId: threadsCreate.id, input, change, by: 'human:me' })))
+
+  it.live('the ask carries the change, and a yes to it runs the call', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads, describing('limits')], { approvalIssuer: issuer })
+      read = changeAt('a')
+      const asked = yield* Effect.flip(kernel.invoke(threadsCreate, input))
+      assert.deepStrictEqual(asked._tag === 'ApprovalRequired' ? asked.change : undefined, read)
+      assert.strictEqual((yield* create(kernel, read)).title, 'ok')
+    }),
+  )
+
+  it.live('a yes given without the change, or to an earlier state, asks again with what holds now', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads, describing('limits')], { approvalIssuer: issuer })
+      read = changeAt('b')
+      for (const shown of [undefined, changeAt('a')]) {
+        const outcome = yield* Effect.flip(create(kernel, shown))
+        assert.strictEqual(outcome._tag === 'ApprovalRequired' ? outcome.change?.stamp : outcome._tag, 'b')
+      }
+    }),
+  )
+
+  it.live('a note that moved on does not undo the yes', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([coreThreads, describing('limits')], { approvalIssuer: issuer })
+      read = changeAt('a', '3 spent')
+      assert.strictEqual((yield* create(kernel, changeAt('a'))).title, 'ok')
+    }),
+  )
+
+  it.live('the described change is the one shown beside a plain ask, and two of them are refused', () =>
+    Effect.gen(function* () {
+      read = changeAt('a')
+      const beside = yield* makeKernel([coreThreads, asking, describing('limits')], { approvalIssuer: issuer })
+      const asked = yield* Effect.flip(beside.invoke(threadsCreate, input))
+      assert.strictEqual(asked._tag === 'ApprovalRequired' ? asked.change?.target : asked._tag, 'budget:one')
+      const both = yield* makeKernel([coreThreads, describing('limits'), describing('others')], { approvalIssuer: issuer })
+      assert.strictEqual((yield* Effect.flip(create(both, read)))._tag, 'OperationDenied')
     }),
   )
 })

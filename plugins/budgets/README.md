@@ -20,7 +20,10 @@ Recorded CLI session: [`plugins/budgets/artifacts/budgets-session.txt`](../../pl
 ## Operations
 
 Every operation is an agent tool and an MCP tool (`exposeTools`), a `notre budgets …` command, and in the runtime's client
-exposure (web). Writes refuse a caller that is not a person (`BudgetsRefused`): an agent cannot raise its own budget.
+exposure (web). Writes refuse a caller that is not a person (`BudgetsRefused`), with one exception: an agent may ask for a
+higher limit of one budget you listed in `budgets.askUpTo`, up to the limit you set there. The card shows the old limit, the
+new one and what is already spent; your yes raises it once. A budget that can cover extra usage or paid API credit, or an
+account where that is unknown, can never be raised this way, which is checked when it is asked and again when it is saved.
 
 | Operation                                                                   | Kind     | What                                                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

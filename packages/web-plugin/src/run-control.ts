@@ -1,3 +1,4 @@
+import { ProposedChange } from '@notrecode/kernel/errors'
 import { Schema } from 'effect'
 import { makePanelChannels } from './panel-channel.ts'
 
@@ -21,6 +22,10 @@ const RunApprovalRequest = Schema.Struct({
   digest: Schema.String,
   /** An approval covers this one call: the card offers no "Allow for this thread". */
   once: Schema.optionalKey(Schema.Literal(true)),
+  /** What a yes would change: the card shows what holds now beside what would hold after. */
+  change: Schema.optionalKey(ProposedChange),
+  /** When the request ends by itself, in epoch ms. */
+  until: Schema.optionalKey(Schema.Int),
 })
 type RunApprovalRequest = typeof RunApprovalRequest.Type
 
@@ -136,6 +141,8 @@ export const RunControlFacts = Schema.Struct({
   asksQuestion: Schema.Boolean,
   /** That question once read: the card draws its choices; null until `questions.list` answers, or when none matched. */
   question: Schema.NullOr(WaitingQuestion),
+  /** The moving notes of the change a yes would make, as they read now (`ProposedChange.notesNow`); null or absent until read. */
+  changeNotes: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
   /** Why its answer waits (a file on its way, or one that failed), in words; `''` or absent when it can go. */
   answerWaits: Schema.optionalKey(Schema.String),
 })
@@ -187,6 +194,7 @@ const sameFacts = (left: RunControlFacts, right: RunControlFacts): boolean =>
   left.threadId === right.threadId &&
   left.asksQuestion === right.asksQuestion &&
   left.answerWaits === right.answerWaits &&
+  JSON.stringify(left.changeNotes) === JSON.stringify(right.changeNotes) &&
   JSON.stringify(left.question) === JSON.stringify(right.question)
 
 /** One channel per thread tab, by the layout's panel id. */

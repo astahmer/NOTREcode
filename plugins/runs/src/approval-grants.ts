@@ -18,11 +18,22 @@ const migrations: ReadonlyArray<Migration> = [
   },
 ]
 
+/** One kept answer: its key, who gave it and when (epoch milliseconds). */
+export interface KeptGrant {
+  readonly key: string
+  readonly by: string
+  readonly at: number
+}
+
 export interface ApprovalGrantsShape {
   /** Who approved this thread, agent, tool and person with "Allow for this thread", when anyone did. */
   readonly find: (key: string) => Effect.Effect<string | undefined>
   /** Keeps the grant a person gave with "Allow for this thread", for this installation's later turns. */
   readonly keep: (key: string, by: string) => Effect.Effect<void>
+  /** Everything kept, newest first. */
+  readonly list: Effect.Effect<ReadonlyArray<KeptGrant>>
+  /** Forgets one, so the next call it answered asks again. */
+  readonly remove: (key: string) => Effect.Effect<void>
 }
 
 /**
@@ -30,12 +41,17 @@ export interface ApprovalGrantsShape {
  * process only, as before R7: the next turn of the same thread is still answered unasked, a restart asks again.
  */
 const inProcess = (): ApprovalGrantsShape => {
-  const grants = new Map<string, string>()
+  const grants = new Map<string, KeptGrant>()
   return {
-    find: key => Effect.sync(() => grants.get(key)),
+    find: key => Effect.sync(() => grants.get(key)?.by),
     keep: (key, by) =>
+      Effect.map(Clock.currentTimeMillis, at => {
+        grants.set(key, { key, by, at })
+      }),
+    list: Effect.sync(() => [...grants.values()].toSorted((left, right) => right.at - left.at)),
+    remove: key =>
       Effect.sync(() => {
-        grants.set(key, by)
+        grants.delete(key)
       }),
   }
 }
@@ -72,5 +88,11 @@ export const makeApprovalGrants = Effect.gen(function* () {
       Effect.asVoid,
       Effect.orElseSucceed(() => undefined),
     )
-  return { find, keep } satisfies ApprovalGrantsShape
+  const list: ApprovalGrantsShape['list'] = sql<{ readonly grant_key: string; readonly approved_by: string; readonly kept_at: number }>`
+    SELECT grant_key, approved_by, kept_at FROM approval_grants ORDER BY kept_at DESC, grant_key`.pipe(
+    Effect.map(rows => rows.map(row => ({ key: row.grant_key, by: row.approved_by, at: row.kept_at }))),
+    Effect.orDie,
+  )
+  const remove: ApprovalGrantsShape['remove'] = key => Effect.asVoid(Effect.orDie(sql`DELETE FROM approval_grants WHERE grant_key = ${key}`))
+  return { find, keep, list, remove } satisfies ApprovalGrantsShape
 })

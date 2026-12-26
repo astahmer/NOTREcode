@@ -1,5 +1,5 @@
 import { Context, Duration, Effect, Option, Predicate, type Schedule, Schema } from 'effect'
-import type { OperationDenied } from '@notrecode/kernel/errors'
+import type { OperationDenied, ProposedChange } from '@notrecode/kernel/errors'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
 import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'
@@ -350,6 +350,8 @@ export interface ApprovalRequestInput {
   readonly callId?: string | undefined
   /** The body asks again for the next call whatever is answered, so the card offers this call only. */
   readonly once?: boolean | undefined
+  /** What a yes would change, when the guard described it. Its yes is for this one call, and the wait ends by itself after a day. */
+  readonly change?: ProposedChange | undefined
 }
 
 export function awaitApproval(

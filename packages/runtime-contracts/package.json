@@ -9,6 +9,7 @@
     "./accounts-sign-in": "./src/accounts-sign-in.ts",
     "./approval-buttons": "./src/approval-buttons.ts",
     "./approvals": "./src/approvals.ts",
+    "./approved-changes": "./src/approved-changes.ts",
     "./awaited-result": "./src/awaited-result.ts",
     "./backup": "./src/backup.ts",
     "./build-stamp": "./src/build-stamp.ts",

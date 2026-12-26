@@ -114,11 +114,11 @@ const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
     return approved ? { action: 'accept', content: null } : decline
   }
   const form = { server, message: request.message, schema: request.requestedSchema }
-  const only = Option.getOrUndefined(McpForm.only(form))
-  const parked = only?.name === 'approval' ? only.field.enum?.[0] : undefined
-  if (parked !== undefined && answerers.parkedCall !== undefined) {
-    const approved = yield* answerers.parkedCall(parked)
-    if (approved !== undefined) return approved ? { action: 'accept', content: { approval: parked } } : decline
+  const parked = McpForm.waitingCall(form)
+  // Never a question: its answer would approve nothing. A call that waits no more, or that no card can show, is declined.
+  if (parked !== undefined) {
+    const approved = answerers.parkedCall === undefined ? undefined : yield* answerers.parkedCall(parked)
+    return approved === true ? { action: 'accept', content: { approval: parked } } : decline
   }
   if (answerers.question === undefined) return cancel
   const question = McpForm.question(form)

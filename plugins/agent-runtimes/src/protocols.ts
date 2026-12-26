@@ -927,6 +927,7 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
             response: answer.behavior === 'allow' ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: answer.message },
           },
         })}\n`,
+  waitingCall: asked => (asked.form === true ? Option.getOrUndefined(Option.map(claudeFormOf(asked.input), McpForm.waitingCall)) : undefined),
   // Claude Code's AskUserQuestion rides the same permission channel: its questions become one notrecode form, and the
   // allow reply carries the answers map the CLI hands back to the model (keyed by question text, comma-joined).
   question: asked =>

@@ -96,7 +96,8 @@ describe('a form an MCP server asks for in a Claude Code turn', () => {
             const [open] = yield* kernel.invoke(questionsList, { threadId })
             assert.strictEqual(open?.question, 'claude-code asks: notes asks: Approve this call?')
             const call = { operationId: 'notes.add', input: { text: 'mine' }, shown: { text: 'mine' }, reason: 'needs a person' }
-            const approve = CardApprovals.approve({ threadId, call: Effect.succeed(call), ask: () => Effect.die('a Claude turn takes no call') })
+            // The turn takes the call, but its program is never asked about it: a yes on the question must not stand in for that.
+            const approve = CardApprovals.approve({ threadId, call: Effect.succeed(call), ask: () => Effect.void })
             assert.isUndefined(yield* approve)
 
             yield* kernel.invoke(questionsAnswer, { id: open?.id ?? '', selected: ['true'] })

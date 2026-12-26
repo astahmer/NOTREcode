@@ -19,6 +19,7 @@
     "./cli/runs": "./src/cli/runs.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
+    "./ui/rights": "./src/ui/rights.ts",
     "./ui/run-chip": "./src/ui/run-chip.ts",
     "./ui/runs": "./src/ui/runs.ts",
     "./run-states": "./src/ui/run-states.ts",
@@ -27,6 +28,8 @@
     "./web/slot-wait-component": "./src/ui/slot-wait-component.ts",
     "./tui/runs": "./src/tui/runs.ts",
     "./tui/elsewhere": "./src/tui/elsewhere.ts",
+    "./tui/rights": "./src/tui/rights.ts",
+    "./rights-contracts": "./src/rights-contracts.ts",
     "./exposures": "./src/exposures.ts"
   },
   "dependencies": {
@@ -168,6 +171,16 @@
         "module": "./tui/elsewhere",
         "operations": [
           "runs.elsewhere"
+        ]
+      },
+      {
+        "screen": "rights",
+        "title": "Rights and changes",
+        "slash": "rights",
+        "module": "./tui/rights",
+        "operations": [
+          "approvals.allowed",
+          "approvals.takeBack"
         ]
       }
     ]

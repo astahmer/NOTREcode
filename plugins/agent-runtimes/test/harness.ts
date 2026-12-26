@@ -193,6 +193,8 @@ export interface SessionOptions {
     | undefined
   /** The `claude` the Claude Code runtime runs instead of the fake CLI: a shim for a recorded session (claude-live). */
   readonly claudeBinary?: string
+  /** More arguments for the fake CLI the Claude Code runtime runs: what a case makes it play. */
+  readonly claudeArgs?: ReadonlyArray<string>
   /** Runs local turns under a keeper recorded below `home`, as the built-in entry does; off leaves the CLI in this process. */
   readonly keepers?: boolean
   /** The MCP gateway each Claude Code turn is handed, as the built-in registry provides it from the home; none by default. */
@@ -257,7 +259,8 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
       ? kept
       : Layer.merge(kept, Layer.effect(FileSystem.FileSystem, Effect.map(FileSystem.FileSystem, options.files)).pipe(Layer.provide(NodeServices.layer)))
   if (options.mode === 'claude' || options.mode === 'claude-fresh' || options.mode === 'both' || hangs) {
-    const binary = options.claudeBinary === undefined ? fake(hangs ? ['--fake-hang'] : []) : { binary: options.claudeBinary, args: [] }
+    const binary =
+      options.claudeBinary === undefined ? fake([...(hangs ? ['--fake-hang'] : []), ...(options.claudeArgs ?? [])]) : { binary: options.claudeBinary, args: [] }
     const base = { ...binary, ...options.runtimeOptions }
     const claudeOptions = options.mode === 'claude-fresh' ? { ...base, resume: false } : base
     const services = options.mcpGateway === undefined ? watched : Layer.merge(watched, Layer.succeed(McpGateway, options.mcpGateway))

@@ -47,6 +47,8 @@ export const RunControlModel = Schema.Struct({
   question: Schema.NullOr(WaitingQuestion),
   /** The wait whose question was asked for: each question wait is read once, whichever of its event or its views came last. */
   questionReadFor: Schema.String,
+  /** The moving notes of the change the run waits on, as they read when this page got the wait (`ProposedChange.notesNow`). */
+  changeNotes: Schema.NullOr(Schema.Array(Schema.String)),
   /**
    * The question wait this page answered: the run still rests on it until its driver hears the answer, but the header,
    * the composer, the tab and the context column stop asking at once.
@@ -94,6 +96,8 @@ export const RunControlMessage = UiSchema.TaggedEnum({
   ApprovalViewsChanged: {},
   /** `questions.list` answered for the question wait: the question it asked, or null when none matches. */
   ReadQuestion: { approval: Schema.String, question: Schema.NullOr(WaitingQuestion) },
+  /** The query a change names answered its notes as they are now. */
+  ReadChangeNotes: { approval: Schema.String, notes: Schema.Array(Schema.String) },
   /** The person answered the question in the card: `questions.answer`, and the run's own events move the card. */
   AnswerQuestion: { attachments: AnswerFiles, selected: Schema.Array(Schema.String), custom: Schema.String, threadId: Schema.String },
   /** The signal or the stop was delivered; the run's own events move the line. */
@@ -274,6 +278,30 @@ class ReadWaitingQuestion extends Command.Service<ReadWaitingQuestion>()('ReadWa
   )
 }
 
+const decodeNotes = Schema.decodeUnknownOption(Schema.Struct({ notes: Schema.Array(Schema.String) }))
+
+/**
+ * The notes of a change that move while it waits (how many threads it touches), read when a page gets the wait: the card
+ * shows today's numbers. A query that is off or refuses leaves the ones the request was made with.
+ */
+class ReadNotesNow extends Command.Service<ReadNotesNow>()('ReadNotesNow', {
+  args: { approval: Schema.String, operationId: Schema.String, input: Schema.Json, asked: Schema.Array(Schema.String) },
+  success: RunControlMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ approval, operationId, input, asked }) =>
+        client.invokeById(operationId, input, { readOnly: true }).pipe(
+          Effect.map(answer => Option.match(decodeNotes(answer), { onNone: () => asked, onSome: ({ notes }) => notes })),
+          Effect.catch(() => Effect.succeed(asked)),
+          Effect.map(notes => RunControlMessage.ReadChangeNotes({ approval, notes })),
+        )
+    }),
+  )
+}
+
 /** The person's answer, through the same `questions.answer` the Questions panel and `notre questions answer` call. */
 class AnswerWaitingQuestion extends Command.Service<AnswerWaitingQuestion>()('AnswerWaitingQuestion', {
   args: {
@@ -311,7 +339,10 @@ const waitsOnAnswer = (model: RunControlModel): boolean => parkedOnQuestion(mode
 interface RunControlStep {
   readonly model: RunControlModel
   readonly commands: ReadonlyArray<
-    Command.Command<RunControlMessage, AnswerApproval | RetryRun | NameDecider | InvokeOperation | AnswerHeldRun | ReadWaitingQuestion | AnswerWaitingQuestion>
+    Command.Command<
+      RunControlMessage,
+      AnswerApproval | RetryRun | NameDecider | InvokeOperation | AnswerHeldRun | ReadWaitingQuestion | ReadNotesNow | AnswerWaitingQuestion
+    >
   >
 }
 
@@ -330,6 +361,7 @@ const init = (runId: string): RunControlModel => ({
   errorTag: '',
   question: null,
   questionReadFor: '',
+  changeNotes: null,
   answeredWait: '',
   answeredWith: '',
 })
@@ -349,6 +381,14 @@ const readQuestion = (model: RunControlModel): RunControlStep =>
           }),
         ],
       }
+
+/** Reads the moving notes of the change a new wait asks for. */
+const readNotes = (model: RunControlModel) => {
+  const { pendingApproval } = model
+  const now = pendingApproval?.request?.change?.notesNow
+
+  return pendingApproval === null || now === undefined ? [] : [ReadNotesNow.make({ approval: pendingApproval.key, ...now })]
+}
 
 const answer = (model: RunControlModel, approve: boolean, remember = false, reason = ''): RunControlStep =>
   model.pendingApproval === null || model.answering
@@ -372,6 +412,7 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
     ReceivedRunEvent: (message): RunControlStep => {
       const event = message.event.event
       if (event._tag !== 'Lifecycle') return { model, commands: [] }
+      const sameWait = event.pendingApproval !== null && event.pendingApproval.key === model.pendingApproval?.key
       const moved = {
         ...model,
         state: event.state,
@@ -382,10 +423,12 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         held: event.held ?? null,
         copied: event.held?.command === model.held?.command && model.copied,
         answering: event.state === 'waiting' || event.state === model.state ? model.answering : false,
-        question: event.pendingApproval !== null && event.pendingApproval.key === model.pendingApproval?.key ? model.question : null,
+        question: sameWait ? model.question : null,
+        changeNotes: sameWait ? model.changeNotes : null,
       }
       // A new question wait: read the question it asked once, so the card offers its choices in place.
-      const read = readQuestion(moved)
+      const asking = readQuestion(moved)
+      const read = { model: asking.model, commands: [...asking.commands, ...(sameWait ? [] : readNotes(moved))] }
       // Everyone's receipt (Slack's "Approved by @x" in place of the buttons): it stays after the turn ends, until
       // another approval waits.
       if (event.answered !== undefined) {
@@ -477,6 +520,10 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
     // A read for a wait that already moved on (answered, or the next question) is dropped.
     ReadQuestion: (message): RunControlStep => ({
       model: { ...model, question: model.pendingApproval?.key === message.approval ? message.question : null },
+      commands: [],
+    }),
+    ReadChangeNotes: ({ approval, notes }): RunControlStep => ({
+      model: model.pendingApproval?.key === approval ? { ...model, changeNotes: notes } : model,
       commands: [],
     }),
     AnswerQuestion: (message): RunControlStep => {
@@ -610,6 +657,7 @@ const view = <M>(h: Html.H<M>, model: RunControlModel, inputs: RunControlInputs<
       threadId: inputs.threadId,
       asksQuestion: parkedOnQuestion(model),
       question: model.question,
+      changeNotes: model.changeNotes,
       answerWaits: inputs.answerWaits,
     }),
   )
@@ -636,6 +684,7 @@ export class RunControlPart {
     AnswerHeldRun.layer.pipe(Layer.provide(PageDialog.layer)),
     InvokeOperation.layer,
     ReadWaitingQuestion.layer,
+    ReadNotesNow.layer,
     AnswerWaitingQuestion.layer,
   )
   static readonly waitsOnAnswer = waitsOnAnswer

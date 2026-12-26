@@ -1,5 +1,5 @@
 import { type Contribution, type ObserveEvent, Verdict } from '@notrecode/kernel/contribution'
-import { OperationDenied } from '@notrecode/kernel/errors'
+import { OperationDenied, ProposedChange } from '@notrecode/kernel/errors'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
@@ -152,7 +152,7 @@ const decodeVerdict = Schema.decodeUnknownEffect(
   Schema.Union([
     Schema.TaggedStruct('Allow', {}),
     Schema.TaggedStruct('Defer', {}),
-    Schema.TaggedStruct('Ask', { reason: Schema.String }),
+    Schema.TaggedStruct('Ask', { reason: Schema.String, change: Schema.optionalKey(ProposedChange) }),
     Schema.TaggedStruct('Deny', { reason: Schema.String }),
   ]),
 )

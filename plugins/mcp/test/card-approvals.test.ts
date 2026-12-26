@@ -123,7 +123,7 @@ describe('a call over MCP that waits on its thread\u2019s card', () => {
       assert.deepStrictEqual(yield* other.notes, [])
 
       const forged = yield* program('t-forged', ({ threadId, id, call }) =>
-        CardApprovals.settle({ threadId, id, grant: { operationId: call.operationId, input: JSON.stringify(call.input), by: 'alice' } }),
+        CardApprovals.settle({ threadId, id, grant: { operationId: call.operationId, input: JSON.stringify(call.input), by: 'alice', person: true } }),
       )
       yield* CardApprovals.listen('t-forged')
       assertRefused(yield* forged.add('forged'), 'forged')

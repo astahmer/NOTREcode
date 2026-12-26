@@ -167,6 +167,7 @@ export const builtinGroups: ReadonlyArray<BuiltinGroup> = [
   {"plugin":"agent-loop","group":"agents"},
   {"plugin":"agent-mail","group":"agents"},
   {"plugin":"annotations","group":"annotations"},
+  {"plugin":"runs","group":"approvals"},
   {"plugin":"approvals","group":"approvals"},
   {"plugin":"artifacts","group":"artifacts"},
   {"plugin":"branch-map","group":"branchMap"},

@@ -1694,6 +1694,8 @@ const styles = {
     overscrollBehavior: 'contain',
     // The card spaces itself from the messages at their end; here the box does.
     '& [id$="run-control"]': { marginBlock: 0 },
+    // A change's answers stay at the foot of this box: what takes the focus scrolls clear of them.
+    '&:has([id$="approval-change"])': { scrollPaddingBottom: '72px' },
   }),
   // The bands that fold into the thread's one line (owner 2026-12-22). Folded, a band waiting on an approval shows, and the
   // queue while it holds or waits for something (owner 2026-12-24: queued messages "dont appear anywhere"), in

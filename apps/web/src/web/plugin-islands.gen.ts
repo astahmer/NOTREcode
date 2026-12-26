@@ -152,6 +152,7 @@ export const pluginIslands = {
   '@notrecode/reviews/ui/review': () => import('@notrecode/reviews/ui/review'),
   '@notrecode/reviews/ui/review-card': () => import('@notrecode/reviews/ui/review-card'),
   '@notrecode/runs/ui/elsewhere': () => import('@notrecode/runs/ui/elsewhere'),
+  '@notrecode/runs/ui/rights': () => import('@notrecode/runs/ui/rights'),
   '@notrecode/runs/ui/run-chip': () => import('@notrecode/runs/ui/run-chip'),
   '@notrecode/runs/ui/runs': () => import('@notrecode/runs/ui/runs'),
   '@notrecode/secret-sharing/ui/secrets': () => import('@notrecode/secret-sharing/ui/secrets'),

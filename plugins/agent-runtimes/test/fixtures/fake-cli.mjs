@@ -422,6 +422,19 @@ if (mode === 'codex' && argv.includes('app-server')) {
       request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', tool_use_id: 'toolu-q', input },
     })
   }
+  const askForm = (request_id, message, properties) =>
+    write({
+      type: 'control_request',
+      request_id,
+      request: {
+        subtype: 'elicitation',
+        mcp_server_name: 'notes',
+        message,
+        mode: 'form',
+        requested_schema: { type: 'object', properties, required: Object.keys(properties) },
+        property_order: Object.keys(properties),
+      },
+    })
   /** An MCP server's form as Claude Code passes it on: the reply the CLI receives comes back in the assistant text. */
   const passForm = properties => {
     write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
@@ -432,18 +445,41 @@ if (mode === 'codex' && argv.includes('app-server')) {
         process.exit(0),
       )
     }
-    write({
-      type: 'control_request',
-      request_id: 'req-form',
-      request: {
-        subtype: 'elicitation',
-        mcp_server_name: 'notes',
-        message: 'Approve this call?',
-        mode: 'form',
-        requested_schema: { type: 'object', properties, required: Object.keys(properties) },
-        property_order: Object.keys(properties),
-      },
-    })
+    askForm('req-form', 'Approve this call?', properties)
+  }
+  /**
+   * `--fake-parked-call=<directory>`: the turn made a NOTREcode call over MCP that needs a person, and the CLI passes the
+   * MCP server's form on, as the fake Codex app-server does with the same files: the test, which plays that server, writes
+   * the call's id to `call`; what the CLI was told goes to `answer`, and the turn goes on until `end` exists.
+   */
+  const parkedDirectory = argv.find(arg => arg.startsWith('--fake-parked-call='))?.slice('--fake-parked-call='.length)
+  const passParked = () => {
+    const fs = process.getBuiltinModule('fs')
+    write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-sonnet-4-5' })
+    let asked = 0
+    let told
+    const look = () => {
+      if (told !== undefined && fs.existsSync(`${parkedDirectory}/end`)) {
+        watcher.close()
+        write({ type: 'result', subtype: 'success', is_error: false, result: told, session_id: session, usage: { input_tokens: 10, output_tokens: 5 } }, () =>
+          process.exit(0),
+        )
+        return
+      }
+      const file = `${parkedDirectory}/call`
+      const id = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+      if (id === '') return
+      fs.rmSync(file)
+      pending = response => {
+        told = JSON.stringify(response.response?.response ?? null)
+        fs.writeFileSync(`${parkedDirectory}/answer`, told)
+        // After the caller cleared `pending`: a second call can already wait.
+        queueMicrotask(look)
+      }
+      askForm(`req-parked-${asked++}`, 'waits for approval', { approval: { type: 'string', enum: [id] } })
+    }
+    const watcher = fs.watch(parkedDirectory, look)
+    look()
   }
   const batchQuestions = [
     {
@@ -467,7 +503,8 @@ if (mode === 'codex' && argv.includes('app-server')) {
         const { text, prompt } = received([line])
         read(line.uuid)
         // Only this prompt asks; any other turn plays the recorded one, with its stdin still open until the result.
-        if (text.includes('ask batch')) ask(batchQuestions)
+        if (parkedDirectory !== undefined) passParked()
+        else if (text.includes('ask batch')) ask(batchQuestions)
         else if (text.includes('ask single')) ask(singleQuestions)
         else if (text.includes('one-field form')) passForm({ approve: { type: 'boolean' } })
         else if (text.includes('two-field form')) passForm({ name: { type: 'string' }, age: { type: 'integer' } })
