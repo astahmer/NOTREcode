@@ -415,12 +415,14 @@ describe('thread view messages', () => {
       project: '/srv/app',
       start: { mode: 'workspace', base: 'release', host: '', vcs: 'git' },
     })
-    // Another machine starts again from its own folder.
-    const elsewhere = send(picked, ThreadViewMessage.ChoseHost({ host: 'worker-b' })).model
+    // Another machine is asked for the folder first; the way of working starts again from that machine's own.
+    const moved = send(picked, ThreadViewMessage.ChoseHost({ host: 'worker-b' }))
+    const elsewhere = moved.model
     assert.deepStrictEqual(
-      { project: elsewhere.project, start: elsewhere.start },
-      { project: '', start: { mode: 'folder', base: '', host: 'worker-b', vcs: null } },
+      { project: elsewhere.project, checking: elsewhere.checkingFolder, start: elsewhere.start },
+      { project: '/srv/app', checking: true, start: { mode: 'folder', base: '', host: 'worker-b', vcs: null } },
     )
+    assert.deepStrictEqual(argsOf(moved.commands[0]), { host: 'worker-b', project: '/srv/app' })
     const started = send(
       { ...elsewhere, busy: true },
       ThreadViewMessage.StartedElsewhere({ host: 'worker-b', threadId: 'th_9', link: 'http://b/?thread=th_9#login=x' }),
@@ -1991,6 +1993,110 @@ describe('the new-thread page connects a computer in the background', () => {
     assert.deepStrictEqual(back.machineDraft, draft)
     assert.isTrue(back.reopenHost)
     assert.strictEqual(back.hostMenuOpened, page.hostMenuOpened + 1)
+  })
+})
+
+describe('the new-thread page starts NOTREcode on a machine of the fleet', () => {
+  const page = { ...threadViewInitial('', ''), draft: 'Fix the login', project: '/srv/app' }
+  const pick = ThreadViewMessage.StartedHost({ host: 'desk', name: 'Desk' })
+  const ready = ThreadViewMessage.HostReady({ host: 'desk', server: 'desk', error: '' })
+  const failed = ThreadViewMessage.HostReady({ host: 'desk', server: '', error: 'Desk: NOTREcode did not start — Run `notre serve` there.' })
+  const checked = (reachable: boolean) => ThreadViewMessage.CheckedFolder({ host: 'desk', project: '/srv/app', reachable })
+  const names = (step: { readonly commands: ReadonlyArray<Command.Command<unknown, unknown>> }) =>
+    step.commands.map(command => (command._tag === 'Interrupt' ? 'Interrupt' : command.name))
+  const sends = (step: { readonly commands: ReadonlyArray<Command.Command<unknown, unknown>> }) => names(step).includes('CreateThread')
+
+  it('a pick starts it while the person writes on; ready picks it, with the folder it has', () => {
+    const starting = send(page, pick)
+    assert.deepStrictEqual(names(starting), ['StartMachine', 'AwaitStart'])
+    assert.deepStrictEqual(argsOf(starting.commands[0]), { host: 'desk' })
+    assert.strictEqual(starting.model.start.host, '', 'nothing moves before it is ready')
+    assert.strictEqual(starting.model.draft, page.draft)
+    assert.isTrue(send(starting.model, ThreadViewMessage.StartingSlowly({ host: 'desk' })).model.starting?.slow)
+    const picked = send(starting.model, ready)
+    assert.isNull(picked.model.starting)
+    assert.deepStrictEqual([picked.model.start.host, picked.model.project, picked.model.checkingFolder], ['desk', '/srv/app', true])
+    assert.deepStrictEqual(names(picked), ['Interrupt', 'CheckFolder'])
+    const settled = send(picked.model, checked(true))
+    assert.deepStrictEqual([settled.model.project, settled.model.checkingFolder, sends(settled)], ['/srv/app', false, false], 'nothing was sent by itself')
+  })
+
+  it('Send pressed while it starts keeps the draft, and goes once the machine is ready and has the folder', () => {
+    const pressed = send(send(page, pick).model, { _tag: 'Submitted' })
+    assert.deepStrictEqual([pressed.model.held, pressed.model.draft, pressed.commands.length], ['send', page.draft, 0])
+    const picked = send(pressed.model, ready)
+    assert.deepStrictEqual([picked.model.held, picked.model.draft, sends(picked)], ['send', page.draft, false], 'the folder is asked for first')
+    const sent = send(picked.model, checked(true))
+    assert.isTrue(sends(sent))
+    assert.deepInclude(argsOf(sent.commands.find(command => command._tag !== 'Interrupt' && command.name === 'CreateThread')), {
+      project: '/srv/app',
+      start: { mode: 'folder', base: '', host: 'desk', vcs: null },
+    })
+    assert.strictEqual(sent.model.held, '')
+  })
+
+  it('Keep as draft makes it a draft again, and nothing goes when the machine is ready', () => {
+    const pressed = send(send(page, pick).model, { _tag: 'Submitted' }).model
+    const kept = send(pressed, ThreadViewMessage.Unheld()).model
+    assert.deepStrictEqual([kept.held, kept.draft, ThreadViewPart.startRuns(kept)], ['', page.draft, true])
+    const settled = send(send(kept, ready).model, checked(true))
+    assert.deepStrictEqual([sends(settled), settled.model.draft], [false, page.draft])
+  })
+
+  it('a machine without the folder sends nothing: the page asks for one there, and going back finds the old one', () => {
+    const pressed = send(send(page, pick).model, { _tag: 'Submitted' }).model
+    const missing = send(send(pressed, ready).model, checked(false))
+    assert.isFalse(sends(missing))
+    assert.deepInclude(missing.model, { project: '', folderMissing: '/srv/app', held: '', draft: page.draft })
+    const back = send(missing.model, ThreadViewMessage.ChoseHost({ host: '' }))
+    assert.deepStrictEqual([back.model.project, back.model.folderMissing], ['/srv/app', ''])
+    assert.deepStrictEqual(argsOf(back.commands[0]), { host: '', project: '/srv/app' })
+  })
+
+  it('another folder chosen while the machine is asked for the first: the held press is not sent for it', () => {
+    const asked = send(send(send(page, pick).model, { _tag: 'Submitted' }).model, ready).model
+    const other = send(asked, ThreadViewMessage.ChoseFolder({ project: '/srv/other' }))
+    assert.deepInclude(other.model, { project: '/srv/other', held: '', checkingFolder: false })
+    assert.isFalse(sends(send(other.model, checked(true))), 'the late answer is about the folder left')
+  })
+
+  it('Cancel start and picking another machine end the call; a late answer changes nothing', () => {
+    const pressed = send(send(page, pick).model, { _tag: 'Submitted' }).model
+    const endings = [ThreadViewMessage.CancelledStart(), ThreadViewMessage.ChoseHost({ host: '' }), ThreadViewMessage.ChoseHost({ host: 'worker-b' })]
+    for (const ending of endings) {
+      const ended = send(pressed, ending)
+      assert.isNull(ended.model.starting)
+      assert.deepStrictEqual([ended.model.held, ended.model.draft], ['', page.draft])
+      assert.deepStrictEqual(names(ended).slice(0, 2), ['Interrupt', 'Interrupt'])
+      const late = send(ended.model, ready)
+      assert.strictEqual(late.model, ended.model)
+      assert.deepStrictEqual(late.commands, [])
+    }
+  })
+
+  it('a failed start keeps the draft and blocks Send until Start again or another machine', () => {
+    const pressed = send(send(page, pick).model, { _tag: 'Submitted' }).model
+    const refused = send(pressed, failed).model
+    assert.deepInclude(refused, { held: '', draft: page.draft })
+    assert.include(refused.starting?.error, 'did not start')
+    for (const press of [{ _tag: 'Submitted' } as const, ThreadViewMessage.SubmittedNow(), ThreadViewMessage.SubmittedQueue()]) {
+      const nothing = send(refused, press)
+      assert.deepStrictEqual([nothing.commands.length, nothing.model.held, nothing.model.draft], [0, '', page.draft])
+    }
+    assert.isTrue(send(refused, ThreadViewMessage.ToggledStartDetails()).model.starting?.details)
+    const again = send(refused, pick)
+    assert.deepStrictEqual([again.model.starting?.error, names(again)[0]], ['', 'StartMachine'])
+    const here = send(refused, ThreadViewMessage.ChoseHost({ host: '' })).model
+    assert.isTrue(sends(send(here, { _tag: 'Submitted' })), 'this machine sends at once')
+  })
+
+  it('a pairing that ends meanwhile does not take the pick away, and a thread that exists starts nothing', () => {
+    const starting = send(page, pick).model
+    const paired = send(starting, ThreadViewMessage.ConnectedMachine({ name: 'box', error: '' })).model
+    assert.deepStrictEqual([paired.starting?.host, paired.start.host], ['desk', ''])
+    const existing = threadViewInitial('t1', 'Fix login')
+    assert.deepStrictEqual(send(existing, pick).commands, [])
+    assert.isNull(openThread(starting, 't1', 'Fix login', undefined).starting)
   })
 })
 

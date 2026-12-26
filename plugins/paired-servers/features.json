@@ -4,7 +4,8 @@
     {
       "id": "server-start",
       "title": "Start a new thread on a paired server",
-      "summary": "The new-thread page's Runs on chip lists the paired servers and ends with Add a machine…; on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. A thread an agent starts and a project it adds there carry the agent's name, and the agent gets its plain address. The token stays on this server. Try `notre web start <server> \"<title>\" --text \"…\"`.",
+      "summary": "The new-thread page's Runs on chip lists the fleet's machines and the paired servers in one list and ends with Add a machine…; choosing a machine where NOTREcode does not run yet starts it there. On one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. A thread an agent starts and a project it adds there carry the agent's name, and the agent gets its plain address. The token stays on this server. Try `notre web start <server> \"<title>\" --text \"…\"`.",
+      "tags": ["shell"],
       "surfaces": ["web"],
       "operations": ["web.serverInvoke", "web.serverStart"],
       "proof": [
@@ -32,15 +33,25 @@
           "kind": "screenshot",
           "desktop": "plugins/paired-servers/artifacts/new-thread-r13/desktop-01-empty-page.png",
           "phone": "plugins/paired-servers/artifacts/new-thread-r13/phone-01-empty-page.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/runs-on-connect.system.test.ts",
+          "test": "a pick starts NOTREcode there, the message runs there, and only a person decides in that thread"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/runs-on-connect.system.test.ts",
+          "test": "on a phone the same pick starts it, and the person approves there"
         }
       ]
     },
     {
       "id": "add-machine",
       "title": "Add a machine from the Runs on menu",
-      "summary": "Runs on › Add a machine… pairs another `notre serve` without a terminal here: paste its address or the link `notre web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `notre servers check <url>`, then `notre servers add <name> <link>`. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
+      "summary": "Runs on › Add a machine… pairs another `notre serve` without a terminal here: paste its address or the link `notre web login` printed, Test connection reads its health without spending the code, name it, and Add machine stores the token server-side and picks the machine. Try `notre servers check <url>`, then `notre servers add <name> <link>`; `notre servers remove <name>` shows what it would forget and `--yes` forgets it. Machines a plugin suggests (servers.suggest; a tailnet's computers with tailscale on) are rows above the address, online first: a pick fills the address and the name and runs Test connection, and `page.composer.machine.add { url }` does the same.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["servers.check", "servers.add", "servers.suggest"],
+      "operations": ["servers.check", "servers.add", "servers.remove", "servers.suggest"],
       "proof": [
         {
           "kind": "unit",
@@ -51,6 +62,11 @@
           "kind": "unit",
           "file": "plugins/paired-servers/test/servers-pairing.test.ts",
           "test": "check reads /health only, says the link carries its code and names the pairing after the host"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/paired-servers/test/servers-pairing.test.ts",
+          "test": "remove shows what it would forget, and with confirm deletes the server and its token"
         },
         {
           "kind": "unit",

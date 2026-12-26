@@ -10,6 +10,7 @@ import { classes, inlineError, truncate } from '@notrecode/web-plugin/design'
 import { closeGlyph } from '@notrecode/web-plugin/dialog-chrome'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { HoverIntent, hoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
+import { fleetHostOf } from '@notrecode/web-plugin/fleet-link'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
@@ -156,13 +157,6 @@ const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(AccountView))
 const decodeModels = Schema.decodeUnknownEffect(Schema.Array(ModelInfo))
 const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
 const decodeRoute = Schema.decodeUnknownOption(PickedRoute)
-
-/** The paired server a `server:<name>/<id>` thread lives on (web-app's fleet threads); `''` for a thread of this server. */
-const hostOf = (threadId: string): string => {
-  if (!threadId.startsWith('server:')) return ''
-  const slash = threadId.indexOf('/')
-  return slash === -1 ? '' : threadId.slice('server:'.length, slash)
-}
 
 /** The thread the slot names, its card, and what the page shows it runs with now; a test mounting it bare gets no thread. */
 export class ReadFacts extends Command.Service<ReadFacts>()('models-picker/ReadFacts', { args: {}, success: PickerMessage }) {
@@ -1008,7 +1002,7 @@ type PickerStep<R, L> = Component.Step<PickerModel, typeof PickerMessage.Type, t
  * caret in the search (a touch screen keeps its keyboard down).
  */
 const opened = <R, L>($: PickerStep<R, L>) => {
-  const cached = readCatalogCache(hostOf($.model.facts.threadId))
+  const cached = readCatalogCache(fleetHostOf($.model.facts.threadId))
   const next = $.evolve({
     open: true,
     catalog: cached ?? $.model.catalog,
@@ -1021,7 +1015,7 @@ const opened = <R, L>($: PickerStep<R, L>) => {
     addingFallbackTo: '',
     error: '',
     confirmSpent: '',
-  }).run(LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: false, readModels: $.model.readModels }), LoadDetails.make())
+  }).run(LoadCatalog.make({ host: fleetHostOf($.model.facts.threadId), read: false, readModels: $.model.readModels }), LoadDetails.make())
   return touchScreen() ? next : next.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
 }
 
@@ -1040,7 +1034,7 @@ export const PickerNoDeps = PickerDef.make({
   init: $ => {
     const target = $.props.target
     const facts = target === undefined ? noFacts : { threadId: '', ...target }
-    const cached = readCatalogCache(hostOf(facts.threadId))
+    const cached = readCatalogCache(fleetHostOf(facts.threadId))
     const next = $.set({
       facts,
       open: false,
@@ -1084,9 +1078,11 @@ export const PickerNoDeps = PickerDef.make({
   ],
   update: {
     GotFacts: ($, { facts }) => {
-      const cached = readCatalogCache(hostOf(facts.threadId))
+      const cached = readCatalogCache(fleetHostOf(facts.threadId))
       if (cached !== undefined) return $.evolve({ facts, catalog: cached, loading: false })
-      return hostOf(facts.threadId) === hostOf($.model.facts.threadId) ? $.evolve({ facts }) : $.evolve({ facts, catalog: emptyCatalog, loading: true })
+      return fleetHostOf(facts.threadId) === fleetHostOf($.model.facts.threadId)
+        ? $.evolve({ facts })
+        : $.evolve({ facts, catalog: emptyCatalog, loading: true })
     },
     Toggled: $ => ($.model.open ? closedPicker($) : opened($)),
     Asked: ($, { open }) => {
@@ -1099,7 +1095,7 @@ export const PickerNoDeps = PickerDef.make({
       const active = listed({ ...$.model, catalog }).active
       const revealed = $.model.loading || ($.model.reveal === '' && active !== '') ? next.evolve({ reveal: active }) : next
       // The providers' own lists come second: the picker shows what is known at once, then what the providers answered.
-      return read ? revealed : revealed.run(LoadCatalog.make({ host: hostOf($.model.facts.threadId), read: true, readModels: false }))
+      return read ? revealed : revealed.run(LoadCatalog.make({ host: fleetHostOf($.model.facts.threadId), read: true, readModels: false }))
     },
     // A read that fails leaves the first answer on screen: the providers' kept lists are still a full catalog.
     CatalogFailed: ($, { message, read }) => (read ? $ : $.evolve({ loading: false, catalogError: message })),
@@ -1164,7 +1160,7 @@ export const PickerNoDeps = PickerDef.make({
       if (outcome._tag === 'Nothing') return $
       const thread = $.model.facts.threadId
       if (outcome._tag === 'ReadModels')
-        return $.evolve({ readModels: true, loading: true }).run(LoadCatalog.make({ host: hostOf(thread), read: false, readModels: true }))
+        return $.evolve({ readModels: true, loading: true }).run(LoadCatalog.make({ host: fleetHostOf(thread), read: false, readModels: true }))
       if (thread === '') {
         const shown = $.evolve({ facts: shownFacts($.model.facts, outcome.applied) }).emit(appliedEvent(outcome.applied))
         return outcome.close ? closedPicker(shown) : shown

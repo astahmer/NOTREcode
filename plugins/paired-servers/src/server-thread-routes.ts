@@ -27,7 +27,17 @@ import { presenceList, PresenceStorageFailure } from '@notrecode/presence/contra
 import { UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { ApprovalModeNotSaved, approvalsGetMode, approvalsSetMode, FsFailure } from '@notrecode/tools-core/contracts'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
-import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import {
+  type Message,
+  type MessagesEvent,
+  modelChangePartKind,
+  ModelChanges,
+  messagesList,
+  messagesSend,
+  messagesWatch,
+  threadsGet,
+  ThreadsStorageFailure,
+} from '@notrecode/threads/contracts'
 import { encodedOperation } from '@notrecode/transport/client'
 import { Duration, Effect, Exit, Option, Record, Schedule, Schema, Stream } from 'effect'
 import { webServerTurns } from './contracts.ts'
@@ -126,6 +136,15 @@ export interface ServerThreadRouteOptions {
 /** An operation's own error, as the link carries it. */
 const Failed = Schema.Struct({ _tag: Schema.Literal('OperationFailed'), error: Schema.Unknown })
 const decodeFailed = Schema.decodeUnknownOption(Failed)
+
+/** "Answered on" names the machine as this server does: a machine's own name for itself would read as another one. */
+const answeredOn = (server: WebServer, message: Message): Message => ({
+  ...message,
+  parts: message.parts.map(part => {
+    const change = part._tag === 'Extension' && part.kind === modelChangePartKind ? ModelChanges.decode(part.data) : undefined
+    return change?.via === undefined ? part : { ...part, data: { ...change, via: { ...change.via, machine: server.name } } }
+  }),
+})
 
 /** Messages a fleet thread's last screen keeps while its machine is off. */
 const lastScreenSize = 200
@@ -269,8 +288,16 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
       new JournalError({ operation, message: failure.message, hint: failure.hint })
 
   const getThere = forward(threadsGet, threadFailure)
-  const listThere = forward(messagesList, threadFailure)
-  const watchLive = watch(messagesWatch, threadFailure)
+  const listRead = forward(messagesList, threadFailure)
+  const listThere = (server: WebServer, input: typeof messagesList.input.Type) =>
+    Effect.map(listRead(server, input), page => ({ ...page, messages: page.messages.map(message => answeredOn(server, message)) }))
+  const watchRead = watch(messagesWatch, threadFailure)
+  const watchLive = (server: WebServer, input: typeof messagesWatch.input.Type) =>
+    Stream.map(watchRead(server, input), (event): MessagesEvent =>
+      event._tag === 'Snapshot'
+        ? { ...event, messages: event.messages.map(message => answeredOn(server, message)) }
+        : { ...event, message: answeredOn(server, event.message) },
+    )
 
   /**
    * What each fleet thread last showed: a page opened while its machine is off still draws it (the last screen), and
@@ -441,9 +468,9 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
       Stream.retry(Schedule.spaced(options.redial ?? '2 seconds')),
     )
   const whereRead = forward(hostWhere, failure => new FsFailure({ path: '.', message: failure.message, hint: failure.hint }))
-  /** The machine and folder are that server's (QR#4); its editor opens on that machine's screen, never from here. */
+  /** The folder is that server's (QR#4), the machine goes by the name it has here, as on every other surface; its editor opens on that machine's screen, never from here. */
   const whereThere = (server: WebServer, input: typeof hostWhere.input.Type) =>
-    Effect.map(whereRead(server, input), where => ({ machine: where.machine ?? server.name, folder: where.folder, name: where.name, editor: null }))
+    Effect.map(whereRead(server, input), where => ({ machine: server.name, folder: where.folder, name: where.name, editor: null }))
 
   /** One operation routed by the field that names its thread or run: anything else goes on to this server's own. */
   const routeBy = <I, O, E>(

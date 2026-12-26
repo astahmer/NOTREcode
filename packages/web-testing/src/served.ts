@@ -219,6 +219,8 @@ const reservePort: Effect.Effect<number> = Effect.scoped(
 export const servedSession = Effect.fn('served session open')(function* (
   options: {
     readonly guests?: ReadonlyArray<string>
+    /** Agents with a token of their own (`agents: ['helper']`), for what only a person may do. */
+    readonly agents?: ReadonlyArray<string>
     readonly plugins?: Readonly<Record<string, { readonly enabled?: boolean; readonly config: object }>>
     readonly script?: string
     readonly browserArgs?: ReadonlyArray<string>
@@ -235,7 +237,8 @@ export const servedSession = Effect.fn('served session open')(function* (
   const home = path.join(scratch, 'serve-home')
   const project = path.join(scratch, 'outside')
   for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
-  const people = ['owner', ...(options.guests ?? [])]
+  const agents = options.agents ?? []
+  const people = ['owner', ...(options.guests ?? []), ...agents]
   const tokens: Readonly<Record<string, string>> = Object.fromEntries(people.map(id => [id, `${id}-${WallClock.randomId()}`]))
   const secretOf = (id: string) => (id === 'owner' && options.mintedOwner === true ? OwnerAuthorities.tokenAlias : id.toUpperCase().replaceAll('-', '_'))
   const port = yield* reservePort
@@ -249,7 +252,7 @@ export const servedSession = Effect.fn('served session open')(function* (
         server: {
           host: '127.0.0.1',
           port,
-          tokens: people.map(id => ({ token: `secret:${secretOf(id)}`, participant: { id, kind: 'human' } })),
+          tokens: people.map(id => ({ token: `secret:${secretOf(id)}`, participant: { id, kind: agents.includes(id) ? 'agent' : 'human' } })),
           expose: ['@default', '@ui', '@admin'],
         },
         plugins: { builtin: { 'web-auth': { config: { publicUrl: `http://${publicHost}:${String(port)}` } }, ...options.plugins } },
@@ -325,5 +328,8 @@ export const servedSession = Effect.fn('served session open')(function* (
       return page
     })
 
-  return { url, home, project, tokens, call, loginLink, open, pageErrors }
+  /** Every page open now, also one a test opened beside its first. */
+  const pages = () => browser.contexts().flatMap(context => context.pages())
+
+  return { url, home, project, tokens, call, loginLink, open, pages, pageErrors }
 })

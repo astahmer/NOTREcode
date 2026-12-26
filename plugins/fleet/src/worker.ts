@@ -52,6 +52,7 @@ import { WorkerClaudeProfile } from './worker-claude-profile.ts'
 import { KeptFolders, type KeptFoldersShape, type KeptTarget } from './kept-folder.ts'
 import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 import { WorkspaceRefusal } from './workspace-transport.ts'
+import { makeWorkerNotrecode, NotrecodeRefusal, type NotrecodeCommand } from './worker-notrecode.ts'
 import { makeWorkerProcesses } from './worker-processes.ts'
 import { makeWorkerTunnels } from './worker-tunnels.ts'
 import { type CreditGate, makeCreditGate } from './credit.ts'
@@ -186,7 +187,14 @@ export interface WorkerOptions {
   readonly probe?: Effect.Effect<Option.Option<HostReading>> | undefined
   /** How often the reading is sampled again. Default 30 s: a `df` per second would cost more than the floor is worth. */
   readonly probeEveryMs?: number | undefined
+  /** How this worker starts NOTREcode when a person chooses its machine under "Runs on". Unset, it does not offer it. */
+  readonly notrecode?: NotrecodeCommand | undefined
 }
+
+const noNotrecode = new NotrecodeRefusal({
+  message: 'this machine joined the fleet without a NOTREcode it could start',
+  hint: 'On that machine, join with the installed command: `notre worker join`.',
+})
 
 const encodeOutbound = makeFrameEncoder(WorkerMessage)
 const decodeInbound = makeFrameDecoder(CoordinatorMessage)
@@ -276,6 +284,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   /** Snapshots whose run directory is materialized but no run has started in it yet: only this record keeps it on disk. */
   const materialized = new Set<string>()
 
+  /** Long-lived processes the host places here, under this machine's own detached supervisor. */
+  const processes = yield* makeWorkerProcesses({ homeDirectory: options.homeDirectory }).pipe(Effect.mapError(toWorkerError))
+  // Before the dial: what an earlier session left unsettled is stopped even while the coordinator is away.
+  const notrecode =
+    options.notrecode === undefined
+      ? undefined
+      : yield* makeWorkerNotrecode({ homeDirectory: options.homeDirectory, command: options.notrecode, processes }).pipe(Effect.mapError(toWorkerError))
+
   const socket = yield* Socket.makeWebSocket(options.url)
   const { pull } = yield* socket.reader.pipe(Effect.mapError(error => dialFailed(options.url, error.message)))
   const writer = yield* socket.writer
@@ -364,6 +380,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       processes: true,
       tunnels: true,
       ...(kept === undefined ? {} : { keepsFolders: true }),
+      ...(notrecode === undefined ? {} : { startsNotrecode: true }),
       sealKey: sealing.publicKey,
       ...(options.labels === undefined || options.labels.length === 0 ? {} : { labels: [...options.labels] }),
     },
@@ -857,8 +874,6 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
     })
 
   const workspaces = yield* makeWorkspaceWorker({ homeDirectory: options.homeDirectory })
-  /** Long-lived processes the host places here, under this machine's own detached supervisor. */
-  const processes = yield* makeWorkerProcesses({ homeDirectory: options.homeDirectory }).pipe(Effect.mapError(toWorkerError))
   /** Worker ports the host reaches over this session (a portal on a dev server running here). */
   const tunnels = yield* makeWorkerTunnels(send)
   const tunnelFrame = (message: Extract<CoordinatorMessage, { _tag: 'TunnelOpen' | 'TunnelData' | 'TunnelClose' }>) =>
@@ -1100,6 +1115,21 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           result._tag === 'Output'
             ? send({ _tag: 'ProcessAnswer', requestId: message.requestId, output: result.output })
             : send({ _tag: 'ProcessFailed', requestId: message.requestId, error: result.error }),
+        ),
+      StartNotrecode: message =>
+        (notrecode === undefined ? Effect.fail(noNotrecode) : notrecode.start(message)).pipe(
+          Effect.flatMap(({ port, code, started }) =>
+            send({ _tag: 'NotrecodeStarted', requestId: message.requestId, port, code: Redacted.value(code), started }),
+          ),
+          Effect.catchTag('NotrecodeRefusal', error =>
+            send({ _tag: 'NotrecodeRefused', requestId: message.requestId, message: error.message, hint: error.hint }),
+          ),
+        ),
+      SettleNotrecode: message =>
+        Effect.andThen(notrecode === undefined ? Effect.void : notrecode.settle(message), send({ _tag: 'NotrecodeSettled', requestId: message.requestId })),
+      FindNotrecode: message =>
+        Effect.flatMap(notrecode === undefined ? Effect.succeed(Option.none<number>()) : notrecode.port, port =>
+          send({ _tag: 'NotrecodeFound', requestId: message.requestId, port: Option.getOrNull(port) }),
         ),
       TunnelOpen: tunnelFrame,
       TunnelData: tunnelFrame,

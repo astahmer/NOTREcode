@@ -209,19 +209,28 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
       .class(styles.seat)
       .attr('data-part', 'composer-seat')
       .children(iconButton(h, spec, wrap))
-  if (!model.busy)
+  if (!model.busy) {
+    // A machine is being started for this thread: a press waits for it, and Keep as draft under the chips takes it back.
+    const waits = ThreadViewPart.startRuns(model) && model.held !== ''
+    const name = model.starting?.name ?? ''
+    const failed = model.starting !== null && !ThreadViewPart.startRuns(model)
     return [
       seat({
         id: 'send',
-        label: spoken(model.answering === '' ? 'Send' : `Answer ${model.answering}`),
-        busy: preparing,
-        icon: iconMasks.send,
+        label: waits
+          ? `Sends when ${name} is ready`
+          : failed
+            ? `Not sent: NOTREcode did not start on ${name}`
+            : spoken(model.answering === '' ? 'Send' : `Answer ${model.answering}`),
+        busy: preparing || waits,
+        icon: waits ? iconMasks.clock : iconMasks.send,
         tone: styles.send,
-        disabled: empty && model.pending.length === 0 && !ThreadViewPart.sendsAlone(model),
+        disabled: failed || (empty && model.pending.length === 0 && !ThreadViewPart.sendsAlone(model)),
         // The form's own submit: the composer decides whether it answers.
         message: model.answering === '' ? ThreadViewMessage.Submitted({}) : null,
       }),
     ]
+  }
   // The seat does what Enter does: DSH's queue icon by default, the steer arrow when Enter steers.
   const queues = enterQueues(model)
   const queue: ButtonSpec = {

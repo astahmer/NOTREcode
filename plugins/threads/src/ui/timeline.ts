@@ -283,6 +283,8 @@ export interface TimelineInput {
   readonly toolStatus: Readonly<Record<string, 'running' | 'approval' | 'done' | 'failed'>>
   /** The local participant: their messages carry no name. */
   readonly me: string
+  /** The id this person's own messages carry in a thread on a paired machine; absent on a thread of this server. */
+  readonly meThere?: string | undefined
   /** The default agent's participant id: its messages carry no name either. */
   readonly defaultAuthor: string
   readonly busy: boolean
@@ -637,13 +639,14 @@ const postedRows = (input: PostedInput) => {
     const runId = stamp?.runId ?? ''
     if (runId !== turn) endTurn()
     turn = runId
-    const named = isHuman ? message.author.id !== input.me : message.author.id !== input.defaultAuthor
+    const mine = message.author.id === input.me || message.author.id === input.meThere
+    const named = isHuman ? !mine : message.author.id !== input.defaultAuthor
     const principal = principalNameOf(message, input.me, input.names)
     let author: string | undefined = named ? nameOf(message.author.id, input.names) : undefined
     let authorName: AuthorName | undefined = named ? input.names?.get(message.author.id) : undefined
     if (author !== undefined && principal !== undefined) author = `${author} for ${principal}`
     if (isHuman) lastHumanAt = message.at
-    if (!since && seenThrough > 0 && message.seq > seenThrough && message.author.id !== input.me) {
+    if (!since && seenThrough > 0 && message.seq > seenThrough && !mine) {
       since = true
       items.push({ _tag: 'Since', key: 'since', at: message.at, seq: seenThrough })
     }

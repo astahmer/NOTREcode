@@ -17,6 +17,7 @@ export interface ContractRow {
 const pairedServersValues = (module: typeof import('@notrecode/paired-servers/contracts')): ReadonlyArray<AnyOperation> => [
   module.serversCheck,
   module.serversAdd,
+  module.serversRemove,
   module.serversSuggest,
 ]
 

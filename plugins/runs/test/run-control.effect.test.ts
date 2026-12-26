@@ -561,6 +561,14 @@ describe('an approval binds to the request the card showed (multiplayer M6)', ()
     }),
   )
 
+  it.effect('the card of a thread on another machine names that machine first', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('rc-machine', { ...parked, threadId: 'server:studio/t1', pendingApproval: { key: 'approval-1', reason: 'shell.run', request } })
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('studio · builder · /work/app')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveAttribute('data-tip', 'studio · builder · /work/app')
+    }),
+  )
+
   // The call's main target (its command, its file), from the tool's declared view, where a decider looks first; a
   // person who cannot approve reads none of it, like the arguments (D22, D24).
   it.effect('the card names the call’s main target for a decider, and never for anyone else', () =>

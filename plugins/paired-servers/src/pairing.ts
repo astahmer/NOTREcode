@@ -1,12 +1,12 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { ServerList, serversConfigKey, WebServer, WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
-import { WebServerFailure, type serversAdd, type serversCheck } from './contracts.ts'
+import { WebServerFailure, type serversAdd, type serversCheck, type serversRemove } from './contracts.ts'
 
 /**
- * Pairing a remote `notre serve` (`servers.check`, `servers.add`): the one-time code minted on the server (`notre web login`,
+ * Pairing a remote `notre serve` (`servers.check`, `servers.add`, `servers.remove`): the one-time code minted on the server (`notre web login`,
  * or the link `notre serve` prints) becomes a token stored through the secret store and recorded in `paired-servers.servers`,
  * the entries `web.servers` lists and `--server` reads. `notre servers add` and the web UI's Add a machine both call these.
  */
@@ -68,6 +68,7 @@ const originOf = (typed: string) =>
   )
 
 /** `servers.check`: the server's `/health`, read without a code; the pairing it would record. */
+// oxlint-disable-next-line antislop/no-export-bag -- the three pairing operations' implementations: the plugin binds each to its operation, and a class would only wrap them.
 export const checkServer = (input: typeof serversCheck.input.Type) =>
   Effect.gen(function* () {
     const link = codeOf(input.url)
@@ -139,12 +140,31 @@ const configured = Effect.gen(function* () {
   return yield* Schema.decodeUnknownEffect(ServerList)(value).pipe(Effect.mapError(error => malformed(error.message)))
 })
 
+/** Writes the whole list back, or removes the setting when the last server is gone. */
+const record = (servers: ReadonlyArray<WebServer>) =>
+  Effect.flatMap(Kernel, kernel =>
+    servers.length === 0
+      ? kernel.invokeEncoded('config.unset', { key: serversConfigKey })
+      : kernel.invokeEncoded('config.set', { key: serversConfigKey, value: servers.map(entry => ({ name: entry.name, url: entry.url, token: entry.token })) }),
+  ).pipe(
+    Effect.asVoid,
+    Effect.mapError(error => failure(`the server list could not be written: ${error.message}`, 'Run `notre doctor` to see why the config cannot be written.')),
+  )
+
+/** Deletes the token stored for a pairing; `false` when none was there. */
+const dropToken = (reference: string) =>
+  Effect.flatMap(Kernel, kernel => kernel.invoke(secretsRemove, { alias: reference.replace(/^secret:/u, ''), confirm: true })).pipe(
+    Effect.as(true),
+    Effect.catchTag('SecretNotFound', () => Effect.succeed(false)),
+    Effect.mapError(error => failure(`the stored token could not be deleted: ${error.message}`, 'Run `notre secrets` to see which secret store is ready.')),
+  )
+
 /** `servers.add`: redeem the code, store the token, record the server; a bad name or address leaves nothing behind. */
 export const addServer = (input: typeof serversAdd.input.Type) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const link = codeOf(input.url)
-    const code = input.code?.trim() ?? link.code
+    const code = (input.code === undefined ? undefined : Redacted.value(input.code).trim()) ?? link.code
     if (code === undefined || code.length === 0)
       return yield* failure(
         'no one-time code was given',
@@ -163,21 +183,43 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
       ),
     )
     const token = yield* redeem({ url, code })
-    const stored = yield* kernel
-      .invoke(secretsSet, { value: token, alias, replace: true })
-      .pipe(
+    // From here a cancel waits: a stored token without its entry, or an entry without its token, is half a pairing.
+    const stored = yield* Effect.uninterruptible(
+      kernel.invoke(secretsSet, { value: token, alias, replace: true }).pipe(
         Effect.mapError(error =>
           failure(`the token could not be stored: ${error.message}`, error.hint ?? 'Run `notre secrets` to see which secret store is ready.'),
         ),
-      )
-    const next = [...current.filter(entry => entry.name !== name), { name, url: url.origin, token: stored.reference }]
-    yield* kernel
-      .invokeEncoded('config.set', { key: serversConfigKey, value: next.map(entry => ({ name: entry.name, url: entry.url, token: entry.token })) })
-      .pipe(
-        Effect.mapError(error =>
-          failure(`the server list could not be written: ${error.message}`, 'Run `notre doctor` to see why the config cannot be written.'),
+        Effect.tap(({ reference }) =>
+          record([...current.filter(entry => entry.name !== name), { name, url: url.origin, token: reference }]).pipe(
+            Effect.tapError(() => (current.some(entry => entry.token === reference) ? Effect.void : Effect.ignore(dropToken(reference)))),
+          ),
         ),
-      )
+      ),
+    )
 
     return { name, url: url.origin, reference: stored.reference }
   }).pipe(Effect.withSpan('server add'))
+
+/** `servers.remove`: forget the server and delete the token it was paired with, unless another pairing still uses it. */
+export const removeServer = (input: typeof serversRemove.input.Type) =>
+  Effect.gen(function* () {
+    const current = yield* configured
+    const found = current.find(entry => entry.name === input.name)
+    if (found === undefined)
+      return yield* failure(
+        `no server is named ${input.name}`,
+        current.length === 0 ? 'No server is paired; `notre servers list` prints none.' : `Paired servers: ${current.map(entry => entry.name).join(', ')}.`,
+      )
+    const preview = { name: found.name, url: found.url, removed: false, token: 'kept' } as const
+    if (input.confirm !== true) return preview
+    const next = current.filter(entry => entry.name !== found.name)
+
+    return yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* record(next)
+        if (next.some(entry => entry.token === found.token)) return { ...preview, removed: true }
+
+        return { ...preview, removed: true, token: (yield* dropToken(found.token)) ? ('deleted' as const) : ('gone' as const) }
+      }),
+    )
+  }).pipe(Effect.withSpan('server remove'))

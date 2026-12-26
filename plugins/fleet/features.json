@@ -141,7 +141,7 @@
     {
       "id": "hosts-panel",
       "title": "See, name, weigh, pause, annotate, forget and add the fleet's machines from the web",
-      "summary": "The Fleet panel lists this machine and every host the coordinator knows with its status, CPU, memory, load, disk and slot meters, the threads it works on and its note; a row opens Name, Auto weight, Pause, Note and Forget (previewed first). Add a machine shows the join command with a countdown to the token's lifetime, renews it when it runs out and names a tailnet machine picked from the list. The status bar counts connected and paused hosts and opens the panel.",
+      "summary": "The Fleet panel lists this machine and every host the coordinator knows with its status, CPU, memory, load, disk and slot meters, the threads it works on and its note; a row opens Name, Auto weight, Pause, Not for threads, Note and Forget (previewed first). Add a machine shows the join command with a countdown to the token's lifetime, renews it when it runs out and names a tailnet machine picked from the list. The status bar counts connected and paused hosts and opens the panel.",
       "surfaces": ["web"],
       "operations": ["fleet.enroll"],
       "evidence": {
@@ -190,6 +190,11 @@
         {
           "kind": "scene",
           "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
+          "test": "marks a host as not for threads, and shows which of the two it is"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/fleet/test/fleet-ui.effect.test.ts",
           "test": "shows the join command with a countdown, copies it, names a suggested machine and renews it once it expires"
         },
         {
@@ -211,6 +216,60 @@
           "kind": "unit",
           "file": "plugins/fleet/test/hosts-narrow-pane.test.ts",
           "test": "folds the meters under each host and labels them in their cells, asking the list container and not the window"
+        }
+      ]
+    },
+    {
+      "id": "host-connect",
+      "title": "A machine of the fleet is ready for threads when a person chooses it",
+      "summary": "Choosing a connected machine under Runs on starts NOTREcode there over the connection it already has with this one, pairs it with a one-time code nobody sees, and picks it. A cancel or a failed start leaves no server and no pairing; a server that already runs is found and never stopped. A machine set to Not for threads or paused is refused, and only a person's click starts one. Allowed hours keep agents off a machine; the person who chooses it can still start a thread there.",
+      "surfaces": ["server"],
+      "operations": ["fleet.hostConnect"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "a person's click starts NOTREcode there and pairs it, and the one-time code is written nowhere"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "a second click finds the server that runs, and a click that fails never stops it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "a cancel while it starts leaves no server and no pairing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "a pairing that is refused leaves no server and no pairing"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "nobody but a person here starts it: the operation refuses, and so does the machine itself"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "a caller this machine has not joined starts nothing: the frame ends the join"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "a machine that is not for threads or paused is refused here too, for a start and for a thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "outside its allowed hours a machine still starts for its owner, and refuses a thread from anyone else"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/fleet/test/host-connect.test.ts",
+          "test": "the address a machine is paired at is the same after a restart"
         }
       ]
     }

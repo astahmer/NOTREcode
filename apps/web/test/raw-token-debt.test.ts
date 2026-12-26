@@ -523,11 +523,13 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'max(16px, env(safe-area-inset-bottom))',
     count: 1,
   },
+  // The line under a new thread's composer takes back its own room on a phone, a `dvh` no token spells: the composer keeps
+  // its place when the line comes and goes.
   {
     file: '../../plugins/threads/src/ui/thread-panel-part.ts',
-    recipe: 'styles.composerColumn.[data-thread-empty="true"] &',
-    property: 'paddingBottom',
-    value: '12dvh',
+    recipe: 'styles.startRoom.phoneLayout',
+    property: 'marginBottom',
+    value: '-12dvh',
     count: 1,
   },
   // The phone's context sheet is a docked tray: while it is open the timeline reserves the tray's stop (a `dvh`, which no

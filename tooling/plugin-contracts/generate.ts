@@ -92,7 +92,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@notrecode/compute-microvm', subpath: 'contracts' },
   { package: '@notrecode/watchtower', subpath: 'contracts', array: 'watchtowerOperations' },
   { package: '@notrecode/webmcp', subpath: 'contracts' },
-  { package: '@notrecode/paired-servers', subpath: 'contracts', values: ['serversCheck', 'serversAdd', 'serversSuggest'] },
+  { package: '@notrecode/paired-servers', subpath: 'contracts', values: ['serversCheck', 'serversAdd', 'serversRemove', 'serversSuggest'] },
   { package: '@notrecode/sessions', subpath: 'contracts' },
   { package: '@notrecode/sessions', subpath: 'settings-contracts' },
   { package: '@notrecode/triggers', subpath: 'contracts' },

@@ -5,6 +5,7 @@ import { RunReason } from '../run-control.ts'
 import { Clock, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
+import { fleetHostOf } from '@notrecode/web-plugin/fleet-link'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { askCard, askChoice, AskNumbers } from '@notrecode/web-plugin/ask-card'
@@ -924,7 +925,9 @@ export const RunControl = RunControlDef.make({
             .join(', ')}`
     const reaches = change === undefined ? [] : (facts.changeNotes ?? change.notesNow?.asked ?? [])
     const asksChange = agent !== null && change !== undefined
-    const whereText = [asksChange ? null : agent, things, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })]
+    // A call on another machine names it first: the folder alone reads as one of this machine.
+    const machine = fleetHostOf(facts.threadId) || null
+    const whereText = [machine, asksChange ? null : agent, things, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })]
       .filter(part => part !== null)
       .join(' · ')
     // A batch is answered in its form above the message box: this card keeps only the count and Skip all, never a second form.
@@ -935,7 +938,7 @@ export const RunControl = RunControlDef.make({
         : [
             h.p
               .attr('id', id('approval-where'))
-              .attr('data-tip', [agent, account, cwd].filter(part => part !== null).join(' · '))
+              .attr('data-tip', [machine, agent, account, cwd].filter(part => part !== null).join(' · '))
               .class(change === undefined ? styles.where : styles.whereWhole)
               .children(...(asksChange ? ['Asked by agent ', h.span.class(styles.asker).children(agent), ' · '] : []), whereText),
             ...(reaches.length === 0 ? [] : [h.p.attr('id', id('approval-change-reach')).class(styles.reaches).children(reaches.join(' '))]),

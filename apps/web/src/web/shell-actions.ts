@@ -1566,7 +1566,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Choose the machine the new thread runs on',
     description:
-      "Sets the machine the new thread on the focused new-thread page runs on, as its start bar does: `''` is this server, else a paired server's name (web.servers, `notre servers add`). The folder starts again from that machine's own folder. A thread that exists never moves.",
+      "Sets the machine the new thread on the focused new-thread page runs on, as its start bar does: `''` is this server, else a paired server's name (web.servers, `notre servers add`); starting NOTREcode on a fleet machine stays a person's pick in that menu. The chosen folder goes along when that machine has it, else the page asks for one there. A thread that exists never moves.",
     input: Schema.Struct({ host: Schema.String }),
     run: call => {
       const thread = currentThread(call.model)

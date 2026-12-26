@@ -61,8 +61,29 @@ export const WorkerCapabilities = Schema.Struct({
    * worker from before kept folders, which gets a new copy per command.
    */
   keepsFolders: Schema.optionalKey(Schema.Boolean),
+  /**
+   * This worker starts `notre serve` on its machine when a person chooses it under "Runs on" (`StartNotrecode`). Absent
+   * on a worker from before it, or one with no `notre` beside it, which is never sent the frames.
+   */
+  startsNotrecode: Schema.optionalKey(Schema.Boolean),
 })
 export type WorkerCapabilities = typeof WorkerCapabilities.Type
+
+/**
+ * Who asked for a NOTREcode to be started: the invocation's own caller, passed on so the worker refuses for itself.
+ * `owner` says whether the server knows them as its owner, not as someone else who signed in; `installation` is set when
+ * another installation relayed the call.
+ */
+export const NotrecodeCaller = Schema.Struct({
+  owner: Schema.Boolean,
+  kind: Schema.String,
+  id: Schema.String,
+  onBehalfOf: Schema.optionalKey(Schema.String),
+  installation: Schema.optionalKey(Schema.String),
+})
+export type NotrecodeCaller = typeof NotrecodeCaller.Type
+
+const tcpPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
 
 /** A count of metered frames (a stream's `Output`, a tunnel's `TunnelData`) a writer may still send. */
 const credits = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -115,7 +136,8 @@ export type WorkspaceRefusalReason = typeof WorkspaceRefusalReason.Type
  * the `processes` and `tunnels` capabilities, and the coordinator sends neither to a worker without them. Tunnel credit
  * stays within version 2 the same way: a worker sends `Credit` only for a `TunnelOpen` whose optional `credit` asked for
  * it, and a `Credit` the coordinator sends for a tunnel is one a version 2 worker already reads (and drops when it
- * predates tunnel credit). `RunKept` goes only to a worker with the `keepsFolders` capability. A side sends every
+ * predates tunnel credit). `RunKept` goes only to a worker with the `keepsFolders` capability, and `StartNotrecode`,
+ * `SettleNotrecode` and `FindNotrecode` only to one with `startsNotrecode`. A side sends every
  * version it speaks in its `Hello` or answers with the one both speak in its `Welcome`, so a pair with no common version
  * is refused at the join, with an upgrade hint, instead of failing on the first frame one side cannot read.
  */
@@ -262,6 +284,17 @@ export const WorkerMessage = Schema.Union([
   Schema.TaggedStruct('ProcessAnswer', { requestId: Schema.String, output: Schema.Unknown }),
   /** A `ProcessCall`'s typed failure, encoded with `ProcessesError`; the host fails with it exactly as a local call would. */
   Schema.TaggedStruct('ProcessFailed', { requestId: Schema.String, error: Schema.Unknown }),
+  /**
+   * NOTREcode answers on this machine's `port`, and `code` pairs it once within a minute. `started` is false when it ran
+   * before. The code is a credential: whoever reads this frame wraps it at once and never logs the frame.
+   */
+  Schema.TaggedStruct('NotrecodeStarted', { requestId: Schema.String, port: tcpPort, code: Schema.String, started: Schema.Boolean }),
+  /** Nothing was started, or what was started is stopped again: why, and the one next step. */
+  Schema.TaggedStruct('NotrecodeRefused', { requestId: Schema.String, message: Schema.String, hint: Schema.String }),
+  /** The start is kept, or nothing of it is left. */
+  Schema.TaggedStruct('NotrecodeSettled', { requestId: Schema.String }),
+  /** Where this machine's NOTREcode answers now; null when none does. */
+  Schema.TaggedStruct('NotrecodeFound', { requestId: Schema.String, port: Schema.NullOr(tcpPort) }),
   TunnelData,
   TunnelClose,
   /** The worker wrote `n` more of a tunnel's `TunnelData` to its port. Sent only for a `TunnelOpen` that carried `credit`. */
@@ -415,10 +448,30 @@ export const CoordinatorMessage = Schema.Union([
    * `processes`. Holds no slot: a dev server is not a run.
    */
   Schema.TaggedStruct('ProcessCall', { requestId: Schema.String, op: ProcessCallOp, input: Schema.Unknown }),
+  /**
+   * Starts NOTREcode on this machine for the person in `caller`, or finds the one that runs, and mints the one-time code
+   * for `origin`, the address it will be paired at. `stopAt` is when the machine's allowed hours end next. Until a
+   * `SettleNotrecode` keeps it, a start ends with the session. Sent only to a worker advertising `startsNotrecode`.
+   */
+  Schema.TaggedStruct('StartNotrecode', {
+    requestId: Schema.String,
+    caller: NotrecodeCaller,
+    origin: Schema.String,
+    stopAt: Schema.NullOr(Schema.Number),
+  }),
+  /** Ends the start named by its request id: `keep` once it is paired; otherwise a server that click started is stopped. */
+  Schema.TaggedStruct('SettleNotrecode', {
+    requestId: Schema.String,
+    start: Schema.String,
+    keep: Schema.Boolean,
+    stopAt: Schema.NullOr(Schema.Number),
+  }),
+  /** Asks where this machine's NOTREcode answers now: its port changes with every start. */
+  Schema.TaggedStruct('FindNotrecode', { requestId: Schema.String }),
   /** Opens a TCP connection to `127.0.0.1:<port>` on the worker; its bytes then travel as `TunnelData`. Sent only to a worker advertising `tunnels`. */
   Schema.TaggedStruct('TunnelOpen', {
     tunnelId: Schema.String,
-    port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
+    port: tcpPort,
     /**
      * The window of both directions: each side sends at most this many `TunnelData` frames the other has not read, and
      * returns `Credit` as it reads them. Absent from a coordinator that predates tunnel credit, which reads unmetered and

@@ -20,6 +20,8 @@ import {
   messagesList,
   messagesSend,
   messagesWatch,
+  modelChangePartKind,
+  ModelChanges,
   threadsCreate,
   type ThreadsEvent,
   threadsGet,
@@ -379,6 +381,54 @@ describe("fleet threads: opening a paired server's thread here", () => {
     }),
   )
 
+  scenario('says under an answer which machine gave it by the name that machine has here, read or live', ({ a, b }) =>
+    Effect.gen(function* () {
+      const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
+      const answered = (text: string) =>
+        b
+          .invoke(messagesSend, {
+            thread: onB.id,
+            parts: [
+              {
+                _tag: 'Extension',
+                kind: modelChangePartKind,
+                data: {
+                  from: null,
+                  to: { model: 'scripted/default', provider: 'scripted', effort: null },
+                  reason: 'initial',
+                  by: null,
+                  detail: null,
+                  runId: null,
+                  via: { machine: 'b-host', account: 'work' },
+                },
+              },
+              { _tag: 'Text', text },
+            ],
+          })
+          .pipe(withInvocation(owner))
+      const receipts = (messages: Parameters<typeof ModelChanges.changesOf>[0]) => ModelChanges.changesOf(messages).map(ModelChanges.receipt)
+      const here = 'Answered on b · work · scripted/default'
+
+      yield* answered('one')
+      assert.deepStrictEqual(receipts((yield* b.invoke(messagesList, { thread: onB.id }).pipe(withInvocation(owner))).messages), [
+        'Answered on b-host · work · scripted/default',
+      ])
+      const thread = `server:b/${onB.id}`
+      assert.deepStrictEqual(receipts((yield* a.invoke(messagesList, { thread }).pipe(withInvocation(owner))).messages), [here])
+
+      const events = yield* Queue.unbounded<MessagesEvent>()
+      yield* a.stream(messagesWatch, { thread }).pipe(
+        Stream.provideService(CurrentInvocation, owner),
+        Stream.runForEach(event => Queue.offer(events, event)),
+        Effect.forkScoped,
+      )
+      const shown = (event: MessagesEvent) => receipts(event._tag === 'Snapshot' ? event.messages : [event.message])
+      assert.deepStrictEqual(shown(yield* Queue.take(events)), [here])
+      yield* answered('two')
+      assert.deepStrictEqual(shown(yield* Queue.take(events)), [here])
+    }),
+  )
+
   scenario('follows B live and resumes after B drops, without a gap or a repeat', ({ a, b, bServer }) =>
     Effect.gen(function* () {
       const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
@@ -506,11 +556,11 @@ describe("fleet threads: acting on a paired server's thread", () => {
     }),
   )
 
-  scenario("the Where card names B's machine and folder, and offers no editor of this machine", ({ a, b }) =>
+  scenario("the Where card names B as this machine calls it and B's folder, and offers no editor of this machine", ({ a, b }) =>
     Effect.gen(function* () {
       const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
       const where = yield* a.invoke(hostWhere, { thread: `server:b/${onB.id}` }).pipe(withInvocation(owner))
-      assert.deepStrictEqual(where, { machine: 'b-host', folder: '/srv/b-proj', name: 'b-proj', editor: null })
+      assert.deepStrictEqual(where, { machine: 'b', folder: '/srv/b-proj', name: 'b-proj', editor: null })
     }),
   )
 

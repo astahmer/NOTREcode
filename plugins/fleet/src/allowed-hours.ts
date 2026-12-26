@@ -85,6 +85,12 @@ const leftMs = (hours: AllowedHours | null, now: number): number | null => {
   return current.changesAt === null ? null : current.changesAt - now
 }
 
+/** When a window closes next: the open one's end, or while closed the end of the one that opens next. Null when none ends. */
+const endsAt = (hours: AllowedHours, now: number): number | null => {
+  const current = at(hours, now)
+  return current.open || current.changesAt === null ? current.changesAt : at(hours, current.changesAt).changesAt
+}
+
 const short = (day: HostDay) => `${day.charAt(0).toUpperCase()}${day.slice(1, 3)}`
 
 /** `every day`, `Mon–Fri` or `Sat, Sun`. */
@@ -103,4 +109,4 @@ const words = (hours: AllowedHours): string => {
   return `Allowed ${hours.from}–${hours.to}${on === 'every day' ? '' : ` ${on}`}`
 }
 
-export const HostHours = { days, at, leftMs, dayWords, words }
+export const HostHours = { days, at, leftMs, endsAt, dayWords, words }

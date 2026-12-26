@@ -1,6 +1,7 @@
 import { AgentEvent } from '@notrecode/agent-loop/contracts'
 import { StreamStopped } from '@notrecode/kernel/errors'
 import { defineOperation } from '@notrecode/kernel/operation'
+import { RedactedString } from '@notrecode/runtime-contracts/redacted-string'
 import { Schema } from 'effect'
 
 /**
@@ -156,10 +157,31 @@ export const serversAdd = defineOperation({
   input: Schema.Struct({
     name: Bounded(80).annotate({ description: 'The name `--server <name>` and the Runs on menu use (letters, digits, dots, dashes, underscores).' }),
     url: ServerAddress,
-    code: Schema.optionalKey(Bounded(512)).annotate({ description: 'The one-time code from `notre web login`; omit it when `url` is the link itself.' }),
+    /** `Redacted`: it signs in as the owner for as long as it lives, so no log, span or observer of this call may print it. */
+    code: Schema.optionalKey(RedactedString('The one-time code from `notre web login`; omit it when `url` is the link itself.')),
     replace: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Pair a name that is already configured again, replacing its token.' }),
   }),
   output: Schema.Struct({ name: Schema.String, url: Schema.String, reference: Schema.String }),
+  error: WebServerFailure,
+})
+
+export const serversRemove = defineOperation({
+  id: 'servers.remove',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Forget a paired server and delete the token stored for it; what runs on that machine goes on. Destructive: without `confirm: true` it only says what it would remove. `servers.add` pairs it again. Runs only when the user asked.',
+  input: Schema.Struct({
+    name: Bounded(80).annotate({ description: 'A paired server’s name, as web.servers lists it.' }),
+    confirm: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Remove it. Omitted: a preview that changes nothing.' }),
+  }),
+  output: Schema.Struct({
+    name: Schema.String,
+    url: Schema.String,
+    removed: Schema.Boolean,
+    /** What became of the stored token: `kept` in a preview or when another pairing still uses it, `gone` when none was stored. */
+    token: Schema.Literals(['deleted', 'kept', 'gone']),
+  }),
   error: WebServerFailure,
 })
 
@@ -187,4 +209,14 @@ export const serversSuggest = defineOperation({
   }),
 })
 
-export const operations = [webServers, webOpen, webServerInvoke, webServerTurns, webServerStart, serversCheck, serversAdd, serversSuggest] as const
+export const operations = [
+  webServers,
+  webOpen,
+  webServerInvoke,
+  webServerTurns,
+  webServerStart,
+  serversCheck,
+  serversAdd,
+  serversRemove,
+  serversSuggest,
+] as const

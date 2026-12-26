@@ -122,6 +122,8 @@ export const HostsMessage = UiSchema.TaggedEnum({
   HoursSaved: { host: Schema.String },
   /** The host may work at any time again. */
   HoursLifted: { host: Schema.String },
+  /** Whether people may start threads on the host. */
+  ThreadsPicked: { host: Schema.String, takesThreads: Schema.Boolean },
   Changed: {},
   JoinAsked: {},
   JoinShown: { command: Schema.String, expiresAt: Schema.Number, now: Schema.Number },
@@ -431,11 +433,11 @@ interface HostDetail {
 /** What matters most about the host now. The opened row says the rest. */
 const detailOf = (host: FleetHost, titles: HostsModel['titles'], now: number): HostDetail => {
   if (host.threads.length > 0) return { mark: 'data-fleet-threads', text: `Working on ${workOf(host, titles)}` }
-  if (host.hours?.open === false) return { mark: 'data-fleet-hours-line', text: HostHours.words(host.hours.allowed) }
+  if (host.hours?.open === false) return { mark: 'data-fleet-hours-line', text: host.hours.words }
   if (!host.connected && host.usedOverSsh !== null) return { mark: 'data-fleet-ssh-use', text: sshUseOf(host.usedOverSsh, now) }
   if (host.note !== '') return { mark: 'data-fleet-note', text: host.note }
   if (host.usedOverSsh !== null) return { mark: 'data-fleet-ssh-use', text: sshUseOf(host.usedOverSsh, now) }
-  if (host.hours !== null) return { mark: 'data-fleet-hours-line', text: HostHours.words(host.hours.allowed) }
+  if (host.hours !== null) return { mark: 'data-fleet-hours-line', text: host.hours.words }
   return { mark: 'data-fleet-resources', text: resourcesOf(host) }
 }
 const workOf = (host: FleetHost, titles: HostsModel['titles']) => host.threads.map(id => titles[id] || id.slice(0, 8)).join(', ')
@@ -991,6 +993,7 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
       const { from, to } = $.model.hoursDraft
       return $.run(setHost({ host: saved.host, hours: { days: set?.days ?? HostHours.days, from, to, timeZone: set?.timeZone ?? browserZone() } }))
     },
+    ThreadsPicked: ($, picked) => $.run(setHost({ host: picked.host, takesThreads: picked.takesThreads })),
     HoursLifted: ($, lifted) => $.evolve({ hoursDraft: () => ({ from: '', to: '' }) }).run(setHost({ host: lifted.host, hours: null })),
     Changed: $ => $.evolve({ error: null }).run(LoadHosts.make({ delayMillis: 0 })),
     JoinAsked: $ => ($.model.candidatesAsked ? $.run(Enroll.make()) : $.evolve({ candidatesAsked: true }).run(Enroll.make(), LoadCandidates.make())),
@@ -1143,6 +1146,20 @@ export const HostsPanelNoDeps = HostsPanelDef.make({
                 )),
           ),
           hoursField(host),
+          h.div.class(styles.field).children(
+            h.span.class(styles.label).children('Threads'),
+            PanelParts.segmented(h, {
+              label: `Threads on ${host.id}`,
+              value: String(host.takesThreads),
+              options: [
+                { value: 'true', label: 'Allowed' },
+                { value: 'false', label: 'Not for threads' },
+              ],
+              marker: 'data-fleet-takes-threads',
+              choice: true,
+              onPick: picked => HostsMessage.ThreadsPicked({ host: host.id, takesThreads: picked === 'true' }),
+            }),
+          ),
           h.div.class(styles.field).children(
             h.span.class(styles.label).children('Note'),
             h.input

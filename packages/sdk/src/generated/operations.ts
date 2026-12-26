@@ -490,6 +490,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "server.ownerToken",
   "servers.add",
   "servers.check",
+  "servers.remove",
   "servers.suggest",
   "sharing.start",
   "sharing.status",
@@ -1626,6 +1627,7 @@ export interface ExposedOperations {
   readonly "server.ownerToken": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly minted: boolean; readonly token: string; readonly participant: { readonly id: string; readonly kind: string } } }
   readonly "servers.add": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly url: string; readonly code?: string; readonly replace?: boolean }; readonly output: { readonly name: string; readonly url: string; readonly reference: string } }
   readonly "servers.check": { readonly kind: "query"; readonly input: { readonly url: string }; readonly output: { readonly url: string; readonly code: boolean; readonly name: string } }
+  readonly "servers.remove": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly confirm?: boolean }; readonly output: { readonly name: string; readonly url: string; readonly removed: boolean; readonly token: "deleted" | "kept" | "gone" } }
   readonly "servers.suggest": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly machines: ReadonlyArray<{ readonly name: string; readonly url: string; readonly source: string; readonly online: boolean; readonly os: string | null }>; readonly notes: ReadonlyArray<{ readonly source: string; readonly message: string }> } }
   readonly "sharing.start": { readonly kind: "mutation"; readonly input: { readonly team?: boolean; readonly join?: boolean }; readonly output: { readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation | null; readonly status: Status2; readonly joined?: ReadonlyArray<string> } }
   readonly "sharing.status": { readonly kind: "query"; readonly input: unknown; readonly output: Status2 }

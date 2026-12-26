@@ -71,6 +71,14 @@ a person who is signed in there. A project an agent adds or clones there carries
 What a person decides in a thread works the same there (`DECIDED` 2026-12-26, the orchestrator's decision): they answer a
 question, approve or reject, stop a turn, run a plan and change the approval mode from here, and only a person does.
 
+**Choosing a machine under "Runs on" makes it ready** (`DECIDED`, the orchestrator's decision, 2026-12-26). A person picks
+any connected machine of the fleet. The click starts NOTREcode there over the connection the fleet already has, pairs it
+with a one-time code that nobody sees, and gives it no more rights than a pairing by hand. The machine itself refuses a
+caller that is not a person or that it has not joined, and this side refuses a machine that is not for threads or paused.
+Allowed hours stop agents and not the owner, who can start a thread there at any time (`DECIDED` 2026-12-26, owner). A cancel or a failed start leaves no server and no pairing; a server that already ran is never stopped.
+A message sent early waits on the open page only: with the page closed it is a draft again. How:
+[plugins/fleet/README.md](../plugins/fleet/README.md#starting-notrecode-on-a-machine).
+
 ## Consistency per resource (`PREFERRED`)
 
 | Resource                                   | Model                                                                      |

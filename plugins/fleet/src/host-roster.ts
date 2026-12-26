@@ -40,6 +40,8 @@ const HostRecord = Schema.Struct({
   note: Schema.String,
   /** The hours it may run fleet work; null is any time. */
   hours: Schema.NullOr(AllowedHours).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** False for a machine marked "Not for threads": fleet work may still run there, but NOTREcode is never started on it for a thread. */
+  takesThreads: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   /** Why its worker was last refused, until it joins: kept in the file, so a server restart does not turn it into a plain "offline". */
   refused: Schema.NullOr(Schema.Struct({ cause: RefusalCause })).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /**
@@ -72,6 +74,7 @@ interface HostChange {
   readonly resume: boolean | undefined
   /** The hours the host may run work; null allows any time again. */
   readonly hours: AllowedHours | null | undefined
+  readonly takesThreads: boolean | undefined
 }
 
 /** What the coordinator knows about a host the moment it is seen. */
@@ -96,6 +99,7 @@ const unseen = (id: string, now: number): HostRecord => ({
   pause: null,
   note: '',
   hours: null,
+  takesThreads: true,
   refused: null,
   away: null,
 })
@@ -144,6 +148,11 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
       const record = records.get(id)
       return record === undefined ? { weight: 1, paused: false, leftMs: null } : policyAt(record, now)
     },
+    /** When the host's allowed hours end next, also while they are closed; null without an end. */
+    hoursEndAt: (id: string, now: number): number | null => {
+      const hours = records.get(id)?.hours ?? null
+      return hours === null ? null : HostHours.endsAt(hours, now)
+    },
     /** A join or a loss: refreshes what the host said about itself and when it was last connected, and ends an earlier refusal. */
     seen: (sighting: HostSighting, now: number) =>
       Effect.suspend(() => {
@@ -180,6 +189,7 @@ const make = Effect.fn('fleet host roster load')(function* (options: { readonly 
           note: change.note ?? current.note,
           pause: pauseOf(current.pause, change, now),
           hours: change.hours === undefined ? current.hours : change.hours,
+          takesThreads: change.takesThreads ?? current.takesThreads,
         }
         records.set(id, next)
         return Effect.as(keep, next)

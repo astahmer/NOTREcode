@@ -632,6 +632,7 @@ export const builtinContributors: Contributors = {
   "serve.restart": ["mcp","self-improve"],
   "server.ownerToken": ["mcp","self-improve"],
   "servers.add": ["mcp","self-improve"],
+  "servers.remove": ["mcp","self-improve"],
   "sessions.enable": ["mcp","self-improve"],
   "sessions.import": ["mcp","self-improve"],
   "sessions.importRecent": ["mcp","self-improve"],

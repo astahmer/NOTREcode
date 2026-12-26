@@ -1,7 +1,8 @@
 import { defineCliCommand, failure, Output } from '@notrecode/cli-plugin'
-import { Host, titleProcess } from '@notrecode/host'
+import { Host, type HostShape, titleProcess } from '@notrecode/host'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { homeFor, joinWorker, workerPidFile, workerPlatformLayer } from '../worker-main.ts'
+import type { NotrecodeCommand } from '../worker-notrecode.ts'
 import { WorkerHomeLease, WorkerHomeLeaseError } from '../worker-home-lease.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -84,6 +85,12 @@ export const joinOptionsOf = (input: { readonly url: string; readonly token: str
   keepAwake: input.flags.noKeepAwake !== true,
 })
 
+/** This command itself, for the server it may start: the compiled binary, or Node with the script it runs. */
+const ownCommand = (host: HostShape): NotrecodeCommand['argv'] => {
+  const script = host.script
+  return script !== undefined && /\.[cm]?[jt]s$/u.test(script) ? [host.execPath, script] : [host.execPath]
+}
+
 /**
  * The worker daemon: dials out to the coordinator, enrolls, then serves snapshots, shards and commands until the
  * connection closes. It opens no port and needs no kernel, storage or server of its own — which is why the module
@@ -91,7 +98,8 @@ export const joinOptionsOf = (input: { readonly url: string; readonly token: str
  */
 const join = Effect.fn('fleet join')(function* (options: JoinOptions) {
   const out = yield* Output
-  const workerId = options.id ?? defaultWorkerId(yield* (yield* Host).hostname)
+  const host = yield* Host
+  const workerId = options.id ?? defaultWorkerId(yield* host.hostname)
   // The coordinator's name for this worker is what an operator matches against `fleet workers`.
   titleProcess(`notre worker ${workerId}`)
   const worker = joinWorker(
@@ -104,6 +112,7 @@ const join = Effect.fn('fleet join')(function* (options: JoinOptions) {
       tools: options.tools,
       labels: options.labels,
       keepAwake: options.keepAwake,
+      notrecode: { argv: ownCommand(host) },
     },
     {
       onJoined: out.status(`joined ${options.url} as ${workerId}`),

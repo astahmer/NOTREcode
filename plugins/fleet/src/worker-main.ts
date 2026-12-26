@@ -12,6 +12,7 @@ import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
 import { CoordinatorUnreachable, EnrollmentDenied, runWorker, WorkerError, type WorkerSessionEnd } from './worker.ts'
 import { WorkerJoinCredential } from './worker-join-credential.ts'
+import type { NotrecodeCommand } from './worker-notrecode.ts'
 import { WorkerHomeLease } from './worker-home-lease.ts'
 
 export interface JoinWorkerInput {
@@ -46,6 +47,8 @@ export interface JoinWorkerInput {
   readonly keepRunDirectories?: boolean | undefined
   /** Keep this machine awake while a shard, a command or a turn runs here. Default true. */
   readonly keepAwake?: boolean | undefined
+  /** How this worker starts NOTREcode for a person who chooses its machine. `notre worker join` passes its own command. */
+  readonly notrecode?: NotrecodeCommand | undefined
 }
 
 /**
@@ -166,6 +169,7 @@ const serve = Effect.fn('fleet serve')(function* (input: JoinWorkerInput, option
           keptFolders,
           probe: options.probe,
           keepAwake: input.keepAwake ?? true,
+          notrecode: input.notrecode,
           onWelcome: welcome =>
             Effect.gen(function* () {
               if (welcome.rejoinToken === undefined) return

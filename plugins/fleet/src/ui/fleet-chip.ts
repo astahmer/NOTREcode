@@ -4,7 +4,6 @@ import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { PageVisibility } from '@notrecode/web-plugin/visibility'
 import { Duration, Effect, Predicate, Schema, Stream } from 'effect'
-import { HostHours } from '../allowed-hours.ts'
 import { fleetWatch, WatchedHost } from '../contracts.ts'
 import { fleetHostsPanel } from '../ui-metadata.ts'
 import { statusChip } from '@notrecode/web-plugin/status-chip'
@@ -45,8 +44,7 @@ const summaryOf = (hosts: ReadonlyArray<WatchedHost>) => {
 }
 
 /** A host outside its allowed hours is away on purpose, so it says when it works, as its row in the panel does. */
-const wordOf = (host: WatchedHost) =>
-  host.status === 'offline' && host.hours?.open === false ? HostHours.words(host.hours.allowed).toLowerCase() : host.status
+const wordOf = (host: WatchedHost) => (host.status === 'offline' && host.hours?.open === false ? host.hours.words.toLowerCase() : host.status)
 
 /** `following`: false between a failed feed and its retry, and for good once the feed is refused. */
 const FleetChipModel = Schema.Struct({ hosts: Schema.NullOr(Schema.Array(WatchedHost)), following: Schema.Boolean })

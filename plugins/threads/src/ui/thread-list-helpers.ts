@@ -1,4 +1,5 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { fleetHostOf } from '@notrecode/web-plugin/fleet-link'
 import { waitingWords } from '@notrecode/web-plugin/hovered-row'
 import type { Thread } from '../contracts.ts'
 import { Option } from 'effect'
@@ -205,13 +206,6 @@ const projectGroups = (
     .sort((left, right) => (left.key === '' ? 1 : right.key === '' ? -1 : left.key.localeCompare(right.key)))
 }
 
-/** The paired server a `server:<name>/<id>` row lives on (web-app's fleet threads); `''` for a thread of this server. */
-const hostOf = (threadId: string): string => {
-  if (!threadId.startsWith('server:')) return ''
-  const slash = threadId.indexOf('/')
-  return slash === -1 ? '' : threadId.slice('server:'.length, slash)
-}
-
 /**
  * Threads by the machine they live on (Tailscale's Machines, Linear's group by): this machine first, then each paired
  * server by name. Keys carry a `host:` prefix so a folded machine never folds a project of the same name.
@@ -224,7 +218,7 @@ const hostGroups = (
 ): ReadonlyArray<ThreadProjectGroup> => {
   const byHost = new Map<string, Array<Thread>>()
   for (const thread of threads) {
-    const host = hostOf(thread.id)
+    const host = fleetHostOf(thread.id)
     const group = byHost.get(host)
     if (group === undefined) byHost.set(host, [thread])
     else group.push(thread)
@@ -314,12 +308,12 @@ export class ThreadRow {
   static readonly drawnThreads = drawnThreads
   static readonly projectGroups = projectGroups
   static readonly hostGroups = hostGroups
+  static readonly hostOf = fleetHostOf
   static readonly creatorGroups = creatorGroups
   static readonly creatorKey = creatorKey
   static readonly creatorNaming = creatorNaming
   static readonly mine = mine
   static readonly startedByKeeps = startedByKeeps
-  static readonly hostOf = hostOf
   static readonly projectLabel = projectLabel
   static readonly archiveToast = archiveToast
   static readonly renameTitle = renameTitle

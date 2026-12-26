@@ -45,12 +45,14 @@ describe('fleet.watch', () => {
           const seen = yield* Queue.unbounded<ReadonlyArray<WatchedHost>>()
           yield* Effect.forkScoped(Stream.runForEach(cluster.kernel.stream(fleetWatch, {}), ({ hosts }) => Queue.offer(seen, hosts)))
           const next = Queue.take(seen).pipe(
-            Effect.map(hosts => hosts.map(host => [host.id, host.status, host.paused])),
+            Effect.map(hosts => hosts.map(host => [host.id, host.status, host.paused, host.takesThreads, host.offlineSince])),
             Effect.timeout('5 seconds'),
           )
-          assert.deepStrictEqual(yield* next, [['wsl-box', 'offline', false]])
+          assert.deepStrictEqual(yield* next, [['wsl-box', 'offline', false, true, null]])
           yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', pauseMinutes: 5 })
-          assert.deepStrictEqual(yield* next, [['wsl-box', 'offline', true]])
+          assert.deepStrictEqual(yield* next, [['wsl-box', 'offline', true, true, null]])
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', takesThreads: false })
+          assert.deepStrictEqual(yield* next, [['wsl-box', 'offline', true, false, null]], 'the "Runs on" menu draws this without a read of its own')
           assert.strictEqual(queueReads, 0)
           // The full read is the one that asks it.
           yield* cluster.kernel.invoke(fleetHosts, {})

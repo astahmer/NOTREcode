@@ -34,12 +34,31 @@ const rich = {
   workspaces: [{ name: 'fix', path: '/srv/app-trees/fix', date: now - 2 * 24 * hour, author: 'Ada', description: 'fix the login cookie' }],
 }
 const option = (value: string) => Locator.attr('data-where-option', value)
-const startHost = (id: string, over: { readonly label?: string; readonly state?: string; readonly disabled?: boolean } = {}) => ({
+const startHost = (id: string, over: { readonly label?: string; readonly state?: string; readonly disabled?: boolean; readonly starts?: string } = {}) => ({
   id,
   label: over.label ?? id,
   state: over.state ?? '',
   disabled: over.disabled ?? false,
+  starts: over.starts ?? '',
 })
+/** A machine as `fleet.hosts` lists it: connected, open to threads and last seen now. */
+const fleetHost = (id: string, over: Partial<Parameters<typeof hostChoices>[1][number]> = {}) => ({
+  id,
+  name: id,
+  connected: true,
+  status: 'online',
+  lastSeenAt: now,
+  paused: false,
+  hours: null,
+  note: '',
+  takesThreads: true,
+  ...over,
+})
+const startsWhenPicked = 'Starts NOTREcode when picked'
+
+/** The bar of a new thread with no folder, and what it says once its options are read. */
+const bar = { id: 'thread-start', project: '', host: '', mode: 'folder' as const, base: '', pending: null, openHost: false }
+const noFolder = StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' })
 
 describe('the new-thread start bar', () => {
   it.effect('reads the folder’s options and the paired servers, then hands the page the remembered pick', () =>
@@ -211,13 +230,10 @@ describe('the new-thread start bar', () => {
         invokeById: operation => {
           asked.push(operation)
           if (operation === 'web.servers')
-            return Effect.succeed({ servers: [{ name: 'cachyos', url: 'http://100.117.188.61:7340', status: 'online', lastSeenAt: null }] })
+            return Effect.succeed({ servers: [{ name: 'studio', url: 'http://studio.test:7340', status: 'online', lastSeenAt: null }] })
           if (operation === 'fleet.hosts')
             return Effect.succeed({
-              hosts: [
-                { id: 'cachyos', name: 'cachyos-x8664-alex', connected: true, status: 'online', paused: false },
-                { id: 'emi-wsl', name: 'emi-wsl', connected: false, status: 'offline', paused: false },
-              ],
+              hosts: [fleetHost('studio', { name: 'Studio desk' }), fleetHost('attic', { connected: false, status: 'offline', lastSeenAt: 0 })],
             })
           return Effect.die(`unexpected operation ${operation}`)
         },
@@ -234,41 +250,100 @@ describe('the new-thread start bar', () => {
       assert.deepStrictEqual(
         loaded,
         StartBarMessage.LoadedHosts({
-          hosts: [startHost('cachyos'), startHost('emi-wsl', { state: 'offline · not paired', disabled: true })],
+          hosts: [startHost('studio', { label: 'Studio desk' }), startHost('attic', { state: 'Offline', disabled: true })],
         }),
       )
     }),
   )
 
-  it.effect('lists an offline paired server and an unpaired fleet host disabled with their state', () =>
+  it.effect('one list of machines: each row says what a pick does, or why it cannot be picked now', () =>
     Effect.gen(function* () {
+      const seen = new Date(now)
+      const earlier = new Date(seen.getFullYear(), seen.getMonth(), seen.getDate(), 0, 5).getTime()
+      const closed = { open: false }
       const choices = hostChoices(
         [
-          { name: 'cachyos', status: 'online' },
+          { name: 'studio', status: 'online' },
           { name: 'box', status: 'offline' },
+          { name: 'Stopped', status: 'offline' },
+          { name: 'private', status: 'online' },
+          { name: 'evening', status: 'online' },
         ],
         [
-          { id: 'cachyos', name: 'cachyos-x8664-alex', connected: true, status: 'online', paused: false },
-          { id: 'emi-wsl', name: 'emi-wsl', connected: false, status: 'offline', paused: false },
-          { id: 'm1-perso', name: '', connected: true, status: 'online', paused: false },
-          { id: 'slow-box', name: 'Slow box', connected: true, status: 'paused', paused: true },
+          fleetHost('studio'),
+          fleetHost('stopped'),
+          fleetHost('private', { takesThreads: false }),
+          fleetHost('evening', { hours: closed }),
+          fleetHost('fresh', { name: 'Fresh box' }),
+          fleetHost('light', { name: '', note: ' Light work only ' }),
+          fleetHost('gone', { connected: false, status: 'offline', lastSeenAt: earlier }),
+          fleetHost('night', { hours: closed }),
+          fleetHost('day', { hours: { ...closed, open: true } }),
+          fleetHost('slow', { status: 'paused', paused: true }),
+          fleetHost('leaving', { status: 'draining' }),
+          // What a person decided is said before whether it is on.
+          fleetHost('never', { takesThreads: false, connected: false, lastSeenAt: earlier }),
         ],
+        now,
       )
       assert.deepStrictEqual(choices, [
-        startHost('cachyos'),
-        startHost('box', { state: 'offline', disabled: true }),
-        startHost('emi-wsl', { state: 'offline · not paired', disabled: true }),
-        startHost('m1-perso', { state: 'online · not paired', disabled: true }),
-        startHost('slow-box', { label: 'Slow box', state: 'paused · not paired', disabled: true }),
+        startHost('studio'),
+        startHost('box', { state: 'Offline', disabled: true }),
+        // Paired, but nothing answers there: the fleet still reaches the machine, so a pick starts it again.
+        startHost('Stopped', { label: 'stopped', state: startsWhenPicked, starts: 'stopped' }),
+        startHost('private', { state: 'Not for threads · set on the Fleet page', disabled: true }),
+        startHost('evening', { state: 'Outside agent hours' }),
+        startHost('fresh', { label: 'Fresh box', state: startsWhenPicked, starts: 'fresh' }),
+        startHost('light', { state: `Light work only · ${startsWhenPicked}`, starts: 'light' }),
+        startHost('gone', { state: 'Offline since 00:05', disabled: true }),
+        // The hours keep agents off it, not the person who picks.
+        startHost('night', { state: `Outside agent hours · ${startsWhenPicked}`, starts: 'night' }),
+        startHost('day', { state: startsWhenPicked, starts: 'day' }),
+        startHost('slow', { state: 'Paused', disabled: true }),
+        startHost('leaving', { state: 'Draining', disabled: true }),
+        startHost('never', { state: 'Not for threads · set on the Fleet page', disabled: true }),
       ])
-      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '', host: '', mode: 'folder', base: '', pending: null, openHost: true })
+      assert.notInclude(JSON.stringify(choices).toLowerCase(), 'paired')
+      const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, openHost: true })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
-        StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }),
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveAttribute('data-disabled')
+      s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveText(/gone.*Offline since 00:05/u)
+      s.expect(Locator.attr('data-host-option', 'host:fresh')).toHaveAttribute('data-disabled', false)
+      s.expect(Locator.attr('data-host-option', 'host:fresh')).toHaveText(/Fresh box.*Starts NOTREcode when picked/u)
+    }),
+  )
+
+  it.effect('a pick on a machine without NOTREcode asks the page to start it; a machine that cannot be picked does nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(StartBarNoDeps, { ...bar, openHost: true })
+      const hosts = [startHost('Stopped', { label: 'stopped', starts: 'stopped' }), startHost('gone', { state: 'Offline', disabled: true }), startHost('ready')]
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.send(StartBarMessage.Picked({ value: 'host:gone' }))
+      assert.isTrue(s.model.hostOpen)
+      s.send(StartBarMessage.Picked({ value: 'host:Stopped' })).emitted(
+        StartBarEvents.AnsweredHost(),
+        StartBarEvents.StartedHost({ host: 'stopped', name: 'stopped' }),
       )
-      s.expect(Locator.attr('data-host-option', 'host:emi-wsl')).toHaveAttribute('data-disabled')
-      s.expect(Locator.attr('data-host-option', 'host:emi-wsl')).toHaveText(/emi-wsl.*offline · not paired/u)
-      s.expect(Locator.attr('data-host-option', 'host:cachyos')).toHaveAttribute('data-disabled', false)
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(StartBarMessage.Picked({ value: 'host:ready' })).emitted(StartBarEvents.AnsweredHost(), StartBarEvents.ChoseHost({ host: 'ready' }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
+  it.effect('the chip says a machine is starting, and opens Runs on when it did not start', () =>
+    Effect.gen(function* () {
+      const starting = yield* HtmlScene.make(StartBarNoDeps, { ...bar, pending: { name: 'Fresh box', failed: false, starts: true } })
+      starting.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      starting.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      starting.expect(Locator.attr('data-start-pending', 'connecting')).toHaveText(/Fresh box · Starting…/u)
+      const failed = yield* HtmlScene.make(StartBarNoDeps, { ...bar, pending: { name: 'Fresh box', failed: true, starts: true } })
+      failed.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      failed.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      failed.expect(Locator.attr('data-start-pending', 'failed')).toHaveText(/Fresh box · Did not start/u)
+      failed.click(Locator.attr('data-start-pending', 'failed'))
+      failed.expect(Locator.attr('data-host-option', 'add-machine')).toExist()
     }),
   )
 
@@ -276,13 +351,13 @@ describe('the new-thread start bar', () => {
   it.effect('the chip says a computer is connecting, a refusal reopens the form, and Back draws Runs on open', () =>
     Effect.gen(function* () {
       const base = { id: 'thread-start', project: '', host: '', mode: 'folder' as const, base: '', openHost: false }
-      const connecting = yield* HtmlScene.make(StartBarNoDeps, { ...base, pending: { name: 'box', failed: false } })
+      const connecting = yield* HtmlScene.make(StartBarNoDeps, { ...base, pending: { name: 'box', failed: false, starts: false } })
       connecting.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       connecting
         .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))
         .emitted(StartBarEvents.Loaded({ project: '', host: '', vcs: null, base: '', mode: 'folder' }))
       connecting.expect(Locator.attr('data-start-pending', 'connecting')).toHaveText(/Connecting box…/u)
-      const failed = yield* Story.make(StartBarNoDeps, { ...base, pending: { name: 'box', failed: true } })
+      const failed = yield* Story.make(StartBarNoDeps, { ...base, pending: { name: 'box', failed: true, starts: false } })
       failed.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
       failed
         .resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now }))

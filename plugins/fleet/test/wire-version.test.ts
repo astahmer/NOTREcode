@@ -109,7 +109,7 @@ describe('the fleet wire version handshake', () => {
 
           yield* coordinator.hosts.set(
             wiredWorkerId,
-            { name: undefined, weight: undefined, note: 'known', pauseMinutes: undefined, resume: undefined, hours: undefined },
+            { name: undefined, weight: undefined, note: 'known', pauseMinutes: undefined, resume: undefined, hours: undefined, takesThreads: undefined },
             WallClock.currentTimeMillis(),
           )
           const refusal = Effect.map(coordinator.hosts.list, hosts => hosts.find(host => host.id === wiredWorkerId)?.refused)

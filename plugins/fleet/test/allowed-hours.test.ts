@@ -48,6 +48,12 @@ describe('the hours a host may work', () => {
     assert.isNull(HostHours.leftMs(null, instant('2026-12-23T12:00:00Z')))
   })
 
+  it('names the end of the open hours, or while closed of the next ones', () => {
+    assert.equal(HostHours.endsAt(hours(), instant('2026-12-24T06:30:00Z')), instant('2026-12-24T07:00:00Z'))
+    assert.equal(HostHours.endsAt(hours(), instant('2026-12-24T07:00:00Z')), instant('2026-12-25T07:00:00Z'))
+    assert.isNull(HostHours.endsAt(hours({ from: '09:00', to: '09:00' }), instant('2026-12-23T12:00:00Z')))
+  })
+
   it('says the hours and the days that are not every day', () => {
     assert.equal(HostHours.words(hours()), 'Allowed 00:00–08:00')
     assert.equal(HostHours.words(hours({ days: ['friday', 'monday', 'tuesday', 'wednesday', 'thursday'] })), 'Allowed 00:00–08:00 Mon–Fri')

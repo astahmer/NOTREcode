@@ -34,6 +34,7 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
   pausedUntil: null,
   hours: null,
   note: '',
+  takesThreads: true,
   absence: null,
   landing: [],
   usedOverSsh: null,
@@ -55,6 +56,7 @@ const familyMac = host({
   freeMemoryBytes: null,
   hours: {
     allowed: { days: HostHours.days, from: '00:00', to: '08:00', timeZone: 'Europe/Paris' },
+    words: 'Allowed 00:00–08:00',
     open: false,
     since: null,
     changesAt: at + 6 * 60 * minute,

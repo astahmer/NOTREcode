@@ -255,6 +255,8 @@ export const FleetHost = Schema.Struct({
   hours: Schema.NullOr(
     Schema.Struct({
       allowed: AllowedHours,
+      /** The hours as a list shows them: `Allowed 00:00–08:00`, with its days when they are not every day. */
+      words: Schema.String,
       /** Whether they are open now; closed, it takes no new work. */
       open: Schema.Boolean,
       /** When the open hours started; null while closed. */
@@ -264,6 +266,8 @@ export const FleetHost = Schema.Struct({
     }),
   ),
   note: Schema.String,
+  /** False when a person marked it "Not for threads": the Runs on menu offers it no thread and nothing starts NOTREcode on it. */
+  takesThreads: Schema.Boolean,
   /** Why no worker is connected from it, with the next step and its command; null while one is. */
   absence: Schema.NullOr(HostAbsence),
   /** The landing gates it runs now (the landing queue's running rows that name it as lander), worker or not. */
@@ -284,7 +288,11 @@ export const fleetHosts = defineOperation({
 })
 
 /** What of a host `fleet.watch` says: what a list of machines draws, and nothing the landing queue has to be asked for. */
-export const WatchedHost = Schema.Struct(Struct.pick(FleetHost.fields, ['id', 'name', 'connected', 'status', 'paused', 'hours']))
+export const WatchedHost = Schema.Struct({
+  ...Struct.pick(FleetHost.fields, ['id', 'name', 'connected', 'status', 'paused', 'hours', 'note', 'takesThreads']),
+  /** When it was last connected; null while it is, and for a host that never joined. */
+  offlineSince: Schema.NullOr(Schema.Number),
+})
 export type WatchedHost = typeof WatchedHost.Type
 
 export const fleetWatch = defineOperation({
@@ -292,7 +300,7 @@ export const fleetWatch = defineOperation({
   kind: 'subscription',
   exposure: ['ui'],
   description:
-    'Every host with its name, connection, status, pause and allowed hours: now, then again each time one of them moved (a host joined, left, was paused, resumed, renamed or forgotten, its hours began or ended, it turned busy or idle). fleet.hosts has the rest: capacity, note, landing gates.',
+    'Every host with its name, connection, status, pause, allowed hours, note, whether it takes threads and since when it is offline: now, then again each time one of them moved (a host joined, left, was paused, resumed, renamed, marked or forgotten, its hours began or ended, it turned busy or idle). fleet.hosts has the rest: capacity, landing gates.',
   input: Schema.Struct({}),
   output: Schema.Struct({ hosts: Schema.Array(WatchedHost) }),
 })
@@ -368,7 +376,7 @@ export const fleetHostSet = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed, or the daily hours it may run work: outside them it takes none, and work that could still run when they end is not started there. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
+    'Changes one host of the fleet: the name people read (the id it joins as stays), its placement weight, a note people and agents read before using it, a pause that keeps new work off it (work it holds finishes) for some minutes or until resumed, whether threads may run on it, or the daily hours it may run work: outside them it takes none, and work that could still run when they end is not started there. Naming a host that never joined adds it to the roster. Runs only when the user asked.',
   input: Schema.Struct({
     host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }),
     name: Schema.optionalKey(
@@ -394,8 +402,31 @@ export const fleetHostSet = defineOperation({
           'The only hours the host may run work, in its own time zone, for example `{"from":"00:00","to":"08:00","timeZone":"Europe/Paris"}` (every day unless `days` names some). Null lets it work at any time again.',
       }),
     ),
+    takesThreads: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          'False marks the host "Not for threads": it still takes fleet work such as test runs, but nobody can pick it for a new thread and NOTREcode is not started on it. True lifts that.',
+      }),
+    ),
   }),
   output: FleetHost,
+})
+
+export const fleetHostConnect = defineOperation({
+  id: 'fleet.hostConnect',
+  kind: 'mutation',
+  personOnly: 'choose that machine under “Runs on” in a new thread',
+  exposure: ['admin'],
+  description:
+    "Makes a connected host ready for threads, when a person chooses it under Runs on: starts NOTREcode there over the host's own fleet connection (or finds the one that runs), pairs it with a one-time code nobody sees, and answers the paired server's name. Ending the call before it answers stops what it started and leaves no pairing. A host marked not for threads or paused is refused. Allowed hours keep agents off a host, not the person who chooses it: started outside them, it runs until they end next.",
+  input: Schema.Struct({ host: Schema.String.annotate({ description: 'The worker id, as fleet.hosts lists it.' }) }),
+  output: Schema.Struct({
+    /** The paired server's name, as `web.servers` lists it. */
+    server: Schema.String,
+    /** Whether this call started NOTREcode there, rather than found it running. */
+    started: Schema.Boolean,
+  }),
+  error: FleetFailure,
 })
 
 export const fleetHostForget = defineOperation({
@@ -687,6 +718,7 @@ export const operations = [
   fleetWorkers,
   fleetHosts,
   fleetHostSet,
+  fleetHostConnect,
   fleetHostForget,
   fleetCandidates,
   testsPlan,

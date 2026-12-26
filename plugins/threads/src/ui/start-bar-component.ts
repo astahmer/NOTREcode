@@ -38,42 +38,85 @@ const StartOptions = Schema.Struct({
 const decodeOptions = Schema.decodeUnknownEffect(StartOptions)
 const ServerLink = Schema.Struct({ name: Schema.String, status: Schema.String })
 const decodeServers = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(ServerLink) }))
-const FleetHost = Schema.Struct({ id: Schema.String, name: Schema.String, connected: Schema.Boolean, status: Schema.String, paused: Schema.Boolean })
+const FleetHost = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  connected: Schema.Boolean,
+  status: Schema.String,
+  lastSeenAt: Schema.Number,
+  paused: Schema.Boolean,
+  hours: Schema.NullOr(Schema.Struct({ open: Schema.Boolean })),
+  note: Schema.String,
+  takesThreads: Schema.Boolean,
+})
+type FleetHost = typeof FleetHost.Type
 const decodeFleetHosts = Schema.decodeUnknownEffect(Schema.Struct({ hosts: Schema.Array(FleetHost) }))
 const HostEntry = Schema.Struct({
-  /** The paired server a thread can start on; a fleet-only host keeps its worker id and stays disabled. */
+  /** What the thread's host is set to: the paired server's name, or the fleet host's id until it is paired. */
   id: Schema.String,
   label: Schema.String,
-  /** Why the row cannot be picked now (`offline`, `online · not paired`), or `''` while it can. */
+  /** The row's second line: why it cannot be picked now, what a pick does first, or the owner's note; `''` for none. */
   state: Schema.String,
   disabled: Schema.Boolean,
+  /** The fleet host a pick starts NOTREcode on (`fleet.hostConnect`); `''` when the machine is ready as it is. */
+  starts: Schema.String,
 })
 type HostEntry = typeof HostEntry.Type
 
+const offlineSince = (at: number, now: number): string => {
+  if (at === 0) return 'Offline'
+  const seen = new Date(at)
+  const sameDay = seen.toDateString() === new Date(now).toDateString()
+  const time = seen.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  return `Offline since ${sameDay ? time : `${seen.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`}`
+}
+
+/** What a person decided about a machine that keeps every thread off it, whatever its connection; `''` when nothing does. */
+const closedReason = (host: FleetHost): string => {
+  if (!host.takesThreads) return 'Not for threads · set on the Fleet page'
+  return host.paused ? 'Paused' : ''
+}
+
+/** What the row of a machine that can be picked says about it: its note, and that only agents wait for its hours. */
+const about = (host: FleetHost, ...rest: ReadonlyArray<string>): string =>
+  [host.note.trim(), host.hours === null || host.hours.open ? '' : 'Outside agent hours', ...rest].filter(part => part !== '').join(' · ')
+
+const startsWhenPicked = 'Starts NOTREcode when picked'
+
+/** A fleet machine with no NOTREcode answering yet: a pick starts it over the fleet's own connection, when it can. */
+const startable = (host: FleetHost, id: string, now: number): HostEntry => {
+  const label = host.name === '' ? host.id : host.name
+  const away = host.connected ? '' : offlineSince(host.lastSeenAt, now)
+  const reason = closedReason(host) || away || (host.status === 'draining' ? 'Draining' : '')
+  if (reason !== '') return { id, label, state: reason, disabled: true, starts: '' }
+  return { id, label, state: about(host, startsWhenPicked), disabled: false, starts: host.id }
+}
+
 /**
- * Every machine the start bar can name: the paired servers first (picked by their configured name), then the fleet hosts
- * that are not paired with one. A paired server that is offline or redialing stays listed, disabled with its state; a
- * fleet host that is not a paired server stays listed too, disabled with its fleet state, since it cannot host a thread.
+ * Every machine the start bar can name, the paired servers first, then the fleet's other hosts: one list, since a person
+ * picks a machine and not the way it is reached. A machine that cannot take a thread now stays listed, disabled, with why.
  */
 export const hostChoices = (
   servers: ReadonlyArray<{ readonly name: string; readonly status: string }>,
-  fleetHosts: ReadonlyArray<{ readonly id: string; readonly name: string; readonly connected: boolean; readonly status: string; readonly paused: boolean }>,
+  fleetHosts: ReadonlyArray<FleetHost>,
+  now: number,
 ): ReadonlyArray<HostEntry> => {
-  const matches = (server: string, host: (typeof fleetHosts)[number]) =>
+  const matches = (server: string, host: FleetHost) =>
     host.id.toLowerCase() === server.toLowerCase() || (host.name !== '' && host.name.toLowerCase() === server.toLowerCase())
-  const paired = servers.map(server => {
-    const state = server.status === 'offline' || server.status === 'connecting' ? server.status : ''
-    return { id: server.name, label: server.name, state, disabled: state !== '' }
+  const paired = servers.map(({ name, status }): HostEntry => {
+    const host = fleetHosts.find(each => matches(name, each))
+    const away = status === 'offline' || status === 'connecting'
+    if (host === undefined) {
+      const state = status === 'offline' ? 'Offline' : status === 'connecting' ? 'Connecting…' : ''
+      return { id: name, label: name, state, disabled: away, starts: '' }
+    }
+    if (away) return startable(host, name, now)
+    // It answers, so a pick needs no start: only what a person decided about the machine keeps threads off it.
+    const closed = closedReason(host)
+    return { id: name, label: host.name === '' ? name : host.name, state: closed === '' ? about(host) : closed, disabled: closed !== '', starts: '' }
   })
-  const fleet = fleetHosts
-    .filter(host => !servers.some(server => matches(server.name, host)))
-    .map(host => ({
-      id: host.id,
-      label: host.name === '' ? host.id : host.name,
-      state: `${host.paused && host.status !== 'offline' ? 'paused' : host.status} · not paired`,
-      disabled: true,
-    }))
-  return [...paired, ...fleet]
+  const others = fleetHosts.filter(host => !servers.some(server => matches(server.name, host))).map(host => startable(host, host.id, now))
+  return [...paired, ...others]
 }
 
 const StartBarProps = Schema.Struct({
@@ -84,8 +127,11 @@ const StartBarProps = Schema.Struct({
   host: Schema.String,
   mode: StartMode,
   base: Schema.String,
-  /** A computer pairing in the background (Add a machine…'s Connect): the chip says so, and a refusal waits on it. */
-  pending: Schema.NullOr(Schema.Struct({ name: Schema.String, failed: Schema.Boolean })),
+  /**
+   * A machine on its way: one paired by Add a machine…'s Connect, or one a pick starts NOTREcode on (`starts`). The chip
+   * says so, and a refusal waits on it.
+   */
+  pending: Schema.NullOr(Schema.Struct({ name: Schema.String, failed: Schema.Boolean, starts: Schema.Boolean })),
   /** Back from Add a machine…: the bar is drawn with Runs on open. */
   openHost: Schema.Boolean,
 })
@@ -97,6 +143,8 @@ export const StartBarEvents = UiSchema.TaggedEnum({
   /** An existing workspace or worktree: the thread works in that checkout, as if it were the chosen folder. */
   ChoseFolder: { project: Schema.String },
   ChoseHost: { host: Schema.String },
+  /** A machine NOTREcode does not run on yet was picked: the page starts it there (`fleet.hostConnect`), then picks it. */
+  StartedHost: { host: Schema.String, name: Schema.String },
   /** Add a machine…: the page opens the guided pairing (`page.composer.machine.add`). */
   RequestedAddMachine: {},
   /** Runs on closed or picked: a Back that reopened it is answered. */
@@ -157,19 +205,12 @@ export const loadHostChoices = (client: typeof KernelClient.Service) =>
       client.invokeById('fleet.hosts', {}).pipe(
         Effect.flatMap(decodeFleetHosts),
         Effect.map(answer => answer.hosts),
-        Effect.orElseSucceed(
-          (): ReadonlyArray<{
-            readonly id: string
-            readonly name: string
-            readonly connected: boolean
-            readonly status: string
-            readonly paused: boolean
-          }> => [],
-        ),
+        Effect.orElseSucceed((): ReadonlyArray<FleetHost> => []),
       ),
+      Clock.currentTimeMillis,
     ],
     { concurrency: 'unbounded' },
-  ).pipe(Effect.map(([servers, fleetHosts]) => StartBarMessage.LoadedHosts({ hosts: [...hostChoices(servers, fleetHosts)] })))
+  ).pipe(Effect.map(([servers, fleetHosts, now]) => StartBarMessage.LoadedHosts({ hosts: [...hostChoices(servers, fleetHosts, now)] })))
 
 export class LoadHosts extends Command.Service<LoadHosts>()('start-bar/Hosts', { args: {}, success: StartBarMessage }) {
   static readonly layer = this.toLayer(
@@ -205,7 +246,8 @@ const styles = {
   bar: css.class({ display: 'contents' }),
   pendingDot: css.class({ flex: 'none', width: '8px', height: '8px', marginInline: 0.5, borderRadius: 'full' }),
   connectingDot: css.class({
-    backgroundColor: 'warning',
+    // At work, as a running turn's dot is; amber is a thread that waits for the person.
+    backgroundColor: 'accent',
     animation: 'pulse 1.4s ease-in-out infinite',
     '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
   }),
@@ -228,6 +270,8 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
     phone: { height: '44px', maxWidth: '180px' },
   }),
+  // A phone's row has room for what can be pressed: this one only says where the thread works.
+  wideOnly: css.class({ phone: { display: 'none' } }),
   quiet: css.class({ cursor: 'default', _hover: { backgroundColor: 'transparent', color: 'fg-muted' } }),
   positioner: css.class({
     margin: 0,
@@ -269,6 +313,8 @@ const styles = {
     },
   }),
   wide: css.class({ width: '380px' }),
+  // `Outside agent hours · Starts NOTREcode when picked` fits on one line; a machine with a long note wraps, so what a pick does is never cut.
+  hosts: css.class({ width: '352px', maxHeight: 'min(480px, 60dvh, var(--available-height, 480px))' }),
   searchRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 'none', marginBottom: 0.5 }),
   search: css.class({
     boxSizing: 'border-box',
@@ -325,6 +371,8 @@ const styles = {
   name: css.class({ flex: 1, minWidth: 0 }),
   age: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   meta: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  /** What a pick does, or what its machine is for: read before the press, so darker than why another row cannot be picked. */
+  effect: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   heading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   entry: css.class({
     display: 'flex',
@@ -338,11 +386,12 @@ const styles = {
     userSelect: 'none',
     outline: 'none',
     '&[data-highlighted]': { backgroundColor: 'bg-hover' },
-    '&[data-disabled]': { opacity: 0.55, cursor: 'default' },
+    // Grey words, not a faded row: why a machine cannot be picked still has to read.
+    '&[data-disabled]': { color: 'fg-subtle', cursor: 'not-allowed' },
+    '&[data-disabled][data-highlighted]': { backgroundColor: 'transparent' },
     phone: { minHeight: '44px' },
   }),
   label: css.class({ flex: 1, minWidth: 0 }),
-  hostState: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
   check: css.class({ flex: 'none', color: 'fg-muted' }),
   spacer: css.class({ flex: 'none', width: '16px' }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
@@ -475,11 +524,16 @@ export const StartBarNoDeps = StartBarDef.make({
       if (value === addMachineValue) return $.evolve({ hostOpen: false }).emit(StartBarEvents.AnsweredHost()).emit(StartBarEvents.RequestedAddMachine())
       if (value.startsWith('host:')) {
         const host = value.slice('host:'.length)
-        if ($.model.hosts.some(entry => entry.id === host && entry.disabled)) return $
+        const entry = $.model.hosts.find(each => each.id === host)
+        if (entry?.disabled === true) return $
         return $.evolve({ hostOpen: false })
           .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
           .emit(StartBarEvents.AnsweredHost())
-          .emit(StartBarEvents.ChoseHost({ host }))
+          .emit(
+            entry === undefined || entry.starts === ''
+              ? StartBarEvents.ChoseHost({ host })
+              : StartBarEvents.StartedHost({ host: entry.starts, name: entry.label }),
+          )
       }
       if (value.startsWith('workspace:'))
         return $.evolve({ whereOpen: false, query: '' }).emit(StartBarEvents.ChoseFolder({ project: value.slice('workspace:'.length) }))
@@ -501,8 +555,14 @@ export const StartBarNoDeps = StartBarDef.make({
       props.mode === 'workspace' && vcs !== null ? `${workspaceLabel(vcs)} · ${props.base === '' ? (options?.base ?? '') : props.base}` : 'In the folder'
     const pending = props.pending
     // Flash's background Connect: the chip carries the pairing while the person keeps typing, and its refusal after.
-    const hostLabel =
-      pending === null ? (props.host === '' ? 'This machine' : props.host) : pending.failed ? `Retry ${pending.name}` : `Connecting ${pending.name}…`
+    const pendingLabel = (machine: NonNullable<typeof pending>) => {
+      if (machine.starts) return `${machine.name} · ${machine.failed ? 'Did not start' : 'Starting…'}`
+      return machine.failed ? `Retry ${machine.name}` : `Connecting ${machine.name}…`
+    }
+    const chosen = props.host === '' ? 'This machine' : (model.hosts.find(entry => entry.id === props.host)?.label ?? props.host)
+    const hostLabel = pending === null ? chosen : pendingLabel(pending)
+    // A refused pairing goes back to its form; a machine that did not start has its next step under the chips.
+    const refusedPairing = pending !== null && pending.failed && !pending.starts
     const rows = whereRows(model, props)
     const groupLabel = (key: string) => {
       if (key === 'folder') return 'In the folder'
@@ -562,7 +622,7 @@ export const StartBarNoDeps = StartBarDef.make({
             .attr('data-start-where', 'folder')
             .attr('data-tip', 'Not a repository: the thread works in the folder')
             .attr('data-tip-side', 'top')
-            .class(classes(styles.chip, styles.quiet))
+            .class(classes(styles.chip, styles.quiet, styles.wideOnly))
             .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children('In the folder'))
         : Combobox(h, {
             key: 'start-where',
@@ -637,10 +697,11 @@ export const StartBarNoDeps = StartBarDef.make({
     // its chip, as the model picker and the tab menu are: the kit's Menu moves the focus into its rows and asks to close
     // on Escape or a press outside; the chip toggles it and takes the focus back (owner round 17, r17-img1).
     const hosts = hostRows(model, props)
+    const oneLine = (row: { readonly meta?: string | undefined }) => row.meta === undefined || row.meta === ''
     const hostChip = h.button
       .attr('type', 'button')
       .attr('id', `${props.id}-host`)
-      .attr('aria-label', pending?.failed === true ? `${pending.name} did not connect: open it again` : `Runs on: ${hostLabel}`)
+      .attr('aria-label', refusedPairing ? `${pending.name} did not connect: open it again` : `Runs on: ${hostLabel}`)
       .attr('aria-haspopup', 'menu')
       .attr('aria-expanded', model.hostOpen ? 'true' : 'false')
       .attr('aria-controls', model.hostOpen ? `${props.id}-host-popup` : undefined)
@@ -651,7 +712,7 @@ export const StartBarNoDeps = StartBarDef.make({
       .ref(HostChip)
       .attr('data-start-pending', pending === null ? undefined : pending.failed ? 'failed' : 'connecting')
       // A refusal opens the form again with its words under the fields; otherwise the chip opens Runs on.
-      .on('click', pending?.failed === true ? StartBarMessage.Picked({ value: addMachineValue }) : StartBarMessage.ToggledHost({ open: !model.hostOpen }))
+      .on('click', refusedPairing ? StartBarMessage.Picked({ value: addMachineValue }) : StartBarMessage.ToggledHost({ open: !model.hostOpen }))
       .children(
         pending === null
           ? h.span.class(iconMasks.monitor).attr('aria-hidden', 'true')
@@ -691,7 +752,7 @@ export const StartBarNoDeps = StartBarDef.make({
         view: menu =>
           menu.positioner(h.div.class(styles.positioner)).children(
             menu
-              .popup(h.div.class(styles.popup))
+              .popup(h.div.class(classes(styles.popup, styles.hosts)))
               .attr('id', `${props.id}-host-popup`)
               .attr('aria-label', 'Runs on')
               .children(
@@ -700,12 +761,18 @@ export const StartBarNoDeps = StartBarDef.make({
                   ...hosts.map(row =>
                     menu
                       .radioItem({ element: h.div, value: row.value, closeOnClick: true })
-                      .class(styles.entry)
+                      .class(oneLine(row) ? styles.entry : classes(styles.entry, styles.rich))
                       .attr('data-host-option', row.value)
                       .children(
-                        row.selected ? h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true') : h.span.class(styles.spacer),
-                        h.span.class(classes(styles.label, truncate)).children(row.label),
-                        row.meta !== undefined && row.meta !== '' && h.span.class(styles.hostState).children(row.meta),
+                        row.selected
+                          ? h.span.class(classes(iconMasks.check, styles.check, oneLine(row) ? '' : styles.lead)).attr('aria-hidden', 'true')
+                          : h.span.class(classes(styles.spacer, oneLine(row) ? '' : styles.lead)),
+                        h.span
+                          .class(styles.lines)
+                          .children(
+                            h.span.class(truncate).children(row.label),
+                            !oneLine(row) && h.span.class(row.disabled === true ? styles.meta : styles.effect).children(row.meta),
+                          ),
                       ),
                   ),
                 ),

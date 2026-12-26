@@ -6266,6 +6266,12 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../../leftovers
+      '@notrecode/paired-servers':
+        specifier: workspace:*
+        version: link:../../paired-servers
+      '@notrecode/processes':
+        specifier: workspace:*
+        version: link:../../processes
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
@@ -9343,12 +9349,12 @@ importers:
       '@notrecode/federation':
         specifier: workspace:*
         version: link:../federation
-      '@notrecode/secret-stores':
-        specifier: workspace:*
-        version: link:../secret-stores
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@notrecode/secret-stores':
+        specifier: workspace:*
+        version: link:../secret-stores
       '@notrecode/ui-scenes':
         specifier: workspace:*
         version: link:../../packages/ui-scenes

@@ -343,6 +343,20 @@ describe('fleet: the Fleet panel', () => {
     }),
   )
 
+  it.effect('marks a host as not for threads, and shows which of the two it is', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
+      const pick = (value: string) => inHost('family-mac', Locator.attr('data-fleet-takes-threads', value))
+      s.resolve(LoadHosts, HostsMessage.Seen({ hosts: roster, now: at }))
+        .resolve(LoadTitles, untitled)
+        .resolve(LoadReadings, unread)
+        .click(toggle('family-mac'))
+        .click(pick('false'))
+        .resolve(SetHost.make({ input: { host: 'family-mac', takesThreads: false } }), HostsMessage.Failed({ message: 'kept' }))
+        .resolve(LoadHosts, HostsMessage.Failed({ message: 'stopped' }))
+    }),
+  )
+
   it.effect('sets the hours a host may work, keeping its days and time zone, and lifts them', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HostsPanelNoDeps, {})
@@ -740,7 +754,7 @@ describe('fleet: the status bar count', () => {
         .subscription('hosts', FleetChipMessage.Seen({ hosts: [] }))
         .expect(chip)
         .toBeAbsent()
-        .subscription('hosts', FleetChipMessage.Seen({ hosts: roster }))
+        .subscription('hosts', FleetChipMessage.Seen({ hosts: roster.map(host => ({ ...host, offlineSince: host.connected ? null : host.lastSeenAt })) }))
         .expectNone()
         .expect(chip)
         .toHaveText('2/4 hosts · 1 paused')

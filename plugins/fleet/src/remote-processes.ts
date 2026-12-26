@@ -25,6 +25,7 @@ import { Socket } from 'effect/socket'
 import { FleetFailure, fleetTunnel } from './contracts.ts'
 import type { Coordinator, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
 import { listenLoopback } from './node.ts'
+import { pipeSocket } from './notrecode-forward.ts'
 import { PlacedProcessFile } from './placed-process-file.ts'
 import type { ProcessCallOp } from './protocol.ts'
 import { RemoteLog, type RemoteStart } from './worker-processes.ts'
@@ -400,11 +401,7 @@ export const remoteProcesses = Effect.fn('remote processes make')(function* (coo
     Effect.scoped(
       Effect.gen(function* () {
         const tunnel = yield* coordinator.openTunnel({ workerId, port })
-        const writer = yield* socket.writer
-        yield* Effect.raceFirst(
-          Stream.runForEach(Socket.toStream(socket), data => tunnel.write(data)),
-          Stream.runForEach(tunnel.incoming, data => writer.write(data)),
-        )
+        yield* pipeSocket(socket, tunnel)
       }),
     ).pipe(Effect.ignore)
   const tunnel = (workerId: string, port: number) =>

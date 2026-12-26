@@ -315,6 +315,17 @@ describe('timeline', () => {
     )
   })
 
+  it('my own message in a thread on another machine carries no name, whatever that machine calls me', () => {
+    const messages = [
+      message(1, { id: 'local', kind: 'human', installation: null }, [{ _tag: 'Text', text: 'Hi' }]),
+      message(2, { id: 'sam', kind: 'human', installation: null }, [{ _tag: 'Text', text: 'Hello' }]),
+    ]
+    const drawn = (options: Partial<TimelineInput>) =>
+      rows(input({ messages, ...options })).map(item => (item._tag === 'User' ? (item.author ?? '') : item._tag))
+    assert.deepStrictEqual(drawn({ meThere: 'local' }), ['', 'sam'])
+    assert.deepStrictEqual(drawn({}), ['local', 'sam'], 'a thread of this server names every other person')
+  })
+
   it('names who the author acts for, from the person at the root of its delegation chain', () => {
     const auditor = { id: 'agent:auditor', kind: 'agent', installation: null } as const
     const coordinator = { id: 'agent:coordinator', kind: 'agent', installation: null } as const

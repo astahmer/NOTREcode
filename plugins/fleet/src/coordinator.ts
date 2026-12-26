@@ -1,5 +1,24 @@
 import { makeNodeHttpServer } from '@notrecode/transport'
-import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Option,
+  Path,
+  PubSub,
+  Queue,
+  Redacted,
+  Ref,
+  Result,
+  Schedule,
+  Schema,
+  Scope,
+  Semaphore,
+  Stream,
+} from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
@@ -11,6 +30,7 @@ import {
   fleetWireVersions,
   legacyFleetWireVersion,
   negotiateFleetWireVersion,
+  type NotrecodeCaller,
   type ProcessCallOp,
   type WorkerCapabilities,
   WorkerMessage,
@@ -22,6 +42,7 @@ import { type CreditGate, makeCreditGate, makeCreditReturn } from './credit.ts'
 import { makeFrameDecoder, makeFrameEncoder } from './wire.ts'
 import type { RefusalCause } from './host-absence.ts'
 import { HostRoster } from './host-roster.ts'
+import { makeNotrecodeForwards } from './notrecode-forward.ts'
 import { isSilent, leaseSilence } from './lease-silence.ts'
 import { claimPort, type PortClaimAnswer } from './port-claim.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
@@ -47,6 +68,9 @@ export class WorkerUnavailable extends Schema.TaggedError<WorkerUnavailable>()('
     Schema.withConstructorDefault(Effect.succeed('Start a worker with the fleet token (fleet.enroll), or wait for one to reconnect, then retry.')),
   ),
 }) {}
+
+/** A worker would not start NOTREcode, or could not: its own words and next step. */
+class NotrecodeRefused extends Schema.TaggedError<NotrecodeRefused>()('NotrecodeRefused', { message: Schema.String, hint: Schema.String }) {}
 
 export type CoordinatorEvent =
   | { readonly _tag: 'WorkerJoined'; readonly workerId: string }
@@ -329,6 +353,8 @@ export interface CoordinatorOptions {
   readonly hostsFile?: string | undefined
   /** Where the processes last seen running on workers are kept (`placed-process-file.ts`). Unset keeps them in memory. */
   readonly placedFile?: string | undefined
+  /** Where the address of each worker's NOTREcode is kept (`notrecode-forward.ts`). Unset keeps them in memory. */
+  readonly notrecodePortsFile?: string | undefined
   /**
    * Claims a pinned port for this installation (`port-claim.ts`). A coordinator whose port another live installation
    * claimed does not listen. Unset binds as before.
@@ -1639,6 +1665,80 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     }
   })
 
+  const notrecodeSession = (workerId: string) =>
+    Effect.flatMap(liveSession(workerId), session =>
+      session.capabilities.startsNotrecode === true && session.capabilities.tunnels === true
+        ? Effect.succeed(session)
+        : Effect.fail(
+            new WorkerUnavailable({
+              workerId,
+              message: `the NOTREcode on ${workerId} is too old to be started from here`,
+              hint: 'Run `notre upgrade` on that machine, then choose it again.',
+            }),
+          ),
+    )
+
+  const forwards = yield* makeNotrecodeForwards({
+    file: options.notrecodePortsFile,
+    open: Effect.fnUntraced(function* (workerId: string) {
+      const session = yield* notrecodeSession(workerId)
+      const reply = yield* request(session, requestId => ({ _tag: 'FindNotrecode', requestId }))
+      if (reply._tag !== 'NotrecodeFound') return yield* unexpectedReply(session, reply)
+      if (reply.port === null) return yield* new WorkerUnavailable({ workerId, message: 'NOTREcode does not run on that machine' })
+      return yield* openTunnel({ workerId, port: reply.port })
+    }),
+  })
+
+  /**
+   * Starts NOTREcode on a worker for `caller`, or finds the one that runs there, for the life of the scope: unless `keep`
+   * is run before the scope closes, the worker undoes the start. The worker judges `caller` again for itself. The allowed
+   * hours hold agents back and not that person: a start outside them lasts until they end next.
+   */
+  const startNotrecode = Effect.fn('worker start-notrecode')(function* (input: { readonly workerId: string; readonly caller: NotrecodeCaller }) {
+    yield* Effect.annotateCurrentSpan({ workerId: input.workerId })
+    const session = yield* notrecodeSession(input.workerId)
+    const origin = yield* forwards
+      .origin(input.workerId)
+      .pipe(
+        Effect.mapError(
+          error =>
+            new WorkerUnavailable({ workerId: input.workerId, message: `no local address could be opened for it: ${error.message}`, hint: 'Try again.' }),
+        ),
+      )
+    const stopAt = roster.hoursEndAt(input.workerId, WallClock.currentTimeMillis())
+    let start: string | undefined
+    let settled = false
+    const settle = (keep: boolean) =>
+      Effect.suspend(() => {
+        if (settled || start === undefined || session.status !== 'live') return Effect.void
+        // oxlint-disable-next-line antislop/no-passthrough-variable -- a snapshot: `start` is reassigned, and the callback needs it narrowed.
+        const id = start
+        return Effect.asVoid(request(session, requestId => ({ _tag: 'SettleNotrecode', requestId, start: id, keep, stopAt })))
+      })
+    // The worker also undoes an open start when its session ends, so a lost connection leaves nothing either.
+    yield* Effect.addFinalizer(() => Effect.ignore(settle(false)))
+    const reply = yield* request(session, requestId => {
+      start = requestId
+      return { _tag: 'StartNotrecode', requestId, caller: input.caller, origin, stopAt }
+    })
+    if (reply._tag === 'NotrecodeRefused') return yield* new NotrecodeRefused({ message: reply.message, hint: reply.hint })
+    if (reply._tag !== 'NotrecodeStarted') return yield* unexpectedReply(session, reply)
+
+    return {
+      origin,
+      /** The one-time code; wrapped here, where the frame is read, and never printed. */
+      code: Redacted.make(reply.code),
+      started: reply.started,
+      /** The pairing is made: the server stays, until the machine's allowed hours end next. */
+      keep: Effect.gen(function* () {
+        if (session.status !== 'live')
+          return yield* new WorkerUnavailable({ workerId: input.workerId, message: 'the connection ended before the start was kept' })
+        yield* settle(true)
+        settled = true
+      }),
+    }
+  })
+
   /** Drops a workspace's staged and active roots on a worker; fire-and-forget, because a lost worker holds nothing. */
   const releaseWorkspace = (workerId: string, workspaceId: string) =>
     Effect.suspend(() => {
@@ -1957,6 +2057,9 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readHost,
     processCall,
     openTunnel,
+    startNotrecode,
+    /** The address a worker's NOTREcode is paired at on this machine: the same one after a restart. */
+    notrecodeOrigin: forwards.origin,
     /** Live workers that run placed processes and carry every label in `labels`, in id order. */
     processWorkers: (labels: ReadonlyArray<string> = []): Effect.Effect<ReadonlyArray<string>> =>
       Effect.sync(() =>

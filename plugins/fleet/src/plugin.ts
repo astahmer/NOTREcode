@@ -35,6 +35,7 @@ import {
   fleetCandidates,
   fleetHostForget,
   fleetHosts,
+  fleetHostConnect,
   fleetHostSet,
   fleetWatch,
   type FleetExecInput,
@@ -73,6 +74,7 @@ import {
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
 import { hostAbsence } from './host-absence.ts'
 import { HostAway } from './host-away.ts'
+import { hostConnect } from './host-connect.ts'
 import { HostHours } from './allowed-hours.ts'
 import { type HostRecord, HostRoster } from './host-roster.ts'
 import { workerRunLeftovers } from './leftovers.ts'
@@ -247,8 +249,9 @@ const hostOf = (record: HostRecord, worker: WorkerInfo | undefined, join: { read
     weight: record.weight,
     paused,
     pausedUntil: paused ? pausedUntil : null,
-    hours: record.hours === null ? null : { allowed: record.hours, ...HostHours.at(record.hours, now) },
+    hours: record.hours === null ? null : { allowed: record.hours, words: HostHours.words(record.hours), ...HostHours.at(record.hours, now) },
     note: record.note,
+    takesThreads: record.takesThreads,
     absence: worker === undefined ? hostAbsence({ id: record.id, lastSeenAt: record.lastSeenAt, refused: record.refused, ...join }) : null,
     landing: [],
     usedOverSsh: null,
@@ -485,7 +488,12 @@ const fleetExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: fleetHostSet.id,
     cli: { path: ['fleet', 'host-set'], positional: ['host'] },
-    render: { _tag: 'Text', lines: ['{id}[[ ({name})]] · {status} · ×{weight}[[ · {note}]]'] },
+    render: { _tag: 'Text', lines: ['{id}[[ ({name})]] · {status} · ×{weight}{takesThreads|map:true=,false= · not for threads}[[ · {note}]]'] },
+  },
+  {
+    _tag: 'View',
+    operation: fleetHostConnect.id,
+    reason: 'a person choosing a machine under Runs on is the only way to start NOTREcode on it; no agent tool or command offers it',
   },
   {
     _tag: 'Tool',
@@ -559,6 +567,7 @@ export const fleetOperations = [
   fleetReadHost,
   fleetTunnel,
   fleetHostSet,
+  fleetHostConnect,
   fleetHostForget,
   fleetCandidates,
   testsPlan,
@@ -578,6 +587,7 @@ export const fleetOperationIds: ReadonlyArray<string> = [
   fleetHosts,
   fleetWatch,
   fleetHostSet,
+  fleetHostConnect,
   fleetHostForget,
   fleetCandidates,
   testsPlan,
@@ -1177,7 +1187,20 @@ export const fleetPlugin = (options: FleetOptions) =>
         },
       ).pipe(
         Stream.mapEffect(() => hostList),
-        Stream.map(hosts => ({ hosts: hosts.map(({ id, name, connected, status, paused, hours }) => ({ id, name, connected, status, paused, hours })) })),
+        Stream.map(hosts => ({
+          hosts: hosts.map(({ id, name, connected, status, paused, hours, note, takesThreads, lastSeenAt }) => ({
+            id,
+            name,
+            connected,
+            status,
+            paused,
+            hours,
+            note,
+            takesThreads,
+            // A connected host is seen at every read: only the time it left stays the same between two of them.
+            offlineSince: connected || lastSeenAt === 0 ? null : lastSeenAt,
+          })),
+        })),
         Stream.changesWith((before, after) => JSON.stringify(before) === JSON.stringify(after)),
       )
 
@@ -1207,6 +1230,8 @@ export const fleetPlugin = (options: FleetOptions) =>
         listWaitMs: options.processListWaitMs ?? 250,
         readTimeoutMs: options.processReadTimeoutMs ?? 30_000,
       })
+
+      const connect = hostConnect(coordinator, hostList)
 
       return [
         whenLoaded(exposeTools({ name: 'fleet-catalog', defaults: true, entries: catalogRows })),
@@ -1301,6 +1326,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                     pauseMinutes: input.pauseMinutes,
                     resume: input.resume,
                     hours: input.hours,
+                    takesThreads: input.takesThreads,
                   },
                   now,
                 ),
@@ -1315,6 +1341,8 @@ export const fleetPlugin = (options: FleetOptions) =>
               )
             }),
         }),
+        contribute(fleetHostConnect).impl({ name: 'coordinator', strength: 'default', run: connect.run }),
+        connect.guard,
         contribute(fleetHostForget).impl({
           name: 'coordinator',
           strength: 'default',
@@ -1337,7 +1365,8 @@ export const fleetPlugin = (options: FleetOptions) =>
                 host.note === '' ? '' : `note “${host.note}”`,
                 host.weight === 1 ? '' : `weight ×${host.weight}`,
                 host.paused ? 'its pause' : '',
-                host.hours === null ? '' : `its hours (${HostHours.words(host.hours.allowed)})`,
+                host.hours === null ? '' : `its hours (${host.hours.words})`,
+                host.takesThreads ? '' : 'its mark “Not for threads”',
                 tokens === 0 ? '' : `${tokens} join token${tokens === 1 ? '' : 's'}`,
               ].filter(Boolean)
               const what = `${label}${kept.length === 0 ? '' : ` with its ${kept.join(', ')}`}`
@@ -1520,6 +1549,7 @@ const buildHosted = Effect.fn('hosted build')(function* (shape: HostedShape) {
         rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
         hostsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'hosts.json'),
         placedFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'placed-processes.json'),
+        notrecodePortsFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'notrecode-ports.json'),
         portClaim:
           shape.stateDirectory === undefined || shape.portClaimDirectory === undefined
             ? undefined

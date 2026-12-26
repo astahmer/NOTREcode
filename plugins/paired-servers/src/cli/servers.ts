@@ -1,9 +1,8 @@
 import { type CallerShape, type CliFailure, Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
-import { secretsRemove } from '@notrecode/runtime-contracts/secret-backends'
 import { ServerAddress, ServerList, serversConfigKey, type WebServer } from '@notrecode/runtime-contracts/servers'
-import { Effect, Schema, type Types } from 'effect'
-import { serversAdd } from '../contracts.ts'
+import { Effect, Redacted, Schema, type Types } from 'effect'
+import { serversAdd, serversRemove } from '../contracts.ts'
 
 /**
  * `notre servers`: pairing a remote `notre serve` into this installation's own setting. A one-time code minted on the server
@@ -43,17 +42,6 @@ const configured = (caller: CallerShape): Effect.Effect<ReadonlyArray<WebServer>
     Effect.flatMap(found => decodeServers(found.settings[0]?.value)),
   )
 
-/** Writes the whole list back, or removes the setting when the last server is gone. */
-const write = (caller: CallerShape, servers: ReadonlyArray<WebServer>): Effect.Effect<void, CliFailure> =>
-  servers.length === 0
-    ? caller.invokeEncoded('config.unset', { key: serversConfigKey }).pipe(Effect.asVoid)
-    : caller
-        .invokeEncoded('config.set', {
-          key: serversConfigKey,
-          value: servers.map(entry => ({ name: entry.name, url: entry.url, token: entry.token })),
-        })
-        .pipe(Effect.asVoid)
-
 const add = Effect.fn('paired-servers add')(function* (options: {
   readonly name: string
   /** The address `notre serve` printed, or its whole `#login=` link. */
@@ -64,7 +52,7 @@ const add = Effect.fn('paired-servers add')(function* (options: {
   const caller = yield* Caller
   const out = yield* Output
   const request: Types.Mutable<typeof serversAdd.input.Type> = { name: options.name, url: options.url }
-  if (options.code !== undefined) request.code = options.code
+  if (options.code !== undefined) request.code = Redacted.make(options.code)
   if (options.replace) request.replace = true
   const paired = yield* caller.invokeTyped(serversAdd, request).pipe(Effect.catchTag('WebServerFailure', error => failure(error.message, error.hint)))
   yield* render(
@@ -145,22 +133,12 @@ const remove = Effect.fn('paired-servers remove')(function* (options: { readonly
     },
   })
   if (!accepted) return yield* failure(`${options.name} was not removed`, 'Nothing changed. Run the command again when you want it gone.')
-  const next = current.filter(entry => entry.name !== options.name)
-  yield* write(caller, next)
-  const stillReferenced = next.some(entry => entry.token === found.token)
-  // `false` means the secret was already gone: the server is forgotten either way, and the line says which happened.
-  const secretDeleted = stillReferenced
-    ? false
-    : yield* caller.invokeTyped(secretsRemove, { alias: found.token.replace(/^secret:/u, ''), confirm: true } as const).pipe(
-        Effect.as(true),
-        Effect.catchTag('SecretNotFound', () => Effect.succeed(false)),
-      )
-  yield* render(
-    { name: options.name, removed: true },
-    out.line(
-      `removed ${options.name}${stillReferenced ? '; its token is still referenced by another server' : secretDeleted ? '; its token is deleted' : '; its token was already gone'}`,
-    ),
-  )
+  const removed = yield* caller
+    .invokeTyped(serversRemove, { name: options.name, confirm: true })
+    .pipe(Effect.catchTag('WebServerFailure', error => failure(error.message, error.hint)))
+  // `gone` means the secret was already deleted: the server is forgotten either way, and the line says which happened.
+  const token = { deleted: '; its token is deleted', kept: '; its token is still referenced by another server', gone: '; its token was already gone' }
+  yield* render({ name: options.name, removed: true }, out.line(`removed ${options.name}${token[removed.token]}`))
 })
 
 /** `notre servers add <name> <url> --code <code>`: redeem the server's one-time code, store the token, record the server. */

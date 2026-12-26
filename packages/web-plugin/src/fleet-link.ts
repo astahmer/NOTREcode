@@ -11,6 +11,13 @@ import type { KernelClient } from './client.ts'
 export const FleetLink = Schema.Struct({ host: Schema.String, status: Schema.String, lastSeenAt: Schema.NullOr(Schema.Number), readAt: Schema.Number })
 export type FleetLink = typeof FleetLink.Type
 
+/** The paired machine an open fleet thread (`server:<name>/<id>`) lives on; `''` for a thread of this server. */
+export const fleetHostOf = (threadId: string): string => {
+  if (!threadId.startsWith('server:')) return ''
+  const slash = threadId.indexOf('/')
+  return slash === -1 ? '' : threadId.slice('server:'.length, slash)
+}
+
 /** One of a machine's models, as a picker names it. */
 interface FleetModel {
   readonly id: string

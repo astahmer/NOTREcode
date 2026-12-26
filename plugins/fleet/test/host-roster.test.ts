@@ -270,6 +270,9 @@ describe('fleet host roster', () => {
           yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', note: 'Windows', weight: 4 })
           const named = yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', name: 'WSL Windows box' })
           assert.deepInclude(named, { id: 'wsl-box', name: 'WSL Windows box', note: 'Windows', weight: 4 })
+          assert.isTrue(named.takesThreads, 'a host is for threads until a person says otherwise')
+          yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', takesThreads: false })
+          assert.isFalse((yield* cluster.kernel.invoke(fleetHostSet, { host: 'wsl-box', note: 'Windows' })).takesThreads, 'another change keeps the mark')
           assert.strictEqual(hostOf(yield* cluster.kernel.invoke(fleetHosts, {}), 'worker-1').name, '', 'an unnamed host reads as its id')
 
           const preview = yield* cluster.kernel.invoke(fleetHostForget, { host: 'wsl-box' })
@@ -338,7 +341,15 @@ describe('fleet host roster', () => {
           const first = yield* HostRoster.make({ file })
           yield* first.set(
             'wsl-box',
-            { name: undefined, weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined, hours: undefined },
+            {
+              name: undefined,
+              weight: 1,
+              note: 'at most one suite; never lands',
+              pauseMinutes: undefined,
+              resume: undefined,
+              hours: undefined,
+              takesThreads: undefined,
+            },
             5,
           )
           const second = yield* HostRoster.make({ file })
@@ -409,7 +420,7 @@ describe('fleet host roster', () => {
 
 describe('the hosts a roster file holds back', () => {
   const now = 1_800_000_000_000
-  const change = { name: undefined, weight: undefined, note: undefined, pauseMinutes: undefined, resume: undefined, hours: undefined }
+  const change = { name: undefined, weight: undefined, note: undefined, pauseMinutes: undefined, resume: undefined, hours: undefined, takesThreads: undefined }
 
   it.live('names the hosts still paused, with their end, and each host with hours, and drops a pause that ran out', () =>
     live(

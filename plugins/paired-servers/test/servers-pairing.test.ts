@@ -5,13 +5,14 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { SecretNotFound } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, Exit, FileSystem, Path, Redacted, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { pairedServersPlugin } from '../src/plugin.ts'
-import { serversAdd, serversCheck } from '../src/contracts.ts'
+import { serversAdd, serversCheck, serversRemove } from '../src/contracts.ts'
 
 /**
  * `servers.check` and `servers.add` (owner round 21, Add a machine…): the web UI's guided pairing and `notre servers add`
@@ -49,11 +50,20 @@ const configGet = defineOperation({
   input: Schema.Struct({ key: Schema.String }),
   output: Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) }),
 })
+class SettingsReadOnly extends Schema.TaggedError<SettingsReadOnly>()('SettingsReadOnly', { message: Schema.String }) {}
 const configSet = defineOperation({
   id: 'config.set',
   kind: 'mutation',
   description: 'Writes a setting. Runs only when the user asked.',
   input: Schema.Struct({ key: Schema.String, value: Schema.Json }),
+  output: Schema.Struct({ key: Schema.String }),
+  error: SettingsReadOnly,
+})
+const configUnset = defineOperation({
+  id: 'config.unset',
+  kind: 'mutation',
+  description: 'Removes a setting. Runs only when the user asked.',
+  input: Schema.Struct({ key: Schema.String }),
   output: Schema.Struct({ key: Schema.String }),
 })
 
@@ -61,16 +71,43 @@ const configSet = defineOperation({
 const installation = () => {
   const settings = new Map<string, Schema.Json>()
   const secrets = new Map<string, string>()
+  /** The settings a write fails on. */
+  const readOnly = new Set<string>()
   const plugin = definePlugin({
     id: 'installation',
     version: '1.0.0',
-    operations: [configGet, configSet, secretsSet],
+    operations: [configGet, configSet, configUnset, secretsSet, secretsRemove],
     setup: Effect.succeed([
       contribute(configGet).impl({
         name: 'memory',
         run: input => Effect.succeed({ settings: settings.has(input.key) ? [{ key: input.key, value: settings.get(input.key) ?? null }] : [] }),
       }),
-      contribute(configSet).impl({ name: 'memory', run: input => Effect.sync(() => (settings.set(input.key, input.value), { key: input.key })) }),
+      contribute(configSet).impl({
+        name: 'memory',
+        run: input =>
+          Effect.suspend(() =>
+            readOnly.has(input.key)
+              ? Effect.fail(new SettingsReadOnly({ message: 'the settings cannot be written' }))
+              : Effect.sync(() => (settings.set(input.key, input.value), { key: input.key })),
+          ),
+      }),
+      contribute(configUnset).impl({ name: 'memory', run: input => Effect.sync(() => (settings.delete(input.key), { key: input.key })) }),
+      contribute(secretsRemove).impl({
+        name: 'memory',
+        run: ({ alias }) =>
+          Effect.suspend(() =>
+            secrets.delete(alias)
+              ? Effect.succeed({ alias, store: 'memory' })
+              : Effect.fail(
+                  new SecretNotFound({
+                    ref: `secret:${alias}`,
+                    variable: alias,
+                    message: `nothing holds ${alias}`,
+                    hint: '`notre secrets` lists what is stored.',
+                  }),
+                ),
+          ),
+      }),
       contribute(secretsSet).impl({
         name: 'memory',
         run: input =>
@@ -82,7 +119,7 @@ const installation = () => {
       }),
     ]),
   })
-  return { plugin, settings, secrets }
+  return { plugin, settings, secrets, readOnly }
 }
 
 const scenario = (
@@ -132,7 +169,7 @@ describe('servers.check and servers.add: pairing a machine from the web UI or th
       assert.notInclude(JSON.stringify(paired), token)
       assert.strictEqual(state.secrets.get('SERVER_BOX'), token)
       assert.deepStrictEqual(state.settings.get('paired-servers.servers'), [{ name: 'box', url, token: 'secret:SERVER_BOX' }])
-      const again = yield* kernel.invoke(serversAdd, { name: 'box', url, code }).pipe(Effect.flip)
+      const again = yield* kernel.invoke(serversAdd, { name: 'box', url, code: Redacted.make(code) }).pipe(Effect.flip)
       assert.strictEqual(again._tag, 'WebServerFailure')
       if (again._tag === 'WebServerFailure') assert.include(again.hint, '--replace')
     }),
@@ -140,12 +177,52 @@ describe('servers.check and servers.add: pairing a machine from the web UI or th
 
   scenario('add refuses a spent code and a missing one, leaving no server and no secret behind', ({ kernel, url, state }) =>
     Effect.gen(function* () {
-      const refused = yield* kernel.invoke(serversAdd, { name: 'box', url, code: 'not-the-code' }).pipe(Effect.exit)
+      const refused = yield* kernel.invoke(serversAdd, { name: 'box', url, code: Redacted.make('not-the-code') }).pipe(Effect.exit)
       assert.isTrue(Exit.isFailure(refused))
       const missing = yield* kernel.invoke(serversAdd, { name: 'box', url }).pipe(Effect.flip)
       if (missing._tag === 'WebServerFailure') assert.include(missing.message, 'no one-time code')
       assert.strictEqual(state.settings.size, 0)
       assert.strictEqual(state.secrets.size, 0)
+    }),
+  )
+
+  scenario('add leaves no token behind when the server list cannot be written', ({ kernel, url, state }) =>
+    Effect.gen(function* () {
+      state.readOnly.add('paired-servers.servers')
+      const refused = yield* kernel.invoke(serversAdd, { name: 'box', url, code: Redacted.make(code) }).pipe(Effect.flip)
+      assert.strictEqual(refused._tag, 'WebServerFailure')
+      assert.include(refused.message, 'could not be written')
+      assert.strictEqual(state.secrets.size, 0)
+      assert.strictEqual(state.settings.size, 0)
+    }),
+  )
+
+  scenario('remove shows what it would forget, and with confirm deletes the server and its token', ({ kernel, url, state }) =>
+    Effect.gen(function* () {
+      yield* kernel.invoke(serversAdd, { name: 'box', url, code: Redacted.make(code) })
+      const preview = yield* kernel.invoke(serversRemove, { name: 'box' })
+      assert.deepStrictEqual(preview, { name: 'box', url, removed: false, token: 'kept' })
+      assert.strictEqual(state.secrets.size, 1, 'a preview changes nothing')
+      const removed = yield* kernel.invoke(serversRemove, { name: 'box', confirm: true })
+      assert.deepStrictEqual(removed, { name: 'box', url, removed: true, token: 'deleted' })
+      assert.strictEqual(state.settings.size, 0)
+      assert.strictEqual(state.secrets.size, 0)
+      const unknown = yield* kernel.invoke(serversRemove, { name: 'box', confirm: true }).pipe(Effect.flip)
+      assert.strictEqual(unknown._tag, 'WebServerFailure')
+    }),
+  )
+
+  scenario('remove keeps a token another pairing still uses', ({ kernel, url, state }) =>
+    Effect.gen(function* () {
+      state.secrets.set('SHARED', token)
+      state.settings.set('paired-servers.servers', [
+        { name: 'one', url, token: 'secret:SHARED' },
+        { name: 'two', url, token: 'secret:SHARED' },
+      ])
+      const removed = yield* kernel.invoke(serversRemove, { name: 'one', confirm: true })
+      assert.strictEqual(removed.token, 'kept')
+      assert.strictEqual(state.secrets.get('SHARED'), token)
+      assert.deepStrictEqual(state.settings.get('paired-servers.servers'), [{ name: 'two', url, token: 'secret:SHARED' }])
     }),
   )
 })

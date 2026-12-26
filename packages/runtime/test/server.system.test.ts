@@ -285,6 +285,7 @@ describe('server profile over loopback', () => {
               'server.ownerToken',
               'servers.add',
               'servers.check',
+              'servers.remove',
               'servers.suggest',
               'skills.import',
               'skills.importable',

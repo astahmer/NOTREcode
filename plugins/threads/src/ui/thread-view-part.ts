@@ -62,7 +62,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Intent } from '@notrecode/web-plugin/client'
 import { HostCall } from '@notrecode/web-plugin/host-call'
-import { FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
+import { FleetLink, fleetHostOf, fleetLink } from '@notrecode/web-plugin/fleet-link'
 import { ThreadRow } from '@notrecode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
@@ -402,6 +402,17 @@ const WorkspaceSetup = Schema.Struct({ project: Schema.String, base: Schema.Stri
  * machine…. `null` while none is.
  */
 const AddFlow = Schema.Struct({ flow: Schema.Literals(['clone', 'machine']), source: Schema.String, parent: Schema.String })
+
+/** A fleet machine a pick starts NOTREcode on: `error` is why it did not start, whole (`''` while it runs). */
+const StartingMachine = Schema.Struct({
+  host: Schema.String,
+  name: Schema.String,
+  error: Schema.String,
+  /** It takes longer than most starts do. */
+  slow: Schema.Boolean,
+  /** Details is open under the line. */
+  details: Schema.Boolean,
+})
 
 /** A thread that started on a paired server: the link that opens it there, signed in. */
 const Elsewhere = Schema.Struct({ host: Schema.String, threadId: Schema.String, link: Schema.String })
@@ -844,7 +855,14 @@ export const ThreadViewModel = Schema.Struct({
    * refusal waits there with its words until the form opens again to show them under the fields.
    */
   connecting: Schema.NullOr(Schema.Struct({ name: Schema.String, failed: Schema.Boolean, error: Schema.String })),
-  /** The folder the newly paired computer could not open: Choose folder sits beside the picker until a folder is chosen. */
+  /**
+   * A fleet machine NOTREcode is being started on for this thread (`fleet.hostConnect`), or did not start on: the chip and
+   * the line under it say so. A send pressed meanwhile is `held`, and the draft stays a draft until it goes.
+   */
+  starting: Schema.NullOr(StartingMachine),
+  /** The chosen machine is asked for the page's folder now: a send waits for the answer (`held`). */
+  checkingFolder: Schema.Boolean,
+  /** The folder the chosen machine does not have: the page says so, with Choose folder, until a folder is chosen. */
   folderMissing: Schema.String,
   /** Back from Add a machine…: the start bar opens Runs on again (`hostMenuOpened` remounts it), until the menu answers. */
   reopenHost: Schema.Boolean,
@@ -892,7 +910,18 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** Add a machine…'s Connect: the form closes and `servers.add` runs in the background. */
   ConnectMachine: { name: Schema.String, url: Schema.String, code: Schema.String, draft: AddMachineDraft },
   ConnectedMachine: { name: Schema.String, error: Schema.String },
-  /** Whether the newly paired computer can open the folder the page had chosen. */
+  /** A fleet machine without NOTREcode was picked (or Try again): start it there, then pick it. `host` is its worker id. */
+  StartedHost: { host: Schema.String, name: Schema.String },
+  /** NOTREcode answers on that machine under the paired name `server`, or it did not start: `error`, whole, for Details. */
+  HostReady: { host: Schema.String, server: Schema.String, error: Schema.String },
+  /** The start takes longer than most: the line says it goes on. */
+  StartingSlowly: { host: Schema.String },
+  /** Cancel start: the call ends, and the server undoes what it began. */
+  CancelledStart: {},
+  ToggledStartDetails: {},
+  /** Keep as draft: the message waits as a draft again; the start goes on. */
+  Unheld: {},
+  /** Whether the chosen machine can open the folder the page had chosen. */
   CheckedFolder: { host: Schema.String, project: Schema.String, reachable: Schema.Boolean },
   /** The start bar's Runs on menu answered (a pick or a close): it no longer reopens. */
   AnsweredHostMenu: {},
@@ -2184,6 +2213,31 @@ class PairMachine extends Command.Service<PairMachine>()('PairMachine', {
   )
 }
 
+const decodeConnectedHost = Schema.decodeUnknownEffect(Schema.Struct({ server: Schema.String }))
+
+/**
+ * Starts NOTREcode on a fleet machine and pairs it (`fleet.hostConnect`, a person's click only). Interrupting it, by
+ * Cancel start or by closing the page, ends the call, and the server then stops what the call started.
+ */
+class StartMachine extends Command.Service<StartMachine>()('StartMachine', {
+  args: { host: Schema.String },
+  success: ThreadViewMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ host }) =>
+        client.invokeById('fleet.hostConnect', { host }).pipe(
+          Effect.flatMap(decodeConnectedHost),
+          Effect.map(({ server }) => ThreadViewMessage.HostReady({ host, server, error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.HostReady({ host, server: '', error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 /** Whether `host` can open `project`: its folder listing answers that very folder (`projects.browse`, read-only). */
 class CheckFolder extends Command.Service<CheckFolder>()('CheckFolder', {
   args: { host: Schema.String, project: Schema.String },
@@ -2764,6 +2818,13 @@ const AwaitSteer = Command.make('AwaitSteer', { args: { messageId: Schema.String
   Effect.as(Effect.sleep(Duration.millis(steerSlowAfterMillis)), ThreadViewMessage.SteerSlow({ messageId })),
 )
 
+/** Longer than a start took when it was measured (about 6 s with its pairing, on a busy Linux host). */
+const startSlowAfterMillis = 15_000
+
+const AwaitStart = Command.make('AwaitStart', { args: { host: Schema.String }, mode: 'switch' }, ({ host }) =>
+  Effect.as(Effect.sleep(Duration.millis(startSlowAfterMillis)), ThreadViewMessage.StartingSlowly({ host })),
+)
+
 const AwaitSendAll = Command.make('AwaitSendAll', { args: {} }, () =>
   Effect.as(Effect.sleep(Duration.millis(steerSlowAfterMillis)), ThreadViewMessage.SendAllSlow()),
 )
@@ -2796,6 +2857,7 @@ const layer = Layer.mergeAll(
   SetThreadFolder.layer,
   SendMessage.layer,
   PairMachine.layer,
+  StartMachine.layer,
   CheckFolder.layer,
   SteerTurn.layer,
   QueueTurn.layer,
@@ -2838,6 +2900,7 @@ type ThreadViewServices =
   | SetThreadFolder
   | SendMessage
   | PairMachine
+  | StartMachine
   | CheckFolder
   | SteerTurn
   | QueueTurn
@@ -3284,6 +3347,8 @@ const inputOf = (model: ThreadViewModel): TimelineInput => {
     runId: model.runId,
     toolStatus: model.toolStatus,
     me: model.me,
+    // Only the owner of both machines reads a thread there, and an installation calls its owner `local` until told otherwise.
+    meThere: fleetHostOf(model.threadId) === '' ? undefined : 'local',
     defaultAuthor: `agent:${model.agent.id === '' ? model.threadAgent || 'default' : model.agent.id}`,
     busy: model.busy,
     subagentSince: MirroredWorks.workingSince(model),
@@ -3312,7 +3377,37 @@ const inputOf = (model: ThreadViewModel): TimelineInput => {
 /** A press that arrived while the composer read files waits for them, instead of sending the words alone. */
 const heldFrom = (model: ThreadViewModel, held: ThreadViewModel['held']): ThreadViewStep => only({ ...model, held })
 
-/** The message a held press replays once the composer's files are read (`held`). */
+/** NOTREcode is being started on the machine this thread was put on, so nothing can be sent there yet. */
+const startRuns = (model: ThreadViewModel) => model.starting !== null && model.starting.error === ''
+
+/** A send cannot go now but will: the composer's files are read, the machine starts, or it is asked for the folder. */
+const waitsToSend = (model: ThreadViewModel) => model.preparing > 0 || startRuns(model) || model.checkingFolder
+
+/** After a wait ended: the press it held goes, unless another wait still runs. */
+const releaseHeld = (step: ThreadViewStep): ThreadViewStep => {
+  if (step.model.held === '' || waitsToSend(step.model)) return step
+  const sent = update({ ...step.model, held: '' }, pressHeld(step.model.held))
+  return { ...sent, commands: [...step.commands, ...sent.commands] }
+}
+
+/** Ends a start, or puts its refusal away. A press it held goes back to being a draft. */
+const withoutStart = (model: ThreadViewModel): ThreadViewStep =>
+  model.starting === null
+    ? only(model)
+    : { model: { ...model, starting: null, held: '' }, commands: [Command.interrupt(StartMachine), Command.interrupt(AwaitStart)] }
+
+/**
+ * The new thread's machine changes. Its folder goes along when that machine has it: asked first, since a folder is a path
+ * on one machine, and said on the page when it does not (`folderMissing`). Going back finds the folder left behind.
+ */
+const onHost = (model: ThreadViewModel, host: string): ThreadViewStep => {
+  const project = model.project === '' ? model.folderMissing : model.project
+  const start = { mode: 'folder' as const, base: '', host, vcs: null }
+  if (project === '') return { model: { ...model, start, folderMissing: '', checkingFolder: false }, commands: [KeepStart.make({ project: '', host })] }
+  return { model: { ...model, project, start, folderMissing: '', checkingFolder: true }, commands: [CheckFolder.make({ host, project })] }
+}
+
+/** The message a held press replays once what it waits for is there (`held`). */
 const pressHeld = (held: ThreadViewModel['held']): ThreadViewMessage =>
   held === 'queue' ? ThreadViewMessage.SubmittedQueue() : held === 'now' ? ThreadViewMessage.SubmittedNow() : ThreadViewMessage.Submitted({})
 
@@ -4439,7 +4534,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     ChoseFolder: (message): ThreadViewStep =>
       model.threadId === ''
         ? {
-            model: { ...model, project: message.project, folderMissing: '', start: { ...model.start, vcs: null } },
+            model: {
+              ...model,
+              project: message.project,
+              folderMissing: '',
+              // The folder a held press waited on is no longer the one asked about: the person presses Send again.
+              ...(model.checkingFolder ? { checkingFolder: false, held: '' as const } : {}),
+              start: { ...model.start, vcs: null },
+            },
             commands: [KeepStart.make({ project: message.project, host: model.start.host })],
           }
         : only(model),
@@ -4456,14 +4558,37 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       only(message.error === '' ? { ...model, folderSet: model.folderSet + 1 } : { ...model, error: `The folder was not set: ${message.error}` }),
     ChoseWhere: (message): ThreadViewStep =>
       only(model.threadId === '' ? { ...model, start: { ...model.start, mode: message.mode, base: message.base } } : model),
-    // A folder is a path on one machine: another host starts again from its own folder.
-    ChoseHost: (message): ThreadViewStep =>
-      model.threadId === '' && message.host !== model.start.host
+    // Picking any machine that is ready ends a start on another one, also "This machine" while the start had not moved it.
+    ChoseHost: (message): ThreadViewStep => {
+      if (model.threadId !== '') return only(model)
+      const ended = withoutStart(model)
+      if (message.host === model.start.host) return ended
+      const picked = onHost(ended.model, message.host)
+      return { ...picked, commands: [...ended.commands, ...picked.commands] }
+    },
+    StartedHost: (message): ThreadViewStep =>
+      model.threadId === ''
         ? {
-            model: { ...model, project: '', start: { mode: 'folder', base: '', host: message.host, vcs: null } },
-            commands: [KeepStart.make({ project: '', host: message.host })],
+            model: { ...model, starting: { host: message.host, name: message.name, error: '', slow: false, details: false } },
+            commands: [StartMachine.make({ host: message.host }), AwaitStart.make({ host: message.host })],
           }
         : only(model),
+    // An answer for a start the person ended or replaced is dropped.
+    HostReady: (message): ThreadViewStep => {
+      const starting = model.starting
+      if (starting === null || starting.host !== message.host || starting.error !== '') return only(model)
+      const waited = Command.interrupt(AwaitStart)
+      if (message.error !== '')
+        return { model: { ...model, held: '', starting: { ...starting, error: message.error, slow: false, details: false } }, commands: [waited] }
+      const picked = onHost({ ...model, starting: null }, message.server)
+      return releaseHeld({ ...picked, commands: [waited, ...picked.commands] })
+    },
+    StartingSlowly: (message): ThreadViewStep =>
+      only(model.starting?.host === message.host && startRuns(model) ? { ...model, starting: { ...model.starting, slow: true } } : model),
+    CancelledStart: (): ThreadViewStep => withoutStart(model),
+    ToggledStartDetails: (): ThreadViewStep =>
+      only(model.starting === null ? model : { ...model, starting: { ...model.starting, details: !model.starting.details } }),
+    Unheld: (): ThreadViewStep => only({ ...model, held: '' }),
     // Only a thread that does not exist yet picks where it runs, so only the new-thread page adds a folder or a machine.
     OpenedAdd: (message): ThreadViewStep =>
       only(model.threadId === '' ? { ...model, adding: { flow: message.flow, source: message.source, parent: message.parent } } : model),
@@ -4471,21 +4596,20 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       model: { ...model, adding: null, machineDraft: message.draft, connecting: { name: message.name, failed: false, error: '' } },
       commands: [PairMachine.make({ name: message.name, url: message.url, code: message.code })],
     }),
-    // A paired computer is picked; the folder the page had chosen stays when that computer can open it (Sol, r37 #7).
+    // A paired computer is picked, unless the person has since picked one to start; the folder the page had chosen stays
+    // when that computer can open it (Sol, r37 #7).
     ConnectedMachine: (message): ThreadViewStep => {
       if (message.error !== '') return only({ ...model, connecting: { name: message.name, failed: true, error: message.error } })
       const paired = { ...model, connecting: null, machineDraft: emptyMachineDraft }
-      if (model.threadId !== '' || model.project === '') return update(paired, ThreadViewMessage.ChoseHost({ host: message.name }))
-      return {
-        model: { ...paired, start: { mode: 'folder', base: '', host: message.name, vcs: null } },
-        commands: [CheckFolder.make({ host: message.name, project: model.project })],
-      }
+      return model.starting === null ? update(paired, ThreadViewMessage.ChoseHost({ host: message.name })) : only(paired)
     },
     CheckedFolder: (message): ThreadViewStep => {
       if (message.host !== model.start.host || message.project !== model.project) return only(model)
-      if (message.reachable) return { model, commands: [KeepStart.make({ project: model.project, host: model.start.host })] }
+      const checked = { ...model, checkingFolder: false }
+      if (message.reachable) return releaseHeld({ model: checked, commands: [KeepStart.make({ project: model.project, host: model.start.host })] })
       return {
-        model: { ...model, project: '', folderMissing: message.project },
+        // Never sent without the folder the person wrote it for: they choose one there, or press Send again.
+        model: { ...checked, project: '', held: '', folderMissing: message.project },
         commands: [KeepStart.make({ project: '', host: model.start.host })],
       }
     },
@@ -4528,10 +4652,15 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (hidden > 0 || earlierOf(model) === null) return only({ ...model, shown: model.shown + timelinePage })
       return nextPage(model, 'earlier')
     },
-    SubmittedNow: (): ThreadViewStep => (model.preparing > 0 ? heldFrom(model, 'now') : (typedCommand(model) ?? steerNow(model, ''))),
+    SubmittedNow: (): ThreadViewStep => {
+      if (waitsToSend(model)) return heldFrom(model, 'now')
+      return model.starting === null ? (typedCommand(model) ?? steerNow(model, '')) : only(model)
+    },
     ModifierHeld: (message): ThreadViewStep => only({ ...model, modifierHeld: message.held }),
     Submitted: (message): ThreadViewStep => {
-      if (model.preparing > 0) return heldFrom(model, 'send')
+      if (waitsToSend(model)) return heldFrom(model, 'send')
+      // The machine did not start: Send waits for Try again, or for another machine.
+      if (model.starting !== null) return only(model)
       if (message.anyway !== true) return typedCommand(model) ?? submitted(model, message.correlationId ?? '')
       // Steer anyway: the person answered the guard, in the way they first asked.
       const answered = { ...model, others: null, guard: null }
@@ -4600,7 +4729,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         arriving: model.arriving.filter(entry => entry.read !== message.read),
       }
       // A press that waited for this read goes now, with everything it read (`held`).
-      return read.held === '' || read.preparing > 0 ? nextRead(read) : update({ ...read, held: '' }, pressHeld(read.held))
+      return read.held === '' || waitsToSend(read) ? nextRead(read) : releaseHeld(only(read))
     },
     FilesFailed: (message): ThreadViewStep => {
       if (message.read !== undefined && droppedWhole(model, message.read)) return nextRead(withoutDropped(model, message.read))
@@ -4630,7 +4759,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (!droppedWhole(left, entry.read)) return only(left)
       // Nothing of that read is wanted any more: a Send stops waiting for it, and one already pressed goes now.
       const ended = { ...left, preparing: Math.max(0, left.preparing - 1) }
-      return ended.held === '' || ended.preparing > 0 ? nextRead(ended) : update({ ...ended, held: '' }, pressHeld(ended.held))
+      return ended.held === '' || waitsToSend(ended) ? nextRead(ended) : releaseHeld(only(ended))
     },
     DraftedSetting: (message): ThreadViewStep => {
       if (model.threadId !== '') return only(model)
@@ -4727,8 +4856,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     SteerWaits: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { readAt: message.readAt }) }),
     SteerRefused: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { refused: message.reason }) }),
     SubmittedQueue: (): ThreadViewStep => {
-      if (model.preparing > 0) return heldFrom(model, 'queue')
-      return typedCommand(model) ?? queuedDraft(model, '')
+      if (waitsToSend(model)) return heldFrom(model, 'queue')
+      return model.starting === null ? (typedCommand(model) ?? queuedDraft(model, '')) : only(model)
     },
     QueuedMessage: (message): ThreadViewStep => only(arrivedFrom(model, message)),
     QueueFailed: (message): ThreadViewStep => {
@@ -6158,6 +6287,8 @@ const emptyModel: ThreadViewModel = {
   machineDraft: emptyMachineDraft,
   cloneDraft: emptyCloneDraft,
   connecting: null,
+  starting: null,
+  checkingFolder: false,
   folderMissing: '',
   reopenHost: false,
   hostMenuOpened: 0,
@@ -6813,6 +6944,9 @@ const guardView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewIn
   ]
 }
 
+/** A machine the fleet's connection reaches answers on this server only, so its thread opens in this page and not at its own address. */
+const reachedOnlyFromHere = (link: string): boolean => URL.canParse(link) && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(link).hostname)
+
 /** Above the card: the last send's error. */
 const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
   const errorId = scopedId('thread-error')
@@ -6862,7 +6996,9 @@ const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
             .class(noticeStyles.elsewhere)
             .children(
               `Started on ${model.elsewhere.host}. `,
-              h.a.attr('href', model.elsewhere.link).attr('target', '_blank').attr('rel', 'noopener').children(`Open it on ${model.elsewhere.host}`),
+              reachedOnlyFromHere(model.elsewhere.link)
+                ? h.a.attr('href', `/?thread=${encodeURIComponent(`server:${model.elsewhere.host}/${model.elsewhere.threadId}`)}`).children('Open it')
+                : h.a.attr('href', model.elsewhere.link).attr('target', '_blank').attr('rel', 'noopener').children(`Open it on ${model.elsewhere.host}`),
             ),
         ]),
   )
@@ -6972,6 +7108,7 @@ export class ThreadViewPart {
   static readonly init = init
   static readonly update = updateKeepingTag
   static readonly sendsAlone = sendsAlone
+  static readonly startRuns = startRuns
   static readonly subscriptions = subscriptions
   static readonly view = view
   /** The timeline rows a draw shows: what a test reads to see whether a "Since you left" line is drawn. */

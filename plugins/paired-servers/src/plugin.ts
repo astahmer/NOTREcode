@@ -11,6 +11,7 @@ import {
   serversAdd,
   serversCheck,
   serverInvokeWrites,
+  serversRemove,
   serversSuggest,
   WebServerFailure,
   webOpen,
@@ -19,7 +20,7 @@ import {
   webServerStart,
   webServerTurns,
 } from './contracts.ts'
-import { addServer, checkServer } from './pairing.ts'
+import { addServer, checkServer, removeServer } from './pairing.ts'
 import { makeServerLinks } from './server-links.ts'
 import { makeServerRowsStore } from './server-rows-store.ts'
 import { serverThreadContributions } from './server-threads.ts'
@@ -68,6 +69,8 @@ const StartedThread = Schema.Struct({ thread: CreatedThread })
 
 /** What `threads.create` or `workspaces.startThread` is asked on the paired server. */
 type ServerThreadRequest = { title: string; project?: string; base?: string }
+
+const isLoopback = (url: URL) => url.hostname === 'localhost' || url.hostname === '[::1]' || url.hostname.startsWith('127.')
 
 /** `<origin>/#login=<code>` opens the thread there once signed in: `?thread=` goes before the fragment (`login-page.ts`). */
 const linkToThread = (link: string, thread: string) => {
@@ -138,6 +141,13 @@ const exposures = exposeTools({
     },
     // The hand-written `notre servers add` (package.json `replaces`) takes the generated command's place: it confirms and prints.
     { _tag: 'Tool', operation: serversAdd.id, render: { _tag: 'Text', lines: ['paired {name} · {url}'] } },
+    // Replaced the same way by the hand-written `notre servers remove`, which asks first.
+    {
+      _tag: 'Tool',
+      operation: serversRemove.id,
+      destructive: true,
+      render: { _tag: 'Text', lines: ['{removed|map:true=removed,false=would remove} {name} · {url}'] },
+    },
     {
       _tag: 'Internal',
       operation: webServerInvoke.id,
@@ -160,7 +170,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
   definePlugin({
     id: 'paired-servers',
     version: '0.1.0',
-    operations: [webServers, webOpen, webServerInvoke, webServerTurns, webServerStart, serversCheck, serversAdd, serversSuggest],
+    operations: [webServers, webOpen, webServerInvoke, webServerTurns, webServerStart, serversCheck, serversAdd, serversRemove, serversSuggest],
     setup: Effect.gen(function* () {
       const settings = yield* Schema.decodeUnknownEffect(PairedServersOptions)(options)
       const servers = settings.servers ?? []
@@ -272,11 +282,26 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
             ),
           )
 
+      /**
+       * The link that signs a browser in there. A server reached through a port on this machine (the fleet's connection)
+       * knows only its own local address, where no browser here finds it: it is asked again for the address used here.
+       */
+      const loginOn = (server: WebServer) =>
+        Effect.gen(function* () {
+          const mint = (input: { readonly origin?: string }) =>
+            callServer(server, 'web.login', input).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+          const answer = yield* mint({})
+          const own = new URL(answer.link)
+          const here = new URL(server.url)
+
+          return own.origin !== here.origin && isLoopback(own) && isLoopback(here) ? yield* mint({ origin: here.origin }) : answer
+        })
+
       /** `web.open`: the login link a paired server mints for its own browser session. */
       const openOnServer = (input: { readonly server: string }) =>
         Effect.gen(function* () {
           const server = yield* pairedServer(input.server)
-          const answer = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+          const answer = yield* loginOn(server)
 
           return { link: answer.link, expiresAt: answer.expiresAt }
         }).pipe(Effect.withSpan('web server open'))
@@ -331,7 +356,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
           if (input.text.trim() !== '') yield* say('messages.send', { thread, parts: [{ _tag: 'Text', text: input.text }] })
           yield* say('agent.run', { threadId: thread })
           if (!person) return { thread, link: addressOfThread(server, thread) }
-          const login = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+          const login = yield* loginOn(server)
 
           return { thread, link: linkToThread(login.link, thread) }
         }).pipe(Effect.scoped, Effect.withSpan('web server start'))
@@ -386,6 +411,7 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
           strength: 'default',
           run: input => addServer(input).pipe(Effect.provide(options.http ?? FetchHttpClient.layer)),
         }),
+        contribute(serversRemove).impl({ name: 'web', strength: 'default', run: removeServer }),
         // The seam a plugin that knows machines wraps: on its own, nothing to suggest.
         contribute(serversSuggest).impl({ name: 'none', strength: 'default', run: () => Effect.succeed({ machines: [], notes: [] }) }),
         whenLoaded(exposures),
