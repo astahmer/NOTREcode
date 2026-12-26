@@ -394,6 +394,15 @@ When the keeper had left with every job reported, the wake is closed with a log 
 report, or the limit is over, the agent gets one message that names all such jobs of the session, and one turn to read it.
 No job is told twice.
 
+The output file of a background command has no limit of its own, and a command that prints that file fills the disk. While
+such a command runs, the size of its file is read every `backgroundOutputCheckMs` (5 s); nothing is read while none runs.
+Past `backgroundOutputLimitMb` (1 GB), or past `backgroundOutputLowDiskFileMb` (200 MB) with less than
+`backgroundOutputLowDiskMb` (3 GB) free, the thread and every thread that delegated the work to it get one message with the
+command's description, the file and its size, never its content. A command a subagent started counts. After a server restart
+the thread's own commands are followed at once and a subagent's from the thread's next turn on. Commands in the foreground,
+other agents and turns on a remote worker are not watched. Nothing is stopped or deleted; `backgroundOutputNotice: false`
+turns the notice off.
+
 What a session prints is stored once, whoever reads it. The keeper keeps one mark, the last line stored in the thread. Only
 a reader that stores lines moves it, one line at a time without a gap; a watcher reads without moving it, and the next turn
 starts from it. A session with no task running is still watched, quietly: no run shows, the session may end when it idles,

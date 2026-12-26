@@ -142,6 +142,8 @@ interface WarmSession {
         readonly outputs: Readonly<Record<string, string>>
       }) => Effect.Effect<void>)
     | undefined
+  /** Hears each line that may start, name or end a background command, a subagent's included. */
+  readonly onTaskLine?: ((line: SessionLine) => void) | undefined
   /** Stores what the session's last keeper, which is gone, printed and no turn stored: its file is about to be removed. False when it could not. */
   readonly storeLeft?: ((at: { readonly keeperId: string; readonly through?: number | undefined }) => Effect.Effect<boolean>) | undefined
   /** The background tasks a wake turn saw end (`task_notification`), by task id. */
@@ -218,7 +220,11 @@ const takeAnswerWithin = '3 seconds'
 export const heldContinuation =
   'You were stopped before you finished. Your last tool call may already have run: check its effect before you do it again. Then continue from where you stopped.'
 
-export const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>, wake: boolean) {
+export const makeTracker = Effect.fn('claude session tracker')(function* (
+  uuids: ReadonlyArray<string>,
+  wake: boolean,
+  onTaskLine?: (line: SessionLine) => void,
+) {
   const tracked = new Map<string, { readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>()
   /**
    * The session's background tasks still running, wherever they started, and the ones this turn saw end. A turn that
@@ -271,6 +277,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
     for (const line of lines) {
       if (line.type === 'system') countTasks(line)
       noteOutputs(line)
+      onTaskLine?.(line)
     }
   }
   /** Adds a message synchronously, so no line can settle the turn between the check and the add. */
@@ -348,6 +355,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
       if (Option.isNone(line)) return false
       if (line.value.type === 'system') {
         countTasks(line.value)
+        onTaskLine?.(line.value)
         if (line.value.subtype === 'init') working = true
         const task = line.value.task_id
         // Printed before the answer to the ask that moved it (claude 2.1.354, recorded).
@@ -357,6 +365,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (uuids:
       }
       if (line.value.type === 'user') {
         noteOutputs(line.value)
+        onTaskLine?.(line.value)
         return false
       }
       if (line.value.type === 'control_response') {
@@ -1065,7 +1074,7 @@ export const runExternalProcess = <E>(
           const joinedThread = session?.threadId ?? steers?.threadId
           const tracker =
             session !== undefined
-              ? yield* makeTracker(session.resume?.uuids ?? session.messages.map(message => message.uuid), wake !== undefined)
+              ? yield* makeTracker(session.resume?.uuids ?? session.messages.map(message => message.uuid), wake !== undefined, session.onTaskLine)
               : steers === undefined
                 ? undefined
                 : // The run's own prompt is tracked and never answered: this turn ends with its CLI, not with a result.

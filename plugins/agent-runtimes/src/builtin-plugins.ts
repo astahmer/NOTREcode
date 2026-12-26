@@ -65,6 +65,13 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...(config.claudeUnansweredMs === undefined ? {} : { claudeUnansweredMs: config.claudeUnansweredMs }),
     ...(config.claudeWakeIdleMs === undefined ? {} : { claudeWakeIdleMs: config.claudeWakeIdleMs }),
   }
+  const outputNotice = {
+    ...(config.backgroundOutputNotice === undefined ? {} : { backgroundOutputNotice: config.backgroundOutputNotice }),
+    ...(config.backgroundOutputLimitMb === undefined ? {} : { backgroundOutputLimitMb: config.backgroundOutputLimitMb }),
+    ...(config.backgroundOutputLowDiskMb === undefined ? {} : { backgroundOutputLowDiskMb: config.backgroundOutputLowDiskMb }),
+    ...(config.backgroundOutputLowDiskFileMb === undefined ? {} : { backgroundOutputLowDiskFileMb: config.backgroundOutputLowDiskFileMb }),
+    ...(config.backgroundOutputCheckMs === undefined ? {} : { backgroundOutputCheckMs: config.backgroundOutputCheckMs }),
+  }
   const warmCap = config.maxWarmIdleSessions === undefined ? {} : { maxWarmIdleSessions: config.maxWarmIdleSessions }
   const compactWindow = config.claudeCompactWindow === undefined ? {} : { claudeCompactWindow: config.claudeCompactWindow }
   const claudeOptions = {
@@ -81,6 +88,7 @@ const entryPlugins = (config: AgentRuntimesConfig) => {
     ...pinLimit,
     ...detach,
     ...unansweredLimit,
+    ...outputNotice,
     ...warmCap,
   }
   // The config Schema decodes `auth` with `oidc` as its default, so a profile that sets nothing bills the subscription.

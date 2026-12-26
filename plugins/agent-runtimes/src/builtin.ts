@@ -90,6 +90,25 @@ export const AgentRuntimesConfig = Schema.Struct({
     description:
       'With claudeSessions: how long a Claude Code that waits for an answer (a permission, a question) is kept with no server connected to give it, for example with this plugin off. It is then stopped, and the next turn resumes its session. A Claude Code that still works is left to finish. Default 15 min.',
   }),
+  backgroundOutputNotice: Schema.optionalKey(Schema.Boolean).annotate({
+    default: true,
+    description:
+      'With claudeSessions: tell a thread once when the output file of a background command its Claude Code runs grows too large, before it fills the disk. Threads that delegated the work to it are told too. A subagent’s commands count; after a server restart one of those is known again from the thread’s next turn on. Commands still in the foreground, other agents and turns on a remote worker are not watched. Nothing is stopped or deleted. Default true.',
+  }),
+  backgroundOutputLimitMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'With backgroundOutputNotice: the size of an output file, in MB, past which it is told. Default 1024.',
+  }),
+  backgroundOutputLowDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+    description:
+      'With backgroundOutputNotice: when the disk has less than this free, in MB, an output file past backgroundOutputLowDiskFileMb is told too. 0 turns this off. Default 3072.',
+  }),
+  backgroundOutputLowDiskFileMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
+    description: 'With backgroundOutputLowDiskMb: the size of an output file, in MB, past which it is told while the disk is that full. Default 200.',
+  }),
+  backgroundOutputCheckMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1_000))).annotate({
+    description:
+      'With backgroundOutputNotice: how often the sizes are read, in milliseconds (at least 1000). Nothing is read while no background command runs. Default 5000.',
+  }),
   maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description:
       'With claudeSessions: idle warm sessions kept at most; over it the least recently used idle one stops. A running turn is never refused or delayed by it. Default one per 2 GB of this machine’s memory, at most 16.',
