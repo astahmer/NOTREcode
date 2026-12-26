@@ -12,8 +12,8 @@ import { frameMatching } from './screen-frames.ts'
 
 /**
  * The Side chat screen's promote key only promotes an answer (VISION 3.24, the TUI half). A side chat's rows are the
- * summary, the question — whose text is the whole wrapped parent transcript — and its answer, and `p` on anything but an
- * answer used to build an empty or wrong id and ask the kernel to copy that. The row says whether it may be copied, so
+ * summary, the question and its answer, and `p` on anything but an answer used to build an empty or wrong id and ask the
+ * kernel to copy that. The row says whether it may be copied, so
  * the key reads it on the press and refuses the rest at once, without arming a confirmation it would then refuse; a real
  * answer still takes the confirmation and then one note in the parent thread.
  * The frames at 80×24 and 120×40 are the evidence, under `artifacts/g2-side-promotion/`.
@@ -40,18 +40,13 @@ const messageOf = (input: { readonly id: string; readonly seq: number; readonly 
   at,
 })
 
-/** The question: a person's message whose text wraps the parent transcript, marked by the plugin's own ask part kind. */
+/** The question: a person's message, marked by the plugin's own ask part kind. */
 const questionOf = (id: string, seq: number) =>
   messageOf({
     id,
     seq,
     kind: 'human',
-    parts: [
-      textPart(
-        '[side chat about “the parser” (parent-1). The transcript below is read-only context.]\n\nyou: the parser drops the last line\n\nQuestion: where should I look?',
-      ),
-      { _tag: 'Extension', kind: sideChatAskExtension, data: { parentThreadId: 'parent-1', parentSeq: 1 } },
-    ],
+    parts: [textPart('where should I look?'), { _tag: 'Extension', kind: sideChatAskExtension, data: { parentThreadId: 'parent-1', parentSeq: 1 } }],
   })
 
 const toolOnlyOf = (id: string, seq: number) =>
@@ -63,8 +58,9 @@ const answerOf = (id: string, seq: number) => messageOf({ id, seq, kind: 'agent'
 
 /** What `threads.side.open` answers for one side chat: the summary row's data, then one row per message. */
 const opened: Schema.Json = {
-  sideChat: { threadId: 'side-1', parentThreadId: 'parent-1', title: 'Side chat · the parser drops the last line', created: false, parentSeq: 1 },
-  messages: [questionOf('m-question', 1), toolOnlyOf('m-tool', 2), humanOf('m-human', 3), answerOf('m-answer', 4)],
+  sideChat: { threadId: 'side-1', parentThreadId: 'parent-1', title: 'where should I look?', created: false, parentSeq: 1 },
+  messages: [questionOf('m-question', 2), toolOnlyOf('m-tool', 3), humanOf('m-human', 4), answerOf('m-answer', 5)],
+  leftOut: false,
 }
 
 /** One row the screen drew: what a key on it reads. */
@@ -158,8 +154,7 @@ describe('the side chat screen copies only an answer', () => {
     assert.isNull(summary.input, 'no id is built for a row with no message')
 
     const question = promoteOn(rowAt(rows, 1))
-    assert.include(question.refusal, 'Select a side-chat answer', 'the question carries the wrapped parent transcript')
-    assert.notInclude(question.refusal, 'Question: where should I look?', 'the refusal never echoes that transcript')
+    assert.include(question.refusal, 'Select a side-chat answer', 'a question is not an answer')
 
     const toolOnly = promoteOn(rowAt(rows, 2))
     assert.include(toolOnly.refusal, 'Select a side-chat answer', 'a tool call has no words to copy')
@@ -231,13 +226,13 @@ describe('the side chat screen copies only an answer', () => {
 
         // `p` on the summary: refused on that one press, and nothing reaches the kernel.
         const narrow = yield* openSide(80)
-        assert.include(narrow.text, '◧ Side chat ·', 'the summary row is the row under the cursor')
+        assert.include(narrow.text, '◧ where should I look?', 'the summary row is the row under the cursor')
         yield* term.type('p')
         const refusedSummary = yield* frameMatching(frames, seen => refusedAt(seen, 0), 'the summary refusal')
         assert.include(refusedSummary.text, 'Select a side-chat answer', 'the key says what it wants instead of sending an empty id')
         yield* record('refused-summary-80x24', refusedSummary)
 
-        // The same key on the question, at the wider terminal: the wrapped transcript is never offered back as a note.
+        // The same key on the question, at the wider terminal: a question is never offered back as a note.
         yield* term.press('escape')
         yield* closed()
         yield* term.resize(120, 40)
@@ -247,8 +242,6 @@ describe('the side chat screen copies only an answer', () => {
         yield* term.type('p')
         const refusedQuestion = yield* frameMatching(frames, seen => refusedAt(seen, 1), 'the question refusal')
         assert.include(refusedQuestion.text, 'Select a side-chat answer')
-        const refusalLine = refusedQuestion.text.split('\n').find(line => line.includes('Select a side-chat answer')) ?? ''
-        assert.notInclude(refusalLine, 'Question:', 'the refusal itself keeps the wrapped parent transcript out of the frame')
         yield* record('refused-question-120x40', refusedQuestion)
         assert.notInclude(yield* Ref.get(calls), 'threads.side.promote', 'neither refusal sent a promote')
 
@@ -280,7 +273,7 @@ describe('the side chat screen copies only an answer', () => {
         assert.strictEqual(notes.length, 1, 'one answer was promoted, and the two refusals added nothing')
         assert.include(notes[0] ?? '', answerText, 'the note carries the answer')
         assert.isFalse(
-          texts.some(entry => entry.includes('Question: where should I look?')),
+          texts.some(entry => entry.includes('where should I look?')),
           'the question never entered the parent',
         )
 

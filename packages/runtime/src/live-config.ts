@@ -1,4 +1,4 @@
-import type { ConfigStoreShape, JsonObject } from '@notrecode/runtime-contracts/services'
+import type { ConfigStoreShape, HoldCopy, JsonObject } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Schema } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
@@ -129,6 +129,29 @@ const holdReads = (options: { readonly store: ConfigStoreShape; readonly threadI
   )
 }
 
+/** `root` with `value` at `path`, everything else kept; `null` takes the key out. */
+const setAt = (root: JsonObject, path: ReadonlyArray<string>, value: Schema.Json): JsonObject => {
+  const [head, ...rest] = path
+  if (head === undefined) return root
+  const { [head]: current, ...others } = root
+  if (rest.length > 0) return { ...others, [head]: setAt(isRecord(current) ? current : {}, rest, value) }
+
+  return value === null ? others : { ...others, [head]: value }
+}
+
+/** Writes what thread `from` holds itself into thread `to`, which only reads. A key no loaded plugin has is left out. */
+const holdCopy = (options: HoldCopy & { readonly store: ConfigStoreShape; readonly catalog: ReadonlyArray<BuiltinPlugin> }) =>
+  options.store.exclusive(
+    Effect.gen(function* () {
+      const source = Option.getOrElse(yield* options.store.read({ scope: 'thread', thread: options.from }), (): JsonObject => ({}))
+      const changed = Object.entries(options.settings ?? {}).reduce((document, [key, value]) => {
+        const info = keyInfoOf(key, options.catalog)
+        return info === undefined ? document : setAt(document, info.path, value)
+      }, source)
+      yield* options.store.write({ scope: 'thread', thread: options.to }, setAt(changed, ['approvals', 'onlyReads'], true))
+    }),
+  )
+
 /** The runtime keys whose effective value differs between two configurations, by the table in `settings.ts`. */
 const changedRuntimeKeys = (before: NotrecodeConfig, after: NotrecodeConfig) =>
   Object.keys(runtimeSettings).filter(key => !sameJson(getAt(before, key.split('.')), getAt(after, key.split('.'))))
@@ -199,6 +222,7 @@ const holdRestartKeys = (options: {
 export class LiveConfigRules {
   static readonly resolver = makeResolver
   static readonly holdReads = holdReads
+  static readonly holdCopy = holdCopy
   static readonly changedRuntimeKeys = changedRuntimeKeys
   static readonly changedBuiltins = changedBuiltins
   static readonly onlyLiveSettingsDiffer = onlyLiveSettingsDiffer

@@ -509,6 +509,14 @@ const qualifiedThreadColumns = threadColumns
   .map(column => `threads.${column}`)
   .join(', ')
 
+/** Where a thread hangs and why: its recorded parent (`threads.link`). */
+export interface ThreadLink {
+  readonly parent: string
+  readonly kind: string
+  readonly seq: number | null
+  readonly at: number
+}
+
 interface NewMessage {
   readonly id: string
   readonly thread: string
@@ -872,11 +880,22 @@ const makeOwnStore = (options: StoreOptions) => {
       ),
     )
 
+  /** Leaves out the forks linked with a kind that gets no row (`threads.unlistedKinds`); nothing while no plugin names one. */
+  const unlistedClause = (kinds: ReadonlyArray<string> | undefined, thread: 'threads.id' | 't.id') =>
+    kinds === undefined || kinds.length === 0
+      ? []
+      : [
+          sql`(${sql.literal(thread.replace('.id', '.forked_from'))} IS NULL OR NOT EXISTS (SELECT 1 FROM thread_links kinds WHERE kinds.thread_id = ${sql.literal(thread)} AND kinds.kind IN ${sql.in(kinds)}))`,
+        ]
+  const listedT = (kinds: ReadonlyArray<string> | undefined) => sql.and(unlistedClause(kinds, 't.id'))
+
   const filter = (input: {
     readonly project?: string | undefined
     readonly projects?: ReadonlyArray<string> | undefined
     readonly includeArchived?: boolean | undefined
     readonly parent?: string | undefined
+    readonly linkKind?: string | undefined
+    readonly unlisted?: ReadonlyArray<string> | undefined
     readonly roots?: boolean | undefined
     readonly rootsPerProject?: boolean | undefined
     readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
@@ -887,6 +906,9 @@ const makeOwnStore = (options: StoreOptions) => {
       // In the query, not after it: a page holds `limit` kept rows and its cursor follows them (multiplayer M77).
       ...(input.startedBy === undefined ? [] : [startedByClause(input.startedBy)]),
       ...(input.parent === undefined ? [] : [sql`threads.id IN (SELECT thread_id FROM thread_links WHERE parent_thread = ${input.parent})`]),
+      ...(input.linkKind === undefined
+        ? unlistedClause(input.unlisted, 'threads.id')
+        : [sql`EXISTS (SELECT 1 FROM thread_links kinds WHERE kinds.thread_id = threads.id AND kinds.kind = ${input.linkKind})`]),
       // A child of an archived or missing parent stays a root: no opened row would ever read it. A list about projects
       // also draws a child whose parent is another project's (or none) as a row of its own: `IS` is null-safe both ways.
       ...(input.roots === true
@@ -903,21 +925,22 @@ const makeOwnStore = (options: StoreOptions) => {
 
   /**
    * The rows one of `startedBy` started: the same id and installation (`null` or absent: this one), as `StartedBy.keeps`
-   * reads them. A creator written before `installation` existed has none, so it reads as this installation's. `table` is
-   * the threads row's name in the query; the `threads_by_creator` index covers both expressions.
+   * reads them. A creator written before `installation` existed has none, so it reads as this installation's. `column` is
+   * the creator under the threads row's name in the query; the `threads_by_creator` index covers both expressions.
    */
-  const startedByClause = (startedBy: ReadonlyArray<StartedByRef>, table: 'threads' | 't' = 'threads') =>
+  const startedByClause = (startedBy: ReadonlyArray<StartedByRef>, column: 'threads.created_by' | 't.created_by' = 'threads.created_by') =>
     startedBy.length === 0
       ? sql`0 = 1`
       : sql.or(
           startedBy.map(
             ref =>
-              sql`(json_extract(${sql(table)}.created_by, '$.id') = ${ref.id} AND json_extract(${sql(table)}.created_by, '$.installation') IS ${ref.installation ?? null})`,
+              sql`(json_extract(${sql.literal(column)}, '$.id') = ${ref.id} AND json_extract(${sql.literal(column)}, '$.installation') IS ${ref.installation ?? null})`,
           ),
         )
 
   /** The counts' and placements' creator filter over the `t` alias: every row when `startedBy` is absent. */
-  const startedByOfT = (startedBy: ReadonlyArray<StartedByRef> | undefined) => (startedBy === undefined ? sql`1 = 1` : startedByClause(startedBy, 't'))
+  const startedByOfT = (startedBy: ReadonlyArray<StartedByRef> | undefined) =>
+    startedBy === undefined ? sql`1 = 1` : startedByClause(startedBy, 't.created_by')
 
   /** Whether somebody else wrote in a thread after a place in it, in the messages it refers to included. */
   const othersWrote = (input: {
@@ -932,6 +955,11 @@ const makeOwnStore = (options: StoreOptions) => {
       OR EXISTS (SELECT 1 FROM thread_shared h CROSS JOIN messages m ON m.thread_id = h.source AND m.seq > max(h.after_seq, ${after}) AND m.seq <= h.upto_seq
         WHERE h.thread_id = ${thread} AND h.upto_seq > ${after} AND json_extract(m.author, '$.id') != ${input.participant}))`
   }
+
+  const writeLink = (input: ThreadLink & { readonly thread: string }) =>
+    sql`INSERT INTO thread_links (thread_id, parent_thread, kind, seq, created_at)
+      VALUES (${input.thread}, ${input.parent}, ${input.kind}, ${input.seq}, ${input.at})
+      ON CONFLICT (thread_id) DO UPDATE SET parent_thread = excluded.parent_thread, kind = excluded.kind, seq = excluded.seq, created_at = excluded.created_at`
 
   /** The entry's words follow through a trigger (`searchMigrations`). */
   const indexEntry = (entry: SearchEntry) =>
@@ -1028,9 +1056,9 @@ const makeOwnStore = (options: StoreOptions) => {
       ),
 
     /** How many unarchived threads were made from `thread` (`threads.link`): the row's chevron count when no plugin knows more. */
-    childCountOf: (thread: string) =>
+    childCountOf: (thread: string, unlisted?: ReadonlyArray<string>) =>
       sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM thread_links l JOIN threads t ON t.id = l.thread_id
-        WHERE l.parent_thread = ${thread} AND t.archived_at IS NULL`.pipe(
+        WHERE l.parent_thread = ${thread} AND t.archived_at IS NULL AND ${listedT(unlisted)}`.pipe(
         Effect.map(rows => rows[0]?.count ?? 0),
         Effect.mapError(storageFailure),
       ),
@@ -1046,8 +1074,9 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly settledBefore: number
       readonly moving: ReadonlyArray<string>
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
+      readonly unlisted?: ReadonlyArray<string> | undefined
     }) => {
-      const creators = startedByOfT(input.startedBy)
+      const creators = sql.and([startedByOfT(input.startedBy), ...unlistedClause(input.unlisted, 't.id')])
       const unread = sql`SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
             WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${creators}
               AND t.newest_seq > s.seq
@@ -1095,6 +1124,7 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly now: number
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
       readonly threads?: ReadonlyArray<string> | undefined
+      readonly unlisted?: ReadonlyArray<string> | undefined
     }) =>
       sql<{
         readonly id: string
@@ -1119,7 +1149,7 @@ const makeOwnStore = (options: StoreOptions) => {
         LEFT JOIN thread_marks k ON k.thread_id = t.id AND k.participant = ${input.participant}
         WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
           AND ${startedByOfT(input.startedBy)}
-          AND ${input.threads === undefined ? sql`1 = 1` : sql.in('t.id', input.threads)}`.pipe(
+          AND ${input.threads === undefined ? listedT(input.unlisted) : sql.in('t.id', input.threads)}`.pipe(
         Effect.map(rows =>
           rows.map(row => ({
             thread: row.id,
@@ -1175,12 +1205,17 @@ const makeOwnStore = (options: StoreOptions) => {
         ON CONFLICT (thread_id, participant) DO UPDATE SET seq = excluded.seq, seen_at = excluded.seen_at`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
 
     /** Moves `participant`'s place to the newest message of every unarchived thread they have unread (or `project`'s): how many moved. */
-    seeAllUnread: (input: { readonly participant: string; readonly project: string | null; readonly at: number }) =>
+    seeAllUnread: (input: {
+      readonly participant: string
+      readonly project: string | null
+      readonly at: number
+      readonly unlisted?: ReadonlyArray<string> | undefined
+    }) =>
       sql<{ readonly thread_id: string }>`UPDATE thread_seen AS s
         SET seq = (SELECT t.newest_seq FROM threads t WHERE t.id = s.thread_id), seen_at = ${input.at}
         WHERE s.participant = ${input.participant} AND s.seq > 0
           AND EXISTS (SELECT 1 FROM threads t WHERE t.id = s.thread_id AND t.archived_at IS NULL
-            AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)))
+            AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL)) AND ${listedT(input.unlisted)})
           AND ${othersWrote({ thread: 's.thread_id', after: 's.seq', participant: input.participant })}
         RETURNING thread_id`.pipe(
         Effect.map(rows => rows.length),
@@ -1204,9 +1239,15 @@ const makeOwnStore = (options: StoreOptions) => {
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** Creates a thread and its messages with the ids and seqs given (import and fork), in one transaction. */
-    createThreadWithMessages: (input: { readonly thread: Thread; readonly messages: ReadonlyArray<NewMessage & { readonly seq: number }> }) =>
+    createThreadWithMessages: (input: {
+      readonly thread: Thread
+      readonly messages: ReadonlyArray<NewMessage & { readonly seq: number }>
+      /** The link recorded with it: no list ever sees the thread without it. */
+      readonly link?: ThreadLink | undefined
+    }) =>
       Effect.gen(function* () {
         yield* insertThreadRow(input.thread)
+        if (input.link !== undefined) yield* writeLink({ thread: input.thread.id, ...input.link })
         yield* indexEntry({ id: titleEntryId(input.thread.id), thread: input.thread.id, kind: 'title', text: input.thread.title })
         for (const message of input.messages) {
           yield* insertMessageRow(message)
@@ -1217,7 +1258,12 @@ const makeOwnStore = (options: StoreOptions) => {
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** The threads of a set, most recently updated first, every one or the newest `limit`; the watch snapshot uses it. */
-    listThreads: (input: { readonly project?: string; readonly includeArchived?: boolean; readonly limit?: number }) =>
+    listThreads: (input: {
+      readonly project?: string
+      readonly includeArchived?: boolean
+      readonly limit?: number
+      readonly unlisted?: ReadonlyArray<string>
+    }) =>
       input.limit === undefined
         ? threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC`)
         : threads(sql`SELECT ${threadFields} FROM threads WHERE ${filter(input)} ORDER BY threads.updated_at DESC, threads.id DESC LIMIT ${input.limit}`),
@@ -1228,6 +1274,8 @@ const makeOwnStore = (options: StoreOptions) => {
       readonly projects?: ReadonlyArray<string> | undefined
       readonly includeArchived?: boolean | undefined
       readonly parent?: string | undefined
+      readonly linkKind?: string | undefined
+      readonly unlisted?: ReadonlyArray<string> | undefined
       readonly roots?: boolean | undefined
       readonly rootsPerProject?: boolean | undefined
       readonly startedBy?: ReadonlyArray<StartedByRef> | undefined
@@ -1407,17 +1455,25 @@ const makeOwnStore = (options: StoreOptions) => {
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** Records (or replaces) the parent of a thread. */
-    link: (input: { readonly thread: string; readonly parent: string; readonly kind: string; readonly seq: number | null; readonly at: number }) =>
+    link: (input: ThreadLink & { readonly thread: string }) =>
       Effect.gen(function* () {
         yield* getThread(input.thread)
         yield* getThread(input.parent)
-        yield* sql`INSERT INTO thread_links (thread_id, parent_thread, kind, seq, created_at)
-          VALUES (${input.thread}, ${input.parent}, ${input.kind}, ${input.seq}, ${input.at})
-          ON CONFLICT (thread_id) DO UPDATE SET parent_thread = excluded.parent_thread, kind = excluded.kind, seq = excluded.seq, created_at = excluded.created_at`
+        yield* writeLink(input)
       }).pipe(Effect.catchTag('SqlError', failStorage)),
 
     /** A thread's project and the thread above it, also when either is deleted; undefined when nothing is known of it. */
     stepUp,
+
+    /** Which of `threads` are linked with one of `kinds`. */
+    linkedAs: (input: { readonly threads: ReadonlyArray<string>; readonly kinds: ReadonlyArray<string> }) =>
+      input.threads.length === 0 || input.kinds.length === 0
+        ? Effect.succeed<ReadonlySet<string>>(new Set())
+        : sql<{ readonly thread_id: string }>`SELECT thread_id FROM thread_links
+            WHERE ${sql.in('thread_id', input.threads)} AND ${sql.in('kind', input.kinds)}`.pipe(
+            Effect.map((rows): ReadonlySet<string> => new Set(rows.map(row => row.thread_id))),
+            Effect.mapError(storageFailure),
+          ),
 
     /** One thread with its recorded link, or undefined when it does not exist. */
     linkedThread: (thread: string) =>

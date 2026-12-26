@@ -546,6 +546,7 @@ threads.titles
 threads.tree
 threads.turns
 threads.unarchive
+threads.unlistedKinds
 threads.watch
 tools.call
 tools.describe

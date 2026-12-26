@@ -1,7 +1,7 @@
-┌─ threads 2 ──────────────────┐┌─ the parser drops the last line ─────────────────────────────────────────────────────┐
+┌─ threads 1 ──────────────────┐┌─ the parser drops the last line ─────────────────────────────────────────────────────┐
 │/ search                      ││ you                                                                                  │
 │  the parser drops the last l…││  the parser drops the last line                                                      │
-│  Side chat · the parser drop…││                                                                                      │
+│                              ││                                                                                      │
 │                              ││ default                                                                              │
 │                              ││  noted                                                                               │
 │                              ││  ── Answered on <machine> · scripted/default ──                                      │
@@ -9,9 +9,9 @@
 │                              ││ you                                                                                  │
 │                              ││  From a side chat (<id>):                            │
 │              ┌─ Side chat · side chat · 3 ────────────────────────────────────────────────────────────┐              │
-│              │   ◧ Side chat · the parser drops the last line  reads to seq 2 · a opens a question    │              │
-│              │   [1] local: Question: where should I look?     2 part(s)                              │              │
-│              │ › [2] agent:default: Read line buffering, not … 3 part(s)                              │              │
+│              │   ◧ where should I look?                        shares messages 1–2                    │              │
+│              │   [3] local: where should I look?               2 part(s)                              │              │
+│              │ › [4] agent:default: Read line buffering, not … 2 part(s)                              │              │
 │              │                                                                                        │              │
 │              │ [a] Ask in the side chat  [p] Promote the answer into the thread twice  [esc] close    │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

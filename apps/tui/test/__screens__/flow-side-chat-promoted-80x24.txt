@@ -1,4 +1,4 @@
-┌─ threads 2 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ─────────────────────┐
 │/┌─ threads.side.promote ───────────────────────────────────────────────────┐ │
 │ │ promoted into <id> · note seq 3          │ │
 │ │                                                                          │ │

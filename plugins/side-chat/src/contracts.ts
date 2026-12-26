@@ -8,7 +8,10 @@ export const sideChatLinkKind = 'side-chat'
 /** The part kind a promoted answer carries beside its text, so a client can tell a note from a message a person typed. */
 export const sideChatNoteExtension = 'side-chat.note'
 
-/** The part kind a side-chat question carries: its text wraps the parent transcript, so it is never promoted. */
+/** The title of a side chat nobody asked anything yet; its first question names it. */
+export const untitledSideChat = 'Side chat'
+
+/** The part kind a question sent with `threads.side.ask` carries, whoever sent it: a question is never promoted. */
 export const sideChatAskExtension = 'side-chat.ask'
 
 export class SideChatRefused extends Schema.TaggedError<SideChatRefused>()('SideChatRefused', {
@@ -21,17 +24,15 @@ export class SideChatFailure extends Schema.TaggedError<SideChatFailure>()('Side
   hint: Schema.String,
 }) {}
 
-/**
- * The child conversation about one thread: its own thread, the thread it reads, and whether this call made it. A side
- * chat is opened lazily and once per parent; opening again reuses it.
- */
+/** The side conversation about one thread: a fork of it that only reads, and whether this call made it. */
 export const SideChat = Schema.Struct({
   threadId: Schema.String.annotate({ description: 'The side chat’s own thread, where its messages and turns live.' }),
-  parentThreadId: Schema.String.annotate({ description: 'The thread the side chat is about; its transcript is read-only context.' }),
+  parentThreadId: Schema.String.annotate({ description: 'The thread the side chat is about; it shares that thread’s messages up to `parentSeq`.' }),
   title: Schema.String,
   created: Schema.Boolean.annotate({ description: 'True when this call created the side chat, false when it reused one.' }),
-  /** The newest seq of the parent transcript the side chat had read when this answer was recorded. */
-  parentSeq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  parentSeq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+    description: 'The last message the side chat shares with that thread: the end of its last completed step, 0 when nothing was answered yet.',
+  }),
 })
 export type SideChat = typeof SideChat.Type
 
@@ -47,9 +48,23 @@ export const threadsSideOpen = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Open the side chat about a thread: a child thread that reads that thread’s transcript as context and never posts into it. A parent keeps one side chat, so opening again reuses it. Runs only when the user asked.',
-  input: Schema.Struct({ thread: ParentThread }),
-  output: Schema.Struct({ sideChat: SideChat, messages: Schema.Array(Message) }),
+    'Open the latest side chat about a thread, or make one: a fork of the thread at its last completed step, with its model, effort and mode, that only reads and never posts into it. `new` always makes one. A side chat has none of its own. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: ParentThread,
+    new: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Make a new side chat from the thread as it is now, also when it has one. Default false.',
+    }),
+  }),
+  output: Schema.Struct({
+    sideChat: SideChat,
+    messages: Schema.Array(Message).annotate({
+      description: 'The side chat’s own questions and answers, without the messages it shares with the thread; from its newest 200.',
+    }),
+    leftOut: Schema.Boolean.annotate({
+      description:
+        'True when this call made the side chat while the thread had something newer than its last completed step: a step still running, or a message waiting for its answer.',
+    }),
+  }),
   error: Schema.Union([SideChatRefused, SideChatFailure, ThreadNotFound, ThreadsStorageFailure]),
 })
 
@@ -58,7 +73,7 @@ export const threadsSideAsk = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Ask a question in a thread’s side chat: the question enters the side thread with the parent’s transcript as read-only context, and the side thread’s agent turn answers there. It never posts into the parent. Spends model tokens: runs only when the user asked.',
+    'Ask a question in a thread’s side chat: the latest one, or a new one when it has none. Its agent knows the thread up to where the side chat was made, and answers there. It never posts into the parent. Spends model tokens: runs only when the user asked.',
   input: Schema.Struct({
     thread: ParentThread,
     text: Question,
@@ -66,7 +81,7 @@ export const threadsSideAsk = defineOperation({
   }),
   output: Schema.Struct({
     sideChat: SideChat,
-    /** The side thread’s message holding the question and the context it carried. */
+    /** The side thread’s message holding the question. */
     messageId: Schema.String,
     runId: Schema.String,
     /** `agent.run`’s run state when the call returns: the new turn starts `queued`. */
@@ -92,14 +107,3 @@ export const threadsSidePromote = defineOperation({
 })
 
 export const operations = [threadsSideOpen, threadsSideAsk, threadsSidePromote] as const
-
-/** What `plugins.builtin.side-chat.config` holds. */
-export const SideChatConfig = Schema.Struct({
-  transcriptChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 200_000 }))).annotate({
-    description: 'How much of the parent transcript one question carries, in characters. Default 12000.',
-  }),
-  transcriptMessages: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))).annotate({
-    description: 'How many of the parent’s newest messages one question reads. Default 40.',
-  }),
-})
-export type SideChatConfig = typeof SideChatConfig.Type

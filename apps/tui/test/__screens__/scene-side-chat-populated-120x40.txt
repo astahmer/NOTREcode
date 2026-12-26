@@ -9,9 +9,9 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Side chat · side chat · 3 ────────────────────────────────────────────────────────────┐              │
-│              │ › ◧ about the nightly sweep                     reads to seq 12 · a opens a question   │              │
-│              │   [1] local: Why does the sweep wake the same … 1 part(s)                              │              │
-│              │   [2] notre: Give each its own key so one even… 1 part(s)                              │              │
+│              │ › ◧ Why does the sweep wake the same thread tw… shares messages 1–12                   │              │
+│              │   [13] local: Why does the sweep wake the same… 1 part(s)                              │              │
+│              │   [14] notre: Give each its own key so one eve… 1 part(s)                              │              │
 │              │                                                                                        │              │
 │              │ [a] Ask in the side chat  [p] Promote the answer into the thread twice  [esc] close    │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

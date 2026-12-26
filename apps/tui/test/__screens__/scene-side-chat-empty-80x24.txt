@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Side chat · side chat · 1 ──────────────────────────────────────────────┐ │
-│ │ › ◧ about the nightly sweep reads to seq 12 · a opens a question         │ │
+│ │ › ◧ Why does the sweep wake the same t… shares messages 1–12             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

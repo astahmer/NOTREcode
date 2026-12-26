@@ -1,10 +1,10 @@
-┌─ threads 2 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ─────────────────────┐
 │/ search              ││ you                                                  │
-│  Side chat · the par…││  the parser drops the last line                      │
-│  the parser drops th…││                                                      │
+│  the parser drops th…││  the parser drops the last line                      │
+│                      ││                                                      │
 │                      ││ default                                              │
 │ ┌─ Side chat · side chat · 1 ──────────────────────────────────────────────┐ │
-│ │ › ◧ Side chat · the parser drops the l… reads to seq 0 · a opens a ques… │ │
+│ │ › ◧ Side chat shares messages 1–2                                        │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

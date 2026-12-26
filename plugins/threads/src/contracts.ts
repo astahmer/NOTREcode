@@ -157,6 +157,12 @@ export const threadsMany = defineOperation({
   error: ReadError,
 })
 
+/**
+ * Why a thread exists relative to another one. `fork` and `import` come from the thread's own `forkedFrom` /
+ * `importedFrom`; every other kind is a link a plugin recorded with `threads.link` (`delegation`, `handoff`, …).
+ */
+const LinkKind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
+
 export const threadsList = defineOperation({
   id: 'threads.list',
   kind: 'query',
@@ -173,6 +179,10 @@ export const threadsList = defineOperation({
     includeArchived: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Include archived threads; omitted hides them.' }),
     parent: Schema.optionalKey(Schema.String).annotate({
       description: 'Only the threads started from this one (its subagents, forks and handoffs); omit for every thread.',
+    }),
+    linkKind: Schema.optionalKey(LinkKind).annotate({
+      description:
+        'Only the threads recorded with this kind of link (`delegation`, `side-chat`, …), also a kind lists leave out; omit for every thread a list shows.',
     }),
     roots: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Only the threads not started from an unarchived one: what a list draws at its top level, reading children with `parent` when a row opens.',
@@ -330,8 +340,16 @@ export const threadsFork = defineOperation({
   kind: 'mutation',
   exposure: ['ui'],
   description:
-    'Fork a thread: a new thread with the messages up to `atSeq` (default all), recording `forkedFrom { threadId, seq }`. A retry with the same `requestId` answers the child already made. An agent forks its own thread or one below it. Runs only when the user asked.',
-  input: Schema.Struct({ threadId: Schema.String, atSeq: Schema.optionalKey(Seq), requestId: Schema.optionalKey(RequestId) }),
+    'Fork a thread: a new thread with the messages up to `atSeq` (default all), recording `forkedFrom { threadId, seq }`. A retry with the same `requestId` answers the child already made. `title` names it, and `linkKind` also records it under this thread with that kind of link, in the same write. An agent forks its own thread or one below it. Runs only when the user asked.',
+  input: Schema.Struct({
+    threadId: Schema.String,
+    atSeq: Schema.optionalKey(Seq),
+    requestId: Schema.optionalKey(RequestId),
+    title: Schema.optionalKey(Title).annotate({ description: 'The new thread’s title; omitted, it is named after the thread it forks.' }),
+    linkKind: Schema.optionalKey(LinkKind).annotate({
+      description: 'Also record the new thread under the one it forks, with this kind of link (`side-chat`); omitted, it is an ordinary fork.',
+    }),
+  }),
   output: Thread,
   error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadParentRefused]),
 })
@@ -358,12 +376,6 @@ export const ForkSource = Context.Reference<ForkSourceShape | undefined>('notrec
  */
 export const ForeignThread = Context.Reference<string | undefined>('notrecode/threads/ForeignThread', { defaultValue: () => undefined })
 
-/**
- * Why a thread exists relative to another one. `fork` and `import` come from the thread's own `forkedFrom` /
- * `importedFrom`; every other kind is a link a plugin recorded with `threads.link` (`delegation`, `handoff`, …).
- */
-const LinkKind = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/))
-
 export const ThreadParent = Schema.Struct({
   threadId: Schema.String,
   kind: LinkKind,
@@ -380,6 +392,19 @@ export const threadsLink = defineOperation({
   input: Schema.Struct({ threadId: Schema.String, parentId: Schema.String, kind: LinkKind, seq: Schema.optionalKey(Seq) }),
   output: ThreadParent,
   error: Schema.Union([ThreadNotFound, ThreadsStorageFailure, ThreadLinkCycle, ThreadParentRefused]),
+})
+
+/**
+ * The kinds of link whose threads get no row of their own: `threads.list`, `threads.watch` and the counts leave them out,
+ * `threads.search`, `threads.tree` and a list that names the kind still answer them. Empty until a plugin adds its kind in
+ * a `finalize`, so with that plugin off its threads are ordinary rows again.
+ */
+export const threadsUnlistedKinds = defineOperation({
+  id: 'threads.unlistedKinds',
+  kind: 'query',
+  description: 'Internal to the thread lists: the kinds of link whose forks a list leaves out. Not exposed. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ kinds: Schema.Array(LinkKind) }),
 })
 
 /** One thread in a tree: its parent edge, depth below the root and message count, in pre-order. */
@@ -720,6 +745,7 @@ export const operations = [
   threadsAdopt,
   threadsFork,
   threadsLink,
+  threadsUnlistedKinds,
   threadsTree,
   threadsModel,
   threadsReplay,

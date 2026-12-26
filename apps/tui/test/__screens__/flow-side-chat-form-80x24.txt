@@ -1,11 +1,11 @@
-┌─ threads 2 ──────────┐┌─ the parser drops the last line ─────────────────────┐
+┌─ threads 1 ──────────┐┌─ the parser drops the last line ─────────────────────┐
 │/ search              ││ you                                                  │
-│  Side chat · the par…││  the parser drops the last line                      │
+│  the parser drops th…││  the parser drops the last line                      │
 │ ┌─ threads.side.ask ───────────────────────────────────────────────────────┐ │
-│ │ Ask a question in a thread’s side chat: the question enters the side     │ │
-│ │ thread with the parent’s transcript as read-only context, and the side   │ │
-│ │ thread’s agent turn answers there. It never posts into the parent.       │ │
-│ │ Spends model tokens: runs only when the user asked.                      │ │
+│ │ Ask a question in a thread’s side chat: the latest one, or a new one     │ │
+│ │ when it has none. Its agent knows the thread up to where the side chat   │ │
+│ │ was made, and answers there. It never posts into the parent. Spends      │ │
+│ │ model tokens: runs only when the user asked.                             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
