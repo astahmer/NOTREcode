@@ -2,7 +2,7 @@
 readme: plugins/side-chat/README.md
 ---
 
-A side chat about the current thread: a fork that knows everything the thread knew, only reads, answers in its own thread, and never posts into the main one unless one answer is copied over. It opens in the web side panel (the right dock) and as the TUI's `/side` screen.
+A side chat about the current thread: a fork that knows everything the thread knew, answers in its own thread, and never posts into the main one unless one answer is copied over. It opens in the web side panel (the right dock) and as the TUI's `/side` screen.
 
 ## Use cases
 
@@ -13,5 +13,6 @@ A side chat about the current thread: a fork that knows everything the thread kn
 ## Key settings
 
 1. `side-chat.enabled`: turn the built-in off; the three `threads.side.*` operations then answer as unknown, and the panels hide.
+2. `side-chat.onlyReads`: every new side chat only reads. Off by default.
 
-Every side chat only reads: that is the approvals setting of its own thread, and a person may lift it there.
+A side chat may change files where its thread may. One opened from a thread that only reads, or by an agent, only reads: that is a setting of its own thread, and a person may lift it there.

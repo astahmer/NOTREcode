@@ -14,7 +14,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
- * The side-chat panel (VISION 3.24): a fork of the current thread that only reads. It opens in the layout's right dock, so the thread keeps its own panel; on a phone the same view is a sheet.
+ * The side-chat panel (VISION 3.24): a fork of the current thread. It opens in the layout's right dock, so the thread keeps its own panel; on a phone the same view is a sheet.
  * Asking posts into the side thread only, and Promote copies one chosen answer into the thread as a note — the only write
  * this panel ever makes into the parent.
  */
@@ -264,7 +264,7 @@ export const SideChatNoDeps = Definition.make({
                 ? model.refusal
                 : model.sideThreadId === ''
                   ? 'Opens when a thread is open.'
-                  : `Knows this thread up to where it was opened, and only reads · ${model.sideThreadId}`,
+                  : `Knows this thread up to where it was opened · ${model.sideThreadId}`,
             ),
         ),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),

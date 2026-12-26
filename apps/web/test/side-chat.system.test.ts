@@ -99,10 +99,10 @@ const sideMessages = (page: Page) => Effect.promise(() => page.locator('#side-ch
 /** The id of the thread the open panel shows, from its line under the title. */
 const sideThread = (page: Page) =>
   Effect.gen(function* () {
-    yield* seeText(page, '#side-chat', 'only reads · ')
+    yield* seeText(page, '#side-chat', 'was opened · ')
     const shown = yield* Effect.promise(() => page.locator('#side-chat').innerText())
 
-    return /only reads · (\S+)/.exec(shown)?.[1]
+    return /was opened · (\S+)/.exec(shown)?.[1]
   })
 
 /** One test per viewport, with the title a `features.json` proof names: the checker matches the string, not a template. */

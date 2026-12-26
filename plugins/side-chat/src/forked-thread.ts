@@ -4,7 +4,8 @@ import { ContentHash } from '@notrecode/kernel/hash'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { threadsAncestry } from '@notrecode/threads/ancestry'
+import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
+import { lockedThreads, threadsAncestry } from '@notrecode/threads/ancestry'
 import {
   messagesList,
   messagesSend,
@@ -54,11 +55,13 @@ const documentsFor = Effect.fn('side-chat documents')(function* (thread: string)
   const through = forkedFrom.seq
   const asked = yield* kernel.invoke(messagesList, { thread, order: 'desc', limit: 1, author: 'human' }).pipe(reader)
   const question = asked.messages.find(message => message.seq > through)
+  // Settings nobody can read refuse a change, so the agent is told the same.
+  const onlyReads = (yield* OnlyReads.stateOf(thread, lockedThreads)) !== 'free'
   const texts = [
-    { path: 'notrecode:side-chat', content: SideChatText.rules({ mainThread, through }) },
+    { path: 'notrecode:side-chat', content: SideChatText.rules({ mainThread, through, onlyReads }) },
     ...(question === undefined
       ? []
-      : [{ path: 'notrecode:side-chat/question', content: SideChatText.reminder({ mainThread, through, question: question.seq - through }) }]),
+      : [{ path: 'notrecode:side-chat/question', content: SideChatText.reminder({ mainThread, through, question: question.seq - through, onlyReads }) }]),
   ]
 
   return texts.map(text => ({
@@ -131,7 +134,7 @@ export const sideChatThreads = [
           const thread = (yield* CurrentInvocation).scope.thread
           if (thread === undefined) return output
           const documents = yield* documentsFor(thread).pipe(
-            Effect.catch(error => Effect.as(Effect.logWarning(`the side chat ${thread} starts without its rules; it still only reads`, error), [])),
+            Effect.catch(error => Effect.as(Effect.logWarning(`the side chat ${thread} starts without its rules`, error), [])),
           )
 
           return documents.length === 0 ? output : { ...output, documents: [...output.documents, ...documents] }

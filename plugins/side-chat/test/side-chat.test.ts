@@ -9,7 +9,7 @@ import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
 import { messagesList, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree, threadsUnarchive } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { Effect, Exit, FileSystem, Option, Path, Schema } from 'effect'
 import { operations, sideChatLinkKind, sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
 import { createThread, messagesOf, prompt, say, scratch, session, settled, textOf, transcript } from './harness.ts'
 
@@ -50,7 +50,9 @@ describe('side chat', () => {
               sideOf(kernel, thread).pipe(
                 withInvocation({ participant: { id: 'agent:default', kind: 'agent' }, scope: { thread: own.id }, correlationId: 'side-chat-by-agent' }),
               )
-            assert.isTrue((yield* byAgent(own.id)).sideChat.created)
+            const made = (yield* byAgent(own.id)).sideChat
+            assert.isTrue(made.created)
+            assert.strictEqual(yield* OnlyReads.stateOf(made.threadId, lockedThreads), 'held', 'no person asked for one that writes')
             const before = (yield* kernel.invoke(threadsList, {})).threads.length
             const refused = yield* Effect.flip(byAgent(other.id))
             if (refused._tag !== 'SideChatRefused') return assert.fail(`expected a refusal, got ${refused._tag}`)
@@ -292,6 +294,8 @@ describe('side chat', () => {
             const words = JSON.stringify(sideRequest.messages)
             assert.include(words, 'This is a side chat')
             assert.include(words, 'question 1')
+            assert.include(words, 'Change files only when the person asks')
+            assert.notInclude(words, 'only reads')
 
             const after = yield* messagesOf(kernel, parent.id)
             assert.lengthOf(after, before.length, 'asking never posts into the thread')
@@ -302,7 +306,7 @@ describe('side chat', () => {
   )
 
   it.live(
-    'a side chat only reads, works in its thread’s settings, stays off the list, and is named by its first question',
+    'a side chat may write like its thread, works in its settings, stays off the list, and is named by its first question',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -316,9 +320,8 @@ describe('side chat', () => {
             yield* store.write({ scope: 'thread', thread: parent.id }, { approvals: { mode: 'full-access' } })
             const { sideChat } = yield* sideOf(kernel, parent.id)
             const settingOf = (key: string) => config.resolve({ key, threadId: sideChat.threadId })
-            assert.strictEqual((yield* settingOf('approvals.onlyReads')).value, true)
             assert.strictEqual((yield* settingOf('approvals.mode')).value, 'full-access')
-            assert.strictEqual(yield* OnlyReads.stateOf(sideChat.threadId, lockedThreads), 'held')
+            assert.strictEqual(yield* OnlyReads.stateOf(sideChat.threadId, lockedThreads), 'free')
 
             const listed = (yield* kernel.invoke(threadsList, {})).threads.map(thread => thread.id)
             assert.deepStrictEqual(listed, [parent.id])
@@ -327,10 +330,17 @@ describe('side chat', () => {
             assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: sideChat.threadId })).title, 'where should I look?')
             assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: parent.id })).title, 'Parser drops the last line')
 
-            // A person may let it write; opening it again does not take that back.
-            yield* store.write({ scope: 'thread', thread: sideChat.threadId }, { approvals: { onlyReads: false } })
+            // What a person sets on it stays; opening it again does not take that back.
+            const own = yield* store.read({ scope: 'thread', thread: sideChat.threadId })
+            yield* store.write({ scope: 'thread', thread: sideChat.threadId }, { ...Option.getOrThrow(own), approvals: { onlyReads: true } })
             assert.strictEqual((yield* sideOf(kernel, parent.id)).sideChat.threadId, sideChat.threadId)
-            assert.strictEqual((yield* settingOf('approvals.onlyReads')).value, false)
+            assert.strictEqual(yield* OnlyReads.stateOf(sideChat.threadId, lockedThreads), 'held')
+            assert.notStrictEqual((yield* settingOf('approvals.mode')).source, 'thread')
+
+            // Its thread only reads now, so a new one does too.
+            yield* store.write({ scope: 'thread', thread: parent.id }, { approvals: { onlyReads: true } })
+            const next = yield* kernel.invoke(threadsSideOpen, { thread: parent.id, new: true })
+            assert.strictEqual(yield* OnlyReads.stateOf(next.sideChat.threadId, lockedThreads), 'held')
           }),
         )
       }),
@@ -338,7 +348,41 @@ describe('side chat', () => {
   )
 
   it.live(
-    'deleting its thread keeps it as an ordinary thread that still answers and only reads, or deletes it when it is named',
+    'with `side-chat.onlyReads` on, a new side chat only reads and its agent is told so; a person may still let it write',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const seen: Array<ModelRequest> = []
+        const recorded = (request: ModelRequest) => {
+          seen.push(request)
+          return script(request)
+        }
+        yield* session(
+          { home: dirs.home, script: recorded, onlyReads: true },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const store = yield* ConfigStore
+            const parent = yield* createThread(kernel, 'Parser drops the last line', dirs.folder)
+            yield* prompt(kernel, parent.id, 'the parser drops the last line')
+            const asked = yield* kernel.invoke(threadsSideAsk, { thread: parent.id, text: 'where should I look?', wait: true })
+            yield* settled(kernel, asked.runId)
+            const side = asked.sideChat.threadId
+            assert.strictEqual(yield* OnlyReads.stateOf(side, lockedThreads), 'held')
+            assert.strictEqual(yield* OnlyReads.stateOf(parent.id, lockedThreads), 'free', 'the thread itself still writes')
+            assert.include(JSON.stringify(seen.at(-1)?.messages), 'This side chat only reads.')
+
+            const own = yield* store.read({ scope: 'thread', thread: side })
+            yield* store.write({ scope: 'thread', thread: side }, { ...Option.getOrThrow(own), approvals: { onlyReads: false } })
+            assert.strictEqual((yield* sideOf(kernel, parent.id)).sideChat.threadId, side)
+            assert.strictEqual(yield* OnlyReads.stateOf(side, lockedThreads), 'free')
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'deleting its thread keeps it as an ordinary thread that still answers, or deletes it when it is named',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -346,7 +390,6 @@ describe('side chat', () => {
           { home: dirs.home, script },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            const config = yield* LiveConfig
             const listed = Effect.map(kernel.invoke(threadsList, { limit: 200 }), page => page.threads.map(thread => thread.id))
             for (const keep of [true, false]) {
               const parent = yield* createThread(kernel, 'Parser drops the last line', dirs.folder)
@@ -372,7 +415,6 @@ describe('side chat', () => {
               assert.strictEqual(transcript(yield* messagesOf(kernel, side)), shown, 'it shows what it showed')
               yield* kernel.invoke(threadsUnarchive, { thread: side })
               assert.include(yield* listed, side, 'its thread is gone, so the list is where it is found')
-              assert.isTrue((yield* config.resolve({ key: 'approvals.onlyReads', threadId: side })).value)
               const turn = yield* prompt(kernel, side, 'and now?')
               assert.strictEqual(turn.state, 'completed')
             }

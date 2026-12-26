@@ -124,10 +124,12 @@ export interface ConfigApplied {
   readonly pendingRestart: ReadonlyArray<PendingRestart>
 }
 
-export interface HoldCopy {
+export interface CopySettings {
   readonly from: string
   readonly to: string
   readonly settings?: Readonly<Record<string, Schema.Json>>
+  /** Whether the fork only reads in any case. Left out, it does when its source thread is set to, or when it already is. */
+  readonly onlyReads?: boolean
 }
 
 export interface LiveConfigShape {
@@ -146,9 +148,10 @@ export interface LiveConfigShape {
   readonly holdReads: (threadId: string) => Effect.Effect<void, ConfigStoreFailure>
   /**
    * Gives a fork the settings its source thread holds itself (model, effort, mode…), which a fork does not take along,
-   * and sets it to only read, in one write. `settings` says what the fork holds otherwise, by key; `null` leaves one out.
+   * in one write. `settings` says what the fork holds otherwise, by key; `null` leaves one out. It never lets a fork
+   * write: `approvals.onlyReads` is set or left to the threads above it, whatever `settings` says.
    */
-  readonly holdCopy: (input: HoldCopy) => Effect.Effect<void, ConfigStoreFailure>
+  readonly copySettings: (input: CopySettings) => Effect.Effect<void, ConfigStoreFailure>
   /** Every apply that changed something, as it lands. */
   readonly applied: Stream.Stream<ConfigApplied>
 }

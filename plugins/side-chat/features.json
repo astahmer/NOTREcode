@@ -4,7 +4,7 @@
     {
       "id": "side-chat",
       "title": "A side chat about the thread, opened without disturbing it",
-      "summary": "A side chat opens in a column beside its thread, drawn by the thread's own view, and on a phone over the whole tab. One key opens it and moves the cursor between the two, `/btw <question>` starts a new one, and the thread's header has a button for it. It forks the thread at its last completed step: it knows what the thread knew, on the same model, effort, mode and folder, and only reads. Its questions, answers and draft stay in it, the messages it shares are folded away until asked for, and it has no row in the thread list. Its header lists the thread's other side chats, renames it and discards it with Undo. An answer is copied into the thread only when the user promotes it, in the earlier side panel, in the TUI at `/side` or with `notre threads side promote`.",
+      "summary": "A side chat opens in a column beside its thread, drawn by the thread's own view, and on a phone over the whole tab. One key opens it and moves the cursor between the two, `/btw <question>` starts a new one, and the thread's header has a button for it. It forks the thread at its last completed step: it knows what the thread knew, on the same model, effort, mode and folder, and may change files where that thread may; `side-chat.onlyReads` makes every new one only read. Its questions, answers and draft stay in it, the messages it shares are folded away until asked for, and it has no row in the thread list. Its header lists the thread's other side chats, renames it and discards it with Undo. An answer is copied into the thread only when the user promotes it, in the earlier side panel, in the TUI at `/side` or with `notre threads side promote`.",
       "surfaces": ["web", "cli", "agent", "mcp", "tui"],
       "operations": ["threads.side.open", "threads.side.ask", "threads.side.promote"],
       "vision": ["3.24"],
@@ -22,7 +22,12 @@
         {
           "kind": "unit",
           "file": "plugins/side-chat/test/side-chat.test.ts",
-          "test": "a side chat only reads, works in its thread’s settings, stays off the list, and is named by its first question"
+          "test": "a side chat may write like its thread, works in its settings, stays off the list, and is named by its first question"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/side-chat/test/side-chat.test.ts",
+          "test": "with `side-chat.onlyReads` on, a new side chat only reads and its agent is told so; a person may still let it write"
         },
         {
           "kind": "unit",

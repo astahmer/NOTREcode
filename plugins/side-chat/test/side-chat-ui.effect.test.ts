@@ -32,7 +32,7 @@ describe('Side chat on Effect UI', () => {
       s.resolve(LoadSideChat, loaded([]))
         .expect(Locator.text('Ask anything about this thread: the answer stays here.'))
         .toExist()
-        .expect(Locator.text('Knows this thread up to where it was opened, and only reads · side-1'))
+        .expect(Locator.text('Knows this thread up to where it was opened · side-1'))
         .toExist()
     }),
   )
