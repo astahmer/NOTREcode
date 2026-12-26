@@ -77,8 +77,11 @@ export interface ApprovedChangesShape {
   readonly covered: Effect.Effect<string | undefined>
   /** Makes the kept request's setting change. It takes no value: what is saved is what the person was shown. */
   readonly save: (id: string) => Effect.Effect<void, ChangeNotApproved, Kernel>
-  /** Runs a change that is not a setting, once, under the yes for `id`. */
-  readonly once: <A, E, R>(id: string, change: Effect.Effect<A, E, R>) => Effect.Effect<A, E | ChangeNotApproved, R | Kernel>
+  /**
+   * Runs a change that is not a setting, once, under the yes for `id`. A change that fails uses the yes up too: the
+   * failure says why, whether nothing or a part of it was changed, and that the agent has to ask again.
+   */
+  readonly once: <A, E, R>(id: string, change: Effect.Effect<A, E, R>) => Effect.Effect<A, ChangeNotApproved, R | Kernel>
   /** The changes a person allowed, newest first. */
   readonly list: Effect.Effect<ReadonlyArray<ChangeRecord>, ChangeNotApproved>
   /** Puts back what a used change replaced, as the caller, unless something changed it since. */

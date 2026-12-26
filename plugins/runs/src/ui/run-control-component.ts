@@ -236,6 +236,9 @@ const styles = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   }),
+  // Whole, over as many lines as it takes: what a yes changes is never cut.
+  whereWhole: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  reaches: css.class({ margin: 0, fontSize: 'xs', overflowWrap: 'anywhere' }),
   preview: css.class({
     margin: 0,
     paddingBlock: 0.75,
@@ -822,7 +825,7 @@ export const RunControl = RunControlDef.make({
     const hiddenLines = reading.lines.slice(8)
     // What a yes would change, for whoever may give it: anyone else reads the call as every other viewer does.
     const change = facts.mayDecide && declared === null ? pending.request?.change : undefined
-    const changeOf = ({ rows, notes, notesNow }: NonNullable<typeof change>) => {
+    const changeOf = ({ rows, notes }: NonNullable<typeof change>) => {
       const shared = (side: 'now' | 'after') => (rows.length > 1 && rows.every(row => row[side] === rows[0]?.[side]) ? rows[0]?.[side] : undefined)
       const sides = [
         { side: 'now' as const, head: 'Now', look: styles.changeNow, all: shared('now') },
@@ -875,7 +878,6 @@ export const RunControl = RunControlDef.make({
           .children(
             ...[
               ...notes,
-              ...(facts.changeNotes ?? notesNow?.asked ?? []),
               'A yes makes this one change and allows nothing else.',
               ...(until === undefined ? [] : [`Without an answer the request ends ${RunWaits.clock({ at: until, now: WallClock.currentTimeMillis() })}.`]),
             ].map(note => h.li.children(note)),
@@ -913,8 +915,14 @@ export const RunControl = RunControlDef.make({
     // two names: the full path stays in the tooltip.
     const agent = pending.request?.agent ?? null
     const account = pending.request?.account ?? null
-    // A change says how many things it touches: the card may show only the first of them above its answers.
-    const things = change === undefined ? null : `${change.rows.length} ${change.rows.length === 1 ? 'thing changes' : 'things change'}`
+    // A change names everything it touches here, and whom it reaches below: the rows may need scrolling, these lines do not.
+    const things =
+      change === undefined
+        ? null
+        : `${change.rows.length === 1 ? '1 thing changes' : `${change.rows.length} things change`}: ${shortFirst({ rows: change.rows, max: 72 })
+            .map(row => row.label.toLowerCase())
+            .join(', ')}`
+    const reaches = change === undefined ? [] : (facts.changeNotes ?? change.notesNow?.asked ?? [])
     const asksChange = agent !== null && change !== undefined
     const whereText = [asksChange ? null : agent, things, account, cwd === null ? null : ToolViews.shortPath({ path: cwd })]
       .filter(part => part !== null)
@@ -928,8 +936,9 @@ export const RunControl = RunControlDef.make({
             h.p
               .attr('id', id('approval-where'))
               .attr('data-tip', [agent, account, cwd].filter(part => part !== null).join(' · '))
-              .class(styles.where)
+              .class(change === undefined ? styles.where : styles.whereWhole)
               .children(...(asksChange ? ['Asked by agent ', h.span.class(styles.asker).children(agent), ' · '] : []), whereText),
+            ...(reaches.length === 0 ? [] : [h.p.attr('id', id('approval-change-reach')).class(styles.reaches).children(reaches.join(' '))]),
           ]
     // An approval for one call names its input in the sentence it parked with, so a viewer who may not decide does not read it.
     const namesArgs = askedCommand !== null || (pending.request?.once === true && !facts.mayDecide)

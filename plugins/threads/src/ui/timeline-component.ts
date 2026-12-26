@@ -1040,6 +1040,7 @@ const styles = {
     wordBreak: 'break-word',
   }),
   toolError: css.class({ color: 'danger-ink' }),
+  usedYes: css.class({ marginTop: 0.5, marginRight: 0, marginBottom: 1, marginLeft: 0, color: 'danger-ink', fontSize: 'sm', overflowWrap: 'anywhere' }),
   /** Under a message on its way: as high as the actions that take its place, so nothing moves when it is confirmed. */
   sending: css.class({
     display: 'flex',
@@ -2645,7 +2646,9 @@ export const Timeline = TimelineDef.make({
       // so the row keeps its one-line state and names the call only to a screen reader.
       const waiting = row.status === 'approval'
       // A failed call says why in one line: the command is the summary, the error follows it without a press.
-      const failedLine = row.status === 'failed' || row.status === 'refused' ? TimelineRead.shortError(row.result?.output) : ''
+      // A change that failed after the person's yes says all of it under the row: they have to read it to the end.
+      const usedYesError = TimelineRead.usedYesError(row)
+      const failedLine = (row.status === 'failed' || row.status === 'refused') && usedYesError === '' ? TimelineRead.shortError(row.result?.output) : ''
       const head = h.button
         .attr('type', 'button')
         .class(styles.toolHead)
@@ -2748,6 +2751,7 @@ export const Timeline = TimelineDef.make({
                   .attr('data-part', 'tool-meta')
                   .children(...meta),
               ),
+          ...(usedYesError === '' ? [] : [h.p.class(styles.usedYes).attr('data-part', 'used-yes').children(usedYesError)]),
           open
             ? h.div
                 .attr('id', bodyId)

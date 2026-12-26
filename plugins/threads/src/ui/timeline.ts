@@ -1,4 +1,5 @@
 import { SlotPlace } from '@notrecode/runs/slot-place'
+import { usedYes } from '@notrecode/runtime-contracts/used-yes'
 import { cutOffLine, cutOffPartKind, type Message as ThreadMessage, MessageAnchor, messageAnchorKind, type MessagePart } from '../follow-contracts.ts'
 import { Interrupts, interruptPartKind } from '../interrupts.ts'
 import { ModelChanges, modelChangePartKind } from '../model-changes.ts'
@@ -936,7 +937,7 @@ const groupCalls = (input: {
   readonly pinned: (tool: string) => boolean
 }): ReadonlyArray<Item> => {
   const groupable = (item: Item): item is typeof ToolItem.Type =>
-    item._tag === 'Tool' && item.status !== 'approval' && item.status !== 'stopped' && !input.pinned(item.tool)
+    item._tag === 'Tool' && item.status !== 'approval' && item.status !== 'stopped' && !input.pinned(item.tool) && usedYesErrorOf(item) === ''
   const out: Array<Item> = []
   // The run in the order it was drawn, and the thoughts waiting for a call to follow them.
   let run: Array<typeof ToolItem.Type | ThoughtItem> = []
@@ -990,7 +991,8 @@ const lastLine = (text: string): string => {
 
 /**
  * Folds each finished run's settled tool rows under one `Fold` row placed where the first of them was: the answer stays
- * in view, the work behind it is one line until opened. A failed call or one waiting on a person is never folded away.
+ * in view, the work behind it is one line until opened. A call waiting on a person, and one that failed after their yes was
+ * used, is never folded away.
  */
 const foldWork = (input: {
   readonly items: ReadonlyArray<Item>
@@ -1012,7 +1014,10 @@ const foldWork = (input: {
     if (item._tag === 'Prose') lastProse.set(run, index)
   }
   const runOf = (item: Item, index: number): string | undefined => {
-    if (item._tag === 'Tool' && (item.status === 'approval' || item.status === 'running' || item.status === 'stopped' || input.pinned(item.tool)))
+    if (
+      item._tag === 'Tool' &&
+      (item.status === 'approval' || item.status === 'running' || item.status === 'stopped' || input.pinned(item.tool) || usedYesErrorOf(item) !== '')
+    )
       return undefined
     if (item._tag !== 'Tool' && item._tag !== 'Prose' && item._tag !== 'Thought') return undefined
     const run = input.runOfItem.get(item.key)
@@ -1124,6 +1129,13 @@ const errorLineOf = (output: Json | undefined, depth = 0): string => {
   return typeof tag === 'string' ? tag : ''
 }
 
+/** The whole error of a change that failed after a person's yes was used, `''` for every other call. */
+const usedYesErrorOf = (item: typeof ToolItem.Type): string => {
+  if (item.status !== 'failed') return ''
+  const line = errorLineOf(item.result?.output)
+  return line.includes(usedYes) ? line : ''
+}
+
 /** A failed call's error, clipped to one short inline line. */
 const shortErrorOf = (output: Json | undefined): string => {
   const line = errorLineOf(output)
@@ -1163,6 +1175,7 @@ export class TimelineRead {
   /** The kernel's name of a tool Codex calls through NOTREcode's MCP server (`notrecode/agents.send`): its view and card are under that name. */
   static readonly kernelTool = (tool: string): string => (tool.startsWith(codexSpelling) ? tool.slice(codexSpelling.length) : tool)
   static readonly toolImages = (output: Json): ReadonlyArray<ToolImage> => toolImagesOf(output)
+  static readonly usedYesError = usedYesErrorOf
   static readonly shortError = (output: Json | undefined): string => shortErrorOf(output)
   static readonly unshown = unshownOf
   static readonly isNoFile = isNoFile

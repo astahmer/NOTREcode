@@ -90,6 +90,7 @@
     "./turn-isolation": "./src/turn-isolation.ts",
     "./usage": "./src/usage.ts",
     "./usage-purpose": "./src/usage-purpose.ts",
+    "./used-yes": "./src/used-yes.ts",
     "./which": "./src/which.ts",
     "./reasoning-effort": "./src/reasoning-effort.ts",
     "./quota-wait": "./src/quota-wait.ts",

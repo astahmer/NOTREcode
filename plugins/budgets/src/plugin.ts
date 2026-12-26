@@ -2,7 +2,7 @@ import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribut
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { ApprovedChanges, ChangeNotApproved } from '@notrecode/runtime-contracts/approved-changes'
+import { ApprovedChanges } from '@notrecode/runtime-contracts/approved-changes'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { usageCorrectCopies, usageRecord, UsageStoreError } from '@notrecode/runtime-contracts/usage'
@@ -257,11 +257,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
               const request = yield* kept?.covered ?? Effect.succeed(undefined)
               yield* kept === undefined || request === undefined
                 ? put
-                : kept
-                    .once(request, put)
-                    .pipe(
-                      Effect.mapError(error => (error instanceof ChangeNotApproved ? new BudgetsRefused({ message: error.message, hint: error.hint }) : error)),
-                    )
+                : Effect.mapError(kept.once(request, put), error => new BudgetsRefused({ message: error.message, hint: error.hint }))
               const outcome =
                 asked || input.resume === false || input.budget.enabled === false
                   ? { resumed: [], failed: [] }

@@ -32,6 +32,14 @@ const lampWrite = defineOperation({
   output: Schema.Struct({}),
   error: ConfigStoreFailure,
 })
+/** Turns the lamp blue, then fails before the brightness: a change that is made in part. */
+const lampHalf = defineOperation({
+  id: 'lamp.half',
+  kind: 'mutation',
+  input: Schema.Struct({ color: Schema.String }),
+  output: Schema.Struct({}),
+  error: ConfigStoreFailure,
+})
 
 interface Lamp {
   readonly changes: ApprovedChanges['Service']
@@ -40,6 +48,8 @@ interface Lamp {
   /** Asks for the lamp to be blue as an agent, and answers the kept request with what mints a yes to it. */
   readonly asked: (request?: Partial<ChangeRequest>) => Effect.Effect<{ readonly id: string; readonly yes: (person?: boolean) => ApprovalGrant }, unknown>
 }
+
+const diskFull = new ConfigStoreFailure({ location: 'lamp', message: 'the disk is full.', hint: 'Free some space.' })
 
 const agentCalls = withInvocation(agent('agent:default', { onBehalfOf: human('local').participant, scope: { thread: 'thread-1' }, correlationId: 'agent' }))
 const personCalls = withInvocation(human('local'))
@@ -87,7 +97,7 @@ const lamp = (name: string, use: (lamp: Lamp) => Effect.Effect<void, unknown, Sc
           definePlugin({
             id: 'lamp',
             version: '1',
-            operations: [lampRead, lampWrite],
+            operations: [lampRead, lampWrite, lampHalf],
             setup: Effect.succeed([
               contribute(lampRead).impl({ name: 'read', run: () => Effect.map(color, value => ({ value })) }),
               contribute(lampWrite).impl({
@@ -102,6 +112,15 @@ const lamp = (name: string, use: (lamp: Lamp) => Effect.Effect<void, unknown, Sc
                       {},
                     ),
                   ),
+              }),
+              contribute(lampHalf).impl({
+                name: 'half',
+                run: ({ color: half }) =>
+                  Effect.gen(function* () {
+                    yield* Effect.orDie(plain.write(target, lampOf({ ...(yield* config), color: half })))
+
+                    return yield* diskFull
+                  }),
               }),
             ]),
           }),
@@ -218,6 +237,49 @@ describe('a change a person said yes to', () => {
       yield* withApproval(yes())(once)
       assert.include((yield* Effect.flip(withApproval(yes())(once))).message, 'already made once')
       assert.strictEqual(yield* Ref.get(count), 1)
+    }),
+  )
+})
+
+describe('a change that fails after its yes was used', () => {
+  const again = 'The yes is used up, so the agent has to ask again.'
+
+  lamp('says that nothing was changed when nothing was, and needs a new yes', ({ changes, kernel, color, asked }) =>
+    Effect.gen(function* () {
+      const { id, yes } = yield* asked({ setting: { ...blue.setting!, write: { operationId: lampWrite.id, input: { color: 'green' } } } })
+      const message = yield* refusedSave({ changes, kernel, id, grant: yes() })
+      assert.include(message, 'lamp.color could not be saved: ')
+      assert.include(message, `. Nothing was changed. ${again}`)
+      assert.strictEqual(yield* color, 'red')
+      assert.include(yield* refusedSave({ changes, kernel, id, grant: yes() }), 'no such change was asked for', 'the same yes never tries twice')
+      assert.notStrictEqual((yield* asked()).id, id)
+    }),
+  )
+
+  lamp('says that a part of it may have been changed when what it changes reads otherwise', ({ changes, kernel, color, asked }) =>
+    Effect.gen(function* () {
+      const { id, yes } = yield* asked({ setting: { ...blue.setting!, write: { operationId: lampHalf.id, input: { color: 'blue' } } } })
+      assert.include(
+        yield* refusedSave({ changes, kernel, id, grant: yes() }),
+        `could not be saved: the disk is full. Nothing or only a part of it was changed. ${again}`,
+      )
+      assert.strictEqual(yield* color, 'blue')
+      assert.lengthOf(yield* changes.list, 0)
+    }),
+  )
+
+  lamp('says the same for a change that is not a setting', ({ changes, kernel, asked }) =>
+    Effect.gen(function* () {
+      const fails = (half: boolean) =>
+        Effect.gen(function* () {
+          const { id, yes } = yield* asked({ setting: undefined })
+          const change = half ? Effect.asVoid(kernel.invoke(lampHalf, { color: 'blue' })) : Effect.fail(diskFull)
+          const error = yield* Effect.flip(withApproval(yes())(agentCalls(Effect.provideService(changes.once(id, change), Kernel, kernel))))
+
+          return error.message
+        })
+      assert.strictEqual(yield* fails(false), `the disk is full. Nothing was changed. ${again}`)
+      assert.strictEqual(yield* fails(true), `the disk is full. Nothing or only a part of it was changed. ${again}`)
     }),
   )
 })

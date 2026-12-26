@@ -72,8 +72,8 @@ const threadsNote = (count: number | null) =>
   count === null
     ? 'How many threads this touches could not be counted.'
     : count === 0
-      ? 'No thread uses it now.'
-      : `Touches ${count === 1 ? '1 thread' : `${count} threads`} now, from the next turn on.`
+      ? 'No open thread uses it now.'
+      : `Touches ${count === 1 ? '1 open thread' : `${count} open threads`} now, from the next turn on.`
 
 type NotesNow = NonNullable<ProposedChange['notesNow']>
 

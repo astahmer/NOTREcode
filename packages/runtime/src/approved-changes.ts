@@ -11,9 +11,10 @@ import {
   type ChangeStep,
   ChangeUndo,
 } from '@notrecode/runtime-contracts/approved-changes'
+import { usedYes } from '@notrecode/runtime-contracts/used-yes'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { type Migration, migrate } from '@notrecode/storage'
-import { Clock, Effect, Equal, Layer, Option, Schema } from 'effect'
+import { Cause, Clock, Effect, Equal, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovedSetting } from './approved-setting.ts'
 
@@ -64,16 +65,25 @@ const decodeValue = Schema.decodeUnknownOption(Schema.Struct({ value: Schema.Jso
 
 const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
-const decodeSaid = Schema.decodeUnknownOption(
-  Schema.Struct({ message: Schema.optionalKey(Schema.String), reason: Schema.optionalKey(Schema.String), error: Schema.optionalKey(Schema.Json) }),
-)
+const Said = Schema.Struct({
+  _tag: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.Unknown),
+})
+const decodeSaid = Schema.decodeUnknownOption(Said)
 /** What a failed step says: an operation's own failure arrives inside `error`, and a refusal has a `reason`, no message. */
-const said = (failure: { readonly _tag: string }): string => {
-  const { message, reason, error } = Option.getOrElse(decodeSaid(failure), () => ({ message: undefined, reason: undefined, error: undefined }))
-  const own = error === undefined ? undefined : Option.getOrUndefined(decodeSaid(error))
+const said = (failure: Option.Option<typeof Said.Type>): string => {
+  const outer = Option.getOrUndefined(failure)
+  const own = Option.getOrUndefined(decodeSaid(outer?.error))
 
-  return [own?.message, own?.reason, reason, message].find(text => text !== undefined && text !== '') ?? failure._tag
+  return [own?.message, own?.reason, outer?.reason, outer?.message, outer?._tag].find(text => text !== undefined && text !== '') ?? 'it failed without a reason'
 }
+/** The state of something that could not be read: two such answers do not prove that nothing changed. */
+const unreadState = 'failed: '
+/** What a change that failed after its yes was used left behind, and the one way on. */
+const leftBehind = (options: { readonly before: string; readonly after: string }) =>
+  `${options.before === options.after && !options.after.startsWith(unreadState) ? 'Nothing was changed' : 'Nothing or only a part of it was changed'}. ${usedYes}`
 
 const askAgain = 'Ask for the change again: the person sees what holds now and answers that.'
 const refused = (id: string, message: string, hint = askAgain) => new ChangeNotApproved({ id, message, hint })
@@ -128,7 +138,7 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
           only === undefined ? answer : Option.getOrUndefined(Option.flatMap(decodeFields(answer), fields => Option.fromUndefinedOr(fields[only]))),
         ),
       ),
-      Effect.catch(error => Effect.succeed(`failed: ${error._tag}`)),
+      Effect.catch(error => Effect.succeed(`${unreadState}${error._tag}`)),
     )
 
   const open: ApprovedChangesShape['open'] = ({ operationId, input, change, setting, undo }) =>
@@ -187,13 +197,24 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
 
   /**
    * The request is taken before the change is made, and stays taken when the change fails: a crash in between costs a
-   * second question, never a second change.
+   * second question, never a second change. The failure says what it left behind and that the agent has to ask again.
    */
   const made = <A, E, R>(id: string, row: Row, change: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
-      const answer = yield* Effect.tapCause(change, () => Effect.ignore(sql`DELETE FROM approved_changes WHERE id = ${id}`))
+      const before = yield* stateOf(row.undo)
+      const answer = yield* change.pipe(
+        Effect.tapCause(() => Effect.ignore(sql`DELETE FROM approved_changes WHERE id = ${id}`)),
+        Effect.catchCause(cause =>
+          Cause.hasInterrupts(cause)
+            ? Effect.interrupt
+            : Effect.flatMap(stateOf(row.undo), after =>
+                refused(id, `${said(decodeSaid(Cause.squash(cause))).replace(/\.$/u, '')}. ${leftBehind({ before, after })}`),
+              ),
+        ),
+      )
       const left = yield* stateOf(row.undo)
-      yield* stored(id, sql`UPDATE approved_changes SET left_state = ${left} WHERE id = ${id}`)
+      // The change is made by now, so a record that cannot be written costs its Take back, not the answer.
+      yield* Effect.ignore(sql`UPDATE approved_changes SET left_state = ${left} WHERE id = ${id}`)
 
       return answer
     })
@@ -209,14 +230,11 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
         Effect.gen(function* () {
           const now = decodeValue(yield* run(setting.read))
           if (Option.isNone(now) || !Equal.equals(now.value.value, setting.before))
-            return yield* refused(id, `${setting.key} changed after the person was asked, so nothing was changed`)
-          yield* ApprovedSetting.allowing(setting)(run(setting.write))
+            return yield* refused(id, `${setting.key} changed after the person was asked`)
+          yield* ApprovedSetting.allowing(setting)(run(setting.write)).pipe(
+            Effect.mapError(error => refused(id, `${setting.key} could not be saved: ${said(decodeSaid(error))}`)),
+          )
         }),
-      ).pipe(
-        Effect.catchIf(
-          (error): error is Exclude<typeof error, ChangeNotApproved> => error._tag !== 'ChangeNotApproved',
-          error => refused(id, `${setting.key} could not be saved: ${said(error)}`),
-        ),
       )
     })
 
@@ -237,7 +255,7 @@ const make = Effect.fn('approved changes open')(function* (issuer: ApprovalIssue
       if (row.undo.steps.length === 0) return yield* refused(id, 'what it replaced was not kept, so it cannot be put back from here', byHand)
       if (row.left_state === null || (yield* stateOf(row.undo)) !== row.left_state)
         return yield* refused(id, 'something changed this again since, so taking it back would undo that too', byHand)
-      for (const step of row.undo.steps) yield* Effect.mapError(run(step), error => refused(id, `it could not be put back: ${said(error)}`, byHand))
+      for (const step of row.undo.steps) yield* Effect.mapError(run(step), error => refused(id, `it could not be put back: ${said(decodeSaid(error))}`, byHand))
       const now = yield* Clock.currentTimeMillis
       yield* stored(id, sql`UPDATE approved_changes SET state = 'takenBack', taken_back_at = ${now} WHERE id = ${id}`)
 
