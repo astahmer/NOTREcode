@@ -59,6 +59,11 @@ socket per paired server, so the token never reaches a browser and a phone reach
 Acting on such a thread spends that machine's accounts: allowed for the owner, never for a guest, and the run row names
 the machine's account. How it works: [plugins/web-app/README.md](../plugins/web-app/README.md).
 
+**A message from an agent shows the agent's name on a paired machine too** (`DECIDED`, orchestrator for the owner,
+2026-12-26; the owner may veto). What a person writes arrives as the person's, what an agent writes as the agent's, marked
+as another machine's (`agent:helper@paired`). A machine whose version cannot show that name is not written to: the agent
+gets the reason and the one next step. How: [plugins/paired-servers/README.md](../plugins/paired-servers/README.md).
+
 ## Consistency per resource (`PREFERRED`)
 
 | Resource                                   | Model                                                                      |

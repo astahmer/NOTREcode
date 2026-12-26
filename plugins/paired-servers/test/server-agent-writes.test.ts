@@ -1,0 +1,162 @@
+import { agentRun, agentSteer } from '@notrecode/agent-loop/contracts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { temporaryDatabaseFile } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { messagesList, messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { layerStaticTokens, serve } from '@notrecode/transport'
+import { Effect, Layer, Schema } from 'effect'
+import { Socket } from 'effect/socket'
+import { webServerStart } from '../src/contracts.ts'
+import { pairedServersPlugin } from '../src/plugin.ts'
+
+/** Who a message on a paired server is by: the person for their own words, the agent for an agent's. Two real servers. */
+
+const token = 'paired-owner-token'
+const alias = 'secret:SERVER_B'
+const owner = human('owner')
+const agent: Invocation = { ...owner, participant: { id: 'agent:helper', kind: 'agent', onBehalfOf: owner.participant } }
+const webLogin = defineOperation({
+  id: 'web.login',
+  kind: 'mutation',
+  description: 'Signs in.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ link: Schema.String, expiresAt: Schema.Number }),
+})
+/** The turns of a server without its models: who asked for each. */
+const turns = (asked: Array<string>) => {
+  const note = (operation: string) =>
+    Effect.map(CurrentInvocation, caller => {
+      asked.push(`${operation} ${caller.participant.kind} ${caller.participant.id}`)
+    })
+  return definePlugin({
+    id: 'turns',
+    version: '0.1.0',
+    operations: [agentRun, agentSteer, webLogin],
+    setup: Effect.succeed([
+      contribute(agentRun).impl({ name: 'turns', run: () => Effect.as(note('run'), { runId: 'r1', started: true, state: 'running' as const }) }),
+      contribute(agentSteer).impl({ name: 'turns', run: input => Effect.as(note('steer'), { runId: input.runId, delivered: 'next-step' as const }) }),
+      contribute(webLogin).impl({ name: 'turns', run: () => Effect.succeed({ link: 'http://b.test/#login=abc', expiresAt: 1 }) }),
+    ]),
+  })
+}
+/** An agent's mail, as the mail plugin posts it. */
+const mail: Invocation = { ...owner, participant: { id: 'mail:agent:helper', kind: 'automation', onBehalfOf: agent.participant } }
+
+/** What a server from before the caller's name existed sees: the address without it. */
+const olderServer = Layer.succeed(Socket.WebSocketConstructor, (url: string) => {
+  const address = new URL(url)
+  address.searchParams.delete('caller')
+  return new WebSocket(address)
+})
+
+const paired = (options: { readonly older?: boolean; readonly ownerToken?: boolean } = {}) =>
+  Effect.gen(function* () {
+    const kernelOn = (name: string, plugins: Parameters<typeof makeKernelWithBus>[0]) =>
+      Effect.gen(function* () {
+        const database = yield* Layer.build(SqlitePlatform.node({ filename: yield* temporaryDatabaseFile(`${name}.db`) }))
+        return yield* makeKernelWithBus([threadsPlugin, ...plugins]).pipe(Effect.provideContext(database))
+      })
+    const asked: Array<string> = []
+    const b = yield* kernelOn('b', [turns(asked)])
+    const server = yield* serve({ expose: [threadsCreate.id, messagesSend.id, messagesList.id, agentRun.id, agentSteer.id, webLogin.id] }).pipe(
+      Effect.provideService(Kernel, b),
+      Effect.provide(layerStaticTokens(new Map([[token, { participant: owner.participant, scope: {}, owner: options.ownerToken !== false }]]))),
+    )
+    const a = yield* kernelOn('a', [
+      turns([]),
+      pairedServersPlugin({
+        servers: [{ name: 'b', url: server.url, token: alias }],
+        resolveSecret: () => Effect.succeed(token),
+        links: options.older === true ? { webSocket: olderServer } : undefined,
+      }),
+    ])
+    const thread = yield* b.invoke(threadsCreate, { title: 'on b' }).pipe(withInvocation(owner))
+    const send = (text: string, as: Invocation) =>
+      a.invoke(messagesSend, { thread: `server:b/${thread.id}`, parts: [{ _tag: 'Text', text }] }).pipe(withInvocation(as))
+    const authors = b.invoke(messagesList, { thread: thread.id }).pipe(
+      withInvocation(owner),
+      Effect.map(page => page.messages.map(message => [message.author.kind, message.author.id, message.onBehalfOf?.id ?? null])),
+    )
+
+    const steer = (as: Invocation) => a.invoke(agentSteer, { runId: 'server:b/r1', text: 'and this' }).pipe(withInvocation(as))
+    const start = (as: Invocation) => a.invoke(webServerStart, { server: 'b', title: 'started', text: 'go' }).pipe(withInvocation(as))
+    const authorsOf = (id: string) =>
+      b.invoke(messagesList, { thread: id }).pipe(
+        withInvocation(owner),
+        Effect.map(page => page.messages.map(message => `${message.author.kind} ${message.author.id}`)),
+      )
+    const threads = b.invoke(threadsList, {}).pipe(
+      withInvocation(owner),
+      Effect.map(page => page.threads.length),
+    )
+
+    return { send, authors, steer, start, authorsOf, threads, asked }
+  })
+
+describe('a message sent to a paired server', () => {
+  it.live("is the person's when they wrote it, and the agent's when an agent or its mail did", () =>
+    Effect.gen(function* () {
+      const { send, authors } = yield* paired()
+      yield* send('mine', owner)
+      yield* send('from the agent', agent)
+      yield* send('mailed', mail)
+      yield* send('mine again', owner)
+      assert.deepStrictEqual(yield* authors, [
+        ['human', 'owner', null],
+        ['agent', 'agent:helper@paired', 'owner'],
+        ['agent', 'mail:agent:helper@paired', 'owner'],
+        ['human', 'owner', null],
+      ])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("stays here when an older server would show an agent's message as the person's", () =>
+    Effect.gen(function* () {
+      const { send, authors } = yield* paired({ older: true })
+      yield* send('mine', owner)
+      const refused = yield* Effect.flip(send('mailed', mail))
+      assert.include(JSON.stringify(refused), 'Update NOTREcode on b')
+      assert.deepStrictEqual(yield* authors, [['human', 'owner', null]])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live("stays here when the pairing is not the owner's of that server", () =>
+    Effect.gen(function* () {
+      const { send, authors } = yield* paired({ ownerToken: false })
+      yield* send('mine', owner)
+      yield* Effect.flip(send('mailed', mail))
+      assert.deepStrictEqual(yield* authors, [['human', 'owner', null]])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a turn there is steered, and a thread there started, under the name of whoever asked', () =>
+    Effect.gen(function* () {
+      const { steer, start, authorsOf, asked } = yield* paired()
+      yield* steer(owner)
+      yield* steer(agent)
+      const mine = yield* start(owner)
+      const its = yield* start(agent)
+      assert.deepStrictEqual(asked, ['steer human owner', 'steer agent agent:helper@paired', 'run human owner', 'run agent agent:helper@paired'])
+      assert.deepStrictEqual(yield* authorsOf(mine.thread), ['human owner'])
+      assert.deepStrictEqual(yield* authorsOf(its.thread), ['agent agent:helper@paired'])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('an older server gets no empty thread from an agent', () =>
+    Effect.gen(function* () {
+      const { start, threads } = yield* paired({ older: true })
+      const before = yield* threads
+      assert.include((yield* Effect.flip(start(agent))).hint, 'Update NOTREcode on b')
+      assert.strictEqual(yield* threads, before)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+})

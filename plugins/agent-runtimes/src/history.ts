@@ -13,6 +13,7 @@ import {
 import { historyHint } from '@notrecode/threads/history-hint'
 import { withoutRepeats } from '@notrecode/threads/message-repeats'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { PairedCaller } from '@notrecode/runtime-contracts/servers'
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { sessionMarkerKind, sessionSpentKind, unreadNoticeKind } from '@notrecode/agent-runtime-contracts/ids'
@@ -455,11 +456,16 @@ export class ExternalThreadHistory {
       return Math.max(highest, answeredThrough(message))
     }, 0)
 
-  /** Highest seq another agent answered: the input before it was read by the agent the thread moved on to. */
+  /**
+   * Highest seq another agent answered: the input before it was read by the agent the thread moved on to. An agent that
+   * writes from a paired server answers nothing here: its message is input.
+   */
   static readonly lastOtherAnswerSeq = (messages: ReadonlyArray<Message>, agent: string): number =>
     messages.reduce(
       (highest, message) =>
-        message.author.kind !== 'agent' || message.author.id === participantIdOf(agent) || isNoticeOnly(message) ? highest : Math.max(highest, message.seq),
+        message.author.kind !== 'agent' || message.author.id === participantIdOf(agent) || PairedCaller.is(message.author.id) || isNoticeOnly(message)
+          ? highest
+          : Math.max(highest, message.seq),
       0,
     )
 

@@ -35,6 +35,17 @@ export const WebServer = Schema.Struct({
 export type WebServer = typeof WebServer.Type
 
 /**
+ * How a participant of one server is named on a server it paired: by its id here, marked as another machine's. The mark
+ * keeps this server's `agent:default` apart from the agent of that name there, whose own words a turn reads differently.
+ */
+export class PairedCaller {
+  static readonly #mark = '@paired'
+  static readonly idOf = (id: string): string => `${id}${PairedCaller.#mark}`
+  /** Whether a message's author writes from a paired server: input to the thread, never an answer of its agents. */
+  static readonly is = (id: string): boolean => id.endsWith(PairedCaller.#mark)
+}
+
+/**
  * The address rules two spellings of one server answer to. A pairing is stored as it was pasted, and compared by these:
  * `--server` and `--url` resolve `HTTP://Box:80/` and `http://box` to one server, while a look-alike host
  * (`box.example.evil.test`) stays another host and never matches.

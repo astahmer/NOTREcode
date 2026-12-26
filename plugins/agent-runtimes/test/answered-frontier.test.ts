@@ -58,4 +58,10 @@ describe("the frontier of an external runtime's answers", () => {
     const thread = [messages[0], answer(2, 'run-1', 1), steered, answer(4, 'run-1', 1)].flatMap(each => (each === undefined ? [] : [each]))
     assert.isNull(ExternalThreadHistory.pendingThrough(thread, { after: ExternalThreadHistory.lastOwnSeq(thread, 'claude-code'), agent: 'claude-code' }))
   })
+
+  it('leaves what came before a message from a paired server unanswered: its agent wrote to the thread, it read nothing here', () => {
+    const from = (id: string) => [...messages.slice(0, 3), message(4, { ...claude, id }, [{ _tag: 'Text', text: 'news from there' }])]
+    assert.strictEqual(ExternalThreadHistory.lastOtherAnswerSeq(from('agent:helper@paired'), 'claude-code'), 0)
+    assert.strictEqual(ExternalThreadHistory.lastOtherAnswerSeq(from('agent:helper'), 'claude-code'), 4)
+  })
 })

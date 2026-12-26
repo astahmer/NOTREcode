@@ -1,4 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
+import { callerIsPerson } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
@@ -281,6 +282,18 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
       const startOnServer = (input: typeof webServerStart.input.Type) =>
         Effect.gen(function* () {
           const server = yield* pairedServer(input.server)
+          // Before the thread is made: a server that cannot take an agent's own message gets no empty thread either.
+          const named = (yield* callerIsPerson) ? undefined : yield* links.acting(server)
+          const say = (operation: string, body: Schema.Json) =>
+            named === undefined
+              ? callServer(server, operation, body)
+              : named
+                  .invokeById(operation, body)
+                  .pipe(
+                    Effect.mapError(error =>
+                      failure(`${server.name} refused ${operation}: ${error.message}`, `Open the thread on ${server.name} and send it there.`),
+                    ),
+                  )
           const request: ServerThreadRequest = { title: input.title }
           if (input.project !== undefined) request.project = input.project
           if (input.workspace?.base !== undefined) request.base = input.workspace.base
@@ -290,12 +303,12 @@ export const pairedServersPlugin = (options: PairedServersPluginOptions = {}) =>
               : (yield* callServer(server, 'workspaces.startThread', request).pipe(
                   Effect.flatMap(decodeAnswer(StartedThread, server, 'workspaces.startThread')),
                 )).thread.id
-          if (input.text.trim() !== '') yield* callServer(server, 'messages.send', { thread, parts: [{ _tag: 'Text', text: input.text }] })
-          yield* callServer(server, 'agent.run', { threadId: thread })
+          if (input.text.trim() !== '') yield* say('messages.send', { thread, parts: [{ _tag: 'Text', text: input.text }] })
+          yield* say('agent.run', { threadId: thread })
           const login = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
 
           return { thread, link: linkToThread(login.link, thread) }
-        }).pipe(Effect.withSpan('web server start'))
+        }).pipe(Effect.scoped, Effect.withSpan('web server start'))
 
       const store = yield* makeServerRowsStore
       const initial = settings.serverThreads === false ? new Map() : yield* store.load

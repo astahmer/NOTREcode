@@ -100,8 +100,9 @@ const lastScreenSize = 200
 /**
  * Opening a paired server's thread here (plugins/paired-servers/README.md): each read the thread view makes
  * names a `server:<name>/<id>` thread or run, and goes to that server over its link with the owner's token, its answer
- * read back in this server's ids. Streams ride the link's reconnects and resume from their cursor. The person must be
- * the owner: anyone else is refused before a byte leaves.
+ * read back in this server's ids. What an agent changes there goes under the agent's name (`ServerLinks.acting`).
+ * Streams ride the link's reconnects and resume from their cursor. The person must be the owner: anyone else is refused
+ * before a byte leaves.
  */
 export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyArray<Contribution> => {
   const readTimeout = Duration.fromInputUnsafe(options.readTimeout ?? '15 seconds')
@@ -134,7 +135,9 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
         const encoded = yield* Schema.encodeUnknownEffect(Schema.toCodecJson(contract.input))(input).pipe(
           Effect.mapError(() => fallback(unreadable(server, contract.id))),
         )
-        const client = yield* options.links.client(server).pipe(Effect.mapError(failure => fallback({ message: failure.message, hint: failure.hint })))
+        const client = yield* (kind === 'write' ? options.links.acting(server) : options.links.client(server)).pipe(
+          Effect.mapError(failure => fallback({ message: failure.message, hint: failure.hint })),
+        )
         const call = client
           .invokeById(contract.id, strip(server.name, yield* asJson(encoded, () => fallback(unreadable(server, contract.id)))), { readOnly: kind === 'read' })
           .pipe(
@@ -159,7 +162,10 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
         return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(contract.output))(qualify(server.name, answer)).pipe(
           Effect.mapError(() => fallback(unreadable(server, contract.id))),
         )
-      }).pipe(Effect.withSpan(kind === 'read' ? 'server thread read' : 'server thread act', { attributes: { server: server.name, operation: contract.id } }))
+      }).pipe(
+        Effect.scoped,
+        Effect.withSpan(kind === 'read' ? 'server thread read' : 'server thread act', { attributes: { server: server.name, operation: contract.id } }),
+      )
 
   const watch =
     <I, O, E>(contract: Contract<I, O, E>, fallback: Fallback<E>) =>

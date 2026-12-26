@@ -36,6 +36,7 @@ import { participantIdOf } from './settings.ts'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
 import { ThreadSettings } from './thread-settings.ts'
 import { drainGateContribution } from '@notrecode/runtime-contracts/serve-restart'
+import { PairedCaller } from '@notrecode/runtime-contracts/servers'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
@@ -155,7 +156,7 @@ const decodeStepRead = Schema.decodeUnknownOption(StepRead)
  * message it never read, answers nothing.
  */
 const answers = (message: Message, seq: number) => {
-  if (message.author.kind !== 'agent' || message.seq <= seq) return false
+  if (message.author.kind !== 'agent' || message.seq <= seq || PairedCaller.is(message.author.id)) return false
   const stamps = message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === 'agent.step' ? Option.toArray(decodeStepRead(part.data)) : []))
   return Array.isReadonlyArrayEmpty(stamps) || stamps.some(stamp => stamp.promptThrough >= seq)
 }

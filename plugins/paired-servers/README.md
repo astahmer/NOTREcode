@@ -20,6 +20,10 @@ servers add`), opened by name, and their threads listed beside this server's own
   resume from their cursor after a drop, a read gives up after 15 s, a write is never resent. Its model picker lists
   that machine's agents, models and accounts through `web.serverInvoke`, never this server's. Verify with
   `pnpm exec vitest run --project unit plugins/paired-servers/test/server-threads.test.ts apps/web/test/fleet-catalog.test.ts`.
+- A message from an agent shows the agent's name on a paired machine too: a person's message or run arrives there as the
+  person's, an agent's as the agent's (`agent:helper@paired`). The server there has to know such names and be paired as its
+  owner; otherwise nothing is sent, and the agent is told to update or pair that machine again, or to leave it to a person.
+  Verify with `pnpm exec vitest run --project unit plugins/paired-servers/test/server-agent-writes.test.ts`.
 
 ## Configuration
 

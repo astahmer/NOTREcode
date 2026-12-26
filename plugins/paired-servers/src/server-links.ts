@@ -1,6 +1,8 @@
-import type { WebServer } from '@notrecode/runtime-contracts/servers'
+import { callerIsPerson, CurrentInvocation } from '@notrecode/kernel/invocation'
+import { PairedCaller, type WebServer } from '@notrecode/runtime-contracts/servers'
+import { CallerClaims } from '@notrecode/transport/caller-claim'
 import { connect, type ConnectionStatus, type TransportClient } from '@notrecode/transport/client'
-import { type Cause, Clock, Duration, Effect, Exit, Layer, Scope, Stream, SynchronizedRef } from 'effect'
+import { type Cause, Clock, Duration, Effect, Exit, Layer, Schedule, Scope, Stream, SynchronizedRef } from 'effect'
 import { Socket } from 'effect/socket'
 import { type LinkStatus, WebServerFailure } from './contracts.ts'
 
@@ -8,6 +10,8 @@ interface LinkState {
   readonly client: TransportClient | undefined
   /** The client's own scope: closing it closes its socket. */
   readonly scope: Scope.Closeable | undefined
+  /** The token `client` signed in with, so a call under another name asks no secret store again. */
+  readonly token: string | undefined
   readonly status: LinkStatus
   /** When the last dial or token read failed; a call inside its retry window answers offline without trying again. */
   readonly failedAt: number | undefined
@@ -41,6 +45,11 @@ export interface ServerLinkOptions {
 export interface ServerLinks {
   /** The paired server's socket, dialed on first use and redialed by the client itself after a drop. */
   readonly client: (server: WebServer) => Effect.Effect<TransportClient, WebServerFailure>
+  /**
+   * The connection a call that changes something goes over: the shared one for a person, and for anyone else one of its
+   * own that names the caller, open as long as the scope. Fails before anything is sent when that server does not take the name.
+   */
+  readonly acting: (server: WebServer) => Effect.Effect<TransportClient, WebServerFailure, Scope.Scope>
   readonly status: (server: WebServer) => Effect.Effect<{ readonly status: LinkStatus; readonly lastSeenAt: number | null }>
 }
 
@@ -49,6 +58,10 @@ const offline = (server: WebServer, reason: string) =>
     message: `${server.name} is offline: ${reason}`,
     hint: `Start \`notre serve\` on ${server.name} (or check \`notre servers list\`); its threads come back on their own once it answers.`,
   })
+
+/** That server answered, and would not run the call under the caller's own name. */
+const unnamed = (server: WebServer, reason: string, hint: string) =>
+  new WebServerFailure({ message: `${server.name} did not take this from an agent: ${reason}`, hint })
 
 const linkStatusOf = (status: ConnectionStatus): LinkStatus => {
   if (status === 'connected') return 'online'
@@ -72,6 +85,7 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
         SynchronizedRef.make<LinkState>({
           client: undefined,
           scope: undefined,
+          token: undefined,
           status: 'unknown',
           failedAt: undefined,
           tokenFailure: undefined,
@@ -127,21 +141,71 @@ export const makeServerLinks = Effect.fn('server links make')(function* (options
           yield* Scope.close(child, Exit.void)
           return [
             Exit.fail(offline(server, 'it did not answer')),
-            { client: undefined, scope: undefined, status: 'offline', failedAt: now, tokenFailure: undefined, lastSeenAt: current.lastSeenAt },
+            {
+              client: undefined,
+              scope: undefined,
+              token: undefined,
+              status: 'offline',
+              failedAt: now,
+              tokenFailure: undefined,
+              lastSeenAt: current.lastSeenAt,
+            },
           ] as const
         }
         yield* follow(state, dialed.value, child)
 
         return [
           Exit.succeed(dialed.value),
-          { client: dialed.value, scope: child, status: 'online', failedAt: undefined, tokenFailure: undefined, lastSeenAt: now },
+          {
+            client: dialed.value,
+            scope: child,
+            token: token.value,
+            status: 'online',
+            failedAt: undefined,
+            tokenFailure: undefined,
+            lastSeenAt: now,
+          },
         ] as const
       }),
     ).pipe(Effect.flatten)
 
+  const client = Effect.fn('server link dial')(function* (server: WebServer) {
+    yield* Effect.annotateCurrentSpan({ server: server.name })
+
+    return yield* dial(server, yield* stateOf(server))
+  })
+
+  const acting = Effect.fn('server link act')(function* (server: WebServer) {
+    yield* Effect.annotateCurrentSpan({ server: server.name })
+    // The shared link first: it answers for a machine that is off, and holds the token.
+    const shared = yield* client(server)
+    if (yield* callerIsPerson) return shared
+    const { token } = yield* SynchronizedRef.get(yield* stateOf(server))
+    if (token === undefined) return yield* offline(server, 'it did not answer')
+    const agent = PairedCaller.idOf((yield* CurrentInvocation).participant.id)
+    const named = yield* connect(CallerClaims.at(webSocketUrl(server.url), { agent }), {
+      token,
+      openTimeout: options.openTimeout ?? '1500 millis',
+      // Never redialed: what answers next has not shown yet that it takes the name.
+      reconnect: Schedule.recurs(0),
+    }).pipe(
+      Effect.provide(options.webSocket ?? Socket.layerWebSocketConstructorGlobal),
+      Effect.mapError(error =>
+        error._tag === 'Unauthenticated'
+          ? unnamed(server, error.reason, `Pair ${server.name} again as its owner (\`notre servers add\`), or send it yourself.`)
+          : offline(server, 'it did not answer'),
+      ),
+    )
+    // A server that does not know the name runs the call as the person who paired it, and its welcome says so.
+    if (named.participant.kind !== 'agent' || named.participant.id !== agent)
+      return yield* unnamed(server, 'its version would show it as written by you', `Update NOTREcode on ${server.name}, or send it yourself.`)
+
+    return named
+  })
+
   const links: ServerLinks = {
-    client: server =>
-      Effect.flatMap(stateOf(server), state => dial(server, state)).pipe(Effect.withSpan('server link dial', { attributes: { server: server.name } })),
+    client,
+    acting,
     status: server =>
       Effect.matchEffect(stateOf(server), {
         onFailure: () => Effect.succeed({ status: 'unknown' as const, lastSeenAt: null }),
