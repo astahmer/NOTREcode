@@ -369,6 +369,22 @@ was a stop. One reader, not blind, labelled them; whether a restart still did us
 (three seats, median 8 out of 10) prefers to switch it off and keep a record. The default is the owner's (2026-12-20), so
 it stays on until they agree.
 
+A rule without a model was then replayed over the same records (2026-12-26), as they stood at each ending:
+
+| Rule                                                                      | Needless restarts, of the 92 | Real stops caught, of the 4 known | Restarts among the 270 left alone |
+| ------------------------------------------------------------------------- | ---------------------------- | --------------------------------- | --------------------------------- |
+| Today: regex, then Jev                                                    | 90                           | 2                                 | 0                                 |
+| Nothing can wake it (no trigger, background command or child)             | 49                           | 3                                 | 249                               |
+| The same, and it neither mailed its parent that turn nor marked an ask built | 35                        | 3                                 | 223                               |
+| Nothing can wake it, and its turn ended on a tool call, without an answer | 0                            | 3                                 | 2, both real stops                |
+
+No record says "done", so "nothing can wake it" alone restarts finished subagents too. The last rule was found while
+looking at these cases and rests on 3 stops, so it still has to prove itself on new ones. It misses the stop that ended
+in a sentence ("… and hand over") with a trigger armed. The 2 stops it adds were missed by today's check, which skips an
+ending without text. Of the 51 waiting subagents 40 had a trigger, a command or a child; 11 had nothing recorded.
+
 - [ ] Switch text-based restarts off by default and record, for each completed subagent, its armed wakes and live jobs, how its text ends and whether someone had to rescue it later; decide again after about 20 real stops, a small local classifier included. Waits for the owner's yes, their ask yg47yzaz ^hb7stp4r
 - [ ] A subagent that ends its turn with an armed wake is reported to its parent as waiting, not as finished; and count how many wait with nothing recorded that would wake them. Found under yg47yzaz; starts with hb7stp4r, which records the same facts ^hb4wkq2n
 - [ ] Say in Settings › Decide that Jev, an outside service, receives each subagent's task and last answer while restarts on text are on. Found under yg47yzaz; not needed if hb7stp4r switches them off ^hb9jevp3
+- [ ] Restart a completed subagent once when its turn ended on a tool call without an answer and nothing can wake it; no text is read. Asked for by the orchestrator (mail cba6d260) under yg47yzaz; waits for the owner's answer on the restarts, together with hb7stp4r ^hc3rvn7t
+- [ ] A background command is watched for 30 minutes (`claudeBackgroundPinMs`); then its subagent is settled as completed while the command still runs, and may be restarted. 4 of the 92 restarts came that way, and in 2 the restart stopped the command. Found under yg47yzaz; starts with hb4wkq2n ^hd5pnw2k
