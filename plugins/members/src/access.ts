@@ -335,13 +335,40 @@ export const makeAccess = (options: AccessOptions) => {
       Effect.catch(() => Effect.fail(unavailable(`read what thread ${fork.id} was forked from`))),
     )
 
+  /** One thread as it is stored, or `undefined` when no such thread exists here. */
+  const storedThread = (thread: string) =>
+    invoke(threadsGet, { thread }).pipe(
+      asLookup,
+      Effect.catch(error =>
+        error._tag === 'ThreadNotFound' || error._tag === 'ResolutionError' ? Effect.succeed(undefined) : Effect.fail(unavailable(`read thread ${thread}`)),
+      ),
+    )
+
+  /** Of the threads above one an agent made, nearest first: those it works for, up to and with the first a person made. A deleted one ends the way up. */
+  const threadsServed = (above: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const served: Array<Pick<ThreadFacts, 'id' | 'createdBy'>> = []
+      // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each thread read decides whether the next one is
+      for (const id of above) {
+        const thread = yield* storedThread(id)
+        if (thread === undefined) break
+        served.push({ id, createdBy: thread.createdBy.id })
+        if (thread.createdBy.kind !== 'agent') break
+      }
+
+      return served
+    })
+
   const factsOfThread = (thread: Pick<Thread, 'id' | 'project' | 'createdBy' | 'forkedFrom'>): Effect.Effect<ThreadFacts, MembersFailure, Kernel> =>
     Effect.gen(function* () {
       const facts = { id: thread.id, project: thread.project, createdBy: thread.createdBy.id }
       if (thread.forkedFrom === null) return remember(state.threads, thread.id, facts)
-      const forkedFrom = state.threads.get(thread.id)?.forkedFrom ?? (yield* forkSources({ id: thread.id, from: thread.forkedFrom.threadId }))
+      const known = state.threads.get(thread.id)
+      if (known?.forkedFrom !== undefined) return known
+      const forkedFrom = yield* forkSources({ id: thread.id, from: thread.forkedFrom.threadId })
+      const worksFor = thread.createdBy.kind === 'agent' ? yield* threadsServed(forkedFrom) : []
 
-      return remember(state.threads, thread.id, { ...facts, forkedFrom })
+      return remember(state.threads, thread.id, { ...facts, forkedFrom, ...(worksFor.length === 0 ? {} : { worksFor }) })
     })
 
   /**
@@ -353,13 +380,7 @@ export const makeAccess = (options: AccessOptions) => {
     const thread = localThreadOf(named)
     const known = state.threads.get(thread)
     if (known !== undefined) return Effect.succeed(known)
-    return invoke(threadsGet, { thread }).pipe(
-      asLookup,
-      Effect.catch(error =>
-        error._tag === 'ThreadNotFound' || error._tag === 'ResolutionError' ? Effect.succeed(undefined) : Effect.fail(unavailable(`read thread ${thread}`)),
-      ),
-      Effect.flatMap(found => (found === undefined ? Effect.succeed(undefined) : factsOfThread(found))),
-    )
+    return storedThread(thread).pipe(Effect.flatMap(found => (found === undefined ? Effect.succeed(undefined) : factsOfThread(found))))
   }
 
   /** What the guest artifact guard learned: an artifact's id → its URI and the thread it was stored for (content-addressed, so fixed). */
@@ -616,6 +637,20 @@ export const makeAccess = (options: AccessOptions) => {
       if (target.thread === undefined && (resolvesOwnThread.has(operation) || filteredWhenUnscoped.has(operation))) return Verdict.allow
       const decision = decide({ snapshot, invocation, operation, right, thread: target.thread, project: target.project })
       if (!decision.allowed) return Verdict.deny(decision.reason)
+      // Decided before anything is copied: a fork its maker could not open would stay behind with nobody to use it.
+      if (operation === 'threads.fork' && target.thread !== undefined) {
+        const { id, project, createdBy, forkedFrom = [], worksFor = [] } = target.thread
+        const fork: ThreadFacts = {
+          id: `a fork of ${id}`,
+          project,
+          createdBy: invocation.participant.id,
+          forkedFrom: [id, ...forkedFrom],
+          ...(invocation.participant.kind === 'agent' ? { worksFor: [{ id, createdBy }, ...worksFor] } : {}),
+        }
+        const opened = decide({ snapshot, invocation, operation: 'threads.get', right: 'read', thread: fork, project })
+        if (!opened.allowed)
+          return Verdict.deny(`${subject} could not open the fork of ${id} it asks for, so none was made; ask the person who shared that thread to fork it`)
+      }
       if (destinationId !== undefined) {
         const to = yield* factsOf(destinationId)
         if (to === undefined && guest) return Verdict.deny(Policy.guestRefused({ subject, right }).reason)
