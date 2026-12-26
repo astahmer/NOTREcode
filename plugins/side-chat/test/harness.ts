@@ -11,7 +11,6 @@ import type { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/servi
 import { runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
-import { sideChatPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -25,20 +24,30 @@ export interface SessionInput {
   readonly unrouted?: boolean
   /** An installation shared with other people: their invitations and rights are loaded, and `alice` owns it. */
   readonly shared?: boolean
+  /** `side-chat.onlyReads`: every new side chat only reads. */
+  readonly onlyReads?: boolean
 }
 
 /**
- * One process lifetime on `home`: the local runtime (its built-ins, minus this plugin's own entry) with a scripted
- * model, one native agent, and the side-chat plugin under test. The installation's settings are in scope too, so a
+ * One process lifetime on `home`: the local runtime with a scripted model and one native agent; the
+ * side-chat plugin under test is its own built-in. The installation's settings are in scope too, so a
  * case can read and write what a thread is set to.
  */
 export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kernel | Scope.Scope | ConfigStore | LiveConfig>) => {
-  const sharing = Effect.gen(function* () {
-    if (input.shared !== true) return
+  const configured = Effect.gen(function* () {
+    if (input.shared !== true && input.onlyReads !== true) return
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(input.home, { recursive: true })
-    const config = { sharing: true, plugins: { builtin: { members: { config: { owners: [alice.participant.id] } } } } }
+    const config = {
+      ...(input.shared === true ? { sharing: true } : {}),
+      plugins: {
+        builtin: {
+          ...(input.shared === true ? { members: { config: { owners: [alice.participant.id] } } } : {}),
+          ...(input.onlyReads === true ? { 'side-chat': { config: { onlyReads: true } } } : {}),
+        },
+      },
+    }
     yield* fs.writeFileString(path.join(input.home, 'config.json'), `${JSON.stringify(config)}\n`)
   }).pipe(Effect.provide(NodeServices.layer))
   const extra = [
@@ -73,12 +82,11 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
   const runtime = local({
     project: null,
     pluginLoad: 'off',
-    builtins: distribution => [...distribution.filter(entry => entry.id !== 'side-chat'), ...extra],
-    plugins: [sideChatPlugin()],
+    builtins: distribution => [...distribution, ...extra],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
   return Effect.andThen(
-    sharing,
+    configured,
     use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment)))),
   )
 }

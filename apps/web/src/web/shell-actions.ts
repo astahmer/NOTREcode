@@ -2033,7 +2033,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a side chat',
     description:
-      "Opens a side chat beside the thread `threadId` (left out, the current tab's; it must be open in a tab) and puts the cursor in its message box: a thread of its own that knows this one up to its last completed step and only reads files. Without more it is the one already open, else the latest, else a new one. `side` names one by its thread id and restores it when it was discarded; `new: true` starts another. `question` starts a new one and sends the question there; `keepDraft: true` takes the text of the open side chat's message box along. The thread itself gets no message. Run only when the user asked.",
+      "Opens a side chat beside the thread `threadId` (left out, the current tab's; it must be open in a tab) and puts the cursor in its message box: a thread of its own that knows this one up to its last completed step. Without more it is the one already open, else the latest, else a new one. `side` names one by its thread id and restores it when it was discarded; `new: true` starts another. `question` starts a new one and sends the question there; `keepDraft: true` takes the text of the open side chat's message box along. The thread itself gets no message. Run only when the user asked.",
     input: Schema.Struct({
       threadId: Schema.optionalKey(ThreadId),
       side: Schema.optionalKey(ThreadId),

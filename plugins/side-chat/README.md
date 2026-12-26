@@ -2,15 +2,18 @@
 
 A side chat about the current thread (VISION 3.24): a fork of the thread at its last completed step. It knows everything
 the thread knew there, on the same model, effort, mode and folder, so the provider reads the shared part from its cache.
-It only reads, answers in its own thread, and never posts into the main thread unless the user copies an answer over.
+It answers in its own thread, and never posts into the main thread unless the user copies an answer over.
 
 A side chat is a thread like any other, with five differences:
 
-1. **It only reads** (`approvals.onlyReads`, set on the thread, so a person can lift it there).
-2. **It works in its main thread's folder**, so files are as they are now, and never in a copy of its own.
+1. **It has its main thread's settings**, its approval mode included, so it may change files where that thread may. One
+   opened from a thread that only reads, by an agent, or with `side-chat.onlyReads` on only reads (`approvals.onlyReads`,
+   set on the side chat, so a person can lift it there).
+2. **It works in its main thread's folder**, so files are as they are now, and never in a copy of its own. Both can
+   change the same file: the side chat's agent is told to change only what it was asked to.
 3. **Its rules follow the shared history** as an instruction document, and a short reminder goes with each question. The
    system text stays the main thread's, byte for byte: changing it would lose the cache. A thread without a folder has no
-   instruction documents, so its side chat gets no rules; it still only reads.
+   instruction documents, so its side chat gets no rules.
 4. **It stays out of thread lists** (`threads.list { parent, linkKind: "side-chat" }` lists a thread's side chats), and its
    first question names it.
 5. **It is archived with its main thread and comes back with it**; one archived before stays archived. Auto-archive waits
@@ -70,7 +73,7 @@ panel's Promote button still copy the one selected answer, as `messageIds: [id]`
 
 `plugins/side-chat/test/side-chat.test.ts` boots the local runtime with SQLite and a scripted model: opening makes one fork
 and posts nothing into the thread, a question's request starts with the thread's own request byte for byte, a side chat
-only reads and stays off the list, and promotion copies exactly the chosen answers while refusing everything else.
+may write where its thread may, or only reads when set to, and stays off the list, and promotion copies exactly the chosen answers while refusing everything else.
 `plugins/side-chat/test/cut.test.ts` holds where a fork may end. `plugins/side-chat/test/side-chat-view.system.test.ts`
 uses the column in a browser: from the keyboard at 1280 px, in a narrow column, on a phone, and with a passage of the shared
 messages marked there.

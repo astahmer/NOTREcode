@@ -35,11 +35,12 @@ const Quotable = Schema.Struct({
 const passage = 'Two sweeps can read the same one.'
 
 /** A thread with one question and its answer, open in the page's one tab. */
-const opened = (viewport: Viewport, options: { readonly turns?: string; readonly tools?: ReadonlyArray<string> } = {}) =>
+const opened = (viewport: Viewport, options: { readonly turns?: string; readonly tools?: ReadonlyArray<string>; readonly onlyReads?: boolean } = {}) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const session = yield* openSession(options.turns ?? script, { artifacts: path.join(import.meta.dirname, '..', 'artifacts') })
     if (options.tools !== undefined) yield* session.invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: options.tools }] })
+    if (options.onlyReads === true) yield* session.invoke('config.set', { key: 'side-chat.onlyReads', value: true })
     const thread = yield* Effect.flatMap(session.invoke('threads.create', { title: 'Fix the double wake' }), Schema.decodeUnknownEffect(Created))
     yield* session.invoke('messages.send', { thread: thread.id, parts: [{ _tag: 'Text', text: 'Why does the sweep wake the same thread twice?' }] })
     yield* session.invoke('agent.run', { threadId: thread.id, wait: true })
@@ -102,7 +103,7 @@ describe('a side chat is a thread beside its thread', () => {
         yield* seeText(page, `${side} h2`, 'Side chat')
         yield* seeText(page, `${side} [data-part="side-label"]`, 'Main thread: Fix the double wake')
         assert.strictEqual(yield* messages, before, 'the thread gained nothing')
-        yield* seeVisible(page, `${side} [data-only-reads-line]`)
+        assert.strictEqual(yield* count(page, `${side} [data-only-reads-line]`), 0, 'it may write like its thread')
         yield* seeText(page, `${side} [data-part="meter-line"]`, '1 turn')
         yield* shoot('02-answer')
         yield* inTheDark(page, shoot('02-answer-dark'))
@@ -176,7 +177,6 @@ describe('a side chat is a thread beside its thread', () => {
         yield* Effect.promise(() => page.reload())
         yield* seeText(page, `${side} [data-thread-panel]`, nextAnswer)
 
-        yield* seeVisible(page, `${side} [data-only-reads-line]`)
         yield* pressName(page, 'Side chat actions')
         yield* shoot('06-actions')
         yield* Effect.promise(() => page.locator('[data-side-chat-menu="more"] [role="menuitem"]', { hasText: 'Discard' }).click())
@@ -240,7 +240,7 @@ describe('a side chat is a thread beside its thread', () => {
   )
 
   it.live(
-    'a change its agent tries is refused, said in the side chat and nowhere else',
+    'set to only read, a side chat says so and refuses the change its agent tries, there and nowhere else',
     () =>
       Effect.gen(function* () {
         const turns = JSON.stringify([
@@ -248,7 +248,7 @@ describe('a side chat is a thread beside its thread', () => {
           { text: ['I will write it down.'], toolCalls: [{ name: 'fs_write', params: { path: 'notes.txt', content: 'from a side chat' } }] },
           { text: ['I can only read here. I would add a lease to the sweep.'] },
         ])
-        const { session, page, shoot } = yield* opened(desktop, { turns, tools: ['fs.write'] })
+        const { session, page, shoot } = yield* opened(desktop, { turns, tools: ['fs.write'], onlyReads: true })
         yield* pressKey(page, `${modKey}+Alt+s`)
         yield* cursorIn(page, side)
         yield* fill(page, sideBox, 'Write the fix to notes.txt')
@@ -285,7 +285,6 @@ describe('a side chat is a thread beside its thread', () => {
         yield* fill(page, draft, 'Which sweep reads first?')
         yield* Effect.promise(() => page.locator(side).getByRole('button', { name: /^Send/u }).first().tap())
         yield* seeText(page, `${side} [data-thread-panel]`, sideAnswer)
-        yield* seeVisible(page, `${side} [data-only-reads-line]`)
         // The Send button's tip goes with the pointer.
         yield* Effect.promise(() => page.mouse.move(195, 300))
         yield* Effect.promise(() => page.locator('[role="tooltip"]:visible').waitFor({ state: 'detached' }))

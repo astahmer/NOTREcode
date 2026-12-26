@@ -69,7 +69,7 @@ describe('a fork of a thread that only reads', () => {
 })
 
 describe('a fork that takes over its thread’s settings', () => {
-  it.live('has them all, except what the copy says, and only reads', () =>
+  it.live('has them all, except what the copy says, and only reads when asked or when its thread does', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* Effect.gen(function* () {
@@ -80,17 +80,25 @@ describe('a fork that takes over its thread’s settings', () => {
         const source = { scope: 'thread', thread: thread.id } as const
         yield* store.write(source, { approvals: { mode: 'full-access' } })
         const fork = yield* kernel.invoke(threadsFork, { threadId: thread.id })
-        // Only a person writes settings; a copy an agent asks for is made all the same, because it can only read.
         const asAgent = withInvocation({ ...agentCaller('agent:default', { correlationId: 'c' }), scope: { thread: thread.id } })
-        yield* config.holdCopy({ from: thread.id, to: fork.id }).pipe(asAgent)
+        yield* config.copySettings({ from: thread.id, to: fork.id, settings: { 'approvals.onlyReads': false } }).pipe(asAgent)
         const settingOf = (key: string) => config.resolve({ key, threadId: fork.id })
         assert.strictEqual((yield* settingOf('approvals.mode')).value, 'full-access')
+        assert.strictEqual(yield* OnlyReads.stateOf(fork.id, lockedThreads), 'free', 'it writes like its thread')
+        assert.notStrictEqual((yield* settingOf('approvals.onlyReads')).source, 'thread', 'no copy says that a person let it write')
+
+        yield* config.copySettings({ from: thread.id, to: fork.id, onlyReads: true }).pipe(asAgent)
         assert.strictEqual(yield* OnlyReads.stateOf(fork.id, lockedThreads), 'held')
         assert.strictEqual(yield* OnlyReads.stateOf(thread.id, lockedThreads), 'free', 'the thread itself still writes')
 
-        yield* config.holdCopy({ from: thread.id, to: fork.id, settings: { 'approvals.mode': null, 'approvals.onlyReads': false } })
+        yield* config.copySettings({ from: thread.id, to: fork.id, settings: { 'approvals.mode': null, 'approvals.onlyReads': false } })
         assert.notStrictEqual((yield* settingOf('approvals.mode')).source, 'thread')
-        assert.strictEqual(yield* OnlyReads.stateOf(fork.id, lockedThreads), 'held', 'no copy may write')
+        assert.strictEqual(yield* OnlyReads.stateOf(fork.id, lockedThreads), 'held', 'a copy that only reads is not let free')
+
+        yield* store.write(source, { approvals: { onlyReads: true } })
+        const held = yield* kernel.invoke(threadsFork, { threadId: thread.id })
+        yield* config.copySettings({ from: thread.id, to: held.id })
+        assert.strictEqual((yield* config.resolve({ key: 'approvals.onlyReads', threadId: held.id })).value, true, 'its thread only reads, so it does')
       }).pipe(Effect.provide(booted(dirs)))
     }).pipe(Effect.provide(platform)),
   )

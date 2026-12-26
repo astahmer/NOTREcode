@@ -9,20 +9,27 @@ export class SideChatText {
    * What the agent of a side chat is told once. It follows the shared history as a document of its own: the system text
    * stays the main thread's, because the provider's cache is lost with its first changed byte.
    */
-  static readonly rules = (input: { readonly mainThread: string; readonly through: number }): string =>
+  static readonly rules = (input: { readonly mainThread: string; readonly through: number; readonly onlyReads: boolean }): string =>
     [
       '## This is a side chat',
       '',
       `You are in a side chat of thread ${input.mainThread}. The messages up to number ${input.through} are shared with that thread; everything after them belongs to this side chat alone.`,
       '- Answer the questions asked here. The work of the main thread goes on there without you: do not continue it, and do not finish tasks the shared messages leave open.',
-      '- This side chat only reads. Do not change files and do not start anything that does; when the person wants a change made, say that it belongs in the main thread.',
+      input.onlyReads
+        ? '- This side chat only reads. Do not change files and do not start anything that does; when the person wants a change made, say that it belongs in the main thread.'
+        : '- Change files only when the person asks for it here, and only what they asked for: the main thread may be working in the same files. Say which files you changed.',
       '- You work in the main thread’s own folder, so its files are as they are now, not as the shared messages show them.',
     ].join('\n')
 
   /** What goes with each question: the main thread and its files may have moved on since the last one. */
-  static readonly reminder = (input: { readonly mainThread: string; readonly through: number; readonly question: number }): string =>
+  static readonly reminder = (input: {
+    readonly mainThread: string
+    readonly through: number
+    readonly question: number
+    readonly onlyReads: boolean
+  }): string =>
     [
-      `Side chat, question ${input.question}: still only reading. The main thread may have gone on since the shared messages.`,
+      `Side chat, question ${input.question}${input.onlyReads ? ': still only reading' : ''}. The main thread may have gone on since the shared messages.`,
       `Before you say what is true now, read the files again, and read the main thread with messages.list { thread: "${input.mainThread}", cursor: ${input.through} }.`,
     ].join(' ')
 

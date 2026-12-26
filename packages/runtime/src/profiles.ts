@@ -512,7 +512,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           ),
         resolve: LiveConfigRules.resolver({ catalog, state: Ref.get(live), store }),
         holdReads: threadId => LiveConfigRules.holdReads({ store, threadId }),
-        holdCopy: input => LiveConfigRules.holdCopy({ ...input, store, catalog }),
+        copySettings: input => LiveConfigRules.copySettings({ ...input, store, catalog }),
         applied: Stream.fromPubSub(appliedHub),
       }
 

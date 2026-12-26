@@ -1,4 +1,4 @@
-import type { ConfigStoreShape, HoldCopy, JsonObject } from '@notrecode/runtime-contracts/services'
+import type { ConfigStoreShape, CopySettings, JsonObject } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Schema } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
@@ -139,16 +139,24 @@ const setAt = (root: JsonObject, path: ReadonlyArray<string>, value: Schema.Json
   return value === null ? others : { ...others, [head]: value }
 }
 
-/** Writes what thread `from` holds itself into thread `to`, which only reads. A key no loaded plugin has is left out. */
-const holdCopy = (options: HoldCopy & { readonly store: ConfigStoreShape; readonly catalog: ReadonlyArray<BuiltinPlugin> }) =>
+/**
+ * Writes what thread `from` holds itself into thread `to`. A key no loaded plugin has is left out. The copy only reads
+ * when asked, when `from` is set to, or when `to` already is; else nothing is written about it, never `false`: that is a
+ * person's word, and it would free the copy from a thread above it that only reads.
+ */
+const copySettings = (options: CopySettings & { readonly store: ConfigStoreShape; readonly catalog: ReadonlyArray<BuiltinPlugin> }) =>
   options.store.exclusive(
     Effect.gen(function* () {
       const source = Option.getOrElse(yield* options.store.read({ scope: 'thread', thread: options.from }), (): JsonObject => ({}))
+      const target = { scope: 'thread' as const, thread: options.to }
+      const before = Option.getOrElse(yield* options.store.read(target), (): JsonObject => ({}))
+      const onlyReads = ['approvals', 'onlyReads']
+      const held = options.onlyReads === true || getAt(source, onlyReads) === true || getAt(before, onlyReads) === true
       const changed = Object.entries(options.settings ?? {}).reduce((document, [key, value]) => {
         const info = keyInfoOf(key, options.catalog)
         return info === undefined ? document : setAt(document, info.path, value)
       }, source)
-      yield* options.store.write({ scope: 'thread', thread: options.to }, setAt(changed, ['approvals', 'onlyReads'], true))
+      yield* options.store.write(target, setAt(changed, onlyReads, held ? true : null))
     }),
   )
 
@@ -222,7 +230,7 @@ const holdRestartKeys = (options: {
 export class LiveConfigRules {
   static readonly resolver = makeResolver
   static readonly holdReads = holdReads
-  static readonly holdCopy = holdCopy
+  static readonly copySettings = copySettings
   static readonly changedRuntimeKeys = changedRuntimeKeys
   static readonly changedBuiltins = changedBuiltins
   static readonly onlyLiveSettingsDiffer = onlyLiveSettingsDiffer

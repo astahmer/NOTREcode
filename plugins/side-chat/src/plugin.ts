@@ -2,6 +2,7 @@ import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { sideChatPanel } from './ui-metadata.ts'
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
+import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { processState } from '@notrecode/kernel/process-state'
@@ -80,7 +81,7 @@ const readFailed = (error: { readonly message: string; readonly hint: string }) 
 const sideChatSettings = { 'workspace.autoWorkspace': false, 'runs.goesFirst': null }
 
 /**
- * The side chat about a thread: a fork of it at its last completed step, on the same model and history, that only reads.
+ * The side chat about a thread: a fork of it at its last completed step, on the same model and history.
  * The panel, the CLI, the TUI and an agent all reach the same three operations; only a promoted note is ever posted into
  * the thread itself.
  */
@@ -103,12 +104,12 @@ export const sideChatPlugin = () =>
           Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(new SideChatFailure({ message: error.message, hint: error.hint }))),
         )
 
-      /** The settings a side chat runs on, or the refusal where no thread can be held to reading. */
+      /** The settings a side chat runs on, or the refusal where a thread cannot have any. */
       const settings = Option.match(live, {
         onNone: () =>
           Effect.fail(
             new SideChatRefused({
-              message: 'a side chat only reads, and no thread can be set to only read here',
+              message: 'a side chat takes over the settings of its thread, and there are no settings here',
               hint: 'Start notrecode with its settings (`notre serve`), then open the side chat again.',
             }),
           ),
@@ -124,14 +125,27 @@ export const sideChatPlugin = () =>
         createdAt: thread.createdAt,
       })
 
-      /** Gives the fork its thread's settings and holds it to reading. */
-      const hold = (sideThread: string, parent: string) =>
-        Effect.flatMap(settings, config =>
-          config.holdCopy({ from: parent, to: sideThread, settings: sideChatSettings }).pipe(
+      /**
+       * Whether a side chat made now only reads whatever its thread may do: the setting says so, or nobody but an agent
+       * asked for it. A setting that cannot be read is not taken for "off".
+       */
+      const onlyReadsNow = Effect.gen(function* () {
+        const config = yield* settings
+        const { participant } = yield* CurrentInvocation
+        if (participant.kind !== 'human') return true
+        const set = yield* config.resolve({ key: 'side-chat.onlyReads' }).pipe(Effect.mapError(readFailed))
+
+        return set.value !== null && set.value !== false
+      })
+
+      /** Gives the fork its thread's settings. */
+      const setUp = (sideThread: string, parent: string) =>
+        Effect.flatMap(Effect.all([settings, onlyReadsNow]), ([config, onlyReads]) =>
+          config.copySettings({ from: parent, to: sideThread, settings: sideChatSettings, onlyReads }).pipe(
             Effect.mapError(
               error =>
                 new SideChatFailure({
-                  message: `the side chat could not be set up to only read: ${error.message}`,
+                  message: `the side chat could not be set up: ${error.message}`,
                   hint: 'Check that the settings folder of this installation is readable and writable (`notre doctor`), then open the side chat again.',
                 }),
             ),
@@ -146,10 +160,10 @@ export const sideChatPlugin = () =>
             .pipe(Effect.catchTag(['ThreadsStorageFailure', 'ThreadsInvalidCursor'], error => Effect.fail(readFailed(error))))
           const found = threads.find(thread => thread.forkedFrom?.threadId === parent.id)
           if (found === undefined) return undefined
-          // Held last, so a fork without its own answer to "only reads" is one the server stopped on: it is finished here.
+          // Set up last, so a fork without the folder setting of its own is one the server stopped on: it is finished here.
           const config = yield* settings
-          const held = yield* config.resolve({ key: 'approvals.onlyReads', threadId: found.id }).pipe(Effect.mapError(readFailed))
-          if (held.source !== 'thread') yield* hold(found.id, parent.id)
+          const own = yield* config.resolve({ key: 'workspace.autoWorkspace', threadId: found.id }).pipe(Effect.mapError(readFailed))
+          if (own.source !== 'thread') yield* setUp(found.id, parent.id)
 
           return found
         })
@@ -180,8 +194,8 @@ export const sideChatPlugin = () =>
             ),
             Effect.catchTag('ThreadsStorageFailure', error => Effect.fail(readFailed(error))),
           )
-          // One that is not held must not be there to use: archived, nothing runs in it.
-          yield* hold(thread.id, parent.id).pipe(Effect.tapError(() => Effect.ignore(kernel.invoke(threadsArchive, { thread: thread.id }))))
+          // One without its settings must not be there to use: archived, nothing runs in it.
+          yield* setUp(thread.id, parent.id).pipe(Effect.tapError(() => Effect.ignore(kernel.invoke(threadsArchive, { thread: thread.id }))))
 
           return { sideChat: described(thread, parent, true), leftOut: cut.leftOut }
         })

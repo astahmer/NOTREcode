@@ -8,7 +8,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Side chat screen (VISION 3.24, the TUI half): a fork of the open thread that only reads and never
+ * The Side chat screen (VISION 3.24, the TUI half): a fork of the open thread that never
  * posts into it. `/side` opens it, its rows are the side chat's own messages, `a` opens the ask form and `p`
  * promotes the selected answer into the thread. Nothing is mocked: the real side-chat plugin answers and the real threads
  * plugin holds both threads.

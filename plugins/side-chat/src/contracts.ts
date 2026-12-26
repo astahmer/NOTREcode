@@ -24,7 +24,7 @@ export class SideChatFailure extends Schema.TaggedError<SideChatFailure>()('Side
   hint: Schema.String,
 }) {}
 
-/** The side conversation about one thread: a fork of it that only reads, and whether this call made it. */
+/** The side conversation about one thread: a fork of it, and whether this call made it. */
 export const SideChat = Schema.Struct({
   threadId: Schema.String.annotate({ description: 'The side chat’s own thread, where its messages and turns live.' }),
   parentThreadId: Schema.String.annotate({ description: 'The thread the side chat is about; it shares that thread’s messages up to `parentSeq`.' }),
@@ -49,7 +49,7 @@ export const threadsSideOpen = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Open the latest side chat about a thread, or make one: a fork of the thread at its last completed step, with its model, effort and mode, that only reads and never posts into it. `new` always makes one. A side chat has none of its own. Runs only when the user asked.',
+    'Open the latest side chat about a thread, or make one: a fork of the thread at its last completed step, with its model, effort and mode, that never posts into it. `new` always makes one. A side chat has none of its own. Runs only when the user asked.',
   input: Schema.Struct({
     thread: ParentThread,
     new: Schema.optionalKey(Schema.Boolean).annotate({
