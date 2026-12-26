@@ -268,6 +268,8 @@ scp tooling/test-remote/job-runner.sh <host>:fleet/scratch/fjbin.next && ssh <ho
 - **A job counts in the host's `workers N`** with `fjbin run --workers N`, else with the largest `--maxWorkers` in its command, else as a full
   place (4 on cachyos, 5 on m1). It starts with what is left, from one worker up, and waits while nothing is left; Vitest and the
   typecheck are told the smaller number. After 5 minutes of waiting (`FJ_KEEP_AFTER`, in seconds) the next free worker is kept for it. Say `--workers 1` for a job that runs one process, or it takes the place of a whole test run.
+  On a Linux host with a `workers N` line a job gets two cores per worker it counts and no more, whatever it starts (`CPUQuota`): a program
+  with threads of its own runs slower there, so give it as many threads as it has cores, and `--max` for the longer time. A Mac has no such means.
 - **Under 3000 MB of free memory no job starts on Linux**, also between two gates (`free_memory_mb` in `disk.sh`, 4500 MB beside a gate).
   A shortage ends a job as a whole, before the desktop, the server or a gate. Its state then says that it was killed from outside. It
   is not repeated by itself, because a job is any command and may have changed something.

@@ -107,12 +107,16 @@ workers)
   check "a job writes the workers its command names, and a full place when it names none" '[ "$(counted "$a")" = 2 ] && [ "$(counted "$b")" = "$place" ]'
   a=$(told free); has "$T/free.told"; b=$(told set --workers 1); has "$T/set.told"
   check "without a limit a command keeps its own number, and --workers is told to it" '[ "$(cat "$T/free.told")" = none ] && [ "$(counted "$b")" = 1 ] && [ "$(cat "$T/set.told")" = 1 ]'
+  check "nor is it held to a number of cores" '! grep -qs CPUQuota "$T/boxed"'
   ended free "$a"; ended set "$b"; fj run --workers 0 none -- true >/dev/null; rc=$?
   check "--workers 0 is refused" '[ $rc = 2 ] && grep -q "from 1" "$T/err"'
   # A run of the queue has one of two workers, so the job that asks for three gets the other, and the next one waits.
   echo 'workers 2' >"$T/queue/host-limits"; mkdir -p "$T/queue/runs/r"; echo 1 >"$T/queue/runs/r/workers"; echo $$ >"$T/queue/runs/r/pid"; echo running >"$T/queue/runs/r/state"
   a=$(told part); has "$T/part.told"
   check "under a limit a job starts with what the queue's runs leave, and tells its command" '[ "$(counted "$a")" = 1 ] && [ "$(cat "$T/part.told")" = 1 ]'
+  # A Mac has no groups to hold a job to its cores.
+  capped=1; [ "$(uname)" = Darwin ] && capped=0
+  check "there it gets two cores per worker, whatever it starts" '[ "$(cat "$T/boxed" 2>/dev/null | grep -c "CPUQuota=200%")" = $capped ]'
   check "a job does not keep the lock" 'flock -n "$T/queue/workers.lock" true'
   b=$(told next); for _ in $(seq 1 100); do flock -n "$S/fj/turn" true || break; sleep 0.1; done; sleep 2
   check "with nothing left the next job waits" '[ ! -e "$S/fj/$b/start" ] && [ "$(cat "$S/fj/$b/state")" = waiting ]'
