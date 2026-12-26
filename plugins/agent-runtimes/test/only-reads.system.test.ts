@@ -4,11 +4,14 @@ import { agentInterrupt, agentMode, agentOnlyReads, agentPlanApprove, agentRun }
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsFork, threadsLink } from '@notrecode/threads/contracts'
-import { Effect, FileSystem, Option, Path, Schedule, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { live, messagesOf, scratch, type Scratch, session, spawns, textOf, threadWith } from './harness.ts'
 
 /** Real keepers and real processes around fake CLIs: whether a turn of a thread that only reads starts, and in which process. */
+
+/** What `threads.side.open` answers, as far as these cases read it; the plugin is a built-in, not a dependency. */
+const OpenedSideChat = Schema.Struct({ sideChat: Schema.Struct({ threadId: Schema.String }) })
 
 const hold = (threadId: string, value: boolean) =>
   Effect.flatMap(Effect.service(Kernel), kernel => kernel.invokeEncoded('config.set', { key: 'approvals.onlyReads', value, scope: 'thread', thread: threadId }))
@@ -115,6 +118,34 @@ describe('a thread that only reads, on a wrapped CLI', () => {
         assert.include(line ?? '', 'CLAUDE_CODE_SHELL')
         assert.include(line ?? '', 'bypassPermissions', 'the thread keeps its mode, and with it the parent’s cached context')
       }
+    }),
+  )
+
+  gated('a side chat of a thread that may write: its first turn starts held, and the thread itself stays free', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const claude = yield* warmClaude(dirs)
+      yield* warm(
+        dirs,
+        claude.binary,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* threadWith('first')
+          assert.strictEqual((yield* run(thread)).state, 'completed')
+          const opened = yield* kernel.invokeEncoded('threads.side.open', { thread }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(OpenedSideChat)))
+          const side = opened.sideChat.threadId
+          yield* say(side, 'aside')
+          const aside = yield* run(side)
+          assert.strictEqual(aside.state, 'completed', aside.reason ?? '')
+          assert.strictEqual((yield* kernel.invoke(agentOnlyReads, { threadId: side })).state, 'on')
+          assert.strictEqual((yield* kernel.invoke(agentOnlyReads, { threadId: thread })).state, 'off')
+        }),
+      )
+      const [free, held, ...more] = yield* claude.started
+      assert.lengthOf(more, 0)
+      assert.notInclude(free ?? '', 'CLAUDE_CODE_SHELL')
+      for (const part of ['--fork-session', '--resume warm-1', 'CLAUDE_CODE_SHELL']) assert.include(held ?? '', part)
     }),
   )
 
