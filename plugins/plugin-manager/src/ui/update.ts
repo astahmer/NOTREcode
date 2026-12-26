@@ -422,6 +422,7 @@ const headlineOf = (status: UpdateStatus | null) => {
   if (status.checkout === null) return 'No checkout to update'
   if (status.unavailable !== null) return 'Not checked yet'
   const tracking = `${status.checkout.remote}/${status.checkout.branch}`
+  if (status.behind === 0 && status.ahead > 0) return `Local checkout ahead of ${tracking}`
   if (status.behind === 0) return `notrecode is up to date with ${tracking}`
   // The title names the step a person takes: this panel cannot move a checkout it cannot fast-forward (a jj checkout with
   // local work, uncommitted edits), and a disabled Update under a title saying "then Update" is a dead end (#19).
@@ -645,6 +646,20 @@ export const uptimeFact = (options: { readonly uptime: ServerUptime; readonly no
     .filter(part => part !== null)
     .join(' · ')
 
+const latestCommit = UpdateDef.fragment((h, model: UpdateModel) => {
+  const status = model.status
+  if (status === null || status.checkout === null || status.unavailable !== null) return 'unknown'
+  if (status.behind === 0) return status.ahead === 0 ? checkoutCommit(h, model, status.checkout) : 'unknown'
+  const latest = status.incoming[0]
+  if (latest === undefined) return 'unknown'
+  const repository = status.checkout.repositoryUrl
+  return commitChip(h, model, {
+    short: latest.short,
+    url: repository === null ? null : `${repository}/commit/${latest.commit}`,
+    at: latest.at,
+  })
+})
+
 const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: InstallationVersion) =>
   h.p
     .class(styles.version)
@@ -658,6 +673,7 @@ const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: Installa
             url: version.commitUrl,
             at: version.releasedAt === null ? null : Date.parse(version.releasedAt),
           }),
+      h.span.attr('id', 'update-latest').class(styles.versionFact).children('Latest fetched ', latestCommit(h, model)),
       model.uptime === null || model.now === 0
         ? []
         : h.span
