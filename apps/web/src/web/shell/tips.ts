@@ -152,7 +152,8 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           if (!tipHovers(event.pointerType)) return
           const target = targetOf(event)
           hovered = target
-          if (target === shownFor) return
+          // With no tip shown yet, leaving for a place without one must still end the wait of the control it left.
+          if (target !== null && target === shownFor) return
           hide()
           if (target === null) return
           const delay = tipDelay({ now: globalThis.performance.now(), lastHiddenAt })
