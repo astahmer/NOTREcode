@@ -1724,8 +1724,9 @@ const styles = {
     minWidth: 0,
     overflowX: 'auto',
     scrollbarWidth: 'none',
-    // In a pane as narrow as a phone the end group shrinks too (its model chip); this one still gives way first, all of it.
-    '@container (inline-size < 30rem)': { flexShrink: 1000 },
+    // The end group shrinks instead (its model chip), also in a pane as narrow as a phone. Only where the buttons alone
+    // are too wide does this one give way, all of it.
+    '@container (inline-size < 20rem)': { flexShrink: 1000 },
     // A phone keeps it whole: shrunk, it slid under the end group and the ⓘ covered the +. The model chip gives way instead.
     // It still gives way, but only down to what it draws: the model chip keeps a readable name beside it (a 390 px row is
     // 356 px wide, and the seat needs 88 of them).
@@ -1766,8 +1767,8 @@ const styles = {
   folderSeat: css.class({ display: 'contents', paneTight: foldedSeat, paneCompact: foldedSeat, phoneLayout: foldedSeat }),
   // The Status button's seat: on a phone a running turn needs its room for Stop, the tool's clock and the draft's sends, so
   // it folds into ⋯ for the whole turn, never per tool. Plan mode's chip and Approve need that room too.
-  statusSeat: css.class({ display: 'contents', composerFull: foldedSeat }),
-  statusSeatBusy: css.class({ display: 'contents', phoneLayout: foldedSeat }),
+  statusSeat: css.class({ display: 'contents', composerFull: foldedSeat, composerPane: foldedSeat }),
+  statusSeatBusy: css.class({ display: 'contents', phoneLayout: foldedSeat, composerPane: foldedSeat }),
   // Until the page has read whether a turn runs, a phone keeps the seat's room but draws no button: one that folds a
   // moment later takes a press with it.
   statusSeatUnread: css.class({ display: 'contents', phoneLayout: { visibility: 'hidden' } }),

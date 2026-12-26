@@ -419,6 +419,8 @@ const styles = {
     touch: { minWidth: '96px !important' },
     paneNarrow: { maxWidth: '148px' },
     paneCompact: { maxWidth: '128px' },
+    composerPaneSends: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
+    composerPaneBare: { minWidth: '32px', width: '32px', flex: 'none', justifyContent: 'center', paddingInline: 0 },
   }),
   // A phone's row has room for the chip and the controls beside it (about 110 px on a 390-wide page): the name keeps 40
   // of them, so the chip reads a model instead of collapsing to one letter. The chip keeps a 96 px floor (its mark, cut
@@ -436,8 +438,10 @@ const styles = {
       // Out of sight, not gone: it is the button's name for a screen reader.
       composerFull: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
     },
+    composerPaneSends: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
+    composerPaneBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
   }),
-  chipChevron: css.class({ phone: { composerFull: { display: 'none' } } }),
+  chipChevron: css.class({ phone: { composerFull: { display: 'none' } }, composerPane: { display: 'none' } }),
   chipAccount: css.class({
     // The account gives way before the model's name.
     flex: '0 10 auto',
@@ -465,6 +469,7 @@ const styles = {
     color: 'fg',
     paneTight: { display: 'block' },
     phone: { '&[data-part="chip-short"]': { display: 'none' } },
+    composerPaneBare: { position: 'absolute', width: '1px', minWidth: '1px', height: '1px', clipPath: 'inset(50%)' },
   }),
   // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
   chipEffort: css.class({
