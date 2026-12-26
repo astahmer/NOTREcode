@@ -15,6 +15,24 @@ export const claudeBackgroundPinDefaultMs = 4 * 60 * 60 * 1000
 /** How often a server looks for background work whose own server has ended, when the runtime names no `claudeWakeCheckMs`. */
 export const claudeWakeCheckDefaultMs = 30_000
 
+const mebibyte = 1024 * 1024
+
+/** When a background command's output file is large enough to tell its thread, where the runtime names no limit of its own. */
+export class OutputNotice {
+  static readonly checkDefaultMs = 5_000
+
+  /** In bytes, from settings in MB. */
+  static readonly limitsOf = (options: {
+    readonly backgroundOutputLimitMb?: number
+    readonly backgroundOutputLowDiskMb?: number
+    readonly backgroundOutputLowDiskFileMb?: number
+  }) => ({
+    size: (options.backgroundOutputLimitMb ?? 1024) * mebibyte,
+    free: (options.backgroundOutputLowDiskMb ?? 3072) * mebibyte,
+    suspect: (options.backgroundOutputLowDiskFileMb ?? 200) * mebibyte,
+  })
+}
+
 /** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
 export const ExternalRuntimeOptions = Schema.Struct({
   /** The CLI to run. Defaults to the protocol's own CLI name (`claude`, `codex`, …). */
@@ -125,6 +143,16 @@ export const ExternalRuntimeOptions = Schema.Struct({
   claudeUnansweredMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** How long the run of a background task's report waits for a Claude Code that starts no turn for it. Default 10 min. */
   claudeWakeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** Tells a thread, and those that delegated to it, once when a background command's output file grows too large. Default true. */
+  backgroundOutputNotice: Schema.optionalKey(Schema.Boolean),
+  /** From which size, in MB. Default 1024. */
+  backgroundOutputLimitMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** With less than this free, in MB, a file past `backgroundOutputLowDiskFileMb` is told too. 0 is off. Default 3072. */
+  backgroundOutputLowDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** Default 200. */
+  backgroundOutputLowDiskFileMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** How often the sizes are read while a background command runs. Default 5 s. */
+  backgroundOutputCheckMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /** Idle warm sessions kept at most; a running turn is never refused by it. Default one per 2 GB of this machine's memory, at most 16. */
   maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   /**

@@ -3740,6 +3740,41 @@ describe('warm sessions with a process killed', () => {
     }),
   )
 
+  // 2026-12-26: a `cat` of its own output file wrote 5.67 GB in minutes, with nobody told.
+  live('a background command whose output grows too large is told in its thread while it runs', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const output = path.join(dirs.home, 'task-1.output')
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks, FAKE_WARM_TASK_OUTPUT: output })
+      yield* session(
+        {
+          ...dirs,
+          mode: 'claude',
+          keepers: true,
+          claudeBinary: claude,
+          runtimeOptions: { claudeSessions: true, backgroundOutputLimitMb: 1, backgroundOutputCheckMs: 50 },
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'large output' })
+          yield* fs.writeFileString(output, 'small')
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* fs.writeFileString(output, 'x'.repeat(2 * 1024 * 1024))
+          // The answer of the claude that still holds the command: it read the notice.
+          const read = yield* Effect.map(messagesOf(thread.id), textOf).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: text => text.includes('echo: ') && text.split('has written 2.0 MiB').length > 2 }),
+            Effect.timeout('15 seconds'),
+          )
+          assert.include(read, `to \`${output}\``)
+        }),
+      )
+    }),
+  )
+
   live('a session keeper killed while a background task is pending leaves no claude running and no wake pending forever', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

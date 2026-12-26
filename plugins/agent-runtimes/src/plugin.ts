@@ -38,6 +38,7 @@ import { type MessagePart, messagesList, messagesSend, type Thread, ThreadArchiv
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { QuotaWait } from '@notrecode/runtime-contracts/quota-wait'
+import { freeDiskBytes } from '@notrecode/storage/free-disk'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import {
   Cause,
@@ -68,6 +69,7 @@ import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notre
 import {
   claudeBackgroundPinDefaultMs,
   claudeWakeCheckDefaultMs,
+  OutputNotice,
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
 } from '@notrecode/agent-runtime-contracts/runtime-options'
@@ -102,6 +104,8 @@ import { inventoryDomain } from './contributions/inventory.ts'
 import { activeStates, runErrorTags, runsFailure } from './contributions/run-common.ts'
 import { backgroundStepFailed } from './background-step-failed.ts'
 import { EarlierHelper, type LostJobs } from './earlier-helper.ts'
+import { OutputGuard } from './output-guard.ts'
+import { SessionLines } from './session-lines.ts'
 import { profileOf } from './profile-accounts.ts'
 import { threadRoute } from './thread-route.ts'
 import { unreadNotResumed, unreadRefusal } from './unread-not-resumed.ts'
@@ -626,6 +630,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const written: PendingWake = { ...wake, ...(groups === undefined ? {} : { groups }), armedPid: host.pid }
           yield* fileSystem.writeFileString(file, encodePendingWake(written), { mode: 0o600 })
           if (!quiet && !earlier) working.set(file, written)
+          for (const [index, taskId] of wake.taskIds.entries()) outputs?.follow(wake.turn, { taskId, name: wake.names?.[index], file: wake.outputs?.[taskId] })
           const kernel = yield* Kernel
           // Shown while the work runs; a re-armed wake finds its run already started (its id is fixed by the session line).
           // Started before the turn settles, so a delegation report of that turn sees the work still running.
@@ -776,11 +781,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                   watch: quiet ? 'quiet' : 'working',
                   onAttached: () => Effect.void,
                   // The thread hears it from its next turn, which starts at the mark; whoever runs the server hears it now.
-                  onLine: line =>
-                    Option.match(LogNotice.read(line.text), {
+                  onLine: line => {
+                    if (outputs !== undefined) Option.map(SessionLines.decode(line.text), said => outputs.read(wake.turn, said))
+
+                    return Option.match(LogNotice.read(line.text), {
                       onNone: () => Effect.void,
                       onSome: text => (line.replay ? Effect.void : Effect.logWarning(text, { threadId: wake.turn.threadId, keeperId: wake.keeperId })),
-                    }),
+                    })
+                  },
                   // The answer to a message ends the watch only while its turn runs here: that turn arms a watch of its own
                   // for the work still running. Answered by another server's turn, or by one that was cut, it changes nothing.
                   until: text =>
@@ -1107,6 +1115,9 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         return written.runId === runId ? Option.none<string>() : Option.some(written.runId)
       })
       const keeperHome = (yield* CliLedger).home
+      /** The output files of this runtime's background commands; none is followed with the notice off. */
+      const outputs =
+        keeperHome === null || protocol.id !== claudeCodeProtocolId || definition.backgroundOutputNotice === false ? undefined : OutputGuard.of(keeperHome)
       /**
        * The boot sweep, once `runs.recover` re-drove the runs this home left running (each settles from its keeper or its
        * spool): a spool whose run of this runtime has settled, or no longer exists, is the leftover of a crash between the
@@ -1231,6 +1242,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
         /** Ten by default on macOS and Linux (`agent-runtimes.processPriority`): the CLI and every command it starts. */
         launchPriority: LaunchPriority.chosen(definition.launchPriority),
         queueAdd: agentQueueAdd,
+        onTaskLine: (turn, line) => outputs?.read(turn, line),
         onBackground: wake =>
           watchBackground(
             {
@@ -1517,6 +1529,20 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       if (keeperHome !== null && protocol.id === claudeCodeProtocolId)
         yield* Effect.flatMap(kernelHandle.ready, kernel => Effect.andThen(noteGroups, Effect.provideService(followEnded, Kernel, kernel))).pipe(
           repeatWhileCurrent(kernelHandle, definition.claudeWakeCheckMs ?? claudeWakeCheckDefaultMs, { waitFirst: true }),
+          Effect.forkIn(forkScope),
+        )
+      if (outputs !== undefined)
+        yield* Effect.flatMap(kernelHandle.ready, kernel =>
+          outputs
+            .check({
+              limits: OutputNotice.limitsOf(definition),
+              quietMs: definition.claudeBackgroundPinMs ?? claudeBackgroundPinDefaultMs,
+              freeBytes: freeDiskBytes,
+              tell: OutputGuard.tell,
+            })
+            .pipe(Effect.provideService(Kernel, kernel), Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.provideService(Path.Path, path)),
+        ).pipe(
+          repeatWhileCurrent(kernelHandle, definition.backgroundOutputCheckMs ?? OutputNotice.checkDefaultMs, { waitFirst: true }),
           Effect.forkIn(forkScope),
         )
       /**

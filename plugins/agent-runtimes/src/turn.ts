@@ -95,7 +95,7 @@ import {
 } from './process.ts'
 import { type LocalLaunch, plainLaunch } from './launch-files.ts'
 import { leftoverTool } from './leftover-work.ts'
-import { SessionLines } from './session-lines.ts'
+import { type SessionLine, SessionLines } from './session-lines.ts'
 import { type SessionReading, SessionReadings } from './session-reading.ts'
 import { SessionSpool } from './session-spool.ts'
 import { ShellFailures } from './shell-failures.ts'
@@ -536,6 +536,8 @@ export interface TurnDeps {
     /** The file each task's output goes to, by task id, for the ones the CLI said it of. */
     readonly outputs: Readonly<Record<string, string>>
   }) => Effect.Effect<void, never, Kernel>
+  /** Hears the lines of a warm session that may start, name or end a background command (`OutputGuard`). */
+  readonly onTaskLine: (turn: ExternalTurnInput, line: SessionLine) => void
 }
 
 /**
@@ -2049,6 +2051,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 readonly names: ReadonlyArray<string>
                 readonly outputs: Readonly<Record<string, string>>
               }) => deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+              onTaskLine: (line: SessionLine) => deps.onTaskLine(input, line),
               // The late output a wake turn posts is tied to the tasks whose end it reported.
               onTasks: (taskIds: ReadonlyArray<string>) => scope.record('external-wake', { keeperId: input.wake?.keeperId ?? '', taskIds: [...taskIds] }),
               onStart: recordWarm,
@@ -2359,6 +2362,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   readonly names: ReadonlyArray<string>
                   readonly outputs: Readonly<Record<string, string>>
                 }) => deps.onBackground({ turn: input, runId, ...at }).pipe(Effect.provideService(Kernel, kernel)),
+                onTaskLine: (line: SessionLine) => deps.onTaskLine(input, line),
               },
             },
           }).pipe(withPlatform),

@@ -170,6 +170,11 @@ export interface SessionOptions {
         readonly claudeUnansweredMs?: number
         readonly claudeWakeIdleMs?: number
         readonly claudeWakeCheckMs?: number
+        readonly backgroundOutputNotice?: boolean
+        readonly backgroundOutputLimitMb?: number
+        readonly backgroundOutputLowDiskMb?: number
+        readonly backgroundOutputLowDiskFileMb?: number
+        readonly backgroundOutputCheckMs?: number
         readonly unreadRetryMs?: number
         readonly unreadMailMaxAgeMs?: number
         readonly unreadMailSkips?: ReadonlyArray<string>
