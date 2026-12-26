@@ -298,7 +298,7 @@ const factColumns = Object.keys(Facts.fields).join(', ')
 /** The questions a thread waits on: only how many matters. */
 const decodePending = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
 
-const Row = Schema.Struct({ ...Facts.fields, task: Schema.String })
+const Row = Schema.Struct({ ...Facts.fields, task: Schema.String, spent_moved_run: Schema.NullOr(Schema.String) })
 type Row = typeof Row.Type
 
 const followedChild = (row: Facts): FollowedChild => ({
@@ -1098,9 +1098,14 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         readonly text: string | null
         readonly state: string
         readonly alreadyResumed: boolean
+        /** The run here is the one the spent sweep moved this child onto another program with. */
+        readonly movedByLimit: boolean
       }) =>
         Effect.gen(function* () {
           if (Option.isSome(child.live)) return null
+          // The spent sweep already restated this child's order on a program with room, and the run being reported is that
+          // move: starting it again here would make it do the same work twice (2026-12-26, the cut-off order that ran twice).
+          if (child.movedByLimit) return null
           if (handbackAdvice === 'stopped') {
             if (child.state !== 'completed' || child.alreadyResumed) return null
             if (!HandbackAdvice.brokeOff(yield* recentMessages(child.threadId, () => true))) return null
@@ -1151,6 +1156,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 agent: row.agent,
                 triggerId: row.trigger_id,
                 alreadyResumed: row.resumed_at !== null,
+                movedByLimit: row.spent_moved_run === row.run_id,
                 state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
                 reason: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason))),
                 stoppedByCoordinator: Option.exists(run, detail => detail.stoppedBy?.thread === row.parent_thread),
