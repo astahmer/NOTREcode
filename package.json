@@ -81,6 +81,7 @@
     "@notrecode/transport": "workspace:*",
     "@notrecode/ui-scenes": "workspace:*",
     "@notrecode/usage": "workspace:*",
+    "@notrecode/workspace": "workspace:*",
     "@playwright/test": "catalog:",
     "@sqlite.org/sqlite-wasm": "3.50.4-build1",
     "@types/node": "catalog:",

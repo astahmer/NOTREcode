@@ -2,7 +2,8 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { landedAmong } from '@notrecode/integration-queue/landed-elsewhere'
 import { captureProcess } from '@notrecode/kernel/bounded-output'
-import { Clock, Config, Console, Duration, Effect, FileSystem, Option, Path, Stdio } from 'effect'
+import { dropRefs, forgetBookmarks, updateRefs } from '@notrecode/workspace/bookmark-removal'
+import { Clock, Config, Console, Duration, Effect, FileSystem, Option, Path, Result, Stdio } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { type LocalName, LocalNameRules } from './local-names.ts'
 import { ReplacedRules, type JudgedBranch } from './replaced.ts'
@@ -96,38 +97,6 @@ const deletedBranches = (text: string): ReadonlySet<string> =>
       return mark === '-' && ref.startsWith(':refs/heads/') ? [ref.slice(':refs/heads/'.length)] : []
     }),
   )
-
-/** Runs these `git update-ref --stdin` lines as one transaction. */
-const updateRefs = Effect.fn('delete-landed update refs')(function* (input: { readonly gitDir: string; readonly cwd: string }, lines: ReadonlyArray<string>) {
-  if (lines.length === 0) return
-  yield* run({
-    command: 'sh',
-    args: ['-c', 'git=$1; shift; printf "%s\\n" "$@" | git "$git" update-ref --stdin', 'sh', `--git-dir=${input.gitDir}`, ...lines],
-    cwd: input.cwd,
-    writes: true,
-  })
-})
-
-/**
- * Deletes these refs in one transaction, so git rewrites `packed-refs` once. A push that deletes branches, and jj when it
- * exports forgotten bookmarks, both rewrite the whole file for every ref: 4 s each in a repository with 167,000 of them,
- * under the lock every jj command waits for (2026-12-23). Each ref goes only while it still holds the value just read;
- * when one moved, nothing is deleted here and the push or jj does it the slow way. Answers the lines it ran.
- */
-const dropRefs = Effect.fn('delete-landed drop refs')(function* (input: {
-  readonly gitDir: string
-  readonly refs: ReadonlyArray<string>
-  readonly cwd: string
-}) {
-  const git = `--git-dir=${input.gitDir}`
-  const listed = yield* run({ command: 'git', args: [git, 'for-each-ref', '--format=delete %(refname) %(objectname)', ...input.refs], cwd: input.cwd })
-  const wanted = new Set(input.refs)
-  // A pattern also matches everything below it (`refs/heads/a` lists `refs/heads/a/b`): only the exact names go.
-  const deletions = listed.stdout.split('\n').filter(line => wanted.has(line.split(' ')[1] ?? ''))
-  yield* updateRefs(input, deletions)
-
-  return deletions
-})
 
 /** Branches judged in one git run: small enough that the sweep's deadline is checked often. */
 const sweepChunk = 5
@@ -569,13 +538,12 @@ const forgetLandedNames = Effect.fn('delete-landed local names')(function* (inpu
   const log = path.join(clone.stdout.trim(), 'delete-landed-forgotten.tsv')
   const noted = yield* fs.writeFileString(log, last.map(({ name, sha }) => `${String(now)}\t${name}\t${sha}\n`).join(''), { flag: 'a' }).pipe(Effect.isSuccess)
   if (!noted) return yield* stop(`${log} could not be written, and it is the way back`)
-  const forgotten = yield* jj(['bookmark', 'forget', ...last.map(({ name }) => `exact:"${name}"`)], true)
-  if (!forgotten.ok) return yield* Console.log(`FORGET_FAILED ${last.map(({ name }) => name).join(' ')}: ${lastLine(forgotten.stderr)}`)
-  // After jj, never before: a jj command in between would take a missing ref for a deletion somebody made. Each only at its commit.
-  yield* updateRefs(
-    { gitDir, cwd },
-    last.map(({ name, sha }) => `delete refs/heads/${name} ${sha}`),
-  )
+  const forgotten = yield* forgetBookmarks({
+    cwd,
+    names: last.map(({ name }) => name),
+    jj: argv => Effect.flatMap(jj(argv, true), ran => (ran.ok ? Effect.succeed(ran.stdout) : Effect.fail(lastLine(ran.stderr)))),
+  }).pipe(Effect.result)
+  if (Result.isFailure(forgotten)) return yield* Console.log(`FORGET_FAILED ${last.map(({ name }) => name).join(' ')}: ${forgotten.failure}`)
   yield* Console.log(
     `FORGOT ${String(last.length)} local names: ${last.map(short).join(' ')}; back: jj -R ${jjRepo} bookmark create <name> -r <commit>, both in ${log}`,
   )

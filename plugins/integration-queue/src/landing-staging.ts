@@ -1,4 +1,5 @@
 import { ParsedCommand } from '@notrecode/host'
+import { forgetBookmarks } from '@notrecode/workspace/bookmark-removal'
 import { Clock, Duration, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -85,6 +86,13 @@ export const makeLandingStaging = Effect.fn('landing staging make')(function* (i
 
     return `forgot workspace ${name}`
   })
+
+  const unpin = (pin: string) =>
+    forgetBookmarks({
+      cwd: input.repo,
+      names: [pin],
+      jj: argv => Effect.flatMap(jj(...argv), ran => (ran.ok ? Effect.succeed(ran.out) : Effect.fail(ran.err))),
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
 
   const refuse = (code: number, message: string, hint: string) => new StagingRefused({ code, message, hint })
 
@@ -195,7 +203,7 @@ export const makeLandingStaging = Effect.fn('landing staging make')(function* (i
         return yield* refuse(4, `${bookmark}: push refused`, `Push it by hand to see why: jj git push -b ${bookmark}.`)
 
       return { bookmark, commit, notes } satisfies StagedLine
-    }).pipe(Effect.ensuring(Effect.ignore(jj('bookmark', 'delete', pin))))
+    }).pipe(Effect.ensuring(Effect.ignore(unpin(pin))))
   })
 
   return { stage }

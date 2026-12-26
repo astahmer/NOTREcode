@@ -333,6 +333,9 @@ importers:
       '@notrecode/usage':
         specifier: workspace:*
         version: link:plugins/usage
+      '@notrecode/workspace':
+        specifier: workspace:*
+        version: link:plugins/workspace
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.2

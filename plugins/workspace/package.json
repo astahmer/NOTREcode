@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
+    "./bookmark-removal": "./src/bookmark-removal.ts",
     "./contracts": "./src/contracts.ts",
     "./git": "./src/git.ts",
     "./jj": "./src/jj.ts",
@@ -58,6 +59,9 @@
   },
   "notrecode": {
     "id": "workspace",
+    "extends": [
+      "./bookmark-removal"
+    ],
     "cli": [
       {
         "path": [
