@@ -55,6 +55,7 @@ const notComponents = new Map<string, string>(
     '@notrecode/web-plugin/outbox': 'the messages this device keeps until the server has them, as data',
     '@notrecode/web-plugin/shortcut-keys': 'the words of a shortcut, as text',
     '@notrecode/web-plugin/status-item': 'the renderer of declared status items; they draw as the Header chip entry',
+    '@notrecode/web-plugin/side-thread': 'the contract of a thread shown beside its own; the plugin that owns it draws the bar',
     '@notrecode/web-plugin/status-rows': "a declared status item's list; the Runs scenes draw it",
     '@notrecode/web-plugin/folder-picker': 'a request bus',
     '@notrecode/web-plugin/composer': "the page's composer, lent to plugins",
