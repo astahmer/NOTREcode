@@ -163,7 +163,7 @@ instead:
    nothing that names notrecode or the round. Seed realistic data and capture the hard states of §4 (1280 and 390).
 5. Pair each of our captures with the reference capture of the same screen. Name the files neutrally (`a-1280.png`,
    `b-1280.png`) and shuffle which side is ours, so a seat cannot tell where possible.
-6. **Seats (owner, 2026-12-08):** Claude Opus 5.5 (always one Opus seat), DeepSeek Flash on two OpenCode Go accounts (the first,
+6. **Seats (owner, 2026-12-08):** Claude Opus 5.6 (always one Opus seat), DeepSeek Flash on two OpenCode Go accounts (the first,
    then the second) and GPT Sol, routed as [ask-council](../ask-council/SKILL.md) says — always at least two providers.
    Every prompt carries the image paths; pictures go to the seat as files, and a link or a text description is no vote.
    For each pair a seat scores each side /10 on layout, density, type, states and polish, names what the weaker side
