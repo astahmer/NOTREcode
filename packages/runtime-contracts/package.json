@@ -29,6 +29,7 @@
     "./generated-paths": "./src/generated-paths.ts",
     "./git-remote": "./src/git-remote.ts",
     "./guests": "./src/guests.ts",
+    "./heard": "./src/heard.ts",
     "./health": "./src/health.ts",
     "./held-runs": "./src/held-runs.ts",
     "./http-streams": "./src/http-streams.ts",

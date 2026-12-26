@@ -37,13 +37,11 @@ describe('changeSignals', () => {
       yield* TestClock.adjust('1 second')
       for (let change = 0; change < 100; change++) {
         yield* Queue.offer(events, {})
+        // A change passes several streams: each arrives before the clock moves on.
+        yield* Effect.repeat(TestClock.adjust(0), { times: 20 })
         yield* TestClock.adjust('100 millis')
       }
-      // Read before the changes stop: the first one takes a few steps to arrive, so the time between signals is what counts.
-      assert.deepStrictEqual(
-        signals.slice(1).map((at, index) => at - (signals[index] ?? 0)),
-        [2000, 2000, 2000],
-      )
+      assert.deepStrictEqual(signals, [3000, 5000, 7000, 9000, 11_000])
     }),
   )
 

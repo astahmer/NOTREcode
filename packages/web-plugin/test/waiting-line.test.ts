@@ -1,12 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { defineOperation } from '@notrecode/kernel/operation'
+import { heardTogether } from '@notrecode/runtime-contracts/heard'
 import type { ConnectionStatus, TransportClient } from '@notrecode/transport/client'
-import { Deferred, Effect, Fiber, Queue, Schema, Stream, SubscriptionRef } from 'effect'
+import { Deferred, Effect, Fiber, PubSub, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
 import { changeEvents } from '../src/change-signals.ts'
 import { pageSignalTiming } from '../src/page-signal-timing.ts'
 import { signalTiming } from '../src/signal-timing.ts'
 import { KernelClient } from '../src/client.ts'
+import { LiveRead } from '../src/live-read.ts'
 import { WaitingLine } from '../src/waiting-line.ts'
 
 /**
@@ -132,6 +134,7 @@ describe('WaitingLine', () => {
       yield* t.line.opens('thread')
       const feeds = names(14, 'feed')
       yield* Effect.forEach(feeds, name => Effect.forkScoped(Stream.runDrain(t.waits.stream(feed, { name }))))
+      yield* settled
       yield* askChips(t.waits, names(1))
       yield* t.line.shown('thread')
       yield* settled
@@ -214,6 +217,105 @@ describe('WaitingLine', () => {
       yield* Fiber.interrupt(first)
       yield* settled
       assert.deepStrictEqual(t.sent, [...names(12), 'chip-14'])
+    }),
+  )
+
+  // Seen twice in 14 openings of a phone page (2026-12-26): the read left, a setting was written, and only then came the
+  // turn of the view's subscription, so the page showed the old setting until the next change.
+  it.effect('a setting written after the first read left, before the subscriptions behind it had their turn, is read', () =>
+    Effect.gen(function* () {
+      const t = page()
+      const written = yield* PubSub.unbounded<Schema.Json>()
+      const client: TransportClient = {
+        ...t.client,
+        stream: (operation, input, options) => {
+          if (operation.id !== 'config.changes') return t.client.stream(operation, input, options)
+          // The page itself follows the settings, and only a late reader joins a stream that has already spoken.
+          const own = Effect.sync(() => options?.follow?.late === true || t.sent.push('config.changes'))
+          const changes = Stream.fromPubSub(written).pipe(Stream.mapEffect(change => Schema.decodeUnknownEffect(operation.output)(change).pipe(Effect.orDie)))
+
+          return Stream.unwrap(Effect.as(own, changes))
+        },
+      }
+      const line = WaitingLine.of(client)
+      const waits = WaitingLine.behind({ client })
+      const stored = { value: 'off' }
+      const drawn: Array<string> = []
+      yield* line.shown('thread')
+      yield* askChips(waits, names(11))
+      yield* LiveRead.follow({
+        changes: changeEvents({ settings: key => key === 'dock' }),
+        read: Effect.suspend(() => {
+          const value = stored.value
+
+          return Effect.as(waits.invoke(chip, { name: `dock-${value}` }), value)
+        }),
+      }).pipe(
+        Stream.runForEach(value => Effect.sync(() => drawn.push(value))),
+        Effect.provideService(KernelClient, KernelClient.of(waits)),
+        Effect.forkScoped,
+      )
+      yield* steps
+      assert.deepStrictEqual(t.sent, [...names(11), 'dock-off'], 'the read has the last place')
+      stored.value = 'on'
+      yield* PubSub.publish(written, { key: 'dock' })
+      yield* t.answer('dock-off')
+      yield* t.answer('dock-on')
+      yield* TestClock.adjust('1 second')
+      yield* steps
+      assert.deepStrictEqual(drawn, ['off', 'on'])
+      assert.notInclude(t.sent, 'config.changes', 'following the settings costs no request')
+    }),
+  )
+
+  // On a busy page the subscription opened 200 to 300 ms after the read: a setting written in between was heard by nobody.
+  it.effect('a setting written the moment the first read leaves is read, also when the view has a timer beside its changes', () =>
+    Effect.gen(function* () {
+      const t = page()
+      const written = yield* PubSub.unbounded<Schema.Json>()
+      const client: TransportClient = {
+        ...t.client,
+        stream: operation =>
+          Stream.fromPubSub(written).pipe(Stream.mapEffect(change => Schema.decodeUnknownEffect(operation.output)(change).pipe(Effect.orDie))),
+      }
+      const stored = { value: 'off' }
+      const settings = changeEvents({ settings: key => key === 'dock' })
+      const views = { alone: settings, besideTimer: heardTogether([settings, Stream.never]) }
+      for (const [view, changes] of Object.entries(views)) {
+        stored.value = 'off'
+        const drawn: Array<string> = []
+        yield* LiveRead.follow({
+          changes,
+          read: Effect.gen(function* () {
+            const value = stored.value
+            stored.value = 'on'
+            if (value === 'off') yield* PubSub.publish(written, { key: 'dock' })
+
+            return value
+          }),
+        }).pipe(
+          Stream.runForEach(value => Effect.sync(() => drawn.push(value))),
+          Effect.provideService(KernelClient, KernelClient.of(client)),
+          Effect.forkScoped,
+        )
+        yield* steps
+        yield* TestClock.adjust('1 second')
+        yield* steps
+        assert.deepStrictEqual(drawn, ['off', 'on'], view)
+      }
+    }),
+  )
+
+  it.effect('a view that follows its changes first still sends its read before their subscription', () =>
+    Effect.gen(function* () {
+      const t = page()
+      yield* t.line.shown('thread')
+      yield* LiveRead.follow({
+        changes: changeEvents({ watch: [client => client.stream(feed, { name: 'feed' })] }),
+        read: t.waits.invoke(chip, { name: 'read' }),
+      }).pipe(Stream.runDrain, Effect.provideService(KernelClient, KernelClient.of(t.waits)), Effect.forkScoped)
+      yield* steps
+      assert.deepStrictEqual(t.sent, ['read', 'feed'])
     }),
   )
 

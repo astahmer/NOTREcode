@@ -53,6 +53,8 @@ The bell commit first. Both commits start from main once the restart fix and the
 `context-column-component.ts` and `thread-view-part.ts` wait until the sync line is merged.
 - [x] The reads after a reconnect leave once the open threads have their messages again, or 2 s later. On the live server a settings read took up to 785 ms and the agent list up to 100 ms after pages connected (traces, 2026-12-25), so they no longer stand beside the text ^rcnwa2t1
 - [ ] Two subagent reads (`delegation.running`, `delegation.threadSubagents`) leave twice after a reconnect: the message list asks once, the lost connection once. Joining them would delay every normal update by 150 ms, and a test wants the first read at once. Starts again if traces show either over 50 ms after a restart ^rcndbw2x
+- [x] A setting written just after a view's first read stayed unseen until the next change (2 of 14 phone openings): on a busy page the view started to listen 200 to 300 ms after its read had left. A view now listens in the same step, before its read leaves, and follows settings on the stream the page already has, so no wait in the line and one request less for each view (`packages/runtime-contracts/test/heard.test.ts`, `packages/web-plugin/test/waiting-line.test.ts`) ^rcnstw4k
+- [ ] A smaller gap is left for the other watches (runs, accounts, plans) while a page opens: they are asked right after the reads of their step and may wait for one of the line's twelve places. Read in the code, not seen on a page. Likely repair: a view's watch leaves with its read; that puts more than twelve calls out at once, so measure the first load before. Starts when a view misses a change right after opening ^rcnwt9hm
 
 ## A read that keeps failing
 

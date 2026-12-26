@@ -133,7 +133,13 @@ const makeLine = () => {
     read: <A, E, R>(call: Effect.Effect<A, E, R>, same: string): Effect.Effect<A, E, R> =>
       Effect.scopedWith(scope => Effect.andThen(Scope.provide(place(patience, same), scope), call)),
     watch: <A, E, R>(events: Stream.Stream<A, E, R>): Stream.Stream<A, E, R> =>
-      Stream.unwrap(Effect.map(place(quietWatch), left => events.pipe(Stream.onFirst(() => left)))),
+      // A view follows its changes before it reads, but the reads of that step show something: they take their places first.
+      Stream.unwrap(
+        Effect.yieldNow.pipe(
+          Effect.andThen(place(quietWatch)),
+          Effect.map(left => events.pipe(Stream.onFirst(() => left))),
+        ),
+      ),
   }
 }
 

@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
+import { heardTogether } from '@notrecode/runtime-contracts/heard'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { runsWatchLifecycle } from '@notrecode/runs/contracts'
@@ -48,18 +49,15 @@ const reportRead = (options: { readonly held: boolean; readonly pending: boolean
         threadId === ''
           ? Stream.empty
           : LiveRead.follow({
-              changes: Stream.mergeAll(
-                [
-                  changeEvents({
-                    // An agent that starts or ends anywhere may be one of a thread below this one.
-                    watch: options.held ? [watchOf(runsWatchLifecycle)] : [],
-                    settings: key => key === OnlyReads.key || key === OnlyReads.planKey,
-                  }),
-                  // A CLI ends after its run did, which nothing announces.
-                  ...(options.pending ? [Stream.tick('2 seconds')] : []),
-                ],
-                { concurrency: 'unbounded' },
-              ),
+              changes: heardTogether([
+                changeEvents({
+                  // An agent that starts or ends anywhere may be one of a thread below this one.
+                  watch: options.held ? [watchOf(runsWatchLifecycle)] : [],
+                  settings: key => key === OnlyReads.key || key === OnlyReads.planKey,
+                }),
+                // A CLI ends after its run did, which nothing announces.
+                ...(options.pending ? [Stream.tick('2 seconds')] : []),
+              ]),
               read: Effect.gen(function* () {
                 const report = yield* client.invoke(agentOnlyReads, { threadId })
 

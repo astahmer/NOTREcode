@@ -1,4 +1,5 @@
 import { encodedOperation } from '@notrecode/transport/client'
+import { heardTogether } from '@notrecode/runtime-contracts/heard'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Connection, KernelClient } from './client.ts'
@@ -29,12 +30,16 @@ const followed = (input: Followed): Stream.Stream<void, never, KernelClient> =>
       const follow = (watch: string | FollowedWatch) =>
         (typeof watch === 'string' ? client.stream(encodedOperation(watch, 'subscription'), {}) : watch(client)).pipe(Stream.catch(() => Stream.empty))
       const accepts = input.settings
-      const settings =
-        accepts === undefined ? [] : [follow('config.changes').pipe(Stream.filter(change => Option.exists(keyOf(change), decoded => accepts(decoded.key))))]
+      // The page follows every written setting from its start, so this joins that stream and sends nothing. It must not wait
+      // in the page's line (`WaitingLine`) as a request does: a setting written between the view's read and its turn is lost.
+      const written = Connection.of(client)
+        .stream(encodedOperation('config.changes', 'subscription'), {}, { follow: { late: true } })
+        .pipe(Stream.catch(() => Stream.empty))
+      const settings = accepts === undefined ? [] : [written.pipe(Stream.filter(change => Option.exists(keyOf(change), decoded => accepts(decoded.key))))]
       const returns = Stream.tap(Connection.returns(client), () => pageSignalTiming.now?.afterMessages(client) ?? Effect.void)
       const reloads = input.reloads === true ? [Stream.drop(client.generations, 1)] : []
       const sources = [...(input.watch ?? []).map(follow), ...settings, ...reloads, returns]
-      return Effect.succeed(Stream.mergeAll(sources, { concurrency: 'unbounded' }).pipe(Stream.as(undefined)))
+      return Effect.succeed(heardTogether(sources.map(Stream.as(undefined))))
     }),
   )
 

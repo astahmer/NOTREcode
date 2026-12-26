@@ -1,4 +1,5 @@
 import { Clock, Duration, Effect, Option, Queue, Stream } from 'effect'
+import { heardLatest } from './heard.ts'
 
 /**
  * One signal per burst of changes: the latest one, once none came for `quiet`, and at the latest `atMost` after the
@@ -14,7 +15,7 @@ export const settled =
       Effect.gen(function* () {
         const quiet = Duration.toMillis(wait.quiet)
         const atMost = Duration.toMillis(wait.atMost)
-        const queue = yield* Stream.toQueue(changes, { capacity: 1, strategy: 'sliding' })
+        const queue = yield* heardLatest([changes])
         const burst = Effect.gen(function* () {
           let latest = yield* Queue.take(queue)
           const last = (yield* Clock.currentTimeMillis) + atMost

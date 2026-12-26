@@ -1,3 +1,4 @@
+import { heardLatest } from '@notrecode/runtime-contracts/heard'
 import { settled } from '@notrecode/runtime-contracts/settled'
 import { Clock, Duration, Effect, Option, Predicate, Queue, Ref, Result, Schema, Stream } from 'effect'
 import { isNotExposed } from './client.ts'
@@ -98,7 +99,7 @@ const followLiveRead = <A, E, R, E2, R2, F = never>(options: {
         const heard = yield* Ref.make(0)
         const covered = yield* Ref.make(0)
         const numbered = options.changes.pipe(Stream.mapEffect(() => Ref.updateAndGet(heard, count => count + 1)))
-        const changed = yield* Stream.toQueue(numbered, { capacity: 1, strategy: 'sliding' })
+        const changed = yield* heardLatest([numbered])
         // A watch that failed or ended says no word: the read goes out at once, and `again` tells the failure.
         if (options.opensWithWord === true) yield* Queue.take(changed).pipe(Effect.timeoutOption(longestWord), Effect.ignore)
         const rested = Effect.gen(function* () {
