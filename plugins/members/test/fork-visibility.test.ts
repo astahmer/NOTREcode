@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@notrecode/kernel/invocation'
+import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import {
   messagesList,
@@ -14,7 +14,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { Effect, Exit } from 'effect'
 import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
-import { alice, bob, createThread, database, membersKernel, root, send, text } from './harness.ts'
+import { alice, bob, carol, createThread, database, membersKernel, root, send, text } from './harness.ts'
 
 /** An organization with two members: `alice` makes the threads, `bob` reads what is shared with everyone in it. */
 const team = Effect.gen(function* () {
@@ -76,6 +76,59 @@ describe('who reaches a fork', () => {
       yield* kernel.invoke(threadsShare, { thread: fork.id }).pipe(withInvocation(alice))
       assert.isTrue((yield* bobReaches(kernel, fork.id)).read)
       assert.deepStrictEqual(yield* bobReaches(kernel, source), nothing)
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a fork its maker could not open is refused before it is made', () =>
+    Effect.gen(function* () {
+      const { kernel, source } = yield* team
+      const all = kernel.invoke(threadsList, { limit: 200 }).pipe(
+        withInvocation(root),
+        Effect.map(page => page.threads.map(thread => thread.id)),
+      )
+      const guest: Invocation = { ...carol, participant: { id: 'guest:inv_a:1', kind: 'human' } }
+      for (const [who, invited] of [
+        [carol, 'carol'],
+        [guest, 'guest:inv_a:*'],
+      ] as const) {
+        yield* kernel.invoke(threadsShare, { thread: source, with: invited, rights: ['read', 'queue'] }).pipe(withInvocation(alice))
+        assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: source }).pipe(withInvocation(who))).id, source)
+        const forked = yield* Effect.exit(kernel.invoke(threadsFork, { threadId: source }).pipe(withInvocation(who)))
+        assert.include(Exit.isSuccess(forked) ? 'it went through' : JSON.stringify(forked.cause), 'so none was made', invited)
+        assert.deepStrictEqual(yield* all, [source], invited)
+      }
+
+      yield* kernel.invoke(threadsUnshare, { thread: source }).pipe(withInvocation(alice))
+      yield* kernel.invoke(threadsShare, { thread: source, with: 'bob', rights: ['read'] }).pipe(withInvocation(alice))
+      const own = yield* kernel.invoke(threadsFork, { threadId: source }).pipe(withInvocation(bob))
+      assert.isTrue((yield* bobReaches(kernel, own.id)).read, 'a member forks what was shared with them, and keeps the fork')
+    }).pipe(Effect.provide(database)),
+  )
+
+  it.effect('a fork an agent makes of a private thread is for the people of that thread, and for nobody else', () =>
+    Effect.gen(function* () {
+      const { kernel, source } = yield* team
+      yield* kernel.invoke(threadsUnshare, { thread: source }).pipe(withInvocation(alice))
+      const agentOf = (who: Invocation, thread: string): Invocation => ({
+        ...who,
+        participant: { id: 'agent:claude', kind: 'agent', onBehalfOf: who.participant },
+        scope: { thread },
+      })
+      const fork = yield* kernel.invoke(threadsFork, { threadId: source }).pipe(withInvocation(agentOf(alice, source)))
+      const below = yield* kernel.invoke(threadsFork, { threadId: fork.id }).pipe(withInvocation(agentOf(alice, fork.id)))
+      for (const thread of [fork.id, below.id]) {
+        for (const who of [alice, agentOf(alice, source)])
+          assert.strictEqual((yield* kernel.invoke(threadsGet, { thread }).pipe(withInvocation(who))).id, thread)
+        assert.deepStrictEqual(yield* bobReaches(kernel, thread), nothing)
+      }
+
+      yield* kernel.invoke(threadsShare, { thread: source, with: 'bob', rights: ['read'] }).pipe(withInvocation(alice))
+      for (const thread of [fork.id, below.id]) {
+        const reached = yield* bobReaches(kernel, thread)
+        assert.deepStrictEqual([reached.read, reached.wrote], [true, false], 'the right they were given on the thread, and no other')
+      }
+      const own = yield* kernel.invoke(threadsFork, { threadId: source }).pipe(withInvocation(alice))
+      assert.deepStrictEqual(yield* bobReaches(kernel, own.id), nothing, 'a fork a person made is that person’s')
     }).pipe(Effect.provide(database)),
   )
 

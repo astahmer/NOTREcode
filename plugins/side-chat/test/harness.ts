@@ -23,6 +23,8 @@ export interface SessionInput {
   readonly script: (request: ModelRequest) => ScriptedTurn
   /** No model for new threads: a turn nothing picked a model for is refused. */
   readonly unrouted?: boolean
+  /** An installation shared with other people: their invitations and rights are loaded, and `alice` owns it. */
+  readonly shared?: boolean
 }
 
 /**
@@ -31,6 +33,14 @@ export interface SessionInput {
  * case can read and write what a thread is set to.
  */
 export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kernel | Scope.Scope | ConfigStore | LiveConfig>) => {
+  const sharing = Effect.gen(function* () {
+    if (input.shared !== true) return
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    yield* fs.makeDirectory(input.home, { recursive: true })
+    const config = { sharing: true, plugins: { builtin: { members: { config: { owners: [alice.participant.id] } } } } }
+    yield* fs.writeFileString(path.join(input.home, 'config.json'), `${JSON.stringify(config)}\n`)
+  }).pipe(Effect.provide(NodeServices.layer))
   const extra = [
     builtin({
       id: 'models',
@@ -67,7 +77,10 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
     plugins: [sideChatPlugin()],
   })
   const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: input.home } })))
-  return use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment))))
+  return Effect.andThen(
+    sharing,
+    use.pipe(Effect.provideService(CurrentInvocation, alice), Effect.scoped, Effect.provide(runtime.pipe(Layer.provide(environment)))),
+  )
 }
 
 /** The invocation a person's own call carries, so writing goes through as `alice`. */

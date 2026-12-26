@@ -1,3 +1,4 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { instructionsResolve } from '@notrecode/instructions/contracts'
 import { withInvocation } from '@notrecode/kernel/invocation'
@@ -6,10 +7,10 @@ import type { ModelRequest } from '@notrecode/models/contracts'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import { lockedThreads } from '@notrecode/threads/ancestry'
-import { threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree } from '@notrecode/threads/contracts'
+import { messagesList, threadsArchive, threadsGet, threadsList, threadsPurge, threadsTree } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Effect, Exit, Schema } from 'effect'
-import { sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
+import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { operations, sideChatLinkKind, sideChatNoteExtension, threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../src/index.ts'
 import { createThread, messagesOf, prompt, say, scratch, session, settled, textOf, transcript } from './harness.ts'
 
 /** Two real SQLite boots with a scripted turn each; the 2 s default is too tight for a cold runtime boot. */
@@ -59,6 +60,96 @@ describe('side chat', () => {
         )
       }),
     firstBoot,
+  )
+
+  it.live(
+    'a guest is refused every operation of the side chat, also with every right of an invitation to its thread, and nothing is made or posted',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script, shared: true },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const main = yield* createThread(kernel, 'Shared with a guest', dirs.folder)
+            yield* prompt(kernel, main.id, 'the parser drops the last line')
+            const asGuest = withInvocation({ participant: { id: 'guest:inv_a:1', kind: 'human' }, scope: {}, correlationId: 'side-chat-by-guest' })
+            const opened = yield* kernel.invoke(threadsSideAsk, { thread: main.id, text: 'why?', wait: true })
+            const side = opened.sideChat.threadId
+            const answer = (yield* messagesOf(kernel, side)).findLast(message => message.author.kind === 'agent')
+            /** Every operation the plugin has; a new one has no input here and fails the test until it does. */
+            const inputs = new Map<string, ReadonlyArray<unknown>>([
+              ['threads.side.open', [main.id, side].flatMap(thread => [{ thread }, { thread, new: true }])],
+              ['threads.side.ask', [main.id, side].map(thread => ({ thread, text: 'and me?' }))],
+              ['threads.side.promote', [main.id, side].map(thread => ({ thread, messageIds: [answer?.id ?? ''] }))],
+            ])
+            const all = { limit: 200, linkKind: sideChatLinkKind }
+            const state = Effect.gen(function* () {
+              return {
+                threads: (yield* kernel.invoke(threadsList, all)).threads.map(thread => thread.id),
+                main: (yield* messagesOf(kernel, main.id)).length,
+                side: (yield* messagesOf(kernel, side)).length,
+              }
+            })
+            const before = yield* state
+            const refusedAll = (when: string) =>
+              Effect.gen(function* () {
+                for (const operation of operations)
+                  for (const input of inputs.get(operation.id) ?? assert.fail(`${operation.id} has no input in this test`)) {
+                    const called = yield* Effect.exit(kernel.invokeEncoded(operation.id, input).pipe(asGuest))
+                    const outcome = Exit.isSuccess(called) ? 'it went through' : JSON.stringify(called.cause)
+                    // Denied, or told that the thread has no side chat: a guest does not learn that there is one.
+                    assert.match(outcome, /"OperationDenied"|has no side chat/u, `${when}: ${operation.id} ${JSON.stringify(input)}`)
+                  }
+                for (const read of [threadsGet.id, messagesList.id])
+                  assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invokeEncoded(read, { thread: side }).pipe(asGuest))), `${when}: ${read}`)
+                assert.deepStrictEqual(yield* state, before, when)
+              })
+            yield* refusedAll('without an invitation')
+            for (const rights of [['read'], ['read', 'comment', 'queue'], ['read', 'comment', 'queue', 'steer']]) {
+              yield* kernel.invokeEncoded('threads.share', { thread: main.id, with: 'guest:inv_a:*', rights })
+              assert.strictEqual((yield* kernel.invoke(threadsGet, { thread: main.id }).pipe(asGuest)).id, main.id)
+              yield* refusedAll(`invited to ${rights.join(', ')}`)
+            }
+          }),
+        )
+      }),
+    timeout,
+  )
+
+  it.live(
+    'settings that cannot be read make no side chat; a folder that cannot be written leaves an archived thread nothing runs in',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, script },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const fs = yield* FileSystem.FileSystem
+            const path = yield* Path.Path
+            const main = yield* createThread(kernel, 'Damaged settings', dirs.folder)
+            yield* prompt(kernel, main.id, 'the parser drops the last line')
+            const made = Effect.map(kernel.invoke(threadsList, { limit: 200, linkKind: sideChatLinkKind, includeArchived: true }), page => page.threads)
+            const folder = path.join(dirs.home, 'data', 'config', 'threads')
+            yield* fs.makeDirectory(folder, { recursive: true })
+            const own = path.join(folder, `${main.id}.json`)
+            yield* fs.writeFileString(own, '{ not json')
+            assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsSideOpen, { thread: main.id }))))
+            assert.lengthOf(yield* made, 0)
+
+            yield* fs.remove(own)
+            yield* Effect.acquireRelease(fs.chmod(folder, 0o555), () => Effect.ignore(fs.chmod(folder, 0o755)))
+            assert.isTrue(Exit.isFailure(yield* Effect.exit(kernel.invoke(threadsSideOpen, { thread: main.id }))))
+            const left = yield* made
+            assert.deepStrictEqual(
+              left.map(thread => thread.archivedAt !== null),
+              [true],
+            )
+          }).pipe(Effect.provide(NodeServices.layer)),
+        )
+      }),
+    timeout,
   )
 
   it.live(
