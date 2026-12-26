@@ -280,18 +280,24 @@ export const doctorPlugin = definePlugin({
       // A requirement an installation left unmet is a warning: the plugin still exists, something it needs is off. A
       // plugin version the host REJECTED is worse (it never served), so it is decided first: an always-warned default
       // installation (cli-repl asking for tools-core) used to return here and hide every failed load behind that warning.
-      const unmetSummary = unmet.length === 0 ? undefined : `${unmet.length} plugin(s) have unmet requirements: ${unmet.map(plugin => plugin.id).join(', ')}`
-      const unmetDetail = unmet.flatMap(plugin =>
+      const fallback = (yield* control.active).importsFallback
+      const notes = [
+        ...(unmet.length === 0 ? [] : [`${unmet.length} plugin(s) have unmet requirements: ${unmet.map(plugin => plugin.id).join(', ')}`]),
+        ...(fallback === null ? [] : [fallback.reason]),
+      ]
+      const noted = notes.length === 0 ? undefined : notes.join('; ')
+      const steps = unmet.flatMap(plugin =>
         plugin.missing.map(item =>
           item.wanted === undefined
             ? `${plugin.id}: ${item.id}\n→ ${item.fix}`
             : `${plugin.id}: ${item.id} wants ${item.wanted}, found ${item.found ?? 'unknown'}\n→ ${item.fix}`,
         ),
       )
+      if (fallback !== null) steps.push(fallback.hint)
       const history = yield* kernel.invoke(pluginsHistory, {}).pipe(Effect.catchTag('ResolutionError', () => Effect.succeed(undefined)))
 
       if (history === undefined) {
-        if (unmetSummary !== undefined) return warn('plugins', unmetSummary, unmetDetail.join('\n'))
+        if (noted !== undefined) return warn('plugins', noted, steps.join('\n'))
         return skipped('plugins', 'plugin-host is off')
       }
       const rejected = history.filter(entry => entry.status === 'rejected')
@@ -308,10 +314,10 @@ export const doctorPlugin = definePlugin({
           `${versions(rejected.length)} failed to load; ${serving}`,
           [
             '`notre plugins history` names the file that failed: fix it and the next reload loads it, or drop the versions that never served with `notre plugins forget`.',
-            ...(unmetSummary === undefined ? [] : [unmetSummary, ...unmetDetail]),
+            ...(noted === undefined ? [] : [noted, ...steps]),
           ].join('\n'),
         )
-      if (unmetSummary !== undefined) return warn('plugins', unmetSummary, unmetDetail.join('\n'))
+      if (noted !== undefined) return warn('plugins', noted, steps.join('\n'))
       if (reverted.length > 0)
         return warn(
           'plugins',

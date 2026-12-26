@@ -5,6 +5,9 @@
  *
  *   node verification/bench/hmr/shared-helper.ts [saves=15]
  *
+ * The plugins import `effect` and the kernel by file URL, so Vite loads both as their source: about 2 s of every save is
+ * that, not the host (README, "One helper file, several local plugins"). Compare runs with each other only.
+ *
  * Runs on a scratch directory under the repository's ignored `.tmp`, removed at the end. Prints one JSON line per case.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'

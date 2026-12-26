@@ -159,6 +159,8 @@ export interface ActivePlugins {
   readonly base: ReadonlyArray<string>
   /** Whether this process loads plugin files at all (`plugins.load` is not `off`). */
   readonly hosting: boolean
+  /** Why plugin files load as `plugins.imports: 'file'` although `'closure'` is set, with the one next step; `null` when they load as set. */
+  readonly importsFallback: { readonly reason: string; readonly hint: string } | null
   /** Built-in id → why its probation turned it off again and how to bring it back (`builtin-probation.ts`). */
   readonly reverted: Readonly<Record<string, string>>
 }

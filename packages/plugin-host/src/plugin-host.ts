@@ -29,7 +29,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { importClosure } from './closure.ts'
 import { watchTree } from './watch-tree.ts'
 import { type PluginEvent, pluginsForget, pluginsHistory, pluginsOutcomes, pluginsRevert, type ReloadOutcome, RevertUnavailable } from './contracts.ts'
-import { type ModuleGraph, makeModuleGraph, type PluginModuleLike } from './module-graph.ts'
+import { loadVite, type ModuleGraph, makeModuleGraph, type PluginModuleLike, type ViteMissing, type ViteModule } from './module-graph.ts'
 import { type BridgedCall, type CallAs, type IsolationSettings, makeIsolatedPlugin, type NetworkDenial } from './isolation/isolated-plugin.ts'
 import { childFilesFor, isolationNode } from './isolation/child-files.ts'
 import { BridgeFault, IsolatedSpec } from './isolation/protocol.ts'
@@ -81,9 +81,12 @@ export interface PluginHostOptions {
    * helper changes nothing until a restart. `'closure'`: every `.ts` file in a source is watched, a plugin is versioned by
    * its whole relative import graph, and each version loads through Vite's module runner so a helper edit answers on the
    * next call, in every plugin that imports it, as one generation. The history keeps the helpers of each version, so going
-   * back runs the ones it had. Vite is loaded only when this is `'closure'`.
+   * back runs the ones it had. Vite is loaded only when this is `'closure'` and a source holds a plugin file; a process
+   * that can reach none loads them as `'file'` does and says so (`importsFallback`).
    */
   readonly imports?: 'file' | 'closure' | undefined
+  /** Where `imports: 'closure'` gets Vite. Default: `loadVite`. */
+  readonly vite?: Effect.Effect<ViteModule, ViteMissing> | undefined
   /** How plugin files that export `isolated` (installed, untrusted plugins) run: see the README's isolation section. */
   readonly isolation?: IsolationOptions
   /**
@@ -275,41 +278,47 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     return all.filter((_, index) => flags[index] === true)
   })
   const active = yield* evaluate
-  /** `plugins.imports: 'closure'`: a plugin is its whole relative import graph, loaded through Vite. */
-  const followsImports = options.imports === 'closure'
-  const encoder = new TextEncoder()
-  const closures = followsImports ? yield* Digest.Digest : undefined
   /**
-   * Reads plugin files' graphs. Only `imports: 'closure'` needs them: the plain loader versions a plugin by its own
-   * content, which the history hashes already. One reading keeps what it read, so ten plugins on a helper read it once.
+   * `plugins.imports: 'closure'`: a plugin is its whole relative import graph, loaded through Vite. Turned off for the life
+   * of the process when the first plugin file is there to load and no Vite is (`settleImports`).
    */
-  const readClosures: ReadClosures | undefined =
-    closures === undefined
-      ? undefined
-      : () => {
-          const texts = new Map<string, Option.Option<string>>()
-          const hashes = new Map<string, string>()
-          const read = (file: string) =>
-            Effect.suspend(() => {
-              const known = texts.get(file)
-              return known === undefined
-                ? Effect.tap(Effect.option(fs.readFileString(file)), text => Effect.sync(() => texts.set(file, text)))
-                : Effect.succeed(known)
-            }).pipe(Effect.flatMap(text => Effect.fromOption(text)))
-          const hash = (text: string) =>
-            Effect.suspend(() => {
-              const known = hashes.get(text)
-              return known === undefined
-                ? Effect.tap(closures.digestHex(Digest.sha256, encoder.encode(text)), made => Effect.sync(() => hashes.set(text, made)))
-                : Effect.succeed(known)
-            })
+  let followsImports = options.imports === 'closure'
+  let vite: ViteModule | undefined
+  let importsFallback: ViteMissing | undefined
+  const encoder = new TextEncoder()
+  const digest = yield* Digest.Digest
+  /** One reading of plugin files' graphs. It keeps what it read, so ten plugins on a helper read it once. */
+  const readGraphs = () => {
+    const texts = new Map<string, Option.Option<string>>()
+    const hashes = new Map<string, string>()
+    const read = (file: string) =>
+      Effect.suspend(() => {
+        const known = texts.get(file)
+        return known === undefined
+          ? Effect.tap(Effect.option(fs.readFileString(file)), text => Effect.sync(() => texts.set(file, text)))
+          : Effect.succeed(known)
+      }).pipe(Effect.flatMap(text => Effect.fromOption(text)))
+    const hash = (text: string) =>
+      Effect.suspend(() => {
+        const known = hashes.get(text)
+        return known === undefined
+          ? Effect.tap(digest.digestHex(Digest.sha256, encoder.encode(text)), made => Effect.sync(() => hashes.set(text, made)))
+          : Effect.succeed(known)
+      })
 
-          return file =>
-            importClosure({ entry: file, read, hash, list: directory => fs.readDirectory(directory, { recursive: true }) }).pipe(
-              Effect.provideService(Path.Path, path),
-              Effect.orElseSucceed(() => undefined),
-            )
-        }
+    return (entry: string, text?: string) =>
+      importClosure({
+        entry,
+        read: file => (file === entry && text !== undefined ? Effect.succeed(text) : read(file)),
+        hash,
+        list: directory => fs.readDirectory(directory, { recursive: true }),
+      }).pipe(
+        Effect.provideService(Path.Path, path),
+        Effect.orElseSucceed(() => undefined),
+      )
+  }
+  /** The plain loader versions a plugin by its own content, which the history hashes already. */
+  const readClosures: ReadClosures = () => (followsImports ? readGraphs() : undefined)
   const history = yield* makePluginHistory({ root: options.historyDirectory, sources: active, limit: options.historyLimit, readClosures })
   const kernel = options.kernel
   /** The plugins that never reload; `reconfigure` replaces them (a built-in enabled, disabled or configured). */
@@ -337,6 +346,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const graph = yield* makeModuleGraph({
         root: directory,
         cacheDir: path.join(options.historyDirectory, 'vite', path.basename(directory)),
+        vite,
       }).pipe(
         Effect.provideService(Scope.Scope, graphScope),
         Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
@@ -356,7 +366,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
       const scope = yield* Scope.fork(graphScope)
       const revision = { has: (name: string) => texts.has(name), textOf: (name: string) => texts.get(name) ?? '' }
       const root = path.dirname(file)
-      return yield* makeModuleGraph({ root, cacheDir: path.join(options.historyDirectory, 'vite', path.basename(root)), revision: () => revision }).pipe(
+      return yield* makeModuleGraph({ root, cacheDir: path.join(options.historyDirectory, 'vite', path.basename(root)), revision: () => revision, vite }).pipe(
         Effect.provideService(Scope.Scope, scope),
         Effect.flatMap(graph => graph.import(file)),
         Effect.mapError(error => new PluginLoadFailed({ reason: error.message })),
@@ -1079,8 +1089,38 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     return true
   })
 
+  /**
+   * Finds Vite before the first plugin file is hashed or imported, so an installation without one never loads it, and
+   * decides once: a version is hashed the way it is loaded. Runs under the reload lock.
+   */
+  const settleImports = Effect.gen(function* () {
+    if (!followsImports || vite !== undefined || !(yield* history.hasPlugins)) return
+    const found = yield* Effect.result(options.vite ?? loadVite.pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)))
+    if (found._tag === 'Success') {
+      vite = found.success
+      return
+    }
+    followsImports = false
+    importsFallback = found.failure
+  })
+
+  /**
+   * Whether the file on disk is a refused version. A version refused while the host did not follow imports goes by the
+   * file's own hash, one refused while it did by its graph's, and the setting may have changed since: both are looked up.
+   */
+  const refusalOf = (disk: Snapshot, key: string, refused: ReadonlySet<string> | undefined) =>
+    Effect.gen(function* () {
+      if (refused === undefined) return undefined
+      if (refused.has(disk.files[key] ?? '')) return 'file' as const
+      const file = Option.getOrUndefined(history.fileOf(key))
+      const graph = disk.imports[key] ?? (file === undefined ? undefined : (yield* readGraphs()(file))?.hash)
+
+      return graph !== undefined && refused.has(graph) ? ('graph' as const) : undefined
+    })
+
   const reloadNow = Effect.gen(function* () {
     yield* activate
+    yield* settleImports
     const started = yield* Clock.currentTimeMillis
     const disk = yield* history.snapshot
     if (disk.outside.join('\n') !== (yield* SubscriptionRef.get(outside)).join('\n')) yield* SubscriptionRef.set(outside, disk.outside)
@@ -1091,22 +1131,27 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     const files: { [key: string]: string } = {}
     const imports = { ...disk.imports }
     const refused: Array<string> = []
+    /** Whether a helper's edit makes every refused version one to try. */
+    let helpersCount = followsImports
     /** The refused plugins this process starts from the history. */
     const revived: Array<string> = []
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- effects only for a refused plugin at a process start
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- effects only for a plugin with a refused version
     for (const [key, hash] of Object.entries(disk.files)) {
-      if (!refusals.get(key)?.has(versionIn(disk, key) ?? hash)) {
+      const refusal = yield* refusalOf(disk, key, refusals.get(key))
+      if (refusal === undefined) {
         files[key] = hash
         continue
       }
+      if (refusal === 'file') helpersCount = false
       // Keep serving what serves now; a refused file that never served stays out.
       refused.push(key)
       delete imports[key]
       const kept = last?.files[key]
-      const identity = followsImports ? last?.imports?.[key] : undefined
       if (kept === undefined) continue
+      // A version served before the host followed imports has no graph of its own: it ran with the helpers on disk.
+      const identity = followsImports ? (last?.imports?.[key] ?? Option.getOrUndefined(yield* history.identityWithHelpersNow(key, kept))) : undefined
       if (Option.isNone(current)) {
-        if (followsImports && Option.isNone(yield* history.helpersOf({ key, hash: kept, identity: identity ?? kept }))) continue
+        if (followsImports && (identity === undefined || Option.isNone(yield* history.helpersOf({ key, hash: kept, identity })))) continue
         revived.push(key)
       }
       files[key] = kept
@@ -1120,7 +1165,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
         _tag: 'Kept',
         entry: current.value.entry.id,
         generation: (yield* kernel.generation).id,
-        reason: `${refused.join(', ')} holds a version that was reverted; change the file${followsImports ? ' or one it imports' : ''} to load it again, or call plugins.revert to serve it on purpose`,
+        reason: `${refused.join(', ')} holds a version that was reverted; change the file${helpersCount ? ' or one it imports' : ''} to load it again, or call plugins.revert to serve it on purpose`,
       } satisfies ReloadOutcome
     }
     const all = yield* Effect.result(load({ files, imports, disk }))
@@ -1251,6 +1296,7 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
           id: input.to,
           reason: `${foreign.join(', ')} come from sources this host does not watch; add the source or pick another version`,
         })
+      yield* settleImports
       const current = yield* Ref.get(serving)
       const disk = yield* history.snapshot
       const missing = [...new Set([...Object.keys(Option.isSome(current) ? current.value.entry.files : {}), ...Object.keys(disk.files)])]
@@ -1384,6 +1430,8 @@ export const makePluginHost = Effect.fn('plugin host make')(function* (options: 
     /** Every outcome from now on (reloads, reverts, automatic reverts). Subscribe before acting to never miss one. */
     subscribe: PubSub.subscribe(live),
     history: lockedHistory,
+    /** Why plugin files load as `imports: 'file'` although `'closure'` was asked for, with the one next step; else null. */
+    importsFallback: Effect.sync(() => importsFallback ?? null),
     /** Defects counted per plugin version (`id@version`). */
     defects: SubscriptionRef.get(meter.counts),
   }

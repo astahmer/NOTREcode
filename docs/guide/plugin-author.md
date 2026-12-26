@@ -41,7 +41,9 @@ the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@e
 `@notrecode/runtime`, `@notrecode/mcp`, `@notrecode/mcp/contracts`, `@notrecode/storage`, `@notrecode/tools-core/workspace`,
 `@notrecode/docklayout/contracts` and `@notrecode/runtime-contracts/` `exposure`, `ui`, `ui-host`, `http-streams`, `page-commands`,
 `redacted-string`, `secrets`, `services` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
-beside itself.
+beside itself. Import them by package name, never by a path or a `file:` URL into a checkout: under
+`plugins.imports: 'closure'` a path makes the whole package part of your plugin, a second copy that every save loads again
+(about 2 seconds instead of 50 ms).
 
 <!-- include: hello-plugin/package.json -->
 

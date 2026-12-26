@@ -134,6 +134,11 @@ of its `ui/` folder (`.js`, `.mjs`, `.css`, `.html`): a rebuilt view is a new pl
 new build. The default `file` reloads the plugin file alone. A plugin kept in its own repository is listed in
 `plugins.directories` and developed this way ([plugin author guide](plugin-author.md#4b-user-interface-panels-and-slots)).
 
+It loads plugin files through Vite, which no build of `notre` carries: a build started inside a checkout uses the
+checkout's, looked up when there is a plugin file to load. Without one the plugins load as with `file`, so a changed helper
+needs a restart, and `notre plugins list` and `notre doctor` say so with the one next step. A `vite.config` in a plugin's
+folder is not read. A version taken back before you changed `plugins.imports` stays out after it.
+
 A helper file several plugins import, also one outside every plugin source, belongs to the version of each of them:
 
 1. **A save reloads all of them in one new generation.** If one of them does not load, none moves, and the outcome names

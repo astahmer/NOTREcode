@@ -39,8 +39,8 @@ interface Entry {
   readonly hosts: ReadonlyArray<PluginSurface>
   /** The operations its manifest declares: what a client asks to learn which turned-off plugin serves an operation. */
   readonly declares: ReadonlyArray<string>
-  /** Why its probation turned it off again, when it did. */
-  readonly reverted: string | undefined
+  /** What its row says beside the hint to turn the plugin manager on: why it was turned off again, or how it loads. */
+  readonly note: string | undefined
 }
 
 const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape) {
@@ -59,7 +59,7 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
     core: entry.manifest?.core === true,
     hosts: entry.manifest?.hosts ?? [],
     declares: entry.manifest?.capabilities?.operations ?? [],
-    reverted: active.reverted[entry.id],
+    note: active.reverted[entry.id],
   }))
   // A built-in this build names but carries no entry for (a core-only build): only its id is known here.
   const catalogIds = new Set(control.catalog.map(entry => entry.id))
@@ -77,8 +77,9 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
       core: false,
       hosts: [],
       declares: [],
-      reverted: undefined,
+      note: undefined,
     }))
+  const fallback = active.importsFallback
   const installed: ReadonlyArray<Entry> = Object.entries(config.plugins.installed).map(([id, settings]) => ({
     id,
     section: 'installed',
@@ -91,7 +92,7 @@ const entriesOf = Effect.fn('entries of')(function* (control: PluginControlShape
     core: false,
     hosts: [],
     declares: [],
-    reverted: undefined,
+    note: fallback === null || settings.enabled === false ? undefined : `${fallback.reason}. ${fallback.hint}`,
   }))
   return [...builtins, ...uncarried, ...installed]
 })
@@ -124,7 +125,7 @@ const summaryOf = (entry: Entry, loaded: ReadonlySet<string>): PluginSummary => 
   core: entry.core,
   hosts: entry.hosts,
   onboarding: 0,
-  diagnostics: entry.reverted === undefined ? [managerHint] : [entry.reverted, managerHint],
+  diagnostics: entry.note === undefined ? [managerHint] : [entry.note, managerHint],
 })
 
 const scopeFile = Effect.fn('scope file')(function* (control: PluginControlShape, scope: SwitchScope | undefined) {

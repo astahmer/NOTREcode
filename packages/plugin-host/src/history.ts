@@ -53,6 +53,12 @@ export interface Snapshot {
   readonly outside: ReadonlyArray<string>
 }
 
+/**
+ * Reads plugin files' import graphs: `undefined` while the host does not follow them. Each call starts a reading that
+ * reads a file once, however many plugins import it. With `text`, the plugin file is read as holding that instead.
+ */
+export type ReadClosures = () => ((file: string, text?: string) => Effect.Effect<ImportClosure | undefined>) | undefined
+
 /** One plugin's version: its file key, that file's content hash and its import graph's hash. */
 export interface PluginVersion {
   readonly key: string
@@ -82,12 +88,6 @@ const retainedEntries = (entries: ReadonlyArray<HistoryEntry>, limit: number): R
  * `limit` bounds it (default 200 entries): a commit past it drops the oldest entries and the blobs no kept entry uses.
  * Callers serialize writes (the plugin host holds its reload lock).
  */
-/**
- * Reads plugin files' import graphs, for a host whose `imports` setting is `closure`. Each call starts a reading that
- * reads a file once, however many plugins import it.
- */
-export type ReadClosures = () => (file: string) => Effect.Effect<ImportClosure | undefined>
-
 export const makePluginHistory = Effect.fn('plugin history make')(function* (options: {
   readonly root: string
   readonly sources: ReadonlyArray<PluginSource>
@@ -249,6 +249,22 @@ export const makePluginHistory = Effect.fn('plugin history make')(function* (opt
       const alone = relativeSpecifiers(yield* fs.readFileString(blobOf(contentHash))).length === 0
 
       return alone ? Option.some(yield* hash(ImportTree.ownLine(contentHash))) : Option.none<string>()
+    })
+
+  /**
+   * The graph hash of a kept plugin file with the helpers on disk now, which are what a host that does not follow imports
+   * runs it with; they are kept, so the version can be served. `None` when the host follows no imports.
+   */
+  const identityWithHelpersNow = (key: string, contentHash: string) =>
+    Effect.gen(function* () {
+      const file = fileOf(key)
+      const closureOf = options.readClosures?.()
+      if (Option.isNone(file) || closureOf === undefined) return Option.none<string>()
+      const closure = yield* closureOf(file.value, yield* textOf(contentHash))
+      if (closure === undefined) return Option.none<string>()
+      yield* keepHelpers(closure)
+
+      return Option.some(closure.hash)
     })
 
   /** Hashes the content of one plugin file, keeping it as a blob. */
@@ -416,6 +432,8 @@ export const makePluginHistory = Effect.fn('plugin history make')(function* (opt
     textOf,
     textsOf,
     identityOf,
+    identityWithHelpersNow,
+    hasPlugins: Effect.map(Effect.suspend(listed), keys => keys.length > 0),
     store,
     fileOf,
     setSources,
