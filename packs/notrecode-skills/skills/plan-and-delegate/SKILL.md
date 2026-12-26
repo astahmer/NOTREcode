@@ -46,7 +46,7 @@ Load them into every executor prompt; a rule the executor cannot read is a rule 
    fine on single-file work. Do not hand a cheap model a refactor it has already refused.
 3. **Model tiers (owner, 2026-12-15).** Executors run only on `opencode-go/deepseek-v4.1-flash`, as narrow, fully
    specified orders. When Flash is stuck (a refused landing, conflicts, a red gate, a rebase onto a moved main, or two
-   failed tries), the fallback is Claude Opus 5.5 at medium effort, never another cheap model. Codex runs only Astra
+   failed tries), the fallback is Claude Opus 5.6 at medium effort, never another cheap model. Codex runs only Astra
    6.3, and only for council or planning. Never Terra, never DeepSeek Pro.
 4. **Design and UX decisions get a Claude review (owner, 2026-12-02).** GPT models are weak at UI
    design; DeepSeek V4.1 Flash is somewhat better but still below Claude models. A plan or order that changes the
