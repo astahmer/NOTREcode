@@ -200,7 +200,7 @@ export const budgetsSet = defineOperation({
   kind: 'mutation',
   exposure: ['default'],
   description:
-    'Creates or replaces a stored budget (it shadows a config budget with the same id). Raising a limit resumes the runs the budget held unless `resume: false`. Only a person can change a budget. Runs only when the user asked.',
+    'Creates or replaces a stored budget (it shadows a config budget with the same id). Raising a limit resumes the runs the budget held unless `resume: false`. Only a person can change a budget; an agent can ask for a higher limit of an existing one, everything else unchanged and `resume` left out, up to the `budgets.askUpTo` setting: a person then answers a card. Runs only when the user asked.',
   input: Schema.Struct({ budget: Budget, resume: Schema.optionalKey(Schema.Boolean), wait }),
   output: Schema.Struct({
     entry: BudgetEntry,

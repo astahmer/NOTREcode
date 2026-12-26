@@ -1,3 +1,4 @@
+import { ProposedChange } from '@notrecode/kernel/errors'
 import { channels } from '@notrecode/kernel/vocabulary'
 import { Schema } from 'effect'
 import { ApprovalMode } from './approval.ts'
@@ -38,6 +39,10 @@ export const ApprovalRequest = Schema.Struct({
   digest: Schema.String,
   /** An approval covers this one call: the card offers no "Allow for this thread". */
   once: Schema.optionalKey(Schema.Literal(true)),
+  /** What a yes would change, as the guard described it: the card draws it and the digest covers it. */
+  change: Schema.optionalKey(ProposedChange),
+  /** When the request ends by itself, in epoch ms: a change asked for yesterday is not made by a yes today. */
+  until: Schema.optionalKey(Schema.Int),
 })
 export type ApprovalRequest = typeof ApprovalRequest.Type
 

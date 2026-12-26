@@ -86,6 +86,19 @@ export const elsewherePanel = {
   source: { _tag: 'Island', module: '@notrecode/runs/ui/elsewhere' },
 } satisfies RunsPanelKind
 
+/** The "Rights and changes" panel: what agents may do because a person said yes, each with Take back. */
+export const rightsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'runs',
+  id: 'rights',
+  title: 'Rights and changes',
+  category: 'work',
+  description: 'What you allowed agents to change or run, with a way back.',
+  icon: 'sliders',
+  multiple: true,
+  source: { _tag: 'Island', module: '@notrecode/runs/ui/rights' },
+} satisfies RunsPanelKind
+
 /**
  * What runs on this machine, as a status item: the bar's count of threads running and in line for a slot (or, with none, of those parked), and the rows `notre status` prints
  * under Activity (`runs.statusLines`). On the bar without a setting (owner, 2026-12-25); it draws nothing while nothing runs.

@@ -247,6 +247,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'apps/web/src/web/shell/plugin-contributions.ts' && argument.startsWith('encodedOperation(operation')) ||
   // A run card's declared answer: the operation its plugin's `ApprovalView` (`ui.contributions`) names, checked on the server.
   (file === 'plugins/runs/src/ui/run-control-part.ts' && argument === 'operation') ||
+  // A change card's notes, read again (`ProposedChange.notesNow`): the query the guard that asked names
+  // (`agentPresets.reach`, which its contract gives to `ui`), checked on the server as any call.
+  (file === 'plugins/runs/src/ui/run-control-part.ts' && argument === 'operationId') ||
   // The inbox ask row's chips run the same declared answers.
   (file === 'plugins/inbox/src/ui/notifications.ts' && argument === 'input.operation') ||
   // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.

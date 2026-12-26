@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import type { ProposedChange } from '@notrecode/kernel/errors'
 import { human } from '@notrecode/kernel-test/invocation'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Deferred, Effect, Fiber, Layer, Ref, Schema, Stream } from 'effect'
@@ -19,7 +20,7 @@ import { platform, restart, scratch } from './fixtures.ts'
 const request = { tool: 'Bash', input: { command: 'rm -rf build' }, cwd: '/work/app', agent: 'claude-code' }
 
 /** A body that counts how often it was entered and answered, asks once, and answers with the decision it got. */
-const livePlugin = (entered: Ref.Ref<number>, answers?: Ref.Ref<number>) =>
+const livePlugin = (entered: Ref.Ref<number>, answers?: Ref.Ref<number>, change?: ProposedChange) =>
   definePlugin({
     id: 'fixture-live',
     version: '1.0.0',
@@ -32,7 +33,7 @@ const livePlugin = (entered: Ref.Ref<number>, answers?: Ref.Ref<number>) =>
         run: () =>
           Effect.gen(function* () {
             yield* Ref.update(entered, count => count + 1)
-            const decision = yield* awaitApproval('the agent wants to run Bash', { key: 'call-1', request, live: true })
+            const decision = yield* awaitApproval('the agent wants to run Bash', { key: 'call-1', request: { ...request, change }, live: true })
             if (answers !== undefined) yield* Ref.update(answers, count => count + 1)
 
             return { decision: decision._tag }
@@ -127,6 +128,30 @@ describe('a live approval', () => {
             const done = yield* session.kernel.invoke(runsGet, { runId: 'denied' })
             assert.strictEqual(done.state, 'completed')
             assert.deepStrictEqual(done.output, { decision: 'Rejected' })
+          }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
+  it.effect('ends a request for a change by itself after 24 hours, as nobody’s no', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const entered = yield* Ref.make(0)
+      const change = { title: 'Turn the dial', target: 'dial', stamp: '1>2', rows: [], notes: [] }
+      yield* restart({
+        db,
+        // A day of the default polls is tens of thousands of reads.
+        runs: { pollInterval: '30 minutes' },
+        plugins: [livePlugin(entered, undefined, change)],
+        use: session =>
+          Effect.gen(function* () {
+            const started = yield* Effect.forkChild(session.kernel.invoke(runsStart, { kind: 'fixture.live', input: {}, runId: 'lapses' }))
+            yield* asked(session.kernel, 'lapses')
+            yield* TestClock.adjust('23 hours')
+            assert.strictEqual((yield* session.kernel.invoke(runsGet, { runId: 'lapses' })).state, 'waitingApproval')
+            yield* TestClock.adjust('61 minutes')
+            yield* Fiber.join(started)
+            assert.deepStrictEqual((yield* session.kernel.invoke(runsGet, { runId: 'lapses' })).output, { decision: 'Rejected' })
           }),
       })
     }).pipe(Effect.provide(platform)),

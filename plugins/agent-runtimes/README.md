@@ -136,7 +136,7 @@ account allows it (`spendCredit`). Any other key in a lease is dropped.
      the app-server, pictures as `localImage` parts, because `codex exec` cannot ask mid-turn; such a turn on a worker is
      refused before it starts, naming a local account as the way out); the app-server's other requests are never left waiting: a
      sandbox escalation (`item/permissions/requestApproval`) asks on the same card and grants `{ permissions, scope: 'turn' }`,
-     a NOTREcode call the turn made over MCP that needs a person asks on it too, for that one call only,
+     a NOTREcode call that a Codex or Claude Code turn made over MCP and that needs a person asks on it too, for that one call only,
      `request_user_input` and an MCP server's one-field form become notrecode questions on the thread (a secret question is
      left unanswered rather than stored) while the run waits on its own approval card (`waitingApproval`, back to `running`
      once the question is answered; deciding the card withdraws the question), and a method notrecode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@notrecode/runs`): the run

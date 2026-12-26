@@ -81,6 +81,8 @@ import {
 } from './config.ts'
 import { makeLockAdmit } from './content-hash.ts'
 import { bootScope } from './boot-scope.ts'
+import { approvedChangesLayer } from './approved-changes.ts'
+import { makeApprovalIssuer } from '@notrecode/kernel/approval'
 import { ConfigStores } from './config-store.ts'
 import { requiredPlugins } from './manifest.ts'
 import { installedNotificationKinds, KindDeclarations, notificationInstallationLayer } from './notification-installation.ts'
@@ -661,6 +663,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const pluginFileKinds = yield* KindDeclarations.makePluginFileKinds({
         builtin: Effect.promise(() => installedNotificationKinds(KindDeclarations.declaringEntries({ catalog, distribution }))),
       })
+      const issuer = makeApprovalIssuer()
       const services = Layer.mergeAll(
         Layer.succeed(RuntimeConfig, config),
         ...providedLayers,
@@ -704,6 +707,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             requested: Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_PROFILE'))),
           }),
         ),
+        approvedChangesLayer(issuer),
         Layer.succeed(LiveConfig, liveConfig),
         // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
         notificationInstallationLayer({ currentConfig, catalog, distribution, pluginFiles: pluginFileKinds.kinds }),
@@ -722,6 +726,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         planCacheCapacity: config.planCacheCapacity,
         scopes: coreScopeModel,
         approvalIssuers,
+        approvalIssuer: issuer,
         arrangers: contributionArrangers,
         onObserverFailure: reportObserverFailure,
         ...(scoped === undefined ? {} : { watch: scoped.watch }),

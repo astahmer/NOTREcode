@@ -18,6 +18,8 @@ export interface SettingDefinition {
   readonly merge: MergeRule
   /** Only a person changes it: it decides what a person is asked. */
   readonly person: boolean
+  /** How an agent asks a person for the change instead, when there is a card for it. */
+  readonly personAsk?: string | undefined
   /** Reads the environment variable named in `info.env` into a value; `undefined` leaves the files in charge. */
   readonly fromEnv?: (raw: string) => Schema.Json | undefined
 }
@@ -444,6 +446,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
         },
         merge: 'builtin-config',
         person: person(field),
+        personAsk: entry.personAsks?.[field],
       }
     }),
   ]

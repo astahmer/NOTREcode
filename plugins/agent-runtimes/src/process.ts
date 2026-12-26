@@ -587,9 +587,15 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
     | undefined
   /**
    * Asks the person about a NOTREcode call this turn's CLI made over MCP, on the run's approval card: `listen` for as long
-   * as the turn runs, `ask` by the id the call waits under. Only Codex's app-server turns read it; the others are not wired.
+   * as the turn runs, `ask` by the id the call waits under (`gone`: the CLI ended, so the card is withdrawn). Read by the
+   * CLIs that pass an MCP server's form on: Codex's app-server and Claude Code.
    */
-  readonly askCall?: { readonly listen: Effect.Effect<void, never, Scope.Scope>; readonly ask: (id: string) => Effect.Effect<boolean | undefined> } | undefined
+  readonly askCall?:
+    | {
+        readonly listen: Effect.Effect<void, never, Scope.Scope>
+        readonly ask: (id: string, gone?: Effect.Effect<void>) => Effect.Effect<boolean | undefined>
+      }
+    | undefined
   /** With `askPermission`: the thread's mode lets file edits run unasked (`auto-edit`), so only commands ask. */
   readonly editsAllowed?: boolean
   /** What the turn is kept away from (`ExternalProtocolArgs.isolation`); nothing when null or absent. */
@@ -741,7 +747,10 @@ export const runExternalProcess = <E>(
       // Read from the mode, never inferred from a missing asker: a full-access thread is the only turn that lets a call
       // run unasked, and a mode nobody named is not one.
       const fullAccess = ApprovalModes.allowsUnasked(request.approvalMode)
-      const prompt = stdin === null || (ask === undefined && askQuestion === undefined) ? undefined : request.protocol.permissionPrompt
+      const askCall = request.askCall
+      const nobodyAnswers = ask === undefined && askQuestion === undefined && askCall === undefined
+      const prompt = stdin === null || nobodyAnswers ? undefined : request.protocol.permissionPrompt
+      if (askCall !== undefined && prompt?.waitingCall !== undefined) yield* askCall.listen
       // A sandboxed CLI writes only inside its working directory: the store a workspace keeps beside it (a jj secondary
       // workspace, a git worktree) needs `--add-dir`, or the turn cannot take the lock that commits it (owner r119).
       const writableDirs = request.editsAllowed === true && !fullAccess && request.isolation == null ? yield* vcsStoreDirs(request.cwd) : []
@@ -835,6 +844,19 @@ export const runExternalProcess = <E>(
                 request.freshTurnHint ??
                 'Read what already happened (`notre runs show <runId>`), then start the turn again in a new CLI session: agent.run with `freshSession: true` sends the last message of the thread again.',
             })
+          // NOTREcode's own call that needs a person: asked on the run's card, with the call as the server keeps it. The
+          // form's answer only ends the wait. It is never a question: an answer to one would approve nothing.
+          const waiting = prompt.waitingCall?.(asked)
+          if (waiting !== undefined) {
+            const approved = askCall === undefined ? undefined : yield* waitForPerson(askCall.ask(waiting, Deferred.await(cliGone)))
+            if (yield* Deferred.isDone(cliGone)) return yield* cut()
+            const answered =
+              approved === true && prompt.answerQuestion !== undefined
+                ? prompt.answerQuestion(asked, [{ selected: [waiting], custom: null }])
+                : prompt.answer(asked, { behavior: 'deny', message: PermissionAnswers.declinedByPerson })
+            yield* Queue.offer(answers, answered)
+            return
+          }
           // A question on the permission channel (Claude Code's AskUserQuestion) is a notrecode question, answered as
           // the tool's own result: the request's permission reply carries the answers map. The questions are stored under
           // the CLI's call id, so its timeline row finds them whether it was posted before or after this ask.

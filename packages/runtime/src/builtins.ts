@@ -85,6 +85,8 @@ export interface BuiltinPlugin {
    * top-level config field. An entry whose plugin asks before a call names its switch (`person-settings.ts`).
    */
   readonly personSettings?: ReadonlyArray<string>
+  /** For a field of `personSettings` an agent can ask a person to change: the sentence that tells it how. */
+  readonly personAsks?: Readonly<Record<string, string>>
   /**
    * Top-level config fields anyone may set, but only a person may loosen, each with what counts as looser between two
    * values of one configuration document (`undefined`: the field is not set there).

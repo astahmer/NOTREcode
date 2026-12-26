@@ -904,7 +904,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     Effect.gen(function* () {
       const profile = file !== control.files.installation && file !== control.files.project
       const key = PersonSettings.changed({ catalog: control.catalog, profile, before, after })
-      const refused = key === undefined ? undefined : yield* PersonSettings.refusal(key)
+      const refused = key === undefined ? undefined : yield* PersonSettings.refusal(key, PersonSettings.asks(control.catalog, key))
       if (refused !== undefined) return yield* Store.failed(refused.message, refused.hint)
     })
 

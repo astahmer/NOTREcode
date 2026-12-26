@@ -90,7 +90,7 @@ export const makeProgramRunner = (options: {
       const paused = yield* options.journal.load(key)
       const replay = makeReplay(paused)
       // Only a genuine grant for this exact program counts: a hand-built one in context must not unlock its pending call.
-      const approver = options.approvals?.approverOf(grant, { operationId: codeRun.id, input })
+      const approver = options.approvals?.approverOf(grant, { operationId: codeRun.id, input, change: Option.getOrUndefined(paused)?.pending.change })
       let approved = approver === undefined ? undefined : Option.getOrUndefined(Option.map(paused, program => program.pending))
       const completed: Array<JournalEntry> = []
       const calls: Array<ProgramCall> = []
@@ -140,17 +140,28 @@ export const makeProgramRunner = (options: {
             approved.operationId === operationId &&
             approved.input === inputText
           ) {
+            const { change } = approved
             approved = undefined
-            grantFor = options.approvals.issue({ operationId, input: yield* grantInputOf(operation, operationInput), by: approver })
+            grantFor = options.approvals.issue({
+              operationId,
+              input: yield* grantInputOf(operation, operationInput),
+              change,
+              by: approver,
+              person: grant?.person === true,
+            })
           }
           const reply = yield* live(operation, operationInput, grantFor).pipe(
             Effect.catchTag('ApprovalRequired', error =>
               Effect.gen(function* () {
-                yield* options.journal.save(key, { entries: [...completed], pending: { operationId, input: inputText } }).pipe(Effect.orDie)
+                const { change } = error
+                yield* options.journal
+                  .save(key, { entries: [...completed], pending: { operationId, input: inputText, ...(change === undefined ? {} : { change }) } })
+                  .pipe(Effect.orDie)
                 return yield* new ApprovalRequired({
                   operationId: codeRun.id,
                   reason: `the program calls ${operationId}: ${error.reason}`,
                   by: error.by,
+                  change,
                   hint: 'Approve the parked code run (runs.approve); the program resumes from its journal and calls the operation with the grant.',
                 })
               }),

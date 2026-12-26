@@ -1,3 +1,4 @@
+import { ProposedChange } from '@notrecode/kernel/errors'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -18,7 +19,7 @@ export type JournalEntry = typeof JournalEntry.Type
 /** A program stopped at a call that needs approval: the calls that completed before it, and the call that asked. */
 const PausedProgram = Schema.Struct({
   entries: Schema.Array(JournalEntry),
-  pending: Schema.Struct({ operationId: Schema.String, input: Schema.String }),
+  pending: Schema.Struct({ operationId: Schema.String, input: Schema.String, change: Schema.optionalKey(ProposedChange) }),
 })
 export type PausedProgram = typeof PausedProgram.Type
 

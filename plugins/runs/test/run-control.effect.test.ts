@@ -86,6 +86,71 @@ describe('the run control card draws the run the thread panel publishes', () => 
     }),
   )
 
+  // The owner's words: who asks, what is allowed now, what would be after; one yes, no standing right.
+  it.effect('a change an agent asks for reads its title, both sides of each row and its notes, and offers no standing yes', () =>
+    Effect.gen(function* () {
+      const change = {
+        title: 'Make "Reviewer" the default preset',
+        target: 'agent-presets:default',
+        stamp: 'SECRET-STAMP',
+        rows: [
+          { label: 'Preset', now: 'No preset', after: 'Reviewer' },
+          { label: 'Model calls per turn', now: "The agent's own limit", after: 'At most 20' },
+        ],
+        notes: ['Touches 3 threads now, from the next turn on.'],
+      }
+      const until = Date.UTC(2100, 0, 1)
+      const request = { tool: 'agentPresets.set', cwd: '/work/app', agent: 'codex', account: null, digest: 'd1', once: true as const, change, until }
+      const asked = { ...parked, call: null, pendingApproval: { key: 'call:1', reason: `codex asks: ${change.title}\nPreset: No preset → Reviewer`, request } }
+      const s = yield* opened('rc-change', asked)
+      s.expect(Locator.attr('id', 'approval-title')).toHaveText(change.title)
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('Asked by agent codex · 2 things change · /work/app')
+      s.expect(Locator.attr('id', 'approval-change')).toHaveText("WhatNowAfterPresetNo presetReviewerModel calls per turnThe agent's own limitAt most 20")
+      s.expect(Locator.attr('id', 'approval-change-notes')).toHaveText(
+        /^Touches 3 threads now, from the next turn on\.A yes makes this one change and allows nothing else\.Without an answer the request ends .+\.$/u,
+      )
+      s.expect(Locator.attr('id', 'approval-reason')).toBeAbsent()
+      s.expect(Locator.attr('id', 'approve-thread')).toBeAbsent()
+      // The change stays after the call, so its yes does not say "once".
+      s.expect(Locator.attr('id', 'approve')).toHaveText('Allow this change')
+      s.click(Locator.attr('id', 'approve')).emitted(RunControlEvents.Approve())
+      s.click(Locator.attr('id', 'reject')).emitted(RunControlEvents.Reject({ reason: '' }))
+
+      // A new preset has nothing on one side: that is said once, not on every row.
+      const created = { ...change, rows: change.rows.map(row => ({ ...row, now: 'Does not exist' })) }
+      const fresh = yield* opened('rc-change-new', { ...asked, pendingApproval: { ...asked.pendingApproval, request: { ...request, change: created } } })
+      fresh.expect(Locator.attr('id', 'approval-change-now')).toHaveText('Now: Does not exist')
+      fresh.expect(Locator.attr('id', 'approval-change')).toHaveText('WhatAfterPresetReviewerModel calls per turnAt most 20')
+
+      // A long value goes last, so it never hides a short one below it.
+      const mixed = {
+        ...change,
+        rows: [
+          { label: 'Role prompt', now: 'None', after: 'Review only. '.repeat(20) },
+          { label: 'Tools it may use', now: 'All', after: 'fs.read, '.repeat(12) },
+          ...change.rows,
+        ],
+      }
+      const sorted = yield* opened('rc-change-long', { ...asked, pendingApproval: { ...asked.pendingApproval, request: { ...request, change: mixed } } })
+      sorted.expect(Locator.attr('id', 'approval-where')).toHaveText('Asked by agent codex · 4 things change · /work/app')
+      sorted.expect(Locator.attr('id', 'approval-change')).toHaveText(/Preset[\s\S]*Model calls per turn[\s\S]*Tools it may use[\s\S]*Role prompt/)
+
+      // Notes that move: the ones it was asked with until the page read them again, then today's.
+      const moving = { ...change, notes: [], notesNow: { asked: ['Touches 3 threads now.'], operationId: 'agentPresets.reach', input: {} } }
+      const waiting = { ...asked, pendingApproval: { ...asked.pendingApproval, request: { ...request, change: moving } } }
+      const before = yield* opened('rc-change-asked', waiting)
+      before.expect(Locator.attr('id', 'approval-change-notes')).toHaveText(/^Touches 3 threads now\.A yes makes/u)
+      const read = yield* opened('rc-change-read', { ...waiting, changeNotes: ['Touches 5 threads now.'] })
+      read.expect(Locator.attr('id', 'approval-change-notes')).toHaveText(/^Touches 5 threads now\.A yes makes/u)
+
+      const viewer = yield* opened('rc-change-viewer', { ...asked, mayDecide: false })
+      viewer.expect(Locator.attr('id', 'approval-change')).toBeAbsent()
+      viewer.expect(Locator.attr('id', 'approval-args-hidden')).toExist()
+      viewer.expect(Locator.attr('id', 'approval-title')).toHaveText('agentPresets.set')
+      viewer.expect(Locator.attr('id', 'approve')).toBeAbsent()
+    }),
+  )
+
   it.effect('a parked call leads with the action and its file, previews the change, and each answer reports itself', () =>
     Effect.gen(function* () {
       const s = yield* opened('rc-parked', parked)

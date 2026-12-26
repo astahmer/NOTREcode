@@ -921,6 +921,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "approvals allowed": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "approvals get-mode": {
       "spawns": 0,
       "bytes": 0

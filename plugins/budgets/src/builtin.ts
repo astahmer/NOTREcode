@@ -13,7 +13,7 @@ export const budgetsBuiltin = {
   // Defining a budget is the opt-in: no separate `plugins enable budgets` step.
   enabledWhen: (config: Schema.Json) => hasBudgets(config),
   config: BudgetsConfig,
-  personSettings: ['enabled', 'budgets', 'operations'],
+  personSettings: ['enabled', 'budgets', 'operations', 'askUpTo'],
   manifest: { tags: ['agents', 'observability'] as const, area: 'advanced' as const, requires: { plugins: ['usage'] } },
   // Imported lazily: a boot with budgets off never evaluates the plugin.
   notificationKinds: async () => (await import('./notification.ts')).budgetsNotificationKinds,

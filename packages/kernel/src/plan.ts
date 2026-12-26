@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { erase, type ErasedValue } from './erase.ts'
-import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, type Verdict } from './contribution.ts'
+import { type Band, bands, type ContributionSpec, type ObserveEvent, strengths, Verdict } from './contribution.ts'
 import { ApprovalRequired, InvalidInput, OperationDenied, ResolutionError, resolutionError } from './errors.ts'
 import { type ApprovalIssuerShape, CurrentApproval } from './approval.ts'
 import { errorHints } from './hints.ts'
@@ -175,6 +175,13 @@ const selectImpl = (operationId: string, candidates: ReadonlyArray<Impl>, scopes
 
 const verdictRank = { Allow: 0, Defer: 1, Ask: 2, Deny: 3 } satisfies Record<Verdict['_tag'], number>
 
+const changeOf = (verdict: Verdict) => (verdict._tag === 'Ask' ? verdict.change : undefined)
+
+/** The stricter verdict decides; among asks the one that describes its change does, so a person never says yes to a change they were not shown. */
+const isWorse = (next: Verdict, current: Verdict) =>
+  verdictRank[next._tag] > verdictRank[current._tag] ||
+  (verdictRank[next._tag] === verdictRank[current._tag] && changeOf(next) !== undefined && changeOf(current) === undefined)
+
 // oxlint-disable-next-line typescript/no-explicit-any -- plans are type-erased; see erase.ts
 type Run = (input: any) => PlanOutput
 
@@ -328,8 +335,13 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
           for (const entry of verdicts) {
             if (allowed || entry.verdict._tag !== 'Allow')
               log.record({ operationId: operation.id, contribution: entry.item.id, verdict: entry.verdict, correlationId: current.correlationId })
-            if (!worst || verdictRank[entry.verdict._tag] > verdictRank[worst.verdict._tag]) worst = entry
+            if (!worst || isWorse(entry.verdict, worst.verdict)) worst = entry
           }
+          // One card shows one change, so a yes to it would let the other one through unseen.
+          const described = verdicts.filter(entry => changeOf(entry.verdict) !== undefined)
+          const second = described[1]
+          if (worst?.verdict._tag === 'Ask' && second !== undefined)
+            worst = { item: second.item, verdict: Verdict.deny(`${described.map(entry => entry.item.id).join(' and ')} each ask about a change of their own`) }
           if (worst?.verdict._tag === 'Deny') {
             yield* notify({ _tag: 'Denied', input, reason: worst.verdict.reason, by: worst.item.id })
             return yield* new OperationDenied({
@@ -340,7 +352,8 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
             })
           }
           if (worst?.verdict._tag === 'Ask') {
-            const approvedBy = plan.approverOf(yield* CurrentApproval, { operationId: operation.id, input })
+            const { change } = worst.verdict
+            const approvedBy = plan.approverOf(yield* CurrentApproval, { operationId: operation.id, input, change })
             if (approvedBy !== undefined) {
               log.record({
                 operationId: operation.id,
@@ -357,6 +370,7 @@ export const compilePlan = (plan: PlanInput): CompiledPlan | ResolutionError => 
               reason: worst.verdict.reason,
               by: worst.item.id,
               hint: errorHints.approval(operation.id),
+              ...(change === undefined ? {} : { change }),
             })
           }
         })

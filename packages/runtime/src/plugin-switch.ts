@@ -161,7 +161,7 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
     const current = Option.getOrElse(yield* ConfigFile.readJsonObject(file), () => ({}))
     const next = ConfigFile.withPluginSetting({ config: current, section: entry.section, id: entry.id, key: 'enabled', value: input.enabled })
     const key = PersonSettings.changed({ catalog: control.catalog, profile: false, before: current, after: next })
-    const refused = key === undefined ? undefined : yield* PersonSettings.refusal(key)
+    const refused = key === undefined ? undefined : yield* PersonSettings.refusal(key, PersonSettings.asks(control.catalog, key))
     if (refused !== undefined) return yield* ConfigFile.failed(refused.message, refused.hint)
     yield* ConfigFile.writeJson(file, next)
     const info = yield* control.apply.pipe(

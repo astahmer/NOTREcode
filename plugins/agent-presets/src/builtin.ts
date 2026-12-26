@@ -11,7 +11,12 @@ export const agentPresetsBuiltin = {
   description: 'Agent presets: named roles (prompt, model, tool policy, stricter approvals) chosen per thread or as the default.',
   enabledByDefault: true,
   config: AgentPresetsOptions,
-  personSettings: ['enabled'],
+  personSettings: ['enabled', 'preset', 'presets', 'disabled'],
+  personAsks: {
+    preset: 'Ask for it with agentPresets.set: the user sees the change on a card and answers there.',
+    presets: 'Ask for it with agentPresets.create, agentPresets.update or agentPresets.remove: the user sees the change on a card and answers there.',
+    disabled: 'Ask for it with agentPresets.disable or agentPresets.enable: the user sees the change on a card and answers there.',
+  },
   threadSettings: ['preset'],
   manifest: { tags: ['agents'] as const, area: 'models' as const, name: 'Agent presets', capabilities: { operations: ['agentPresets.*'] } },
   // Imported lazily: a boot never evaluates the plugin until the entry is enabled.

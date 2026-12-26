@@ -109,13 +109,14 @@ the thread's current one and calls `set`; `picker: false` removes it. Proven by
 
 ## What an agent may do
 
-1. **No loosening without a person.** `agentPresets.set` called by an agent (participant kind `agent`) is admitted only
-   when the new preset is not looser than the thread's current one: same `approvals`, an `allow` list inside the current
-   one, every current `deny` and call rule kept, no higher step cap. Anything else (including clearing the preset, or choosing one with
-   other approvals) returns `ApprovalRequired` with the reason, so in a turn the call parks until a person approves it; the
-   kernel's decision log records the ask, and the check logs `agent preset switch checked` with from, to and why.
-2. **No editing roles.** `create`, `update` and `remove` from an agent always ask a person: a changed preset changes what
-   every thread using it may do.
+1. **An agent asks, a person answers.** `set` (a thread's preset or the default), `create`, `update`, `remove`, `disable`
+   and `enable` called by an agent put a card in the thread: who asks, what holds now, what would hold after a yes, and how
+   many threads it touches. A yes makes that one change once and gives no standing right: a changed request, or a preset
+   that changed since, asks again. A switch to the choice that already holds asks nobody. An agent cannot ask for another
+   model: only a person picks a preset's model.
+2. **Taken back in one place.** The Rights and changes panel (`@notrecode/runs`) lists each change a person allowed, and
+   Take back puts the earlier choice back unless something changed it since. The settings of this plugin that decide what
+   agents may do (`enabled`, `preset`, `presets`, `disabled`) are saved by a person only, or by such a yes.
 3. **No loosening by construction.** A preset filters tools and only tightens approvals and steps, so even a person's
    preset cannot give an agent more than its configuration does.
 4. **Fail closed.** A thread bound to a preset that no longer resolves fails `agent.run` with a hint (choose another or

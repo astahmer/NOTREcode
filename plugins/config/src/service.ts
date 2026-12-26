@@ -118,8 +118,8 @@ const changedBy = Effect.map(CurrentInvocation, ({ participant }) => {
 })
 
 /** Refuses a caller that is not a person: `key` is marked where it is declared (`PersonSettings`), or a profile's write touches it. */
-const ensurePerson = Effect.fn('person ensure')(function* (key: string, scope: ConfigScope | 'profile') {
-  const refused = yield* PersonSettings.refusal(key)
+const ensurePerson = Effect.fn('person ensure')(function* (key: string, scope: ConfigScope | 'profile', ask?: string) {
+  const refused = yield* PersonSettings.refusalBeforeStore(key, ask)
   if (refused === undefined) return
 
   return yield* new ConfigScopeRefused({ key, scope: scope === 'profile' ? 'installation' : scope, ...refused })
@@ -726,7 +726,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         hint: 'A profile carries what a project may carry; set it for the installation (drop --scope).',
       })
     const target = scope === 'profile' ? yield* profileTarget(definition.info.key, input) : yield* targetOf(definition, scope, input)
-    if (definition.person) yield* ensurePerson(definition.info.key, scope)
+    if (definition.person) yield* ensurePerson(definition.info.key, scope, definition.personAsk)
     const path = pathIn(target, definition.info.path)
     const writeThroughApply = Effect.gen(function* () {
       const { previous, value } = yield* store.exclusive(
@@ -1299,7 +1299,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     if (input.apply === true)
       yield* Effect.forEach(
         changesList.filter(item => item.action !== 'unchanged' && registry.find(item.key)?.person === true),
-        item => ensurePerson(item.key, item.scope),
+        item => ensurePerson(item.key, item.scope, registry.find(item.key)?.personAsk),
         { discard: true },
       )
 
@@ -1443,7 +1443,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
                 definition.person &&
                 !ConfigDocument.sameJson(ConfigDocument.getAt(before, definition.info.path), ConfigDocument.getAt(after, definition.info.path)),
             ),
-            definition => ensurePerson(definition.info.key, scope),
+            definition => ensurePerson(definition.info.key, scope, definition.personAsk),
             { discard: true },
           )
           const changed: Array<ImportChange> = registry.settings.flatMap(definition => {

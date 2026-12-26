@@ -21,5 +21,10 @@ export const BudgetsConfig = Schema.Struct({
     description: 'Who gets an alert for an installation- or project-scoped budget: caller, owner or both. Scoped budgets always alert their person only.',
     default: 'both',
   }),
+  askUpTo: Schema.optionalKey(Schema.Record(Schema.String, Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))).annotate({
+    description:
+      "The highest limit agents may ask you for, per budget id, in the budget's own unit. You still answer each time. A budget that is not listed: agents cannot ask. Empty by default; only a person changes it.",
+    default: {},
+  }),
 })
 export type BudgetsConfig = typeof BudgetsConfig.Type

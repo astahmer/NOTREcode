@@ -1,4 +1,5 @@
 import { bands, strengths } from '@notrecode/kernel/contribution'
+import { ProposedChange } from '@notrecode/kernel/errors'
 import { participantKinds, scopeLevels } from '@notrecode/kernel/vocabulary'
 import { Effect, Schema } from 'effect'
 
@@ -133,7 +134,7 @@ export const matchesOperation = (pattern: string, operationId: string) =>
 const verdict = Schema.Union([
   Schema.TaggedStruct('Allow', {}),
   Schema.TaggedStruct('Defer', {}),
-  Schema.TaggedStruct('Ask', { reason: Schema.String }),
+  Schema.TaggedStruct('Ask', { reason: Schema.String, change: Schema.optionalKey(ProposedChange) }),
   Schema.TaggedStruct('Deny', { reason: Schema.String }),
 ])
 export const decodeVerdict = Schema.decodeUnknownEffect(verdict)

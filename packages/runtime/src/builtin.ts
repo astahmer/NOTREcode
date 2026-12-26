@@ -19,6 +19,7 @@ type BuiltinOptions<A, Live extends keyof A & string = never> = {
   readonly liveSettings?: ReadonlyArray<Live>
   readonly machineSettings?: ReadonlyArray<string>
   readonly personSettings?: ReadonlyArray<string>
+  readonly personAsks?: Readonly<Record<string, string>>
   readonly personLoosens?: Readonly<Record<string, Loosens>>
   readonly profiles?: ReadonlyArray<BuiltinProfile>
   readonly serves?: ReadonlyArray<BuiltinServe>
@@ -119,6 +120,7 @@ export const builtin = <A extends object, const Live extends keyof A & string = 
   if (options.liveSettings !== undefined) entry.liveSettings = options.liveSettings
   if (options.machineSettings !== undefined) entry.machineSettings = options.machineSettings
   if (options.personSettings !== undefined) entry.personSettings = options.personSettings
+  if (options.personAsks !== undefined) entry.personAsks = options.personAsks
   if (options.personLoosens !== undefined) entry.personLoosens = options.personLoosens
   if (options.profiles !== undefined) entry.profiles = options.profiles
   if (options.serves !== undefined) entry.serves = options.serves

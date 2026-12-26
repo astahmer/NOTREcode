@@ -1,7 +1,7 @@
 import { Host } from '@notrecode/host'
 import { type ApprovalIssuerShape, withApproval } from '@notrecode/kernel/approval'
 import { ParticipantSchema } from '@notrecode/kernel/delegation'
-import { WireError } from '@notrecode/kernel/errors'
+import { ProposedChange, WireError } from '@notrecode/kernel/errors'
 import { type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type AnyOperation, repeatable } from '@notrecode/kernel/operation'
@@ -9,7 +9,7 @@ import { CurrentPin } from '@notrecode/kernel/pin'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import type { ApprovalGrantsShape } from '@notrecode/runs'
 import type { WaitReason } from '@notrecode/runs/contracts'
-import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
+import { activity, awaitApproval, awaitEvent, RunScope, StepRecords, WaitRequests } from '@notrecode/runs/authoring'
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAttemptSink } from '@notrecode/models/contracts'
@@ -17,6 +17,7 @@ import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
 import { lockedThreads } from '@notrecode/threads/ancestry'
+import { ChangeAsks } from '@notrecode/threads/change-asks'
 import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Exit, Random, Ref, Schema } from 'effect'
 import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
@@ -100,11 +101,14 @@ const ModelAttempt = Schema.Union([LimitedStep, ModelStep])
 
 const ToolOutcome = Schema.Union([
   Schema.TaggedStruct('Done', { output: Schema.Json, isError: Schema.Boolean, interrupted: Schema.optionalKey(Schema.Boolean) }),
-  Schema.TaggedStruct('NeedsApproval', { reason: Schema.String }),
+  Schema.TaggedStruct('NeedsApproval', { reason: Schema.String, change: Schema.optionalKey(ProposedChange) }),
 ])
 type ToolOutcome = typeof ToolOutcome.Type
 
 const Nothing = Schema.Struct({})
+
+/** How many cards one call may put up, each for another change than the last: past that its target never holds still. */
+const askRounds = 3
 const Seq = Schema.Int
 
 /** `reviews.open` and `reviews.decision` (`@notrecode/reviews`), by id: the loop works without the reviews plugin. */
@@ -306,7 +310,8 @@ const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invoc
     Effect.map((output): ToolOutcome => ({ _tag: 'Done', output, isError: false })),
     Effect.catch(error =>
       Effect.gen(function* () {
-        if (error._tag === 'ApprovalRequired') return { _tag: 'NeedsApproval', reason: error.reason } satisfies ToolOutcome
+        if (error._tag === 'ApprovalRequired')
+          return { _tag: 'NeedsApproval', reason: error.reason, ...(error.change === undefined ? {} : { change: error.change }) } satisfies ToolOutcome
         if (error._tag === 'SchemaError')
           return {
             _tag: 'Done',
@@ -806,6 +811,17 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         /** Runs the call, unless an earlier drive was cut off inside it and a second run could repeat its effect. */
         const unlessCutOff = <E, R>(cutOff: boolean, run: Effect.Effect<ToolOutcome, E, R>) =>
           cutOff && operation !== undefined ? Effect.succeed(cutOffCall(operation.id)) : run
+        /** What still needs a person after a try: nothing when they already said no to that change, a card otherwise. */
+        const toAsk = (outcome: ToolOutcome) =>
+          Effect.gen(function* () {
+            if (outcome._tag !== 'NeedsApproval') return outcome
+            const { change, reason } = outcome
+            const refused = change === undefined ? undefined : yield* ChangeAsks.refusal({ refusals: deps.remembered, threadId: input.threadId, change })
+            if (refused !== undefined) return { _tag: 'Done', output: { error: refused }, isError: true } satisfies ToolOutcome
+            yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason })
+
+            return outcome
+          })
         const first = yield* activity(
           name,
           ({ cutOff }) =>
@@ -825,9 +841,8 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
               )
               yield* slot.ready(tried._tag === 'NeedsApproval')
               const outcome: ToolOutcome = tried._tag === 'NeedsApproval' ? ((yield* viaEnvelope(call, as)) ?? tried) : tried
-              if (outcome._tag === 'NeedsApproval') yield* deps.publish({ _tag: 'ApprovalNeeded', ...base, step, callId: call.callId, reason: outcome.reason })
 
-              return outcome
+              return yield* toAsk(outcome)
             }),
           options,
         )
@@ -840,47 +855,77 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
             isError: true,
           } satisfies ToolOutcome
         const rememberKey = [input.threadId, operation.id, personOf(as.participant)].join('\u0000')
-        const rememberedBy = yield* deps.remembered.find(rememberKey)
-        const sentence = yield* approvalSentence({ agent, operation, reason: first.reason })
-        const request = {
-          tool: operation.id,
-          input: call.input,
-          cwd: yield* callDirectory(call.input, as),
-          agent: agent.id,
-          account: (yield* Ref.get(accountUsed)) ?? accountIdOf(input.route?.account) ?? accountIdOf(agent.account),
-          callId: call.callId,
+        let asked = first
+        // A yes covers what its card showed. When the call then needs another change (its target moved on meanwhile, or the
+        // guard only now said which), that one is asked for on a card of its own.
+        for (let round = 0; round < askRounds; round++) {
+          const at = round === 0 ? name : `${name}:again:${round}`
+          const { change } = asked
+          // "Allow for this thread" never covers a described change: each one is shown and answered.
+          const rememberedBy = change === undefined ? yield* deps.remembered.find(rememberKey) : undefined
+          const request = {
+            tool: operation.id,
+            input: call.input,
+            cwd: yield* callDirectory(call.input, as),
+            agent: agent.id,
+            account: (yield* Ref.get(accountUsed)) ?? accountIdOf(input.route?.account) ?? accountIdOf(agent.account),
+            callId: call.callId,
+            change,
+          }
+          const sentence = yield* approvalSentence({ agent, operation, reason: asked.reason })
+          // A remembered approval is journaled under its own name, so a replay reads who allowed it instead of asking.
+          const approval =
+            rememberedBy === undefined
+              ? yield* awaitApproval(sentence, { key: at, onReject: 'return', request })
+              : { _tag: 'Approved' as const, by: yield* activity(`${at}:remembered`, Effect.succeed(rememberedBy), { output: Schema.String }) }
+          if (change === undefined && approval._tag === 'Approved' && 'remember' in approval && approval.remember === 'thread')
+            yield* deps.remembered.keep(rememberKey, approval.by)
+          if (approval._tag === 'Rejected') {
+            if (change !== undefined && approval.by !== WaitRequests.lapsed.by)
+              yield* activity(`${at}:refused`, Effect.as(ChangeAsks.refused({ refusals: deps.remembered, threadId: input.threadId, change }), {}), {
+                output: Nothing,
+              })
+            // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
+            const reason = approval.reason === undefined ? '' : `: ${approval.reason}`
+            const output = {
+              error:
+                approval.by === WaitRequests.lapsed.by
+                  ? `nobody answered ${operation.id}${reason}`
+                  : `the user rejected ${operation.id}${reason}; do not retry this call unless the user asks`,
+              rejectedBy: approval.by,
+            }
+            return { _tag: 'Done' as const, output, isError: true } satisfies ToolOutcome
+          }
+          if (deps.approvals === undefined)
+            return {
+              _tag: 'Done' as const,
+              output: {
+                error: `approved, but this kernel does not let agent-loop issue approval grants, so ${operation.id} cannot run as the agent; add agent-loop to the kernel's approvalIssuers, or run the call yourself`,
+              },
+              isError: true,
+            } satisfies ToolOutcome
+          // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
+          const grant = deps.approvals.issue({
+            operationId: operation.id,
+            input: yield* grantInputOf(operation, call.input),
+            change,
+            by: approval.by,
+            person: true,
+          })
+          const ran = yield* activity(
+            `${at}:approved`,
+            ({ cutOff }) =>
+              Effect.flatMap(unlessCutOff(cutOff, attentiveTool(call, { step, through }).pipe(withApproval(grant))), outcome =>
+                outcome._tag === 'NeedsApproval' && outcome.change !== undefined ? toAsk(outcome) : Effect.succeed(outcome),
+              ),
+            options,
+          )
+          if (ran._tag === 'Done') return ran
+          asked = ran
+          if (ran.change === undefined) break
         }
-        // A remembered approval is journaled under its own name, so a replay reads who allowed it instead of asking.
-        const approval =
-          rememberedBy === undefined
-            ? yield* awaitApproval(sentence, { key: name, onReject: 'return', request })
-            : { _tag: 'Approved' as const, by: yield* activity(`${name}:remembered`, Effect.succeed(rememberedBy), { output: Schema.String }) }
-        if (approval._tag === 'Approved' && 'remember' in approval && approval.remember === 'thread') yield* deps.remembered.keep(rememberKey, approval.by)
-        if (approval._tag === 'Rejected') {
-          // The rejection is an answer to the model, not the end of the turn: an error result it can read and react to.
-          const reason = approval.reason === undefined ? '' : `: ${approval.reason}`
-          const output = { error: `the user rejected ${operation.id}${reason}; do not retry this call unless the user asks`, rejectedBy: approval.by }
-          return { _tag: 'Done' as const, output, isError: true } satisfies ToolOutcome
-        }
-        if (deps.approvals === undefined)
-          return {
-            _tag: 'Done' as const,
-            output: {
-              error: `approved, but this kernel does not let agent-loop issue approval grants, so ${operation.id} cannot run as the agent; add agent-loop to the kernel's approvalIssuers, or run the call yourself`,
-            },
-            isError: true,
-          } satisfies ToolOutcome
-        // The grant admits the guard's Ask for this exact call only, so the call keeps the agent as its participant.
-        const grant = deps.approvals.issue({ operationId: operation.id, input: yield* grantInputOf(operation, call.input), by: approval.by })
-        const second = yield* activity(
-          `${name}:approved`,
-          ({ cutOff }) => unlessCutOff(cutOff, attentiveTool(call, { step, through }).pipe(withApproval(grant))),
-          options,
-        )
 
-        return second._tag === 'Done'
-          ? second
-          : { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${second.reason}` }, isError: true }
+        return { _tag: 'Done' as const, output: { error: `still not allowed after approval: ${asked.reason}` }, isError: true } satisfies ToolOutcome
       })
 
     /**

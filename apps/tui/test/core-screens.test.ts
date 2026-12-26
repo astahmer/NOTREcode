@@ -28,6 +28,7 @@ const pluginScreens = {
   plugins: { plugin: 'plugin-manager', module: './tui/plugins', file: './src/tui/plugins.ts' },
   portals: { plugin: 'portals', module: './tui/portals', file: './src/tui/portals.ts' },
   processes: { plugin: 'processes', module: './tui/processes', file: './src/tui/processes.ts' },
+  rights: { plugin: 'runs', module: './tui/rights', file: './src/tui/rights.ts' },
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
   team: { plugin: 'team', module: './tui/team', file: './src/tui/team.ts' },
   usage: { plugin: 'usage', module: './tui/usage', file: './src/tui/usage.ts' },

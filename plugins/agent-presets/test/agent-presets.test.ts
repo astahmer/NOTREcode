@@ -17,6 +17,7 @@ import {
   operations,
   PresetPolicy,
 } from '@notrecode/agent-presets'
+import { agentPresetsReach } from '@notrecode/agent-presets/contracts'
 import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
@@ -24,7 +25,8 @@ import type { ModelRequest } from '@notrecode/models'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { agent, human } from '@notrecode/kernel-test/invocation'
-import { Deferred, Effect, Exit, type Scope } from 'effect'
+import { ProposedChange } from '@notrecode/kernel/errors'
+import { Deferred, Effect, Exit, Predicate, Schema, type Scope } from 'effect'
 import { gatePlugin, scratch, session, settled, startThread } from './harness.ts'
 
 const model = 'scripted/default'
@@ -290,9 +292,10 @@ describe('agent presets', () => {
             const toStrict = yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'strict' }).pipe(asAgent(other)))
             assert.isTrue(Exit.isFailure(toStrict) && JSON.stringify(toStrict).includes('ApprovalRequired'), 'changing approvals asks')
             yield* kernel.invoke(agentPresetsSet, { threadId: other, preset: 'strict' })
-            // Narrower (same approvals, one more deny): allowed for the agent.
-            const narrower = yield* kernel.invoke(agentPresetsSet, { threadId: other, preset: 'stricter' }).pipe(asAgent(other))
-            assert.strictEqual(narrower.preset, 'stricter')
+            // Narrower too (same approvals, one more deny): what an agent may do is a person's to change, either way.
+            const narrower = yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'stricter' }).pipe(asAgent(other)))
+            assert.isTrue(Exit.isFailure(narrower) && JSON.stringify(narrower).includes('ApprovalRequired'), 'a narrower preset asks too')
+            yield* kernel.invoke(agentPresetsSet, { threadId: other, preset: 'stricter' })
             // Back to a wider one, or to a looser approval mode: asks.
             const wider = yield* Effect.exit(kernel.invoke(agentPresetsSet, { threadId: other, preset: 'strict' }).pipe(asAgent(other)))
             assert.isTrue(Exit.isFailure(wider) && JSON.stringify(wider).includes('no longer denies fs.write'))
@@ -318,6 +321,76 @@ describe('agent presets', () => {
             for (const [what, tried] of asked)
               assert.isTrue(Exit.isFailure(tried) && JSON.stringify(tried).includes('ApprovalRequired'), `a command-line agent: ${what}`)
             assert.strictEqual((yield* kernel.invoke(agentPresetsResolve, { threadId: other })).preset?.id, 'stricter')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    'an agent that asks for a preset change shows a person what holds now and what would hold after',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.homePreset('mine', preset('mine', { model, tools: { deny: ['shell.*'] }, icon: 'eye' }))
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model, agents: [{ id: 'default' }] },
+            presets: { presets: [preset('strict', { approvals: 'ask', tools: { deny: ['shell.*'] } }), preset('wide')] },
+            turns: [],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Work.')
+            const second = yield* startThread('Also.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'strict' })
+            yield* kernel.invoke(agentPresetsSet, { threadId: second, preset: 'mine' })
+            const changeOf = <A, E>(call: Effect.Effect<A, E, Kernel>) =>
+              Effect.map(Effect.flip(call.pipe(asAgent(threadId))), error => {
+                const change = Predicate.isTagged(error, 'ApprovalRequired') && 'change' in error ? error.change : undefined
+                assert.isDefined(change, `a described ask, not ${JSON.stringify(error)}`)
+                return Schema.decodeUnknownSync(ProposedChange)(change)
+              })
+            const row = (change: ProposedChange, label: string) => change.rows.find(entry => entry.label === label)
+
+            const wider = yield* changeOf(kernel.invoke(agentPresetsSet, { threadId, preset: 'wide' }))
+            assert.deepStrictEqual(row(wider, 'Preset'), { label: 'Preset', now: 'strict', after: 'wide' })
+            assert.deepStrictEqual(row(wider, 'Tools it may not use'), { label: 'Tools it may not use', now: 'shell.*', after: 'None' })
+            assert.deepStrictEqual(row(wider, 'Asks before changes')?.now, 'Before every change')
+
+            const fallback = yield* changeOf(kernel.invoke(agentPresetsSet, { preset: 'wide' }))
+            assert.deepStrictEqual(row(fallback, 'Preset'), { label: 'Preset', now: 'No preset', after: 'wide' })
+            assert.include(fallback.notesNow?.asked[0], 'No thread uses it now', 'both threads chose their own')
+
+            const update = yield* changeOf(kernel.invoke(agentPresetsUpdate, { id: 'mine', tools: 'inherit' }))
+            assert.deepStrictEqual(update.rows, [{ label: 'Tools it may not use', now: 'shell.*', after: 'None' }], 'only what differs')
+            assert.include(update.notesNow?.asked.join('\n'), 'Touches 1 thread now, from the next turn on.')
+            assert.deepInclude(update.notesNow, { operationId: 'agentPresets.reach', input: { preset: 'mine' } })
+            // Another thread takes the preset while the card waits: a card opened now reads that.
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'mine' })
+            const today = yield* kernel.invoke(agentPresetsReach, { preset: 'mine' })
+            assert.strictEqual(today.threads, 2)
+            assert.include(today.notes, 'Touches 2 threads now, from the next turn on.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'strict' })
+            const routed = yield* Effect.flip(kernel.invoke(agentPresetsUpdate, { id: 'mine', model: 'other/model' }).pipe(asAgent(threadId)))
+            assert.strictEqual(routed._tag, 'OperationDenied', 'the model is a person’s to pick')
+
+            // The preset changes while the first card waits: what the same call asks for is another change now.
+            yield* kernel.invoke(agentPresetsUpdate, { id: 'mine', instructions: 'Changed meanwhile.' })
+            const later = yield* changeOf(kernel.invoke(agentPresetsUpdate, { id: 'mine', tools: 'inherit' }))
+            assert.strictEqual(later.target, update.target)
+            assert.notStrictEqual(later.stamp, update.stamp)
+
+            const removal = yield* changeOf(kernel.invoke(agentPresetsRemove, { id: 'mine', confirm: true }))
+            assert.deepStrictEqual(row(removal, 'Name'), { label: 'Name', now: 'mine', after: 'Does not exist' })
+            assert.isFalse((yield* kernel.invoke(agentPresetsRemove, { id: 'mine' }).pipe(asAgent(threadId))).confirmed, 'a preview changes nothing')
+            const hidden = yield* changeOf(kernel.invoke(agentPresetsDisable, { id: 'mine', confirm: true }))
+            assert.strictEqual(row(hidden, 'Can be chosen')?.now, 'Yes')
+            const created = yield* changeOf(kernel.invoke(agentPresetsCreate, { preset: preset('fresh', { model }) }))
+            assert.deepStrictEqual(row(created, 'Model'), { label: 'Model', now: 'Does not exist', after: model })
+            assert.strictEqual((yield* kernel.invoke(agentPresetsShow, { id: 'mine' })).icon, 'eye', 'an update keeps the icon')
           }),
         )
       }),
@@ -556,7 +629,9 @@ describe('agent presets', () => {
             const kernel = yield* Kernel
             // One declaration, every channel: the agent and MCP tool list (and from it `notre presets …` and the palette).
             const exposed = (yield* kernel.invoke(toolsList, {})).tools.map(tool => tool.operation).filter(id => id.startsWith('agentPresets.'))
-            assert.deepStrictEqual(exposed.toSorted(), operations.map(operation => operation.id).toSorted())
+            // `reach` is what a request's card reads; the request already carries its answer.
+            const shared = operations.map(operation => operation.id).filter(id => id !== 'agentPresets.reach')
+            assert.deepStrictEqual(exposed.toSorted(), shared.toSorted())
             // Owner 2026-12-15: there is no agent without a model, so a preset saved with none is refused.
             const modelless = yield* Effect.flip(kernel.invoke(agentPresetsCreate, { preset: preset('docs', { tags: ['writing'] }) }))
             assert.strictEqual(modelless._tag, 'PresetModelRequired')

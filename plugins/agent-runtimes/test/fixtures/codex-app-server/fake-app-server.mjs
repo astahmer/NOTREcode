@@ -187,26 +187,18 @@ const finishTurn = (threadId, turnId, prompt, decision) => {
 const parkedDirectory = argv.find(arg => arg.startsWith('--fake-parked-call='))?.slice('--fake-parked-call='.length)
 
 const askParked = ({ threadId, turnId, prompt }) => {
-  const file = `${parkedDirectory}/call`
-  const ask = () => {
-    if (!fs.existsSync(file)) return
-    const id = fs.readFileSync(file, 'utf8')
-    if (id === '') return
-    watcher.close()
-    fs.rmSync(file)
+  let asked = 0
+  let told
+  const ask = id => {
+    const requestId = `parked-${asked++}`
     // The program tells the MCP server what it was answered (`<directory>/answer`), and the turn goes on until `<directory>/end`.
-    pending.set(approvalRequestId, (_decision, message) => {
-      const end = () => {
-        if (!fs.existsSync(`${parkedDirectory}/end`)) return
-        ending.close()
-        finishTurn(threadId, turnId, prompt, JSON.stringify(message.result))
-      }
-      const ending = fs.watch(parkedDirectory, end)
-      fs.writeFileSync(`${parkedDirectory}/answer`, JSON.stringify(message.result))
-      end()
+    pending.set(requestId, (_decision, message) => {
+      told = JSON.stringify(message.result)
+      fs.writeFileSync(`${parkedDirectory}/answer`, told)
+      look()
     })
     write({
-      id: approvalRequestId,
+      id: requestId,
       method: 'mcpServer/elicitation/request',
       params: {
         threadId,
@@ -218,8 +210,19 @@ const askParked = ({ threadId, turnId, prompt }) => {
       },
     })
   }
-  const watcher = fs.watch(parkedDirectory, ask)
-  ask()
+  const look = () => {
+    if (told !== undefined && fs.existsSync(`${parkedDirectory}/end`)) {
+      watcher.close()
+      return finishTurn(threadId, turnId, prompt, told)
+    }
+    const file = `${parkedDirectory}/call`
+    const id = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+    if (id === '') return
+    fs.rmSync(file)
+    ask(id)
+  }
+  const watcher = fs.watch(parkedDirectory, look)
+  look()
 }
 
 const runTurn = (id, params) => {
