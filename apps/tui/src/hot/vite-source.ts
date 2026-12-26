@@ -58,7 +58,8 @@ export const hotSource = Effect.fn('hot source')(function* (
         hint: 'Install the workspace dependencies (`pnpm install`), or drop --hot to use the built-in screens.',
       }),
   })
-  const configuration = { root, appType: 'custom' as const, logLevel: 'silent' as const, server: { middlewareMode: true } }
+  // No browser connects to this Vite: without `ws: false` it listens on port 24678 of every network interface.
+  const configuration = { root, appType: 'custom' as const, logLevel: 'silent' as const, server: { middlewareMode: true, ws: false as const } }
   const server = yield* Effect.tryPromise({
     try: () => vite.createServer(options.cacheDir === undefined ? configuration : { ...configuration, cacheDir: options.cacheDir }),
     catch: failure =>
