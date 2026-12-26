@@ -204,19 +204,22 @@ const SnapshotRow = Schema.Struct({
 
 const emptySnapshot: Snapshot = { orgs: [], memberships: [], roles: [], projects: [], threads: new Map() }
 
+/** A thread named by a grant, an approval policy or a rule alone. */
+const unchosen: ThreadSetting = { visibility: 'shared', unchosen: true, grants: [] }
+
 const toSnapshot = (tables: typeof SnapshotRow.Type): Snapshot => {
   const settings = new Map<string, ThreadSetting>(tables.threads.map(row => [row.thread, { visibility: row.visibility, grants: [] }]))
   for (const grant of tables.grants) {
     const current = settings.get(grant.thread)
-    settings.set(grant.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: [...(current?.grants ?? []), toGrant(grant)] })
+    settings.set(grant.thread, { ...(current ?? unchosen), grants: [...(current?.grants ?? []), toGrant(grant)] })
   }
   for (const row of tables.approvals) {
     const current = settings.get(row.thread)
-    settings.set(row.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], approvals: row.policy })
+    settings.set(row.thread, { ...(current ?? unchosen), approvals: row.policy })
   }
   for (const row of tables.threadRules ?? []) {
     const current = settings.get(row.thread)
-    settings.set(row.thread, { ...current, visibility: current?.visibility ?? 'shared', grants: current?.grants ?? [], rules: row.state })
+    settings.set(row.thread, { ...(current ?? unchosen), rules: row.state })
   }
   return {
     orgs: tables.orgs.map(toOrg),
