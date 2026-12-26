@@ -49,11 +49,28 @@ import { ShellToast } from './shell-toast.ts'
 import { threadListChanges } from './thread-titles.ts'
 import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
+import { sideChatLabel } from './side-chat-state.ts'
+import { loadSideThreads } from './side-threads.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { PaletteChild } from './children.ts'
 import { boundOf, isCommandQuickAction } from './quick-actions.ts'
+
+/** The names the server gave these side chats (`ShellRead.unnamedSides`), without one that still has none. */
+const sideChatNames = (unnamed: string) =>
+  Stream.fromIterable(unnamed.split(',').map(each => each.slice(0, each.lastIndexOf('@')))).pipe(
+    Stream.mapEffect(threadId =>
+      Effect.gen(function* () {
+        const client = yield* KernelClient
+        const threads = yield* pageCode(loadSideThreads)
+
+        return { threadId, title: yield* threads.titleOf({ client, threadId }) }
+      }),
+    ),
+    Stream.filter(named => named.title !== '' && named.title !== sideChatLabel),
+    Stream.map(named => ShellMessage.NamedSideChat(named)),
+  )
 
 /** The setting a route lives in (`models.route.set` writes a thread's, or what new threads start on). */
 const routeSetting = 'agent-loop.modelRoute'
@@ -517,7 +534,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     overlays.replay = (model.threads[model.currentPanel]?.threadView.scrub ?? null) !== null
     overlays.following = model.follow !== null
     // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
-    document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
+    document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.tabThreadId(model))
     // Project scope (views-and-projects VP4, VP9): whether the layout turns it on, and the folder a focused new-thread tab
     // opens in, which has no thread to read its project from. The bubblify plugin reads both; nothing else does.
     // With no project column drawn (its plugin off, its item hidden) or the layout keeping scope off, no view follows a
@@ -539,7 +556,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       document.documentElement.removeAttribute(scopedProjectAttribute)
     }
     const draft =
-      ShellRead.currentThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === model.currentPanel) : undefined
+      ShellRead.tabThreadId(model) === '' ? ShellRead.threadPanelsOf(model.panels.layout).find(panel => panel.id === ShellRead.currentTab(model)) : undefined
     document.documentElement.setAttribute(focusedDraftProjectAttribute, ShellLayout.projectOf(draft))
     // The views shown now (the focused tab's, each side dock's unless folded), for the project's apps to mark theirs (VP8).
     document.documentElement.setAttribute(shownPanelKindsAttribute, ShellLayout.shownKinds(model.panels.layout).join(' '))
@@ -710,6 +727,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       // The layout opened, closed, retargeted or focused a thread tab: the live panels follow it.
       Subscription.make('thread-panels', ShellRead.threadSyncDue(model), due => once(due === '' ? null : ShellMessage.SyncedThreadPanels())),
+      // A side chat is in no list: its name is read back until its first message gave it one.
+      Subscription.make('side-chat-names', connected ? ShellRead.unnamedSides(model) : '', unnamed => (unnamed === '' ? Stream.empty : sideChatNames(unnamed))),
       // A tab opened at a message (a search result in a new tab or beside) shows it once the tab is the one looked at.
       Subscription.make('thread-landing', ShellRead.landingDue(model), due => once(due === '' ? null : ShellMessage.LandedTab())),
       // A page that shows no thread has no messages for its chips and badges to wait for.

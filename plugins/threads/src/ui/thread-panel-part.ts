@@ -6,6 +6,7 @@ import { pageCode, pagePart } from '@notrecode/web-plugin/page-part'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { type TurnRef, turnList } from '@notrecode/web-plugin/turn-list'
 import type { TurnSummary } from '@notrecode/threads/contracts'
+import { ThreadTitles } from '../titles.ts'
 import { turnKind } from './turn-kind.ts'
 import { Clock, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { ContextShown, FitHeader } from '@notrecode/threads/header-measures'
@@ -742,7 +743,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     }),
     ReadTurnScope: (message): ThreadPanelStep => ({ model: model.turnScope === message.scope ? model : { ...model, turnScope: message.scope }, commands: [] }),
     ToggledMessages: (message): ThreadPanelStep => {
-      const open = (message.open ?? !model.messages.open) && model.threadView.turns.length > 0
+      const open = (message.open ?? !model.messages.open) && turnsOf(model).length > 0
       if (open === model.messages.open) return { model, commands: [] }
       return { model: { ...model, messages: { open, at: open ? WallClock.currentTimeMillis() : model.messages.at } }, commands: [] }
     },
@@ -1305,6 +1306,17 @@ const styles = {
     '[data-phone] [data-thread-panel]:not([data-thread-panel=""]) &': { flex: '1 0 160px' },
   }),
   /** The title while the bar edits it (a phone, `titleDraft`): the row's own field, its text selected. */
+  // A side chat has no tab to name it: its bar has its title, and under it the thread it belongs to.
+  sideName: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '1 1 0px',
+    minWidth: 0,
+    marginRight: 'auto',
+  }),
+  sideHeader: css.class({ borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' }),
+  sideLabel: css.class({ fontSize: 'xs', lineHeight: 'snug', color: 'fg-muted' }),
+  sideTitle: css.class({ minWidth: 0, margin: 0, fontSize: 'sm', lineHeight: 'snug', fontWeight: 'semibold' }),
   titleField: css.class({
     boxSizing: 'border-box',
     height: '36px',
@@ -1553,12 +1565,13 @@ const styles = {
     gap: 0.5,
     minWidth: 0,
     containerType: 'inline-size',
-    phoneLayout: { gap: 0.25 },
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
-    // A phone-wide pane keeps every control inside the card's rounded edge, 4 px off the border.
-    '@container (inline-size < 480px)': { paddingInline: 0.5, paddingTop: 0, paddingBottom: 0.5 },
+    // A phone-wide pane keeps every control inside the card's rounded edge, 4 px off the border. Only a phone takes the
+    // height back too: beside another thread on a desktop, both message boxes start on one line.
+    '@container (inline-size < 480px)': { paddingInline: 0.5 },
+    phoneLayout: { gap: 0.25, paddingTop: 0, paddingBottom: 0.5 },
     // A height a transition can start from: from `none` the bar would close at once.
     maxHeight: '200px',
     transitionProperty: 'max-height, padding, visibility',
@@ -1799,9 +1812,9 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly context: (part: 'column' | 'strip') => View.Content<M, RS | KernelClient> | null
   /**
    * The column's place on this device (`context-column-state.ts`), from the device's fold alone: the panel draws the box it
-   * takes on the first paint, so a card's answer never moves the conversation.
+   * takes on the first paint, so a card's answer never moves the conversation. `null`: this view has no column (a side chat).
    */
-  readonly contextColumn: ContextColumnPlace
+  readonly contextColumn: ContextColumnPlace | null
   /** The column's width on this device in px (dragged by its edge, `page.context.width`), taken on the first paint too. */
   readonly contextWidth: number
   /** The first-run checklist, on the empty page only. */
@@ -1830,6 +1843,10 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly phone: boolean
   /** What the bar names: the thread's listed title (`threads.watch`), so a rename reaches it; `''` on a new thread. */
   readonly title: string
+  /** A side chat's: what its bar says under the title, which no tab names (the thread it belongs to); null for any other thread. */
+  readonly label: string | null
+  /** The line above a side chat's messages: what it knows of its thread, and how to see it. Null for any other thread. */
+  readonly shared: () => View.Content<M, RS> | null
   readonly wrap: (message: ThreadPanelMessage) => M
 }
 
@@ -1944,7 +1961,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     // The line above the composer says the whole sentence: here its short form, and the ring alone on a phone.
     return [
       SlotWait(h, {
-        key: 'slot-wait',
+        key: `slot-wait:${inputs.panel}`,
         props: { variant: 'header', id: scopedId('slot-wait-header'), threadId: threadView.threadId, place: slot },
         fallback: () => h.span.class(styles.runWords).children(SlotWords.short(slot)),
       }),
@@ -1957,7 +1974,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
     runActive: runActive(model),
   })
   return h.header
-    .class(classes(styles.header, phoneTargets))
+    .class(inputs.label === null ? classes(styles.header, phoneTargets) : classes(styles.header, phoneTargets, styles.sideHeader))
     .onMount(FitHeader({}).pipe(Mount.map(pinned => inputs.wrap(ThreadPanelMessage.HeaderFitted({ pinned })))))
     .children(
       inputs.region(ThreadRegions.header, {
@@ -1972,7 +1989,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
               .attr('id', scopedId('thread-title'))
               .attr('aria-label', 'Edit title')
               .attr('value', model.titleDraft.value)
-              .class(classes(styles.title, styles.titleField))
+              .class(classes(inputs.label === null ? styles.title : styles.sideTitle, styles.titleField))
               .onMount(FocusTitleField({}))
               .on('input', ({ value }) => inputs.wrap(ThreadPanelMessage.TypedTitle({ value })))
               .on(
@@ -1985,6 +2002,13 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
                 { preventDefault: true },
               )
               .on('blur', () => inputs.wrap(ThreadPanelMessage.CommittedTitle()))
+          if (inputs.label !== null)
+            return h.div
+              .class(styles.sideName)
+              .children(
+                h.h2.attr('id', scopedId('thread-title')).class(classes(styles.sideTitle, truncate)).children(inputs.title),
+                inputs.label !== '' && h.span.class(classes(styles.sideLabel, truncate)).attr('data-part', 'side-label').children(inputs.label),
+              )
           const heading = h.h1.attr('id', scopedId('thread-title')).class(classes(styles.title, truncate)).children(inputs.title)
           // A phone's bar names the thread itself (its strip tab is not drawn there): the title is the field's door, as
           // Notion's and Linear's titles are. The ⋯'s Edit title opens the same field from the keyboard.
@@ -2089,7 +2113,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     model.threadView.threadId === '' ? [composer, scroll] : [skip, scroll, composer]
   // The thread's turns, read once through `threads.turns` (one light row each) for its rail, and published for its own
   // islands (the composer's statistics popover lists them and jumps to one), so the two never disagree on what a turn is.
-  if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns: turnRefsOf(model.threadView.turns) })
+  if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns: turnRefsOf(turnsOf(model)) })
   return (
     h.div
       .class(styles.panel)
@@ -2111,7 +2135,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           .attr('data-part', 'thread-stage')
           .children(
             h.div
-              .class(classes(styles.conversation, marksOf(model).rail && styles.gutter))
+              .class(classes(styles.conversation, marksOf(model, inputs).rail && styles.gutter))
               .attr('data-part', 'conversation')
               .children(
                 // Find in thread docks under the header, inside the conversation: a row of its own at 1280, a full-width
@@ -2123,7 +2147,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                   scrub !== null
                     ? h.div
                         .key('composer-column')
-                        .class(classes(styles.composerColumn, marksOf(model).rail && styles.overGutter))
+                        .class(classes(styles.composerColumn, marksOf(model, inputs).rail && styles.overGutter))
                         .style(columnStyle(model))
                         .attr('data-replay-at', scrub.at)
                         .children(
@@ -2133,7 +2157,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         )
                     : h.div
                         .key('composer-column')
-                        .class(classes(styles.composerColumn, marksOf(model).rail && styles.overGutter))
+                        .class(classes(styles.composerColumn, marksOf(model, inputs).rail && styles.overGutter))
                         .style(columnStyle(model))
                         .children(
                           // Always there, its buttons inside it: one coming or going with a scroll must not shift the composer and the
@@ -2435,6 +2459,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           inputs.region(ThreadRegions.body, {
                             'core:landing': () => inputs.landing(),
                             'core:onboarding': () => inputs.onboarding(),
+                            'core:shared': () => inputs.shared(),
                             'core:timeline': () =>
                               ThreadViewPart.view(h, model.threadView, {
                                 part: 'timeline',
@@ -2463,7 +2488,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
             h.div
               .class(styles.context)
               .attr('data-part', 'context-host')
-              .attr('data-context-slot', model.threadView.threadId === '' ? undefined : inputs.contextColumn)
+              .attr('data-context-slot', model.threadView.threadId === '' ? undefined : (inputs.contextColumn ?? undefined))
               .style(inputs.contextColumn === 'column' ? { width: `${String(inputs.contextWidth)}px`, maxWidth: ContextColumnBounds.maxWidth } : {})
               .onMount(ContextShown({}).pipe(Mount.map(shown => inputs.wrap(ThreadPanelMessage.ContextMeasured({ shown })))))
               .children(inputs.region(ThreadRegions.context, { 'core:context': () => inputs.context('column') })),
@@ -2700,6 +2725,10 @@ export const freshSince = ({ reading, leftSeq, threadView }: ThreadPanelModel): 
         message => message.seq > leftSeq && message.parts.some(part => part._tag === 'Text' && part.audience !== 'agent' && part.text.trim() !== ''),
       ).length
 
+/** The turns this view shows: a side chat's own, once the ones it shares with its thread are folded away (`after`). */
+const turnsOf = ({ threadView: { after, turns } }: ThreadPanelModel): ReadonlyArray<TurnSummary> =>
+  after === 0 ? turns : turns.filter(turn => turn.seq > after)
+
 /**
  * The turns this panel hands its islands (`turnList`): the rail's own numbering as a row id, and the words the rail draws,
  * so the composer's statistics popover and a jump list name a turn exactly as the rail does.
@@ -2709,12 +2738,14 @@ const turnRefsOf = (turns: ReadonlyArray<TurnSummary>): ReadonlyArray<TurnRef> =
 
 /**
  * What shows the thread's messages at a glance (`web.threadMarks`): the marks beside it, the Your messages button, or both. Left
- * alone it is the marks on every screen: the button is a choice (owner, 2026-12-24).
+ * alone it is the marks on every screen: the button is a choice (owner, 2026-12-24). A side chat (`label`) is a few turns in
+ * a narrow column, so it draws the marks, and leaves them their gutter, only from `sideMarksFrom` turns on.
  */
-const marksOf = ({ threadView: { threadMarks } }: ThreadPanelModel) => {
-  const shown = threadMarks ?? 'rail'
-  return { rail: shown !== 'list', button: shown !== 'rail' }
+const marksOf = (model: ThreadPanelModel, inputs: { readonly label: string | null }) => {
+  const shown = model.threadView.threadMarks ?? 'rail'
+  return { rail: shown !== 'list' && (inputs.label === null || turnsOf(model).length >= sideMarksFrom), button: shown !== 'rail' }
 }
+const sideMarksFrom = 4
 
 /** When the turn that holds this row began, which is the time the Messages list gives it. */
 const turnAt = (turns: ReadonlyArray<TurnSummary>, seq: number): number => (turns.findLast(turn => turn.seq <= seq) ?? turns[0])?.at ?? 0
@@ -2729,8 +2760,8 @@ const turnsRead = ({ replay, turnsFor, turnsMissed, turnsPartial, turnsReading }
 /** Your messages, Back after a jump, and at the row's end the way to the newest message with what needs the person (`ThreadEdge`). */
 const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const { at, open } = model.messages
-  const turns = model.threadView.turns
-  const marks = marksOf(model)
+  const turns = turnsOf(model)
+  const marks = marksOf(model, inputs)
   const button = marks.button && turns.length > 0
   return h.div
     .class(styles.jumps)
@@ -2745,7 +2776,8 @@ const jumpsView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadP
             threadId: model.threadView.threadId,
             away: !isFollowing(model.reading),
             fresh: freshSince(model),
-            own: ThreadViewPart.ownNewest(model.threadView) !== null,
+            // A side chat is a few turns: the way back to the newest is enough, and one button covers less of a narrow column.
+            own: inputs.label === null && ThreadViewPart.ownNewest(model.threadView) !== null,
             going: ThreadViewPart.goingWords(model.threadView),
             working: bottomStatus(model),
             open: model.status.open,
@@ -2803,7 +2835,7 @@ const requestOnComposer = (model: ThreadPanelModel): boolean =>
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
 
 const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
-  if (!marksOf(model).rail || model.threadView.turns.length === 0) return null
+  if (!marksOf(model, inputs).rail || turnsOf(model).length === 0) return null
   return (
     h.div
       .key(`rail:${inputs.panel}`)
@@ -2817,7 +2849,7 @@ const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPa
             threadId: model.threadView.threadId,
             panel: inputs.panel,
             turnScope: model.turnScope,
-            turns: model.threadView.turns,
+            turns: turnsOf(model),
             failedLatest: model.runControl.state === 'failed',
             rowSuffix: scopedId(''),
           },
@@ -2831,6 +2863,18 @@ const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPa
   )
 }
 
+/**
+ * Whether a fork's title says more than its messages after the fork do. The server names one by its first question, which
+ * its first message shows already; a title a person gave it is not on the page, nor is a first question above the loaded
+ * messages.
+ */
+const titleAdds = ({ threadView }: ThreadPanelModel, { title, after }: { readonly title: string; readonly after: number }): boolean => {
+  if (threadView.messages.length === 0) return false
+  const first = threadView.messages.find(message => message.seq > after && message.author.kind === 'human')
+
+  return first === undefined || ThreadTitles.fromParts(first.parts) !== title
+}
+
 /** The thread panel part: what the shell root calls for each thread tab, keyed by the layout's panel id. */
 export class ThreadPanelPart {
   /** The unsent drafts this device keeps, for the page that remembers closed tabs. */
@@ -2840,4 +2884,5 @@ export class ThreadPanelPart {
   static readonly update = update
   static readonly subscriptions = subscriptions
   static readonly view = view
+  static readonly titleAdds = titleAdds
 }

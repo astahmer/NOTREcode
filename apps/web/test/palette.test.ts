@@ -105,6 +105,7 @@ describe('command palette rows', () => {
         ['Actions', 'action:settings.open'],
         ['Actions', 'action:thread.replay'],
         ['Actions', 'action:thread.find'],
+        ['Actions', 'action:thread.side.focus'],
         ['Actions', 'action:thread.turns.filter:page'],
         ['Actions', 'action:thread.messages'],
         ['Actions', 'action:thread.width:page'],

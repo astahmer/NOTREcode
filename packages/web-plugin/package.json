@@ -91,6 +91,7 @@
     "./tab-strip": "./src/tab-strip.ts",
     "./turn-list": "./src/turn-list.ts",
     "./toast": "./src/toast.ts",
+    "./side-thread": "./src/side-thread.ts",
     "./asked-operations": "./src/asked-operations.ts",
     "./transient": "./src/transient.ts",
     "./device-store": "./src/device-store.ts",

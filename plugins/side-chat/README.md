@@ -51,7 +51,18 @@ panel's Promote button still copy the one selected answer, as `messageIds: [id]`
 
 ## Surfaces
 
-1. Web: the side panel, opened from the palette (`Ask in a side chat`), 390 px as a sheet.
+1. Web: a column right of its thread, drawn by the thread's own view, so Markdown, tools, streaming, Stop, find,
+   annotations and the message box are the thread's. It starts at the fork ("Knows the main thread up to 14:32"), with
+   "Show history". In a narrow tab and on a phone it takes the whole tab.
+   - `Mod+Alt+S` opens it with the cursor in its message box, then moves between the two; with Shift it closes. Both can be
+     rebound (`page.thread.side.focus`, `page.thread.side.close`).
+   - The button in the thread's header shows or hides it. `/btw <question>`, also in the message box's ⋯, always starts a
+     new one.
+   - Its header lists the thread's other side chats, starts a new one, renames it and discards it (an archive, with Undo).
+   - When the thread went on, the column says by how many messages and offers "Start a new one from here", which takes the
+     draft along. Closing keeps the messages and the draft; which one is open and how wide is kept per device.
+   - The earlier panel (palette: `Copy side chat answers into the thread`) stays until an answer can be added to the
+     thread's message box from the column.
 2. TUI: the `side` screen (`/side`), rows are the side chat's messages, `a` asks and `p` promotes.
 3. CLI, MCP and agents: `notre threads side open|ask|promote`, the exposed tools of the same three operations.
 
@@ -60,4 +71,6 @@ panel's Promote button still copy the one selected answer, as `messageIds: [id]`
 `plugins/side-chat/test/side-chat.test.ts` boots the local runtime with SQLite and a scripted model: opening makes one fork
 and posts nothing into the thread, a question's request starts with the thread's own request byte for byte, a side chat
 only reads and stays off the list, and promotion copies exactly the chosen answers while refusing everything else.
-`plugins/side-chat/test/cut.test.ts` holds where a fork may end.
+`plugins/side-chat/test/cut.test.ts` holds where a fork may end. `plugins/side-chat/test/side-chat-view.system.test.ts`
+uses the column in a browser: from the keyboard at 1280 px, in a narrow column, on a phone, and with a passage of the shared
+messages marked there.

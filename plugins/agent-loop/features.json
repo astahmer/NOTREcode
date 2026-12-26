@@ -773,7 +773,7 @@
     {
       "id": "only-reads-notice",
       "title": "A thread that only reads says who can still change files",
-      "summary": "Setting a thread to only read refuses the next change of every agent there, but a Claude Code or Codex turn that already runs keeps the rights it started with. Until those ended, the thread and each thread below it say \"Only reads: pending\" with how many agents, which and since when, and a person can stop them with one press; then \"Only reads: on\". An agent that did not stop is named, with Try again. Commands an agent left running are listed as long as its session reports them. Agents and the CLI read the same list (`notre only-reads <thread>`) and stop nothing.",
+      "summary": "Setting a thread to only read refuses the next change of every agent there, but a Claude Code or Codex turn that already runs keeps the rights it started with. Until those ended, the thread and each thread below it say \"Only reads: pending\" with how many agents, which and since when, and a person can stop them with one press; then \"Only reads: agents here cannot change files\". An agent that did not stop is named, with Try again. Commands an agent left running are listed as long as its session reports them. Agents and the CLI read the same list (`notre only-reads <thread>`) and stop nothing.",
       "surfaces": ["web", "cli", "agent"],
       "evidence": {
         "web": {

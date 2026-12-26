@@ -1,5 +1,5 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui-contribution'
-import type { ToolView } from '@notrecode/runtime-contracts/ui'
+import type { ComposerCommand, ToolView } from '@notrecode/runtime-contracts/ui'
 import type { KernelClient } from './client.ts'
 import type { IslandModule, IslandParams } from './island.ts'
 
@@ -43,6 +43,8 @@ export interface PageRegistry {
   readonly kindOfText: (text: string) => string | undefined
   /** How the timeline draws a tool's row (`ToolView`), by the tool the call names. */
   readonly toolView: (tool: string) => ToolView | undefined
+  /** The composer command a `/` name runs (`ComposerCommand.slash`). */
+  readonly composerCommand: (slash: string) => ComposerCommand | undefined
   /** The Settings sections plugins registered, as data (`registry.settingsSections`). */
   readonly settingsSections: () => ReadonlyArray<PageSettingsSection>
   /** The panel kinds the layout registered, as a menu of views lists them (`registry.kinds`). */
@@ -59,6 +61,7 @@ const empty: PageRegistry = {
   groups: () => false,
   kindOfText: () => undefined,
   toolView: () => undefined,
+  composerCommand: () => undefined,
   settingsSections: () => [],
   kinds: () => [],
   registerSlotItem: () => () => undefined,

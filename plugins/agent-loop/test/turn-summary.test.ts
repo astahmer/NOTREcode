@@ -42,6 +42,17 @@ describe('turn summary and tool timing', () => {
     assert.strictEqual(TurnFold.lineOf(TurnFold.countsOf([]), 4_000), '4s')
   })
 
+  it('counts no file as edited when its change failed', () => {
+    const patch = '*** Begin Patch\n*** Update File: src/b.ts\n*** End Patch'
+    const calls = [
+      { callId: '1', tool: 'fs.write', step: 1, index: 0, input: { path: 'src/a.ts' }, isError: true },
+      { callId: '2', tool: 'fs.applyPatch', step: 1, index: 1, input: { patch }, isError: true },
+      { callId: '3', tool: 'fs.edit', step: 1, index: 2, input: { path: 'src/c.ts' }, isError: false },
+    ]
+    const counts = TurnFold.countsOf(calls)
+    assert.deepStrictEqual([counts.edited, counts.otherCalls, counts.failedCalls], [['src/c.ts'], 0, 2])
+  })
+
   it.live(
     'reads each turn of a thread back from its messages and journal: the line, and when each tool call started and how long it took',
     () =>

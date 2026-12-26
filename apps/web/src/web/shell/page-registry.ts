@@ -85,6 +85,7 @@ pluginPageRegistry.provide({
     return slot?.startsWith(partSlot) === true ? slot.slice(partSlot.length) : undefined
   },
   toolView: pageRegistry.toolView,
+  composerCommand: pageRegistry.composerCommand,
   settingsSections: pageRegistry.settingsSections,
   kinds: pageRegistry.kinds,
   registerSlotItem: item => pageRegistry.registerSlotItem(item),

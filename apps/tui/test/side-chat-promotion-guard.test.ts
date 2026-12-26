@@ -58,7 +58,7 @@ const answerOf = (id: string, seq: number) => messageOf({ id, seq, kind: 'agent'
 
 /** What `threads.side.open` answers for one side chat: the summary row's data, then one row per message. */
 const opened: Schema.Json = {
-  sideChat: { threadId: 'side-1', parentThreadId: 'parent-1', title: 'where should I look?', created: false, parentSeq: 1 },
+  sideChat: { threadId: 'side-1', parentThreadId: 'parent-1', title: 'where should I look?', created: false, parentSeq: 1, createdAt: 0 },
   messages: [questionOf('m-question', 2), toolOnlyOf('m-tool', 3), humanOf('m-human', 4), answerOf('m-answer', 5)],
   leftOut: false,
 }

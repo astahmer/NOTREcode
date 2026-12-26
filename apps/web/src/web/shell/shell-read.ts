@@ -4,6 +4,7 @@ import type { PageUrlState } from '../url-state.ts'
 import type { ContextColumnPlace, ContextColumnState } from './context-column-state.ts'
 import type { ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
 import type { ShellModel } from './shell-model.ts'
+import { type OpenSideChat, SideChatColumnStore, SideChatKey, sideChatLabel, sideChatPlugin } from './side-chat-state.ts'
 import { ShellLayout, type ShellRegistry, shellKinds } from './shell-layout.ts'
 
 /** What the shell's update, subscriptions and view read from its Model, in one place. */
@@ -16,29 +17,72 @@ const focusedPanel = (layout: Layout): Panel | undefined => {
 
 const threadPanelsOf = (layout: Layout): ReadonlyArray<Panel> => Object.values(layout.panels).filter(panel => panel.kind === shellKinds.thread)
 
+/** One live thread view: a thread tab's own, or the side chat open beside it (`side`), under the key the model keeps it at. */
+interface ThreadSlot {
+  readonly key: string
+  readonly panel: Panel
+  readonly threadId: string
+  readonly side: OpenSideChat | undefined
+}
+
+/** The live thread views the layout and the open side chats ask for: every thread tab, each followed by its side chat. */
+const threadSlotsOf = (model: Pick<ShellModel, 'panels' | 'sideChats' | 'pluginsLoaded' | 'enabledPlugins'>): ReadonlyArray<ThreadSlot> => {
+  // Until the plugins' UI loaded, `enabledPlugins` is empty because nothing is known: a restored side chat is drawn.
+  const off = model.pluginsLoaded && !model.enabledPlugins.includes(sideChatPlugin)
+
+  return threadPanelsOf(model.panels.layout).flatMap(panel => {
+    const threadId = ShellLayout.threadOf(panel)
+    const own: ThreadSlot = { key: panel.id, panel, threadId, side: undefined }
+    const side = off || threadId === '' ? undefined : SideChatColumnStore.openOf(model.sideChats, threadId)
+
+    return side === undefined ? [own] : [own, { key: SideChatKey.of(panel.id), panel, threadId: side.threadId, side }]
+  })
+}
+
 /** The panel the chrome acts on, if any thread tab is open. */
 const currentThread = (model: ShellModel): ThreadPanelModel | undefined => model.threads[model.currentPanel]
 
 const currentThreadId = (model: ShellModel): string => currentThread(model)?.threadView.threadId ?? ''
 
-/** A selector inside the current thread panel: every panel draws the same ids (the composer is `#message-draft`). */
-const inCurrent = (model: ShellModel, selector: string): string => (model.currentPanel === '' ? selector : `[data-wb-body="${model.currentPanel}"] ${selector}`)
+/** The thread tab the chrome acts on: with the focus in a side chat, the tab it is drawn in. */
+const currentTab = (model: Pick<ShellModel, 'currentPanel'>): string => SideChatKey.panel(model.currentPanel)
+
+/**
+ * The thread of the current tab. A side chat has no row and no folder of its own, so the thread list's selected row, the
+ * step to the next thread and the views that follow the focus (VCS, terminal) keep naming the thread it belongs to.
+ */
+const tabThreadId = (model: ShellModel): string => model.threads[currentTab(model)]?.threadView.threadId ?? ''
+
+/** The side chat drawn beside the thread of the tab `panel`, if one is open. */
+const sideOf = (model: Pick<ShellModel, 'panels' | 'sideChats' | 'pluginsLoaded' | 'enabledPlugins'>, panel: string): OpenSideChat | undefined =>
+  threadSlotsOf(model).find(slot => slot.panel.id === panel && slot.side !== undefined)?.side
+
+/**
+ * A selector inside the current thread panel: every panel draws the same ids (the composer is `#message-draft`). A side
+ * chat's column sits in its thread's tab, and keeps the plain ids until the draw after the cursor left it: a tab's
+ * selector never names what is in the column.
+ */
+const inCurrent = (model: ShellModel, selector: string): string => {
+  if (model.currentPanel === '') return selector
+  const own = SideChatKey.is(model.currentPanel) ? '' : ' [data-part="thread-main"]'
+  return `[data-wb-body="${model.currentPanel}"]${own} ${selector}`
+}
 
 const openThreadIdsOf = (model: ShellModel): ReadonlyArray<string> =>
   Object.values(model.threads).flatMap(item => (item.threadView.threadId === '' ? [] : [item.threadView.threadId]))
 
 /**
- * Why the live thread panels no longer match the layout (a tab opened, closed, retargeted, or another thread tab
- * focused), as a key that changes with the layout; `''` when they match.
+ * Why the live thread panels no longer match the layout (a tab or a side chat opened, closed, retargeted, or another
+ * thread tab focused), as a key that changes with the layout; `''` when they match.
  */
 const threadSyncDue = (model: ShellModel): string => {
-  const panels = threadPanelsOf(model.panels.layout)
+  const slots = threadSlotsOf(model)
   const focused = focusedPanel(model.panels.layout)
   const stale =
-    panels.length !== Object.keys(model.threadSync).length ||
-    panels.some(panel => model.threadSync[panel.id] !== ShellLayout.threadOf(panel) || model.threads[panel.id] === undefined) ||
-    (focused?.kind === shellKinds.thread && focused.id !== model.currentPanel)
-  return stale ? panels.map(panel => `${panel.id}=${ShellLayout.threadOf(panel)}`).join(',') + `@${focused?.id ?? ''}` : ''
+    slots.length !== Object.keys(model.threadSync).length ||
+    slots.some(slot => model.threadSync[slot.key] !== slot.threadId || model.threads[slot.key] === undefined) ||
+    (focused?.kind === shellKinds.thread && focused.id !== currentTab(model))
+  return stale ? slots.map(slot => `${slot.key}=${slot.threadId}`).join(',') + `@${focused?.id ?? ''}` : ''
 }
 
 /** The message the focused thread tab was opened for, once that tab shows its thread; `''` when there is none to show. */
@@ -63,6 +107,28 @@ const panelTitle = (model: ShellModel, panel: Panel): string | undefined => {
   if (shown !== undefined && shown.threadId === threadId && shown.title !== '') return shown.title
   return panel.title
 }
+
+/** A side chat's live title, as `panelTitle` reads a tab's: the list never holds it, so its own view comes first. */
+const sideTitle = (model: ShellModel, side: OpenSideChat): string => {
+  const shown = Object.values(model.threads).find(item => item.threadView.threadId === side.threadId)?.threadView.title
+
+  return shown === undefined || shown === '' ? side.title : shown
+}
+
+/**
+ * The side chats on screen that were asked something and still have no name of their own, each with how far it got: the
+ * server names one by its first message, and no list tells the page. `''` when every one is named.
+ */
+const unnamedSides = (model: ShellModel): string =>
+  model.sideChats.open
+    .flatMap(side => {
+      const view = Object.values(model.threads).find(item => item.threadView.threadId === side.threadId)?.threadView
+      if (view === undefined || sideTitle(model, side) !== sideChatLabel) return []
+      const last = view.messages.at(-1)?.seq ?? 0
+      const posted = view.ownSend?.posted === true
+      return posted || last > side.after ? [`${side.threadId}@${String(last)}${posted ? '+' : ''}`] : []
+    })
+    .join(',')
 
 /** Whether Settings is showing: its dialog, the layout tab it became ("Open as tab"), or the section a boot address restores. */
 const settingsShowing = (model: ShellModel): boolean =>
@@ -98,7 +164,7 @@ const visibleKinds = (layout: Layout): ReadonlyArray<string> => [...new Set(visi
  * 28: Land this thread offered over Settings, with no thread in view).
  */
 const threadOnScreen = (model: ShellModel): ThreadPanelModel | undefined =>
-  visiblePanels(model.panels.layout).some(panel => panel.id === model.currentPanel) ? currentThread(model) : undefined
+  visiblePanels(model.panels.layout).some(panel => panel.id === currentTab(model)) ? currentThread(model) : undefined
 
 /** Whether Settings is on screen: its dialog, or its tab active in a group that shows. */
 const settingsOnScreen = (model: ShellModel): boolean =>
@@ -151,13 +217,19 @@ const pluginCommandsHeld = (model: ShellModel): boolean => model.refused.include
 export class ShellRead {
   static readonly focusedPanel = focusedPanel
   static readonly threadPanelsOf = threadPanelsOf
+  static readonly threadSlotsOf = threadSlotsOf
   static readonly currentThread = currentThread
   static readonly currentThreadId = currentThreadId
+  static readonly currentTab = currentTab
+  static readonly tabThreadId = tabThreadId
+  static readonly sideOf = sideOf
   static readonly inCurrent = inCurrent
   static readonly openThreadIdsOf = openThreadIdsOf
   static readonly threadSyncDue = threadSyncDue
   static readonly landingDue = landingDue
   static readonly panelTitle = panelTitle
+  static readonly sideTitle = sideTitle
+  static readonly unnamedSides = unnamedSides
   static readonly settingsShowing = settingsShowing
   static readonly focusedUrlState = focusedUrlState
   static readonly placeOf = placeOf

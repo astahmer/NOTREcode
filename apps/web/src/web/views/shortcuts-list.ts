@@ -42,6 +42,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { keys: ['Mod', 'K'], action: 'Open the command palette', commands: ['page.palette.open'] },
       { keys: ['Mod', 'F'], action: 'Find in the open thread', commands: ['page.thread.find'] },
       { keys: ['Mod', 'Alt', 'I'], action: 'Show or hide Status in the open thread', commands: ['page.thread.status'] },
+      { keys: ['Mod', 'Alt', 'S'], action: 'Go to the side chat, or back to its thread', commands: ['page.thread.side.focus'] },
+      { keys: ['Mod', 'Alt', 'Shift', 'S'], action: 'Close the side chat', commands: ['page.thread.side.close'] },
       { keys: ['Escape'], action: 'Close the palette, the picker or the app menu', commands: ['page.overlays.dismiss'] },
       { keys: ['?'], action: 'Show this sheet', commands: ['page.shortcuts.open'] },
       { keys: ['/'], action: 'Search threads', commands: ['page.threads.search.focus'] },

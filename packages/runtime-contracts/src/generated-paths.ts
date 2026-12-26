@@ -15,6 +15,8 @@ export const pageRoutesFile = 'apps/web/src/web/page-routes.gen.ts'
 export const webClientsFile = 'apps/web/src/web/web-clients.gen.ts'
 export const askedOperationsFile = 'apps/web/src/web/asked-operations.gen.ts'
 export const pluginWebApiFile = 'apps/web/src/web/plugin-web-api.gen.ts'
+/** The threads a plugin shows beside a thread (`@notrecode/web-plugin/side-thread`). */
+export const sideThreadsFile = 'apps/web/src/web/side-threads.gen.ts'
 export const lentMembersFile = 'apps/web/src/web/lent-members.gen.ts'
 /** Every file `tooling/plugin-islands` writes: its writer, its `regen` row and the generated paths read this one list. */
 export const pluginIslandFiles = [
@@ -22,6 +24,7 @@ export const pluginIslandFiles = [
   themeDecorationsFile,
   kitSourcesFile,
   askedOperationsFile,
+  sideThreadsFile,
   pluginWebApiFile,
   lentMembersFile,
   pageRoutesFile,

@@ -26,6 +26,7 @@ import { ThreadTitles } from '../titles.ts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { composerRequest } from '@notrecode/web-plugin/composer-requests'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/copied-message'
 import {
@@ -63,6 +64,7 @@ import { FleetLink, fleetLink } from '@notrecode/web-plugin/fleet-link'
 import { ThreadRow } from '@notrecode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
+import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import {
@@ -724,6 +726,15 @@ export const ThreadViewModel = Schema.Struct({
    */
   earlier: Schema.NullOr(Schema.Number),
   /**
+   * The last message a side chat shares with the thread it was made from: the page draws and pages back to its own
+   * messages only. `0` for any other thread, and once the person asked for the shared messages (`SharedHistory`).
+   */
+  after: Schema.Number,
+  /** That same message, kept while the shared messages are drawn, so the timeline says where the side chat starts; `0` for any other thread. */
+  shares: Schema.Number,
+  /** When that side chat was made, in epoch milliseconds; 0 for any other thread. */
+  sharesUntil: Schema.Number,
+  /**
    * The whole thread's turns, read through `threads.turns` (`TurnSummary`): one light row per turn, no message body, so a
    * rail over a thread of thousands of messages reads once instead of paging through every message. The rail draws these,
    * which is why it covers the thread's first turn while the page still holds its newest page only.
@@ -863,6 +874,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   CheckedFolder: { host: Schema.String, project: Schema.String, reachable: Schema.Boolean },
   /** The start bar's Runs on menu answered (a pick or a close): it no longer reopens. */
   AnsweredHostMenu: {},
+  /** The command a draft named was handed to the page. */
+  RanTypedCommand: {},
   /** Choose folder, beside the picker after a new computer could not open the folder. */
   PressedChooseFolder: {},
   /** What the chosen folder can start from on the chosen host, with the pick remembered for it. */
@@ -881,6 +894,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   RoleKept: {},
   /** The thread started on a paired server: the page offers the link that opens it there. */
   StartedElsewhere: { host: Schema.String, threadId: Schema.String, link: Schema.String },
+  /** A side chat shows its own messages only (`after`, the last one it shares), or the shared ones as well (`0`). */
+  SharedHistory: { after: Schema.Number },
   /** Nearing the top of a long thread (or page.timeline.earlier): draw the rows the page already holds, or read the page before it. */
   ShowedEarlier: {},
   /**
@@ -1550,6 +1565,11 @@ const MeasureWindow = Command.make(
       if (box !== null && (edges.from !== null || edges.until !== null)) MessageWindow.releaseFocus(box)
       return ThreadViewMessage.MeasuredWindow({ threadId, opened, ...edges })
     }),
+)
+
+/** Runs the page command a sent `/<name> <words>` stands for, as a pick of its menu row does. */
+const RunTypedCommand = Command.make('RunTypedCommand', { args: { command: PaletteCommand } }, ({ command }) =>
+  Effect.sync(() => composerRequest({ _tag: 'RunPage', command })).pipe(Effect.as(ThreadViewMessage.RanTypedCommand())),
 )
 
 /**
@@ -3116,6 +3136,8 @@ const postedOf = (model: ThreadViewModel, input: TimelineInput): PostedRows =>
       input.steers,
       input.expanded,
       input.seenThrough,
+      input.shares,
+      input.sharesUntil,
       model.threadId,
       model.ownSend,
       // `input.names` is built from these two on each call.
@@ -3147,9 +3169,24 @@ const liveItemsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
   return timelineItems(whole, postedOf(model, whole))
 }
 
+const ownMessages = new WeakMap<ReadonlyArray<ThreadMessage>, { readonly after: number; readonly own: ReadonlyArray<ThreadMessage> }>()
+
+/** The loaded messages this page may draw: a side chat's own (`after`), else all. The same list for the same messages, as the rows are kept by it. */
+const messagesOf = (model: ThreadViewModel): ReadonlyArray<ThreadMessage> => {
+  if (model.after === 0) return model.messages
+  const known = ownMessages.get(model.messages)
+  if (known?.after === model.after) return known.own
+  const own = model.messages.filter(message => message.seq > model.after)
+  ownMessages.set(model.messages, { after: model.after, own })
+  return own
+}
+
+/** The cursor of the page before the loaded messages; null when nothing before them is drawn (`after`). */
+const earlierOf = (model: ThreadViewModel): number | null => (model.earlier !== null && model.earlier - 1 <= model.after ? null : model.earlier)
+
 const inputOf = (model: ThreadViewModel): TimelineInput => {
   return {
-    messages: model.messages,
+    messages: messagesOf(model),
     live: model.live,
     unposted: model.unposted,
     runId: model.runId,
@@ -3175,6 +3212,8 @@ const inputOf = (model: ThreadViewModel): TimelineInput => {
     textKind: pageRegistry.of().kindOfText,
     foldsOpen: model.foldsOpen,
     seenThrough: seenThrough(model),
+    shares: model.shares,
+    sharesUntil: model.after === 0 ? 0 : model.sharesUntil,
   }
 }
 
@@ -3361,6 +3400,25 @@ const queuedDraft = (model: ThreadViewModel, correlationId: string): ThreadViewS
   return {
     model: { ...left, returned, queuing: [...model.queuing, entry] },
     commands: held !== '' ? [] : [queueTurn(model, entry, more ? {} : claimOf(model, text))],
+  }
+}
+
+/** `/<name> <words>` as the whole message: the name, then the words over any number of lines. */
+const typedCommandPattern = /^\/([a-z][a-z0-9-]*)\s+(\S[\s\S]*)$/u
+
+/**
+ * The step that runs a draft naming a command that takes words (`ComposerCommand.words`: `/btw <question>`) in place of
+ * posting it, or undefined: any other draft is a message. With files attached it is one too, since a command takes none.
+ */
+const typedCommand = (model: ThreadViewModel): ThreadViewStep | undefined => {
+  if (model.threadId === '' || model.pending.length > 0) return undefined
+  const [, slash = '', words = ''] = typedCommandPattern.exec(model.draft.trim()) ?? []
+  const command = slash === '' ? undefined : pageRegistry.of().composerCommand(slash)
+  if (command?.words === undefined || command.run._tag !== 'Page') return undefined
+
+  return {
+    model: { ...model, draft: '', queuePlace: null, notice: '' },
+    commands: [RunTypedCommand.make({ command: { id: command.run.command, input: { ...command.run.input, [command.words]: words } } })],
   }
 }
 
@@ -3955,12 +4013,15 @@ const seekMessage = (step: ThreadViewStep): ThreadViewStep => {
   const seek = model.seek
   if (seek === null || model.messages.length === 0) return step
   if (!holds(model, seek) && !model.replay) return seek.tries > 0 ? step : askPlace(step, seek)
+  // A message a side chat only shares with its thread was asked for by name: the shared ones are drawn, never a miss.
+  const sought = model.messages.find(item => item.id === seek.messageId)?.seq ?? seek.seq ?? Infinity
+  if (sought <= model.after) return seekMessage({ ...step, model: { ...model, after: 0 } })
   const rows = rowsOf(model)
   const drawn = rows.some(item => isSaid(item) && item.messageId === seek.messageId)
   const messageId = drawn ? seek.messageId : saidNear(model, model.messages.find(item => item.id === seek.messageId)?.seq ?? seek.seq ?? 0)
   if (messageId === undefined) return { ...step, model: { ...model, seek: null } }
   const at = rows.findIndex(item => isSaid(item) && item.messageId === messageId)
-  const below = rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
+  const below = rows.slice(at).filter(item => item._tag !== 'Divider' && item._tag !== 'Since' && item._tag !== 'SideStart').length
   // Only a row the reader's page already drew may be scrolled to: one read or drawn for this jump is put at its place.
   const glide = seek.tries === 0 && below <= model.shown
   const jumpedTo = glide || seek.restore === true ? '' : messageId
@@ -3995,7 +4056,7 @@ const newestSeq = (model: ThreadViewModel): number => model.messages.at(-1)?.seq
  * read above the matches, a new message below) or, for a new query or toggle, the newest match at the reader's place.
  */
 const locatedFind = (model: ThreadViewModel, find: FindState, anchor: FindMatch | undefined): FindState => {
-  const answer = FindInThread.matches({ messages: model.messages, query: find.query, kinds: find.kinds })
+  const answer = FindInThread.matches({ messages: messagesOf(model), query: find.query, kinds: find.kinds })
   const kept = anchor === undefined ? -1 : answer.matches.findIndex(match => findKeyOf(match) === findKeyOf(anchor))
   const index = kept === -1 ? FindInThread.initialIndex({ matches: answer.matches, readerSeq: newestSeq(model) }) : kept
   return { ...find, matches: answer.matches, truncated: answer.truncated, index }
@@ -4006,7 +4067,7 @@ const findAfterLoad = (step: ThreadViewStep): ThreadViewStep => {
   const model = step.model
   if (!model.find.open) return step
   const anchor = model.find.matches[model.find.index]
-  const find = locatedFind(model, { ...model.find, loading: model.earlier !== null }, anchor)
+  const find = locatedFind(model, { ...model.find, loading: earlierOf(model) !== null }, anchor)
   const refreshed = anchor === undefined && find.matches.length > 0 ? findJump({ ...model, find }, find) : only({ ...model, find })
   return findRead({ ...refreshed, commands: [...step.commands, ...refreshed.commands] })
 }
@@ -4043,7 +4104,7 @@ const nextPage = (model: ThreadViewModel, edge: typeof PageEdge.Type): ThreadVie
 /** Reads the whole thread for the bar: one page before the loaded window at a time, shared with a seek's read. */
 const findRead = (step: ThreadViewStep): ThreadViewStep => {
   const model = step.model
-  if (!model.find.open || model.earlier === null || model.replay) return step
+  if (!model.find.open || earlierOf(model) === null || model.replay) return step
   if (step.commands.some(command => command.name === 'LoadEarlier')) return step
   const read = readPage({ ...model, find: { ...model.find, loading: true } }, 'earlier')
   return { ...step, model: read.model, commands: [...step.commands, ...read.commands] }
@@ -4069,10 +4130,11 @@ const reachUnread = (step: ThreadViewStep): ThreadViewStep => {
   const oldest = model.messages[0]?.seq
   if (model.replay || model.trimmed || model.seek !== null || oldest === undefined) return step
   if (seen.thread !== model.threadId || seen.seq === 0 || seen.line === 'follow') return step
-  if (oldest > seen.seq && model.earlier !== null) {
+  const earlier = earlierOf(model)
+  const place = Math.max(seen.seq, model.after)
+  if (oldest > place && earlier !== null) {
     const { threadId, opened } = model
-    const read =
-      oldest - seen.seq <= timelinePage ? readEarlier(model, model.earlier) : LoadAround.make({ threadId, opened, messageId: '', seq: seen.seq, tries: 1 })
+    const read = oldest - place <= timelinePage ? readEarlier(model, earlier) : LoadAround.make({ threadId, opened, messageId: '', seq: place, tries: 1 })
     return { ...step, commands: [...step.commands, read] }
   }
   const rows = rowsOf(model).length
@@ -4301,6 +4363,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         commands: [KeepStart.make({ project: '', host: model.start.host })],
       }
     },
+    RanTypedCommand: (): ThreadViewStep => only(model),
     AnsweredHostMenu: (): ThreadViewStep => only(model.reopenHost ? { ...model, reopenHost: false } : model),
     PressedChooseFolder: (): ThreadViewStep => ({ model, commands: [OpenFolderPicker.make()] }),
     // A cloned folder is picked on the machine it was cloned on; a paired machine is picked and starts from its own folder.
@@ -4332,17 +4395,18 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       ),
     StartedElsewhere: (message): ThreadViewStep =>
       only({ ...sentFrom(model), ownSend: null, busy: false, elsewhere: { host: message.host, threadId: message.threadId, link: message.link } }),
+    SharedHistory: (message): ThreadViewStep => (message.after === model.after ? only(model) : findAfterLoad(only({ ...model, after: message.after }))),
     ShowedEarlier: (): ThreadViewStep => {
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
-      if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
+      if (hidden > 0 || earlierOf(model) === null) return only({ ...model, shown: model.shown + timelinePage })
       return nextPage(model, 'earlier')
     },
-    SubmittedNow: (): ThreadViewStep => (model.preparing > 0 ? heldFrom(model, 'now') : steerNow(model, '')),
+    SubmittedNow: (): ThreadViewStep => (model.preparing > 0 ? heldFrom(model, 'now') : (typedCommand(model) ?? steerNow(model, ''))),
     ModifierHeld: (message): ThreadViewStep => only({ ...model, modifierHeld: message.held }),
     Submitted: (message): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'send')
-      if (message.anyway !== true) return submitted(model, message.correlationId ?? '')
+      if (message.anyway !== true) return typedCommand(model) ?? submitted(model, message.correlationId ?? '')
       // Steer anyway: the person answered the guard, in the way they first asked.
       const answered = { ...model, others: null, guard: null }
       return model.guard?.mode === 'now' ? steerNow(answered, message.correlationId ?? '') : submitted(answered, message.correlationId ?? '')
@@ -4538,7 +4602,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     SteerRefused: (message): ThreadViewStep => only({ ...model, steers: takeSteer(model.steers, message.messageId, { refused: message.reason }) }),
     SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
-      return queuedDraft(model, '')
+      return typedCommand(model) ?? queuedDraft(model, '')
     },
     QueuedMessage: (message): ThreadViewStep => only(arrivedFrom(model, message)),
     QueueFailed: (message): ThreadViewStep => {
@@ -5134,7 +5198,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         opens: model.find.opens + 1,
         query: message.query ?? model.find.query,
         kinds: message.kinds ?? model.find.kinds,
-        loading: model.earlier !== null,
+        loading: earlierOf(model) !== null,
       }
       const fresh = message.query !== undefined || message.kinds !== undefined
       const anchor = fresh ? undefined : model.find.matches[model.find.index]
@@ -5876,6 +5940,9 @@ const emptyModel: ThreadViewModel = {
   answerWait: false,
   answering: '',
   earlier: null,
+  after: 0,
+  shares: 0,
+  sharesUntil: 0,
   turns: [],
   turnsFor: '',
   turnsReading: '',
@@ -6040,6 +6107,9 @@ const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
   const first = firstOf(model)
   const inputs = [
     model.messages,
+    model.after,
+    model.shares,
+    model.sharesUntil,
     model.ownSend,
     // What the row of the first message says and offers (`press`); its id is `ownSend.key`.
     first?.state,
@@ -6089,6 +6159,7 @@ const windowOf = (rows: ReadonlyArray<Item>, shown: number) => {
 /** What the timeline draws for one Model: its rows, windowed. */
 const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
   const visible = windowOf(rowsOf(model), model.shown)
+  const earlier = earlierOf(model)
   // A thread's seqs are contiguous from 1 (`store.ts` allocates `MAX(seq) + 1`), so the oldest loaded seq counts the
   // messages before it. The rows the window still hides are above the drawn ones too, and are drawn from the model.
   const hidden = visible.earlier
@@ -6096,7 +6167,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     items: visible.items,
-    earlier: hidden > 0 || model.earlier !== null,
+    earlier: hidden > 0 || earlier !== null,
     later: model.later,
     below: model.later === null ? 0 : Math.max(1, model.latest - model.later),
     landing: model.landing,
@@ -6107,7 +6178,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
         ? { edge: model.late.edge, reason: model.late.reason, waitsFor: model.late.waitsFor }
         : null,
     newestAsked: model.later !== null && model.asking.later?.ask === 'newest',
-    above: (model.earlier === null ? 0 : model.earlier - 1) + hidden,
+    above: (earlier === null ? 0 : earlier - 1 - model.after) + hidden,
     expanded: model.expanded,
     thumbs: model.thumbs,
     unreadable: model.unreadable,
@@ -6181,6 +6252,7 @@ const fromTimeline = (event: Exclude<typeof TimelineEvents.Type, { readonly _tag
     Discard: (event): ThreadViewMessage => ThreadViewMessage.DiscardedQueued({ id: event.id }),
     ToggledCalls: (event): ThreadViewMessage => ThreadViewMessage.ToggledCalls({ callId: event.callId }),
     RevealedTool: (event): ThreadViewMessage => ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root }),
+    SoughtMessage: (event): ThreadViewMessage => ThreadViewMessage.RevealedMessage({ messageId: event.messageId, root: event.root }),
     ShowedEarlier: (): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(),
     ShowedLater: (): ThreadViewMessage => ThreadViewMessage.ShowedLater(),
     LeftLater: (): ThreadViewMessage => ThreadViewMessage.LeftLater(),
@@ -6563,7 +6635,7 @@ const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
             .attr('id', errorId)
             .class(classes(inlineError, noticeStyles.error))
             .attr('role', 'alert')
-            .children(model.error, model.errorTag !== '' && SettingsFix(h, { key: `fix:${model.errorTag}`, props: { need: model.errorTag } })),
+            .children(model.error, model.errorTag !== '' && SettingsFix(h, { key: `fix:${inputs.panel}:${model.errorTag}`, props: { need: model.errorTag } })),
         ]),
     ...(model.watch.reason === ''
       ? []
@@ -6604,6 +6676,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
   const facts = {
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
+    sideChat: model.shares !== 0,
     opened: model.opened,
     draft: model.draft,
     draftReplaces: model.draftReplaces,

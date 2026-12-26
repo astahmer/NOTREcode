@@ -1,4 +1,5 @@
 import type { ListProvider } from '@notrecode/runtime-contracts/ui'
+import { SideChatKey } from '../shell/side-chat-state.ts'
 import type { UiListItem, UiOverlay, UiSnapshot } from '@notrecode/ui-control'
 import { TurnScope } from '@notrecode/threads/web/turn-scope'
 
@@ -311,16 +312,18 @@ const shellLists: ReadonlyArray<WebListProvider> = [
  * this function never invents the number that identifies it.
  */
 export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: number, lists: ReadonlyArray<WebListProvider> = shellLists): UiSnapshot => {
-  const tabIds = Object.keys(model.threads)
+  // A side chat is drawn in its thread's tab: it is no tab of its own.
+  const tabIds = Object.keys(model.threads).filter(key => !SideChatKey.is(key))
+  const tab = SideChatKey.panel(model.currentPanel)
   const focused = model.threads[model.currentPanel]
   return {
     revision,
     surface: 'web',
     place: { _tag: 'web', url: place.url, route: place.route },
     overlays: overlaysOf(model),
-    focus: model.currentPanel === '' ? null : model.currentPanel,
+    focus: tab === '' ? null : tab,
     items: [
-      ...rows(WebItems.tabs, tabIds, model.currentPanel),
+      ...rows(WebItems.tabs, tabIds, tab),
       ...threadRows(focused),
       // The dialog's Expand button: `selected` when it fills the window, so a driver reads the size and asks for the other.
       ...(model.settings.isOpen ? [marked(WebItems.settings, settingsSizeRow, model.settingsExpanded)] : []),

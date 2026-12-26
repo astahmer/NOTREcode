@@ -36,6 +36,7 @@ describe('the settings-registry view of the page registry', () => {
         groups: () => false,
         kindOfText: () => undefined,
         toolView: () => undefined,
+        composerCommand: () => undefined,
         version: () => 0,
         subscribe: () => () => undefined,
         settingsSections: () => [{ id: 'profile', title: 'Profiles', group: 'harness', plugin: 'config' }],

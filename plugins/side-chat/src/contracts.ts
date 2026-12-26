@@ -33,6 +33,7 @@ export const SideChat = Schema.Struct({
   parentSeq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
     description: 'The last message the side chat shares with that thread: the end of its last completed step, 0 when nothing was answered yet.',
   }),
+  createdAt: Schema.Number.annotate({ description: 'When the side chat was made, in epoch milliseconds: it knows that thread up to then.' }),
 })
 export type SideChat = typeof SideChat.Type
 

@@ -28,6 +28,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   taken: null,
   recalling: false,
   busy: false,
+  sideChat: false,
   subagentWorking: false,
   answerWait: false,
   runId: '',

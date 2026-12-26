@@ -13,8 +13,8 @@ export const sideChatPanel = {
   // A conversation column fills its pane, as the thread's own does.
   pageColumn: false,
   opensIn: 'right',
-  paletteLabel: 'Ask in a side chat',
-  description: 'A side question about this thread, answered without touching it.',
+  paletteLabel: 'Copy side chat answers into the thread',
+  description: 'The answers of this thread’s side chat, each with a button that copies it into the thread.',
   // A conversation, as the thread’s own panel.
   header: 'own',
   source: { _tag: 'Island', module: '@notrecode/side-chat/ui/side-chat' },

@@ -18,11 +18,13 @@ import { EmptyActions } from '../empty-actions.ts'
 import { scopedId, withIdScope } from '@notrecode/web-plugin/id-scope'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'
+import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { viewer } from '@notrecode/web-plugin/viewer'
 import { maxPending } from '@notrecode/threads/web/attachments'
 import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
-import { ConfigChild, ShortcutsChild, SyncInspectorChild } from './children.ts'
+import { ConfigChild, ShortcutsChild, SideChatBarChild, SyncInspectorChild } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import { SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
@@ -34,6 +36,7 @@ import { PanelPage } from './panel-page.ts'
 import { SettingsSectionsPart } from '@notrecode/web-plugin/settings-sections-part'
 import { StatusItems } from './status-items.ts'
 import { TabMenu } from './tab-menu.ts'
+import { type OpenSideChat, SideChatColumnStore, SideChatKey, sideChatLabel, sideChatPlugin, sideChatWidth } from './side-chat-state.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry, shellKinds, shellSlots, slotBudget } from './shell-layout.ts'
 import { HistoryMenu } from './history-menu.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
@@ -54,6 +57,80 @@ import { ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 
 /** The thread header's panel icons: a quiet group before the ⋯; a phone's header folds them (the palette opens each). */
 const launcherStyles = { strip: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.25, phone: { display: 'none' } }) }
+
+/**
+ * A thread tab: the thread, and its side chat in a column at its end while one is open. Where both would be cramped the
+ * side chat takes the whole tab, and the thread under it is hidden from the keyboard and from screen readers too.
+ */
+const splitStyles = {
+  split: css.class({ position: 'relative', display: 'flex', width: '100%', height: '100%', minWidth: 0, minHeight: 0, containerType: 'inline-size' }),
+  main: css.class({ flex: '1 1 0px', minWidth: 0, minHeight: 0, height: '100%' }),
+  covered: css.class({ '@container (inline-size < 768px)': { visibility: 'hidden' } }),
+  side: css.class({
+    position: 'relative',
+    flex: 'none',
+    minWidth: 0,
+    minHeight: 0,
+    height: '100%',
+    width: 'var(--side-chat-width)',
+    maxWidth: 'calc(100% - 28rem)',
+    borderLeftWidth: '1px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+    backgroundColor: 'bg',
+    '@container (inline-size < 768px)': { position: 'absolute', inset: 0, width: '100%', maxWidth: '100%', borderLeftWidth: 0 },
+  }),
+  edge: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: '12px',
+    zIndex: 2,
+    overflow: 'hidden',
+    // The handle's line belongs on the column's own border.
+    '& [data-part="column-line"]': { left: 0 },
+    '@container (inline-size < 768px)': { display: 'none' },
+  }),
+  shared: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    // It stays in sight over the shared messages, however far down they are read: the way to hide them is here.
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    paddingTop: 1,
+    paddingBottom: 1.5,
+    backgroundColor: 'bg',
+    fontSize: 'xs',
+    color: 'fg-muted',
+  }),
+  sharedRow: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', columnGap: 1.5 }),
+  /** The line that makes the row an edge, as the one where the side chat starts is. */
+  sharedRule: css.class({ flex: '1 1 12px', height: '1px', backgroundColor: 'border' }),
+  back: css.class({ width: '16px', height: '16px' }),
+  link: css.class({
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    font: 'inherit',
+    fontSize: 'xs',
+    color: 'accent',
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { minHeight: '44px' },
+  }),
+}
+
+/** The time of day a side chat was made, with its date once that is another day. */
+const clockOf = (at: number): string => {
+  const made = new Date(at)
+  const time = made.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return made.toDateString() === new Date(WallClock.currentTimeMillis()).toDateString()
+    ? time
+    : `${made.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`
+}
 
 /** A launcher's icon: the mask class the registry resolved from its view's icon, else the generic tab mask. */
 const launcherIcon = (mask: string | undefined) => mask ?? iconMasks.tab
@@ -330,6 +407,8 @@ export const makeShellView = (options: ShellViewOptions) => {
       phone: model.panels.phone,
       // The bar names the thread the list shows (`threads.watch`), so a rename (the bar's field, the ⋯'s Edit title) reaches it.
       title: threadId === '' ? '' : (model.threadTitles.find(thread => thread.threadId === threadId)?.title ?? threadView.title),
+      label: null,
+      shared: (): Content | null => null,
       wrap: (message: Parameters<typeof ShellMessage.GotThreadsMessage>[0]['message']) => ShellMessage.GotThreadsMessage({ key: panel, message }),
       // DSH's top bar ends with the right panel's toggle; a phone has no right panel beside the thread.
       trail: (): Content =>
@@ -353,14 +432,26 @@ export const makeShellView = (options: ShellViewOptions) => {
           kinds: registry.kinds(),
           panels: model.panels.layout.panels,
           threadId,
-          focusedThreadId: model.threads[model.currentPanel]?.threadView.threadId ?? '',
+          focusedThreadId: ShellRead.tabThreadId(model),
         })
-        return launchers.length === 0
+        const sideChats = threadId !== '' && (!model.pluginsLoaded || model.enabledPlugins.includes(sideChatPlugin))
+        return launchers.length === 0 && !sideChats
           ? null
           : h.span
               .class(launcherStyles.strip)
               .attr('data-part', 'thread-launchers')
               .children(
+                sideChats &&
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-side-chat-toggle', '')
+                    .attr('aria-label', 'Side chat')
+                    .attr('aria-pressed', String(ShellRead.sideOf(model, panel) !== undefined))
+                    .attr('data-tip', 'Side chat')
+                    .attr('data-tip-side', 'bottom')
+                    .class(buttonClasses.iconHeader)
+                    .on('click', ShellMessage.PressedCommand({ command: { id: pageCommandId('thread.side.toggle'), input: { threadId } } }))
+                    .children(h.span.class(iconMasks.chat).attr('aria-hidden', 'true')),
                 ...launchers.map(launcher =>
                   h.button
                     .attr('type', 'button')
@@ -557,6 +648,116 @@ export const makeShellView = (options: ShellViewOptions) => {
       pluginTitle: plugin => model.settingsIndex.plugins.find(each => each.id === plugin)?.title,
     })
 
+  /** The line above a side chat's messages: up to when it knows its thread, the shared messages, and how far the thread went on. */
+  const sharedLine = (h: H, side: OpenSideChat, main: ThreadPanelModel, own: ThreadPanelModel): Content => {
+    const hidden = own.threadView.after !== 0
+    const ahead = Math.max(main.threadView.latest, main.threadView.messages.at(-1)?.seq ?? 0) - side.after
+    const link = (label: string, command: string, input: Schema.JsonObject) =>
+      h.button
+        .attr('type', 'button')
+        .class(splitStyles.link)
+        .on('click', ShellMessage.PressedCommand({ command: { id: pageCommandId(command), input: { threadId: side.main, ...input } } }))
+        .children(label)
+
+    return h.div
+      .class(splitStyles.shared)
+      .attr('data-part', 'side-chat-shared')
+      .children(
+        h.div
+          .class(splitStyles.sharedRow)
+          .children(
+            h.span
+              .attr('data-tip', 'Files are read as they are now')
+              .children(`Knows the main thread up to ${clockOf(side.at)}${side.leftOut ? ', without the step that was running' : ''}`),
+            h.span.class(splitStyles.sharedRule).attr('aria-hidden', 'true'),
+            side.after !== 0 && link(hidden ? 'Show history' : 'Hide history', 'thread.side.history', { shown: hidden }),
+          ),
+        ahead > 0 &&
+          h.div
+            .class(splitStyles.sharedRow)
+            .attr('data-part', 'side-chat-ahead')
+            .children(
+              h.span.children(`${ahead === 1 ? '1 newer message' : `${String(ahead)} newer messages`} in the main thread`),
+              link('Start a new one from here', 'thread.side.open', { new: true, keepDraft: true }),
+            ),
+      )
+  }
+
+  /** The side chat beside its thread: the thread's own view, with a bar that names it and without what belongs to a tab. */
+  const sideView = (
+    h: H,
+    model: ShellModel,
+    options: { readonly side: OpenSideChat; readonly main: ThreadPanelModel; readonly own: ThreadPanelModel; readonly key: string },
+  ): Content => {
+    const { side, main, own, key } = options
+    const current = model.currentPanel === key
+    const width = SideChatColumnStore.widthOf(model.sideChats)
+    const title = ShellRead.sideTitle(model, side)
+    const nothing = (): Content | null => null
+    const { phone } = model.panels
+    const mainTitle = model.threadTitles.find(thread => thread.threadId === side.main)?.title ?? main.threadView.title
+    // Its bar says what it is and of which thread. Its own title is there only when the messages do not show it already.
+    const named = title !== sideChatLabel && ThreadPanelPart.titleAdds(own, { title, after: side.after })
+    const label = mainTitle === '' ? '' : `${named ? 'Side chat of' : 'Main thread:'} ${mainTitle}`
+    const back = (): Content =>
+      h.button
+        .attrs({ type: 'button', 'aria-label': 'Back to the thread' })
+        .class(buttonClasses.iconHeader)
+        .on('click', ShellMessage.PressedCommand({ command: { id: pageCommandId('thread.side.close'), input: { threadId: side.main } } }))
+        .children(h.span.class(classes(iconMasks.arrowLeft, splitStyles.back)).attr('aria-hidden', 'true'))
+    const column = h.aside
+      .key(`side:${key}`)
+      .class(splitStyles.side)
+      .style({ '--side-chat-width': `${String(width)}px` })
+      .attr('aria-label', 'Side chat')
+      .attr('data-wb-body', key)
+      .attr('data-part', 'side-chat')
+
+    return (current ? column : column.on('focusin', ShellMessage.FocusedThreadView({ key }))).children(
+      h.div
+        .key('edge')
+        .class(splitStyles.edge)
+        .children(
+          ColumnHandle(h, {
+            key: `side-width:${key}`,
+            props: {
+              id: `${key}-width`,
+              width,
+              min: sideChatWidth.min,
+              max: sideChatWidth.max,
+              scope: '[data-part="thread-split"]',
+              track: null,
+              anchor: 'end',
+              label: 'Side chat width',
+              tip: 'Drag to widen or narrow the side chat; double-click to reset',
+            },
+            onEmit: event => ShellMessage.ResizedSideChat({ width: event.width }),
+          }),
+        ),
+      withIdScope(current ? '' : key, () =>
+        ThreadPanelPart.view(h, own, {
+          ...threadInputs(h, model, own, key),
+          title: named ? title : sideChatLabel,
+          label,
+          shared: () => sharedLine(h, side, main, own),
+          trail: (): Content =>
+            SideChatBarChild(h, {
+              key: `side-bar:${key}`,
+              props: { main: side.main, side: side.threadId, title, shared: own.threadView.after === 0, phone, scope: `${key}-bar` },
+              onEmit: event => ShellMessage.PressedCommand({ command: event.command }),
+            }),
+          launchers: nothing,
+          headerSlot: nothing,
+          headerLead: phone ? back : nothing,
+          contextColumn: null,
+          context: nothing,
+          onboarding: nothing,
+          landing: nothing,
+        }),
+      ),
+    )
+  }
+
   /** Draws the shell's panel kinds; a plugin's kind with a body never reaches here. */
   const panelView = (h: H, model: ShellModel, panel: Panel): Content => {
     if (panel.kind === shellKinds.thread) {
@@ -566,7 +767,24 @@ export const makeShellView = (options: ShellViewOptions) => {
       if (item === undefined || model.threadSync[panel.id] !== ShellLayout.threadOf(panel))
         return h.div.class(shellStyles.panelPadding).attr('aria-busy', 'true')
       const plain = model.currentPanel === '' ? panel.id : model.currentPanel
-      return withIdScope(panel.id === plain ? '' : panel.id, () => ThreadPanelPart.view(h, item, threadInputs(h, model, item, panel.id)))
+      const key = SideChatKey.of(panel.id)
+      const side = ShellRead.sideOf(model, panel.id)
+      // Its live view follows the layout one update later, as a tab's does: until then the thread keeps the whole tab.
+      const own = side !== undefined && model.threadSync[key] === side.threadId ? model.threads[key] : undefined
+      const main = h.div
+        .key(`main:${panel.id}`)
+        .attr('data-part', 'thread-main')
+        .class(own === undefined ? splitStyles.main : classes(splitStyles.main, splitStyles.covered))
+
+      return h.div
+        .class(splitStyles.split)
+        .attr('data-part', 'thread-split')
+        .children(
+          (model.currentPanel === key ? main.on('focusin', ShellMessage.FocusedThreadView({ key: panel.id })) : main).children(
+            withIdScope(panel.id === plain ? '' : panel.id, () => ThreadPanelPart.view(h, item, threadInputs(h, model, item, panel.id))),
+          ),
+          side !== undefined && own !== undefined && sideView(h, model, { side, main: item, own, key }),
+        )
     }
     if (panel.kind === shellKinds.railOrganize)
       return RailOrganize.view(h, model, {
@@ -621,7 +839,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     const runId = item?.runControl.runId ?? ''
     return {
       threadId: item?.threadView.threadId ?? '',
-      followedThreadId: ShellRead.currentThreadId(model),
+      followedThreadId: ShellRead.tabThreadId(model),
       runId,
       busy: item?.threadView.busy ?? false,
       runFailed: item?.runControl.state === 'failed' && runId !== '',
@@ -795,7 +1013,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   // The root's own `h`, with `keepAlive`: the layout keeps each panel's view alive while it moves or waits behind a tab.
   const view = (h: LayoutH<ShellMessage>, model: ShellModel) => {
     // The thread list (the threads plugin's panel) marks the row the shell shows and keeps open threads unbadged.
-    shellChannel.publish({ activeThreadId: ShellRead.currentThreadId(model), openThreadIds: [...ShellRead.openThreadIdsOf(model)] })
+    shellChannel.publish({ activeThreadId: ShellRead.tabThreadId(model), openThreadIds: [...ShellRead.openThreadIdsOf(model)] })
     const item = ShellRead.currentThread(model)
     const empty = item === undefined || item.threadView.threadId === ''
     const context = paletteContext(model)
@@ -916,12 +1134,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                 },
                 // The view's own actions, as its kind declares them, on its title row or in its sidebar's bar.
                 panelActions: panel =>
-                  PanelActions.of({ registry, panel, threadId: ShellRead.currentThreadId(model), run: command => ShellMessage.PressedCommand({ command }) }),
+                  PanelActions.of({ registry, panel, threadId: ShellRead.tabThreadId(model), run: command => ShellMessage.PressedCommand({ command }) }),
                 // A thread tab's Edit title: the field in place of its title (`tab-menu.ts`).
                 tabLabel: panel => (model.tabTitle?.panel === panel.id ? TabMenu.titleField(h, model.tabTitle) : null),
                 // An invitation's guest may not start a thread nor read the side views: no `+` the server would refuse (M8, M9).
                 newTab: !viewer.guest(),
-                focusedThreadId: ShellRead.currentThreadId(model),
+                focusedThreadId: ShellRead.tabThreadId(model),
                 // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
                 emptyMain: () =>
                   region(h, model, {

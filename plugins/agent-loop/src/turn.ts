@@ -289,7 +289,7 @@ const runTool = Effect.fn('tool run')(function* (call: ToolCallRecord, as: Invoc
     } satisfies ToolOutcome
   // Here and not only at the approval guard: most operations have no guard, and an approval or an envelope runs through here too.
   const onlyReads = yield* OnlyReads.refusal({ threadId: as.scope.thread, operationId: call.operationId, input: call.input, apart, threads: lockedThreads })
-  if (onlyReads !== undefined) return { _tag: 'Done', output: { error: onlyReads }, isError: true } satisfies ToolOutcome
+  if (onlyReads !== undefined) return { _tag: 'Done', output: { error: onlyReads, refused: true }, isError: true } satisfies ToolOutcome
   if (mode === 'plan') {
     const operation = yield* Effect.option(kernel.operation(call.operationId))
     if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)

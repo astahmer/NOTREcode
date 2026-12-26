@@ -12,6 +12,8 @@ export const ComposerFacts = Schema.Struct({
   /** The panel's id scope (`id-scope.ts`): empty for the focused thread tab, the panel id for every other. */
   scope: Schema.String,
   threadId: Schema.String,
+  /** This thread is a side chat drawn beside the one it was made from: its empty field says which of the two it writes to. */
+  sideChat: Schema.Boolean,
   /** How many threads this tab opened (`ThreadViewModel.opened`): a new thread that gets its id is still the same open. */
   opened: Schema.Number,
   draft: Schema.String,
@@ -47,6 +49,7 @@ export type ComposerFacts = typeof ComposerFacts.Type
 const emptyFacts: ComposerFacts = {
   scope: '',
   threadId: '',
+  sideChat: false,
   opened: 0,
   draft: '',
   draftReplaces: 0,
@@ -67,6 +70,7 @@ const emptyFacts: ComposerFacts = {
 const sameOtherFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.scope === right.scope &&
   left.threadId === right.threadId &&
+  left.sideChat === right.sideChat &&
   left.opened === right.opened &&
   left.draftReplaces === right.draftReplaces &&
   left.taken === right.taken &&

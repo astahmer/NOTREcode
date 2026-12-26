@@ -23,6 +23,7 @@ import {
   ShortcutsModel,
 } from './chrome-parts.ts'
 import { ContextColumnState } from './context-column-state.ts'
+import { OpenSideChat, SideChatColumn } from './side-chat-state.ts'
 import { SettingsSectionsMessage, SettingsSectionsModel } from '@notrecode/web-plugin/settings-sections-part'
 import { ThemeMessage, ThemeModel } from './theme-part.ts'
 import { ThreadPanelMessage, ThreadPanelModel } from '@notrecode/threads/web/thread-panel-part'
@@ -228,6 +229,8 @@ export const ShellModel = Schema.Struct({
   statusMenu: Schema.Boolean,
   /** The thread's context column on this device: shown or folded, and its folded cards (`page.context.toggle`, `page.context.fold`). */
   contextColumn: ContextColumnState,
+  /** The side chats open beside their threads on this device, and the column's width (`page.thread.side`). */
+  sideChats: SideChatColumn,
   /** The person's names for panel kinds (`web.panelNames`), which the registry draws everywhere a kind is named. */
   panelNames: Schema.Record(Schema.String, Schema.String),
   /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
@@ -261,6 +264,8 @@ export const ShellModel = Schema.Struct({
   earlyNewThread: Schema.NullOr(Schema.Number),
   /** The thread each thread tab showed when the live panels were last matched to the layout, by panel id. */
   threadSync: Schema.Record(Schema.String, Schema.String),
+  /** The highest `opened` among the thread views let go: a new view counts on from it, since a message stream outlives its view under that count. */
+  viewsOpened: Schema.Number,
   /** The message each thread tab opened for one (`page.thread.open` with `message`) still has to show, by panel id: a background tab shows it once it is looked at. */
   landings: Schema.Record(Schema.String, Schema.String),
   /** The thread tab the shell's chrome (picker, palette, page title) acts on: the focused one, else the last focused. */
@@ -485,6 +490,25 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ArrangedContextCards: { order: Schema.Array(Schema.String), hidden: Schema.Array(Schema.String) },
   /** `page.context.width`: the context column's edge was dragged (`null`: back to its default width). */
   ResizedContextColumn: { width: Schema.NullOr(Schema.Number) },
+  /** `page.thread.side.open`: a thread's side chat is asked for: `side` by its id, `''` the latest, `fresh` a new one. */
+  AskedSideChat: { main: Schema.String, side: Schema.String, fresh: Schema.Boolean, draft: Schema.String, send: Schema.Boolean },
+  /**
+   * The side chat is shown beside its thread, in place of the one shown there. `draft` fills its message box (`''` keeps
+   * what the person left there), and `send` sends it at once.
+   */
+  OpenedSideChat: { chat: OpenSideChat, draft: Schema.String, send: Schema.Boolean },
+  /** The side chat beside a thread is closed: kept, with its draft, and found again by the same key. */
+  ClosedSideChat: { main: Schema.String, side: Schema.String },
+  /** `page.thread.side.discard`: a side chat is archived, with an Undo. */
+  DiscardedSideChat: { main: Schema.String, side: Schema.String },
+  /** The column's edge was dragged (`null`: back to its default width). */
+  /** The server named a side chat by its first message. */
+  NamedSideChat: { threadId: Schema.String, title: Schema.String },
+  ResizedSideChat: { width: Schema.NullOr(Schema.Number) },
+  /** The focus went into a thread view that shares its tab: the thread's, or the side chat's beside it. */
+  FocusedThreadView: { key: Schema.String },
+  /** The key between a thread and its side chat: the cursor goes to the other message box. */
+  MovedToThreadView: { key: Schema.String },
   /** An entry of that menu: the page command it stands for, run as a palette row runs one. */
   RanStatusMenu: { command: PaletteCommand },
   ReceivedPanelNames: { names: Schema.Record(Schema.String, Schema.String) },

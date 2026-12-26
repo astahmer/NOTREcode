@@ -201,6 +201,16 @@ describe('the timeline draws the rows the thread view publishes', () => {
           },
           {
             _tag: 'Tool',
+            key: 'call-refused',
+            callId: 'call-refused',
+            tool: 'fs.write',
+            input: { path: 'a.txt' },
+            result: { output: { error: 'this thread only reads', refused: true }, isError: true },
+            status: 'refused',
+            at: 0,
+          },
+          {
+            _tag: 'Tool',
             key: 'call-parked',
             callId: 'call-parked',
             tool: 'shell.run',
@@ -212,7 +222,8 @@ describe('the timeline draws the rows the thread view publishes', () => {
         ],
       })
       // The quiet dot alone told a person nothing: the states that need them say so in words.
-      s.expect(Locator.attr('data-part', 'tool-status')).toHaveCount(3)
+      s.expect(Locator.attr('data-part', 'tool-status')).toHaveCount(4)
+      s.expect(Locator.inside(Locator.attr('data-status', 'refused'), Locator.attr('data-part', 'tool-status'))).toHaveText('Refused')
       s.expect(Locator.inside(Locator.attr('data-status', 'failed'), Locator.attr('data-part', 'tool-status'))).toHaveText('Failed')
       s.expect(Locator.inside(Locator.attr('data-status', 'interrupted'), Locator.attr('data-part', 'tool-status'))).toHaveText('Interrupted')
       s.expect(Locator.inside(Locator.attr('data-status', 'approval'), Locator.attr('data-part', 'tool-status'))).toHaveText('Waiting for approval')
@@ -258,7 +269,13 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expect(Locator.inside(Locator.attr('data-part', 'message-bubble'), Locator.attr('data-part', 'message-quote'))).toExist()
       s.click(Locator.attr('data-part', 'message-quote'))
       s.expectHas(RevealQuote.make({ root: 'thread-scroll', text: 'We retry three times.', messageId: 'm2' }))
-      s.resolve(RevealQuote, TimelineMessage.QuoteShown({ found: true }))
+      s.resolve(RevealQuote, TimelineMessage.QuoteShown())
+
+      // A quoted message this page does not draw is loaded or unfolded by the thread view.
+      s.click(Locator.attr('data-part', 'message-quote'))
+      s.resolve(RevealQuote, TimelineMessage.QuoteNotDrawn({ root: 'thread-scroll', messageId: 'm2' })).emitted(
+        TimelineEvents.SoughtMessage({ messageId: 'm2', root: 'thread-scroll' }),
+      )
     }),
   )
 
@@ -323,7 +340,7 @@ describe('the message chrome DSH draws around the rows', () => {
         items: [
           { _tag: 'Divider', key: 'divider:m1', at },
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
-          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, ms: 72_000, open: false },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, refused: 0, ms: 72_000, open: false },
           {
             _tag: 'Prose',
             key: 'm2:0',
@@ -379,7 +396,7 @@ describe('an expanded turn', () => {
       const s = yield* opened('t-fold-open', {
         items: [
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
-          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, ms: 72_000, open: true },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 0, failed: 0, refused: 0, ms: 72_000, open: true },
           { _tag: 'Thought', key: 'thought:m2', text: 'Reading the tests', open: false },
           {
             _tag: 'Prose',
@@ -668,7 +685,7 @@ describe('a group of tool calls (owner round 11, r11-img3)', () => {
       const dispose = views()
       yield* Effect.addFinalizer(() => Effect.sync(dispose))
       const turn = (rows: ReadonlyArray<Item>): ReadonlyArray<Item> => [
-        { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 3, failed: 1, ms: 72_000, open: true },
+        { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 3, failed: 1, refused: 0, ms: 72_000, open: true },
         ...rows,
       ]
       const s = yield* opened('t-sole', { items: turn([group(false)]) })

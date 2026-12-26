@@ -295,6 +295,15 @@ describe('the web command catalog', () => {
       'thread.previous',
       'thread.rename',
       'thread.replay',
+      // The side chat beside its thread: they open, show, size, name or put away a chat, and send nothing.
+      'thread.side.close',
+      'thread.side.discard',
+      'thread.side.focus',
+      'thread.side.history',
+      'thread.side.open',
+      'thread.side.rename',
+      'thread.side.toggle',
+      'thread.side.width',
       // Status: what runs, waits or is queued, shown over the messages; it decides nothing.
       'thread.status',
       'thread.turns.filter',

@@ -128,7 +128,7 @@ describe('web: a thread that only reads says who can still change files', () => 
             yield* Effect.promise(() => page.locator(stop).click())
             yield* seeVisible(page, on, 30_000)
             yield* seeGone(page, notice)
-            assert.match(yield* textOf(on), /Only reads: on\..*1 agent stopped: check the last changes\./u)
+            assert.match(yield* textOf(on), /Only reads: agents here cannot change files\..*1 agent stopped: check the last changes\./u)
             yield* shoot('on')
 
             const planning = yield* create('Plan the receipt page')

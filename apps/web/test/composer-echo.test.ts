@@ -48,6 +48,7 @@ describe('composer keystroke facts', () => {
         taken: null,
         recalling: false,
         busy: false,
+        sideChat: false,
         subagentWorking: false,
         answerWait: false,
         runId: '',

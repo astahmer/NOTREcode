@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./side-thread": "./src/side-thread.ts",
     "./tui/side-chat": "./src/tui/side-chat.ts",
     "./ui/side-chat": "./src/ui/side-chat.ts"
   },

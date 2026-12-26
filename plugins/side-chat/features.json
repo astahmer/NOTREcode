@@ -4,7 +4,7 @@
     {
       "id": "side-chat",
       "title": "A side chat about the thread, opened without disturbing it",
-      "summary": "Opening a side chat from the palette forks the current thread at its last completed step, or returns to the latest side chat. It knows what the thread knew, on the same model, effort, mode and folder, and only reads. Its questions and answers stay in it; the thread never gains a message unless the user copies an answer over with Promote, which adds a note the whole thread sees. It has no row in the thread list. Web shows it in a side panel (1280 px) and as a sheet on a phone (390 px); the TUI has the same screen at `/side`; `notre threads side open|ask|promote` do the same on the CLI.",
+      "summary": "A side chat opens in a column beside its thread, drawn by the thread's own view, and on a phone over the whole tab. One key opens it and moves the cursor between the two, `/btw <question>` starts a new one, and the thread's header has a button for it. It forks the thread at its last completed step: it knows what the thread knew, on the same model, effort, mode and folder, and only reads. Its questions, answers and draft stay in it, the messages it shares are folded away until asked for, and it has no row in the thread list. Its header lists the thread's other side chats, renames it and discards it with Undo. An answer is copied into the thread only when the user promotes it, in the earlier side panel, in the TUI at `/side` or with `notre threads side promote`.",
       "surfaces": ["web", "cli", "agent", "mcp", "tui"],
       "operations": ["threads.side.open", "threads.side.ask", "threads.side.promote"],
       "vision": ["3.24"],
@@ -28,6 +28,26 @@
           "kind": "unit",
           "file": "plugins/side-chat/test/side-chat.test.ts",
           "test": "promote copies the chosen answer into the parent as a visible note, and refuses a message from elsewhere"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/side-chat/test/side-chat-view.system.test.ts",
+          "test": "desktop: one key opens it and moves between the two; its answer, its draft and its discard stay its own"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/side-chat/test/side-chat-view.system.test.ts",
+          "test": "a passage of the shared messages marked in the side chat is marked and shown there, not in its thread"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/side-chat/test/side-chat-view.system.test.ts",
+          "test": "phone: it takes the whole tab, its thread steps out of reach, and closing brings it back"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/side-chat/artifacts/side-chat-view/desktop-02-answer.webp",
+          "phone": "plugins/side-chat/artifacts/side-chat-view/phone-02-answer.webp"
         },
         {
           "kind": "screenshot",

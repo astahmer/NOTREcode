@@ -104,7 +104,7 @@ describe('New pressed right after a reload', () => {
         Effect.sync(() => {
           const element = document.createElement('div')
           // The old tab's box is there already: the caret is not for it.
-          element.innerHTML = `<div data-wb-body="p1"><textarea id="message-draft"></textarea></div><div data-wb-body="${panel}"></div>`
+          element.innerHTML = `<div data-wb-body="p1"><div data-part="thread-main"><textarea id="message-draft"></textarea></div></div><div data-wb-body="${panel}"><div data-part="thread-main"></div></div>`
           document.body.append(element)
           return element
         }),
@@ -117,7 +117,7 @@ describe('New pressed right after a reload', () => {
       yield* Effect.yieldNow
       const box = document.createElement('textarea')
       box.id = 'message-draft'
-      host.querySelector(`[data-wb-body="${panel}"]`)?.append(box)
+      host.querySelector(`[data-wb-body="${panel}"] [data-part="thread-main"]`)?.append(box)
       yield* Fiber.join(moving)
       assert.strictEqual(document.activeElement, box)
     }),

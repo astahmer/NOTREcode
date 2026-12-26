@@ -5,6 +5,7 @@ import type {
   CodeBlockAction,
   MenuItem,
   PathOpener,
+  ComposerCommand,
   PageCommand,
   RowKind,
   SlotCommand,
@@ -156,6 +157,9 @@ export interface Registry<R = never> {
   /** A plugin's typed page command (`PageCommand`): data the shell's palette and page tools list beside its own. */
   readonly registerPageCommand: (command: PageCommand) => () => void
   readonly pageCommands: () => ReadonlyArray<PageCommand>
+  /** A plugin's composer command (`ComposerCommand`), found by its `/` name when a message box sends one with words. */
+  readonly registerComposerCommand: (command: ComposerCommand) => () => void
+  readonly composerCommand: (slash: string) => ComposerCommand | undefined
   /** A plugin's context menu entry (`MenuItem`): data the menus it names read when they open. */
   readonly registerMenuItem: (item: MenuItem) => () => void
   readonly menuItems: () => ReadonlyArray<MenuItem>
@@ -228,6 +232,7 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
   const items = new Map<string, SlotItem<R>>()
   const toolViews = new Map<string, ToolView>()
   const pageCommands = new Map<string, PageCommand>()
+  const composerCommands = new Map<string, ComposerCommand>()
   const menuItems = new Map<string, MenuItem>()
   const pathOpeners = new Map<string, PathOpener>()
   const codeBlockActions = new Map<string, CodeBlockAction>()
@@ -345,6 +350,8 @@ export const createRegistry = <R = never>(options: { readonly servesAny?: (ids: 
     // A command has no body either: the shell builds its action from the data each time it lists the page's commands.
     registerPageCommand: command => register(pageCommands, command.id, command),
     pageCommands: () => [...pageCommands.values()],
+    registerComposerCommand: command => register(composerCommands, command.slash, command),
+    composerCommand: slash => composerCommands.get(slash),
     registerMenuItem: item => register(menuItems, `${item.plugin}:${item.id}`, item),
     menuItems: () => [...menuItems.values()],
     registerPathOpener: opener => register(pathOpeners, `${opener.plugin}:${opener.id}`, opener),
