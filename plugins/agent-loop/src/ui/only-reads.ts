@@ -153,10 +153,7 @@ const pendingText = (report: OnlyReadsReport, now: number) => {
 
 const onText = (model: Model, report: OnlyReadsReport) =>
   [
-    'Only reads: on.',
-    report.by === report.threadId
-      ? 'Agents here can read files but not change them.'
-      : 'Agents here can read files but not change them, because a thread above this one only reads.',
+    `Only reads: agents here cannot change files${report.by === report.threadId ? '' : ', because a thread above this one only reads'}.`,
     ...(model.stopped === 0 ? [] : [`${TextKit.plural({ count: model.stopped, one: 'agent' })} stopped: check the last changes.`]),
     ...(model.sawWriting ? [unseen] : []),
   ].join(' ')

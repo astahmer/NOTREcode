@@ -114,6 +114,7 @@ describe('the page seams a plugin view reads', () => {
             asked.push(tool)
             return undefined
           },
+          composerCommand: () => undefined,
           settingsSections: () => [],
           kinds: () => [],
           registerSlotItem: () => () => undefined,

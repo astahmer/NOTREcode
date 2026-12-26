@@ -23,6 +23,9 @@ const bindings: ReadonlyArray<PlainBinding> = [
   { keys: 'Mod+F', command: pageCommandId('thread.find') },
   // The thread's Status, from anywhere in it: Mod+I alone is a text field's italic.
   { keys: 'Mod+Alt+I', command: pageCommandId('thread.status') },
+  // The side chat: one key goes there and back, the same key with Shift closes it.
+  { keys: 'Mod+Alt+S', command: pageCommandId('thread.side.focus') },
+  { keys: 'Mod+Alt+Shift+S', command: pageCommandId('thread.side.close') },
   // `?` is the sheet's own row (`views/shortcuts-list.ts`), answered by the shell (`shell/chrome-parts.ts`).
   { keys: '?', command: pageCommandId('shortcuts.open') },
   // Go to: two keys in turn, not a chord (`shell/key-sequence.ts` folds them and sends `G N`).

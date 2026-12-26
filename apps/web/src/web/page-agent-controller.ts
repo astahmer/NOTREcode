@@ -2,6 +2,8 @@ import type { PageController } from '@notrecode/webmcp/web/page-agent'
 import { Effect, type Schema } from 'effect'
 import type { ShellRegistry } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
+import { ShellRead } from './shell/shell-read.ts'
+import { SideChatKey } from './shell/side-chat-state.ts'
 import { shellPageActions } from './page-actions.ts'
 import { pageActions } from './shell-actions.ts'
 import { WebCommands } from './ui-control/commands.ts'
@@ -10,7 +12,8 @@ import { makeWebUiController } from './ui-control/controller.ts'
 /** What `page.state` reports: what the user sees, never drafts, tokens or message bodies. */
 const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegistry) => {
   const layout = model.panels.layout
-  const current = model.threads[model.currentPanel]
+  const tab = ShellRead.currentTab(model)
+  const side = ShellRead.sideOf(model, tab)
   return {
     /**
      * Monotonic renders seen: every Model change moves it, so a caller can wait for the next one instead of sleeping.
@@ -18,7 +21,8 @@ const stateOf = (model: ShellModel, renderRevision: number, registry: ShellRegis
      */
     renderRevision,
     connection: model.status,
-    thread: { panel: model.currentPanel, threadId: current?.threadView.threadId ?? '' },
+    // `sideChat`: the side chat open beside that thread (`''`: none), and whether the cursor is in it.
+    thread: { panel: tab, threadId: ShellRead.tabThreadId(model), sideChat: side?.threadId ?? '', inSideChat: SideChatKey.is(model.currentPanel) },
     overlays: {
       palette: model.palette.open,
       picker: model.seatPopover !== '',

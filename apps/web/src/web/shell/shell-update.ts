@@ -29,6 +29,8 @@ import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import { type Layout, type Panel, Layouts } from '@notrecode/runtime-contracts/layout'
 import { RememberContextColumn, ContextColumnStore } from './context-column-state.ts'
+import { SideChatPart } from './side-chat-part.ts'
+import { type OpenSideChat, RememberSideChatColumn, SideChatColumnStore, SideChatKey } from './side-chat-state.ts'
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { KindCache } from './kind-cache.ts'
@@ -66,7 +68,7 @@ import { contextCardsRegion } from '../views/context-arrangement.ts'
 import { ClosedTabs } from './closed-tabs.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
-import { showThread, ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
+import { showThread, ThreadPanelMessage, type ThreadPanelModel, type ThreadPanelOut, ThreadPanelPart } from '@notrecode/threads/web/thread-panel-part'
 import { ThreadViewMessage } from '@notrecode/threads/web/thread-view-part'
 import { ThreadReplayEvent } from '@notrecode/threads/web/thread-replay'
 
@@ -220,6 +222,7 @@ export const shellCommands = Layer.mergeAll(
   ThreadPanelPart.layer,
   ThemePart.layer,
   TabMenu.layer,
+  SideChatPart.layer,
   StatusItems.save.layer,
   SaveQuickActions.layer,
   layoutCommands,
@@ -658,6 +661,9 @@ const quickActionRan = (action: QuickAction): ShellMessage => {
   }
 }
 const focusComposer = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.panels.phone ? [] : [MoveFocus.make({ selector: composerFallback(model) })])
+/** The same for a message box that gets its place or its ids with the next draw: a side chat that opens, closes or hands the cursor over. */
+const focusDrawnComposer = (model: ShellModel): ReadonlyArray<ShellCommand> =>
+  model.panels.phone ? [] : [FocusOnceDrawn.make({ selector: composerFallback(model) })]
 /** Where the caret goes as the composer popover closes: back to the draft. */
 const closedPopoverFocus = (model: ShellModel): ReadonlyArray<ShellCommand> => (model.composerPopover === '' ? [] : focusComposer(model))
 
@@ -680,6 +686,20 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
     // The panel created its thread: its tab follows, and the new tab reads the thread's own route and agent.
     Created: (out): ShellModel => ({ ...model, threadPanelRequest: { threadId: out.threadId, title: out.title, newTab: false, panel: key } }),
   })
+}
+
+/** A side chat's view starts under what it shares with its thread (`thread-view-part.ts`, `after`). */
+const withFloor = (item: ThreadPanelModel, side: OpenSideChat | undefined): ThreadPanelModel =>
+  side === undefined ? item : { ...item, threadView: { ...item.threadView, after: side.after, shares: side.after, sharesUntil: side.at } }
+
+/** The page with an open side chat's new title; the same page for any other thread. */
+const withSideTitle = (model: ShellModel, threadId: string, title: string): ShellModel => {
+  if (!model.sideChats.open.some(chat => chat.threadId === threadId)) return model
+  return {
+    ...model,
+    sideChats: SideChatColumnStore.renamed(model.sideChats, threadId, title),
+    threads: Record.map(model.threads, item => (item.threadView.threadId === threadId ? { ...item, threadView: { ...item.threadView, title } } : item)),
+  }
 }
 
 const toThreads = (key: string) => (message: ThreadPanelMessage) => ShellMessage.GotThreadsMessage({ key, message })
@@ -739,15 +759,19 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
 
   /**
    * Matches the live thread panels to the layout's thread tabs: a new tab gets a panel, a closed one loses it, and a
-   * tab retargeted to another thread shows that thread. The focused thread tab becomes the one the chrome acts on.
+   * tab retargeted to another thread shows that thread. A side chat open beside a tab's thread is one more. The focused
+   * thread tab becomes the one the chrome acts on.
    */
   const syncThreads = (model: ShellModel, asked?: string): ShellStep => {
-    const panels = ShellRead.threadPanelsOf(model.panels.layout)
-    const open = new Set(panels.map(panel => panel.id))
+    const slots = ShellRead.threadSlotsOf(model)
+    const open = new Set(slots.map(slot => slot.key))
     const threads = Record.filter(model.threads, (_, key) => open.has(key))
+    const viewsOpened = Object.entries(model.threads).reduce(
+      (most, [key, item]) => (open.has(key) ? most : Math.max(most, item.threadView.opened)),
+      model.viewsOpened,
+    )
     const commands: Array<ShellCommand> = []
-    for (const panel of panels) {
-      const threadId = ShellLayout.threadOf(panel)
+    for (const { key, panel, threadId, side } of slots) {
       // A launcher's own route (a backlog item's Start agent names one); a thread reads its own, and a new one where this
       // browser last picked (`new-thread-route.ts`, inside the panel).
       const choice = threadId === '' ? ShellLayout.agentOf(panel) : undefined
@@ -756,7 +780,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       const draftKey =
         threadId !== ''
           ? ''
-          : (threads[panel.id]?.threadView.draftKey ??
+          : (threads[key]?.threadView.draftKey ??
             (model.panels.closed.some(entry => entry.draftKey === '') ||
             Object.entries(threads).some(([id, other]) => id !== panel.id && other.threadView.threadId === '' && !other.threadView.draftKey) ||
             ThreadPanelPart.drafts.read(tabKey) !== null
@@ -765,27 +789,31 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       const thread = {
         draftKey,
         threadId,
-        title: ShellRead.panelTitle(model, panel) ?? '',
+        title: side === undefined ? (ShellRead.panelTitle(model, panel) ?? '') : ShellRead.sideTitle(model, side),
         choice,
         runId: model.runFollow[threadId] ?? '',
         project: ShellLayout.projectOf(panel),
         // The launcher's New project: a new-thread tab that opens on its Clone a repository… form.
         cloning: panel.params['add'] === 'clone',
       }
-      const item = threads[panel.id]
+      const item = threads[key]
       if (item === undefined) {
         const opened = ThreadPanelPart.init()
-        threads[panel.id] = showThread(opened.model, thread)
-        commands.push(...lifted(opened.commands, toThreads(panel.id)))
-      } else if (model.threadSync[panel.id] !== threadId && item.threadView.threadId !== threadId) threads[panel.id] = showThread(item, thread)
+        const counted = { ...opened.model, threadView: { ...opened.model.threadView, opened: viewsOpened } }
+        threads[key] = withFloor(showThread(counted, thread), side)
+        commands.push(...lifted(opened.commands, toThreads(key)))
+      } else if (model.threadSync[key] !== threadId && item.threadView.threadId !== threadId) threads[key] = withFloor(showThread(item, thread), side)
       // New thread pressed on the new-thread page already open, with a project chosen (VP24): the tab keeps its draft and
       // starts on that project's folder; with none chosen it stays as it is.
-      else if (panel.id === asked && threadId === '' && thread.project !== '' && item.threadView.threadId === '' && item.threadView.project !== thread.project)
-        threads[panel.id] = showThread(item, thread)
+      else if (key === asked && threadId === '' && thread.project !== '' && item.threadView.threadId === '' && item.threadView.project !== thread.project)
+        threads[key] = showThread(item, thread)
     }
     const focused = ShellRead.focusedPanel(model.panels.layout)
-    const currentPanel =
-      focused?.kind === shellKinds.thread ? focused.id : ([model.lastThreadPanel, model.currentPanel].find(panel => open.has(panel)) ?? panels[0]?.id ?? '')
+    const following =
+      focused?.kind === shellKinds.thread ? focused.id : ([model.lastThreadPanel, model.currentPanel].find(key => open.has(key)) ?? slots[0]?.key ?? '')
+    // The side chat stays the one the chrome acts on while its tab is.
+    const inSide = SideChatKey.of(SideChatKey.panel(following))
+    const currentPanel = model.currentPanel === inSide && open.has(inSide) ? inSide : following
     // The default layout a page boots with is not the person's choice: only a restored layout's thread tab is remembered.
     const remember = model.panels.restored && focused?.kind === shellKinds.thread && focused.id !== model.lastThreadPanel
     if (remember) commands.push(RememberLastThreadPanel.make({ panel: focused.id }))
@@ -793,7 +821,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       {
         ...model,
         threads,
-        threadSync: Object.fromEntries(panels.map(panel => [panel.id, ShellLayout.threadOf(panel)])),
+        threadSync: Object.fromEntries(slots.map(slot => [slot.key, slot.threadId])),
+        viewsOpened,
         landings: Record.filter(model.landings, (_, key) => open.has(key)),
         currentPanel,
         lastThreadPanel: remember ? focused.id : model.lastThreadPanel,
@@ -1478,6 +1507,64 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const contextColumn = ContextColumnStore.resized(model.contextColumn, message.width)
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
       },
+      AskedSideChat: (message): ShellStep => {
+        const { main, side, fresh, draft, send } = message
+        return step(model, [SideChatPart.open.make({ main, side, fresh, draft, send })])
+      },
+      OpenedSideChat: (message): ShellStep => {
+        const { chat, draft, send } = message
+        const sideChats = SideChatColumnStore.opened(model.sideChats, chat)
+        const remembered = RememberSideChatColumn.make({ state: sideChats })
+        const drafted = (from: ShellModel, key: string, value: string): ShellStep =>
+          update(from, toThreads(key)(ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.UpdatedDraft({ value }) })))
+        const beside = (from: ShellModel) => {
+          const slots = ShellRead.threadSlotsOf(from).filter(slot => slot.side?.main === chat.main)
+          return (slots.find(slot => slot.panel.id === ShellRead.currentTab(from)) ?? slots[0])?.key
+        }
+        // A draft that moves to the new side chat leaves the one it was typed in.
+        const left = beside(model)
+        const cleared = draft === '' || send || left === undefined ? step(model) : drafted(model, left, '')
+        const synced = syncThreads({ ...cleared.model, sideChats })
+        const key = beside(synced.model)
+        if (key === undefined) return step(synced.model, [...cleared.commands, ...synced.commands, remembered])
+        const shown = { ...synced.model, currentPanel: key }
+        const filled = draft === '' ? step(shown) : drafted(shown, key, draft)
+        const sent = send ? update(filled.model, toThreads(key)(ThreadPanelMessage.GotThreadViewMessage({ message: ThreadViewMessage.Submitted({}) }))) : filled
+
+        return step(sent.model, [
+          ...cleared.commands,
+          ...synced.commands,
+          remembered,
+          ...(draft === '' ? [] : filled.commands),
+          ...(send ? sent.commands : []),
+          ...focusDrawnComposer(sent.model),
+        ])
+      },
+      ClosedSideChat: (message): ShellStep => {
+        // Another one took its place while it was being discarded.
+        if (SideChatColumnStore.openOf(model.sideChats, message.main)?.threadId !== message.side) return step(model)
+        const sideChats = SideChatColumnStore.closed(model.sideChats, message.main)
+        const inSide = SideChatKey.is(model.currentPanel)
+        const synced = syncThreads({ ...model, sideChats })
+
+        return step(synced.model, [...synced.commands, RememberSideChatColumn.make({ state: sideChats }), ...(inSide ? focusDrawnComposer(synced.model) : [])])
+      },
+      DiscardedSideChat: (message): ShellStep => step(model, [SideChatPart.discard.make({ main: message.main, side: message.side })]),
+      NamedSideChat: (message): ShellStep => {
+        const named = withSideTitle(model, message.threadId, message.title)
+        return step(named, [RememberSideChatColumn.make({ state: named.sideChats })])
+      },
+      ResizedSideChat: (message): ShellStep => {
+        const sideChats = SideChatColumnStore.resized(model.sideChats, message.width)
+        return step({ ...model, sideChats }, [RememberSideChatColumn.make({ state: sideChats })])
+      },
+      FocusedThreadView: (message): ShellStep =>
+        step(model.threads[message.key] === undefined || model.currentPanel === message.key ? model : { ...model, currentPanel: message.key }),
+      MovedToThreadView: (message): ShellStep => {
+        if (model.threads[message.key] === undefined) return step(model)
+        const moved = { ...model, currentPanel: message.key }
+        return step(moved, focusDrawnComposer(moved))
+      },
       RanStatusMenu: (message): ShellStep => runCommand({ ...model, statusMenu: false }, message.command),
       ReceivedPanelNames: (message): ShellStep => rememberKinds(step({ ...model, panelNames: message.names })),
       RenamedPanel: (message): ShellStep => {
@@ -1733,7 +1820,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           tabs.find(panel => model.panels.layout.panels[panel.id] === undefined) ??
           tabs.find(panel => panel.id === ShellRead.focusedPanel(next.model.panels.layout)?.id) ??
           tabs[0]
-        return tab === undefined ? next : { ...next, model: { ...next.model, landings: { ...next.model.landings, [tab.id]: message.message } } }
+        if (tab === undefined) return next
+        // The message is the thread's own: with the focus in the side chat beside it, the thread takes it back.
+        const currentPanel = next.model.currentPanel === SideChatKey.of(tab.id) ? tab.id : next.model.currentPanel
+        return { ...next, model: { ...next.model, currentPanel, landings: { ...next.model.landings, [tab.id]: message.message } } }
       },
       LandedTab: (): ShellStep => {
         const messageId = ShellRead.landingDue(model)
@@ -1793,7 +1883,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           act._tag === 'Rename'
             ? model.threadTitles.map(thread => (thread.threadId === message.threadId ? { ...thread, title: act.title } : thread))
             : model.threadTitles
-        return step({ ...model, threadTitles }, [TabMenu.act.make({ threadId: message.threadId, act })])
+        // A side chat is in no list: its own view and what this device kept of it carry the name.
+        const renamed = act._tag === 'Rename' ? withSideTitle(model, message.threadId, act.title) : model
+        return step({ ...renamed, threadTitles }, [TabMenu.act.make({ threadId: message.threadId, act })])
       },
       GotIslandHostMessage: (message): ShellStep => islandAsked(model, message.message),
       GotSettingsSectionsMessage: (message): ShellStep => {
@@ -1954,6 +2046,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       earlyNewThread: null,
       closedThreads: [],
       threadSync: {},
+      viewsOpened: 0,
       landings: {},
       currentPanel: '',
       lastThreadPanel: readLastThreadPanel(),
@@ -1972,6 +2065,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       regionLayout: {},
       statusMenu: false,
       contextColumn: ContextColumnStore.read(),
+      sideChats: SideChatColumnStore.read(),
       panelNames: {},
       settingsOpensIn: 'tab',
       settingsRestoring: false,

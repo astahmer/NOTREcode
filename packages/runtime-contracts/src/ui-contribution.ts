@@ -1028,6 +1028,11 @@ export const UiContribution = Schema.Union([
     ]),
     /** The operation a terminal runs where `run` is a page command (`/rewind` opens a panel on the page). */
     terminal: Schema.optionalKey(Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) })),
+    /**
+     * The field of a page command's input that takes the words typed after the name: `/<slash> <words>` sent from the
+     * message box runs the command with them, and no message is posted. Left out, the menu's pick is the only way to run it there.
+     */
+    words: Schema.optionalKey(Schema.NonEmptyString),
     /** The answer's dotted field holding the thread a terminal moves to once the operation answered (`id`, `handoff.threadId`). */
     opens: Schema.optionalKey(FieldPath),
     /** `true`: offered only once the thread exists (an operation on it); a new thread's menu leaves it out. */

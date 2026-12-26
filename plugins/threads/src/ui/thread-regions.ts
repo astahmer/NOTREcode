@@ -128,6 +128,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.header, 'core:trail', 700),
   coreItem(ThreadRegions.body, 'core:landing', 100),
   coreItem(ThreadRegions.body, 'core:onboarding', 200),
+  // A side chat's first line: up to when it knows its thread, and the way to the messages the two share.
+  coreItem(ThreadRegions.body, 'core:shared', 250, threadOnly),
   coreItem(ThreadRegions.body, 'core:timeline', 300, threadOnly),
   coreItem(ThreadRegions.body, 'core:run-control', 400, threadOnly),
   // The request the run is parked on (an approval, a question), whole, on the composer whatever the messages show.

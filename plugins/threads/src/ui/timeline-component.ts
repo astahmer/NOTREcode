@@ -150,8 +150,9 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   SentCommand: {},
   /** A quote of a sent message was pressed: the passage it quotes scrolls into view, washed for a moment. */
   RevealedQuote: { root: Schema.String, text: Schema.String, messageId: Schema.String },
-  /** Whether the quoted passage is still drawn: a quote of a message the timeline no longer holds says so. */
-  QuoteShown: { found: Schema.Boolean },
+  QuoteShown: {},
+  /** The quoted message is not drawn here: an older page, or what a side chat shares with its thread and keeps folded. */
+  QuoteNotDrawn: { root: Schema.String, messageId: Schema.String },
   /** What the references the person's messages name turned out to be: their chips redraw with it. */
   LabeledMentions: { labels: MentionLabels },
   /** What the threads the chips name are doing now, by resolved id. */
@@ -203,7 +204,11 @@ export const RevealQuote = Command.make(
     pageCode(() => import('@notrecode/web-plugin/quote-marks')).pipe(
       Effect.map(({ QuoteMarks }) => {
         const scroller = document.getElementById(root)
-        return TimelineMessage.QuoteShown({ found: scroller !== null && QuoteMarks.reveal({ root: scroller, text, messageId }) })
+        // The words alone would be found in the sent quote itself, so a message that is not drawn is gone to instead.
+        if (scroller === null || (messageId !== '' && scroller.querySelector(`[data-message-id="${CSS.escape(messageId)}"]`) === null))
+          return TimelineMessage.QuoteNotDrawn({ root, messageId })
+        QuoteMarks.reveal({ root: scroller, text, messageId })
+        return TimelineMessage.QuoteShown()
       }),
     ),
 )
@@ -214,6 +219,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   ToggledCalls: { callId: Schema.String },
   /** `root`: the id of this tab's scroller, where the opened row is looked for. */
   RevealedTool: { callId: Schema.String, root: Schema.String },
+  /** A quoted message that is not drawn: the thread view loads or unfolds it, then shows it. */
+  SoughtMessage: { messageId: Schema.String, root: Schema.String },
   /** A queued steering message's Send now: the thread view takes the message the turn already holds, now. */
   DeliverSteer: { messageId: Schema.String, all: Schema.optionalKey(Schema.Literal(true)) },
   /** Send again, Edit or Delete on a message the server has not confirmed: `id` is its press's. */
@@ -618,6 +625,7 @@ const statusWords = {
   approval: 'Waiting for approval',
   done: 'Done',
   failed: 'Failed',
+  refused: 'Refused',
   stopped: 'Stopped',
   interrupted: 'Interrupted',
   idle: 'Not run',
@@ -628,10 +636,16 @@ const statusWords = {
  * and a row whose turn was stopped before it answered. The other states keep the dot alone, with the word for screen
  * readers.
  */
-const labelled = { idle: false, done: false, running: false, approval: true, failed: true, stopped: true, interrupted: true } satisfies Record.ReadonlyRecord<
-  ToolRow['status'],
-  boolean
->
+const labelled = {
+  idle: false,
+  done: false,
+  running: false,
+  approval: true,
+  failed: true,
+  refused: true,
+  stopped: true,
+  interrupted: true,
+} satisfies Record.ReadonlyRecord<ToolRow['status'], boolean>
 
 /** A 14 px mask glyph of a group's head and lines: they load with the timeline, not with the page's own icons. */
 const glyphBase = {
@@ -989,6 +1003,7 @@ const styles = {
     fontWeight: 'medium',
     '&[data-status="failed"]': { color: 'danger-ink' },
     '&[data-status="approval"]': { color: 'warning-ink' },
+    '&[data-status="refused"]': { color: 'fg-muted' },
     '&[data-status="stopped"]': { color: 'fg-muted' },
     '&[data-status="interrupted"]': { color: 'fg-muted' },
   }),
@@ -1448,6 +1463,8 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
     '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'border' },
   }),
+  /** The one rule that parts two threads, not two times: it reads before the quiet ones around it. */
+  sideStart: css.class({ color: 'fg', fontWeight: 'medium', '&::before, &::after': { backgroundColor: 'border-strong' } }),
   // The divider in the accent: where the reader stopped reading, not a time.
   since: css.class({
     display: 'flex',
@@ -1596,6 +1613,7 @@ const styles = {
   }),
   triggerLead: css.class({ margin: 0, color: 'fg-subtle' }),
   triggerText: css.class({ margin: 0, marginTop: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
+  foldRefused: css.class({ '&::before': { content: '"· "', color: 'fg-subtle' } }),
   foldFailed: css.class({ color: 'danger-ink', '&::before': { content: '"· "', color: 'fg-subtle' } }),
   /** DSH's group head: quiet, its words underlined (r11-img3), the same height as a tool row. */
   callsHead: css.class({
@@ -2112,6 +2130,7 @@ export const Timeline = TimelineDef.make({
     SentCommand: $ => $.evolve({}),
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
+    QuoteNotDrawn: ($, { root, messageId }) => (messageId === '' ? $.evolve({}) : $.emit(TimelineEvents.SoughtMessage({ messageId, root }))),
     LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
     ReadThreadStates: ($, { states }) => $.evolve({ threadStates: { ...$.model.threadStates, ...states } }),
     ReadAnchors: ($, { reads }) => $.evolve({ anchors: { ...$.model.anchors, ...reads } }),
@@ -2626,7 +2645,7 @@ export const Timeline = TimelineDef.make({
       // so the row keeps its one-line state and names the call only to a screen reader.
       const waiting = row.status === 'approval'
       // A failed call says why in one line: the command is the summary, the error follows it without a press.
-      const failedLine = row.status === 'failed' ? TimelineRead.shortError(row.result?.output) : ''
+      const failedLine = row.status === 'failed' || row.status === 'refused' ? TimelineRead.shortError(row.result?.output) : ''
       const head = h.button
         .attr('type', 'button')
         .class(styles.toolHead)
@@ -2665,7 +2684,7 @@ export const Timeline = TimelineDef.make({
             ? []
             : [
                 h.span
-                  .class(classes(styles.toolResult, styles.toolError, truncate))
+                  .class(classes(styles.toolResult, row.status === 'failed' && styles.toolError, truncate))
                   .attr('data-part', 'tool-error')
                   .attr('data-tip', failedLine)
                   .children(failedLine),
@@ -2774,6 +2793,7 @@ export const Timeline = TimelineDef.make({
     const callsView = (group: Extract<Item, { _tag: 'Calls' }>, sole = false) => {
       const bodyId = id(`calls-${group.key}`)
       const failed = group.calls.filter(call => call.status === 'failed').length
+      const refused = group.calls.filter(call => call.status === 'refused').length
       const lineOf = (call: (typeof group.calls)[number]) => {
         const view = pageRegistry.of().toolView(TimelineRead.kernelTool(call.tool))
         const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
@@ -2781,7 +2801,8 @@ export const Timeline = TimelineDef.make({
         const titled = view?.title === 'summary' && summary !== ''
         const command = commandOf(view, call.input)
         const metaSlot = TimelineTools.metaSlot(call.tool)
-        const failedError = call.status === 'failed' ? TimelineRead.shortError(call.result?.output) : ''
+        const unmet = call.status === 'failed' || call.status === 'refused'
+        const failedError = unmet ? TimelineRead.shortError(call.result?.output) : ''
         const meta = slotItems(h, {
           slot: metaSlot,
           params: { threadId: facts.threadId, callId: call.callId, tool: call.tool, at: String(call.at), status: call.status, place: 'line' },
@@ -2816,13 +2837,13 @@ export const Timeline = TimelineDef.make({
                             .children(command === undefined ? summary : CommandLines.inline(h, command.command)),
                         ]),
                   ]),
-              ...(call.status === 'failed' && view?.outcome !== 'meta'
+              ...(unmet && view?.outcome !== 'meta'
                 ? [
                     h.span
-                      .class(classes(styles.callFailed, truncate))
+                      .class(classes(call.status === 'failed' ? styles.callFailed : styles.callText, truncate))
                       .attr('data-part', 'call-failed')
-                      .attr('data-tip', failedError === '' ? 'Failed' : failedError)
-                      .children(failedError === '' ? 'Failed' : `Failed · ${failedError}`),
+                      .attr('data-tip', failedError === '' ? statusWords[call.status] : failedError)
+                      .children(failedError === '' ? statusWords[call.status] : `${statusWords[call.status]} · ${failedError}`),
                   ]
                 : []),
               ...(meta.length === 0
@@ -2909,6 +2930,7 @@ export const Timeline = TimelineDef.make({
                         .children(h.span.class(textShimmer).attr('data-shimmer', '').children('Running'), ` ${runningWords}`),
                       settled.length === 0 ? null : h.span.class(styles.callsDone).children(`${String(settled.length)} done`),
                     ]),
+                ...(refused === 0 ? [] : [h.span.class(styles.foldRefused).children(`${refused} refused`)]),
                 ...(failed === 0 ? [] : [h.span.class(styles.foldFailed).children(`${failed} failed`)]),
               ),
             group.open
@@ -3395,6 +3417,14 @@ export const Timeline = TimelineDef.make({
           if (item.after !== undefined && !TimelineRead.divides(item.after, at)) return []
           return [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(at, model.now))]
         },
+        SideStart: item => [
+          h.p
+            .key(item.key)
+            .class(classes(styles.divider, styles.sideStart))
+            .attr('data-part', 'side-start')
+            .attr('role', 'separator')
+            .children('Side chat starts here'),
+        ],
         Since: item => [
           h.p
             .key(item.key)
@@ -3496,6 +3526,7 @@ export const Timeline = TimelineDef.make({
                 `Worked for ${TextKit.duration({ millis: item.ms })}`,
                 ...(item.count === 0 ? [] : [TextKit.plural({ count: item.count, one: 'tool call' })]),
               ].join(' · '),
+              ...(item.refused === 0 ? [] : [h.span.class(styles.foldRefused).attr('data-part', 'fold-refused').children(`${item.refused} refused`)]),
               ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
             ),
         ],

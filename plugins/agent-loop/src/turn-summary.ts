@@ -92,15 +92,17 @@ const countsOf = (calls: ReadonlyArray<Call>): TurnCounts => {
   let otherCalls = 0
   for (const call of calls) {
     const tool = call.tool.toLowerCase()
+    // A change that failed or was refused left the file as it was.
+    const changed = call.isError !== true
     const path = Option.getOrUndefined(Option.map(decodePath(call.input), input => input.path))
     if (tool === 'shell.run') {
       commands++
       if (call.isError === true) failedCommands++
     } else if (tool === 'fs.edit' || tool === 'fs.write') {
-      if (path !== undefined) edited.add(path)
-    } else if (tool === 'fs.applypatch')
-      for (const file of Option.match(decodePatch(call.input), { onNone: () => [], onSome: input => patchedFiles(input.patch) })) edited.add(file)
-    else if (tool === 'fs.read') {
+      if (changed && path !== undefined) edited.add(path)
+    } else if (tool === 'fs.applypatch') {
+      for (const file of Option.match(decodePatch(call.input), { onNone: () => [], onSome: input => patchedFiles(input.patch) })) if (changed) edited.add(file)
+    } else if (tool === 'fs.read') {
       if (path !== undefined) read.add(path)
     } else if (tool === 'fs.grep' || tool === 'fs.glob' || tool === 'web.search' || tool === 'tools.search') searches++
     else otherCalls++

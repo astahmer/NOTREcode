@@ -16,7 +16,7 @@ import type { Json } from 'effect/Schema'
  * Where a tool call stands, from its result part or the live `agent.events` of the running turn; `stopped`: its turn was
  * stopped before the call answered.
  */
-const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'stopped', 'interrupted', 'idle'])
+const ToolStatus = Schema.Literals(['running', 'approval', 'done', 'failed', 'refused', 'stopped', 'interrupted', 'idle'])
 type ToolStatus = typeof ToolStatus.Type
 
 const toolRowFields = {
@@ -214,6 +214,8 @@ export const TimelineItem = Schema.Union([
     /** The tool calls folded, and how many of them failed: the line says both. */
     count: Schema.Number,
     failed: Schema.Number,
+    /** The ones a thread that only reads did not run: a rule that held, not a failure. */
+    refused: Schema.Number,
     ms: Schema.Number,
     open: Schema.Boolean,
   }),
@@ -244,6 +246,8 @@ export const TimelineItem = Schema.Union([
    * place, so a plugin reading the line (a catch-up recap) starts where the line does.
    */
   Schema.TaggedStruct('Since', { key: Schema.String, at: Schema.Number, seq: Schema.Number }),
+  /** Under the messages a side chat shares with its thread, once they are drawn: what follows is its own. It stands for a divider there. */
+  Schema.TaggedStruct('SideStart', { key: Schema.String }),
   /** The turn is running: "Working for 12s", from `since` (the message that started it), with the newest thinking line. */
   /** `runId`: the running turn, whose slot (`timeline.turn.live`) plugins draw under the line; empty when unknown. */
   /** `tool`: the call it is in, once that call has run a while: the line names the work, not just its clock. */
@@ -312,6 +316,10 @@ export interface TimelineInput {
   readonly foldsOpen?: boolean
   /** The newest seq the reader had read when the thread opened (`threads.seen`); 0 or absent draws no "Since you left". */
   readonly seenThrough?: number
+  /** The last message a side chat shares with its thread; 0 or absent for any other thread. */
+  readonly shares?: number
+  /** When a side chat was made, while the messages it shares are folded away: the line above says it, so no divider repeats it. */
+  readonly sharesUntil?: number
   /** `Extension` part kinds a plugin draws (`timeline.part:<kind>`): such a part stands for its message's text. */
   readonly partViews?: (kind: string) => boolean
   /** `Extension` part kinds whose slot item groups consecutive parts into one row (`SlotItem.group`). */
@@ -580,12 +588,15 @@ const postedRows = (input: PostedInput) => {
   )
   const interrupted = (output: Json): boolean =>
     typeof output === 'object' && output !== null && !Array.isArray(output) && Object.getOwnPropertyDescriptor(output, 'status')?.value === 'interrupted'
+  const refused = (output: Json): boolean =>
+    typeof output === 'object' && output !== null && !Array.isArray(output) && Object.getOwnPropertyDescriptor(output, 'refused')?.value === true
   const statusOf = (key: string, callId: string, runId: string): ToolStatus => {
     const result = resultOf(key, callId, runId)
     const stopped = runId !== '' && stoppedRuns.has(runId)
     if (result !== undefined) {
       if (!result.isError) return 'done'
       if (interrupted(result.output)) return 'interrupted'
+      if (refused(result.output)) return 'refused'
       return stopped && lastCallOfRun.get(runId) === key ? 'stopped' : 'failed'
     }
     if (stopped) return 'stopped'
@@ -599,9 +610,12 @@ const postedRows = (input: PostedInput) => {
   const runSpan = new Map<string, { start: number; end: number }>()
   let lastHumanAt = 0
   // The time of the message before the current one: a long gap or a new day earns a divider.
-  let previousAt = 0
+  let previousAt = input.sharesUntil ?? 0
   const seenThrough = input.seenThrough ?? 0
   let since = false
+  const shares = input.shares ?? 0
+  // The rule goes between a shared message and the first of its own, so never above everything.
+  let sharing = false
   // The turn the agent rows so far belong to: a human message or another run's step ends it.
   let turn = ''
   // The call ids that turn already drew, so the live preview never draws one twice.
@@ -633,7 +647,10 @@ const postedRows = (input: PostedInput) => {
       items.push({ _tag: 'Since', key: 'since', at: message.at, seq: seenThrough })
     }
     // Decided before this message becomes the one the next is measured against.
-    const divided = needsDivider(previousAt, message.at)
+    const starts = sharing && message.seq > shares
+    if (starts) items.push({ _tag: 'SideStart', key: 'side-start' })
+    sharing = message.seq <= shares
+    const divided = !starts && needsDivider(previousAt, message.at)
     previousAt = message.at
     if (runId !== '') {
       const span = runSpan.get(runId)
@@ -759,6 +776,7 @@ const postedRows = (input: PostedInput) => {
   const running = !input.busy ? '' : input.live.runId === '' ? (input.runId ?? '') : input.live.runId
   // A trailing turn nobody stamped (an external harness's step) is still the one running, so its rows stay deduped.
   if (turn !== running && turn !== '') endTurn()
+  if (sharing) items.push({ _tag: 'SideStart', key: 'side-start' })
   // A human message inside a run (a steer, a request for changes) splits it into segments: its footer follows the last
   // one only, never a run still going, so the run's footer slot is drawn once per timeline.
   const lastEnd = new Map<string, number>()
@@ -793,7 +811,7 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
   const pending = sending !== undefined && !echoed && !stored
   // Above the streamed steps: this page's last send started the turn they are of.
   if (pending) {
-    shown.push({ _tag: 'Divider', key: `divider:${sentKey}`, at: 0, after: previousAt })
+    if (shown.at(-1)?._tag !== 'SideStart') shown.push({ _tag: 'Divider', key: `divider:${sentKey}`, at: 0, after: previousAt })
     shown.push({
       _tag: 'User',
       key: sentKey,
@@ -876,7 +894,10 @@ export const timelineItems = (input: TimelineInput, posted: PostedRows = postedR
 }
 
 /** Rows that carry nothing new to read: the live clock, a turn's end, a day divider. */
-const quietTags: ReadonlySet<Item['_tag']> = new Set(['Working', 'TurnEnd', 'Divider', 'Since'])
+const quietTags: ReadonlySet<Item['_tag']> = new Set(['Working', 'TurnEnd', 'Divider', 'Since', 'SideStart'])
+
+/** The lines between messages: no rows of their own, so a window counts none of them. */
+const ruleTags: ReadonlySet<Item['_tag']> = new Set(['Divider', 'Since', 'SideStart'])
 
 /**
  * Runs of consecutive `Part` rows of a kind whose slot item groups them (`partGroups`) become one row: the first part,
@@ -1002,14 +1023,19 @@ const foldWork = (input: {
     }
     return run
   }
-  const counts = new Map<string, { calls: number; failed: number }>()
+  const counts = new Map<string, { calls: number; failed: number; refused: number }>()
   // A row the reader opened keeps its fold open: a finished run never hides what someone was reading.
   const opened = new Set<string>()
   for (const [index, item] of input.items.entries()) {
     const run = runOf(item, index)
     if (run === undefined) continue
-    const count = counts.get(run) ?? { calls: 0, failed: 0 }
-    if (item._tag === 'Tool') counts.set(run, { calls: count.calls + 1, failed: count.failed + (item.status === 'failed' ? 1 : 0) })
+    const count = counts.get(run) ?? { calls: 0, failed: 0, refused: 0 }
+    if (item._tag === 'Tool')
+      counts.set(run, {
+        calls: count.calls + 1,
+        failed: count.failed + (item.status === 'failed' ? 1 : 0),
+        refused: count.refused + (item.status === 'refused' ? 1 : 0),
+      })
     else counts.set(run, count)
     if ((item._tag === 'Tool' && input.expanded.has(item.callId)) || (item._tag === 'Thought' && item.open)) opened.add(run)
   }
@@ -1022,13 +1048,14 @@ const foldWork = (input: {
     if (placed.has(key)) return open ? [item] : []
     placed.add(key)
     const span = input.runSpan.get(run)
-    const count = counts.get(run) ?? { calls: 0, failed: 0 }
+    const count = counts.get(run) ?? { calls: 0, failed: 0, refused: 0 }
     const fold: Item = {
       _tag: 'Fold',
       key,
       runId: run,
       count: count.calls,
       failed: count.failed,
+      refused: count.refused,
       ms: span === undefined ? 0 : Math.max(0, span.end - span.start),
       open,
     }
@@ -1043,12 +1070,12 @@ export const timelinePage = 80
  * row of its own: it rides with the message after it, so a page of 80 messages stays 80 rows.
  */
 export const windowItems = (options: { readonly items: ReadonlyArray<Item>; readonly shown: number }) => {
-  const rows = options.items.filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
+  const rows = options.items.filter(item => !ruleTags.has(item._tag)).length
   const hidden = Math.max(0, rows - options.shown)
   let skipped = 0
   let start = 0
   while (start < options.items.length && skipped < hidden) {
-    if (options.items[start]?._tag !== 'Divider' && options.items[start]?._tag !== 'Since') skipped += 1
+    if (!ruleTags.has(options.items[start]?._tag ?? 'Divider')) skipped += 1
     start += 1
   }
   return { items: options.items.slice(start), earlier: hidden }
@@ -1175,7 +1202,7 @@ export class TimelineRead {
       else if (item._tag === 'TurnEnd') {
         closeTurn()
         kept.push(item)
-      } else if (item._tag === 'User' || item._tag === 'Divider' || item._tag === 'Since' || item._tag === 'Working') {
+      } else if (item._tag === 'User' || ruleTags.has(item._tag) || item._tag === 'Working') {
         closeTurn()
         kept.push(item)
       }

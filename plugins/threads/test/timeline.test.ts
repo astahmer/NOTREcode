@@ -633,6 +633,22 @@ describe('timeline model changes', () => {
     assert.deepStrictEqual(rowsOf, ['fold:1 call, 1 failed', 'c2:stopped'])
   })
 
+  it('counts a refused change as refused, not as failed', () => {
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Write it' }]),
+      message(2, agent, [
+        { _tag: 'ToolCall', callId: 'c1', tool: 'fs.write', input: { path: 'a.txt' } },
+        { _tag: 'ToolResult', callId: 'c1', output: { error: 'this thread only reads', refused: true }, isError: true },
+        { _tag: 'ToolCall', callId: 'c2', tool: 'fs.read', input: { path: 'gone.txt' } },
+        { _tag: 'ToolResult', callId: 'c2', output: { error: 'no such file' }, isError: true },
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+      ]),
+      stamped(3, 'r1', 2, 'It was refused.'),
+    ]
+    const folds = rows(input({ messages })).flatMap(item => (item._tag === 'Fold' ? [`${item.failed} failed, ${item.refused} refused`] : []))
+    assert.deepStrictEqual(folds, ['1 failed, 1 refused'])
+  })
+
   it('draws a silent remote turn as a notice that names the worker and the next step', () => {
     const messages = [
       message(1, me, [{ _tag: 'Text', text: 'Hi' }]),
@@ -1175,7 +1191,7 @@ describe('a CLI turn’s tool rows', () => {
         unshown: {},
         sizes: {},
       },
-      { _tag: 'Fold', key: 'f', runId: 'r1', count: 3, failed: 0, ms: 10, open: false },
+      { _tag: 'Fold', key: 'f', runId: 'r1', count: 3, failed: 0, refused: 0, ms: 10, open: false },
       { _tag: 'Thought', key: 't', text: 'hmm', open: false },
       {
         _tag: 'Prose',

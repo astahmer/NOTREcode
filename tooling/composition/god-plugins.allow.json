@@ -551,6 +551,12 @@
       "verdict": "keep",
       "concerns": ["match and its statistics", "skill lint and task drafts"],
       "reason": "It has no runner, judge route or account of its own: a match is one plan for `evals.run` and its judge calls are `evals.ask`. What stays is the match (pairing, intervals, ranking, one table) and the two steps before it. About half of the source is the arena panel, which draws that one stored record."
+    },
+    {
+      "plugin": "plugins/side-chat",
+      "verdict": "keep",
+      "concerns": ["side chats"],
+      "reason": "One thread beside another: where the fork ends, its rules and its name on the server, and the bar and first line the page draws over the threads plugin's own view. Two older panels (web and TUI) are about a quarter of the source, and leave when answers are added to the thread from the new view."
     }
   ]
 }

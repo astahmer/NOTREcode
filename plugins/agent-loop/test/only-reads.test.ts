@@ -73,6 +73,7 @@ describe('a thread that only reads', () => {
             for (const change of changes) {
               assert.isTrue(results.get(change.id)?.isError, `${change.name} is refused`)
               assert.include(results.get(change.id)?.output ?? '', 'this thread only reads')
+              assert.include(results.get(change.id)?.output ?? '', '"refused":true')
             }
             // A command runs in the sandbox where the machine has one, and is refused where it has none: neither succeeds.
             assert.isDefined(results.get('shell'))

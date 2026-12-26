@@ -635,12 +635,13 @@ const registerContributions = <R>(options: {
     const mask = iconOf(icon)
     return mask === undefined ? item : { ...item, icon: mask }
   }
-  // A composer command is data the composer's menus read from `ui.contributions` themselves: nothing to register here.
   const disposers = options.entries.flatMap(entry => {
     if (entry._tag === 'PanelKind') return [options.registry.registerKind(kindOf(entry))]
     if (entry._tag === 'ToolView') return [options.registry.registerToolView(entry)]
     if (entry._tag === 'SlotItem') return [options.registry.registerSlotItem(itemOf(entry))]
     if (entry._tag === 'PageCommand') return [options.registry.registerPageCommand(entry)]
+    // The composer's menus read their rows from `ui.contributions` themselves; a sent `/<slash> <words>` finds its command here.
+    if (entry._tag === 'ComposerCommand') return [options.registry.registerComposerCommand(entry)]
     if (entry._tag === 'MenuItem') return [options.registry.registerMenuItem(entry)]
     if (entry._tag === 'PathOpener') return [options.registry.registerPathOpener(entry)]
     if (entry._tag === 'CodeBlockAction') return [options.registry.registerCodeBlockAction(entry)]

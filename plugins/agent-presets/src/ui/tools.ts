@@ -211,6 +211,8 @@ const styles = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     phone: { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
+    // A pane as narrow as a phone (a side chat's column) draws the icon alone too, so the row's other controls keep their size.
+    '@container (inline-size < 30rem)': { position: 'absolute', width: '1px', height: '1px', clipPath: 'inset(50%)' },
   }),
   positioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
   popup: css.class({

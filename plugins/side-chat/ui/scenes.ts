@@ -19,6 +19,7 @@ const sideChat = {
   title: 'Why does the sweep wake the same thread twice?',
   created: false,
   parentSeq: 12,
+  createdAt: asked,
 }
 
 const participantRef = (id: string, kind: 'human' | 'agent') => ({ id, kind, installation: null })

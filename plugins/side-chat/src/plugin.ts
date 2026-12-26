@@ -121,6 +121,7 @@ export const sideChatPlugin = () =>
         title: thread.title,
         created,
         parentSeq: thread.forkedFrom?.seq ?? 0,
+        createdAt: thread.createdAt,
       })
 
       /** Gives the fork its thread's settings and holds it to reading. */
@@ -422,7 +423,7 @@ export const sideChatPlugin = () =>
         ],
       })
 
-      // The side chat panel, and DSH's `/btw` that opens it: a side question about this thread, which stays untouched.
+      // DSH's `/btw`: a side question about this thread, which stays untouched. With words it asks them in a new side chat.
       const command = contributeUi({
         plugin: 'side-chat',
         entries: [
@@ -436,7 +437,8 @@ export const sideChatPlugin = () =>
             description: 'About this thread, which stays untouched',
             icon: 'chat',
             section: 'thread',
-            run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'side-chat' } },
+            run: { _tag: 'Page', command: 'page.thread.side.open', input: {} },
+            words: 'question',
             needsThread: true,
             more: true,
           },

@@ -24,7 +24,7 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
   'thread.header': ['core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
-  'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
+  'thread.body': ['core:landing', 'core:onboarding', 'core:shared', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:request', 'core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:quota', 'core:folder', 'core:status'],
   'thread.composer.end': ['core:more', 'core:context', 'core:send'],
@@ -242,6 +242,8 @@ describe('the thread panel’s region items as data', () => {
     // (`triggers.thread-reminders`), between the Working row and the queue.
     // The header leaves 400 to the budgets plugin's chip (`budgets.chip`), between the title and the actions.
     const ranks = new Map([
+      // A side chat's first line sits between the first-run card and the messages.
+      ['thread.body', [100, 200, 250, 300, 400]],
       // The end group leaves 200 to the models plugin's seat and 300 to the tool running now, between More and the
       // context ring: the core items keep their places around them.
       ['thread.composer.end', [100, 400, 500]],

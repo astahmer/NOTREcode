@@ -26,6 +26,7 @@ pluginPageRegistry.provide({
   groups: () => false,
   kindOfText: () => undefined,
   toolView: tool => toolViews.find(view => view.tool === tool),
+  composerCommand: () => undefined,
   settingsSections: () => [],
   kinds: () => [],
   registerSlotItem: () => () => undefined,

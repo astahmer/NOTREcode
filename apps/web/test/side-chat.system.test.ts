@@ -5,7 +5,7 @@ import { invokeOperation } from '@notrecode/kernel-test/child'
 import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 
 /**
- * The side chat on the real app: the palette's "Ask in a side chat" opens the panel in the right dock, the thread keeps
+ * The side chat on the real app: the palette's "Copy side chat answers into the thread" opens the panel in the right dock, the thread keeps
  * its own panel next to it, a question typed there is answered in the side thread, and Promote copies that answer into the
  * thread as a note. The parent's message count proves the panel never posts on its own. At 1280 and 390 px; on a phone the
  * panel is a sheet under a 44 px Ask button. `NOTRECODE_SCREENSHOTS=1` writes
@@ -68,9 +68,9 @@ const openFromPalette = (page: Page) =>
   Effect.gen(function* () {
     yield* pressKey(page, `${modKey}+k`)
     yield* seeAttached(page, '#palette-input')
-    yield* fill(page, '#palette-input', 'Ask in a side chat')
+    yield* fill(page, '#palette-input', 'Copy side chat answers into the thread')
     yield* Effect.promise(async () => {
-      const row = page.locator('#palette-list [role="option"]', { hasText: 'Ask in a side chat' }).first()
+      const row = page.locator('#palette-list [role="option"]', { hasText: 'Copy side chat answers into the thread' }).first()
       await row.waitFor({ timeout: 0 })
       await row.click()
     })

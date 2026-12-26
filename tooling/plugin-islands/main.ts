@@ -16,8 +16,10 @@ import {
   renderPageRoutes,
   renderPluginIslands,
   renderPluginWebApi,
+  renderSideThreads,
   renderThemeDecorations,
   renderWebClients,
+  sideThreadsFile,
   themeDecorationsFile,
   webClientsFile,
 } from './generate.ts'
@@ -39,6 +41,7 @@ const program = Effect.gen(function* () {
     [themeDecorationsFile]: yield* renderThemeDecorations(options),
     [kitSourcesFile]: yield* renderKitSources(options),
     [askedOperationsFile]: yield* renderAskedOperations(options),
+    [sideThreadsFile]: yield* renderSideThreads(options),
     [pluginWebApiFile]: renderPluginWebApi(),
     [lentMembersFile]: renderLentMembers(),
     [pageRoutesFile]: yield* renderPageRoutes(options),

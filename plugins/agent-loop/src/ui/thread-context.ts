@@ -302,6 +302,8 @@ const styles = {
   anchor: css.class({ position: 'relative', display: 'inline-flex' }),
   // DSH's round `+`: 32 px, quiet until hovered.
   plus: css.class({
+    // A narrow row takes the room from the chips beside it.
+    flexShrink: 0,
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',

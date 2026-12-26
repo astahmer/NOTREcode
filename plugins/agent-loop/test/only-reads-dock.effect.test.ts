@@ -80,7 +80,7 @@ describe('the notice of a thread that only reads', () => {
       s.expect(dock).toHaveAttribute('data-dock-approval', false)
       s.expect(notice).toBeAbsent()
       s.expect(line).toHaveText(
-        'Only reads: on. Agents here can read files but not change them. 2 agents stopped: check the last changes. A background command started earlier may still be writing.',
+        'Only reads: agents here cannot change files. 2 agents stopped: check the last changes. A background command started earlier may still be writing.',
       )
     }),
   )
@@ -131,7 +131,7 @@ describe('the notice of a thread that only reads', () => {
     Effect.gen(function* () {
       const s = yield* scene
       s.subscription(reading(false, false), reported('on', [], { by: 't0' }))
-      s.expect(line).toHaveText('Only reads: on. Agents here can read files but not change them, because a thread above this one only reads.')
+      s.expect(line).toHaveText('Only reads: agents here cannot change files, because a thread above this one only reads.')
       s.subscription(reading(true, false), reported('unknown'))
       s.expect(notice).toHaveText(/Only reads: unknown\. The setting could not be read, so changes are refused\./u)
     }),

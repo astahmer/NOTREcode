@@ -17,6 +17,7 @@ import { SettingsSectionsMessage, shellSections } from '@notrecode/web-plugin/se
 import { ShellLayout, shellKinds } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
 import { ShellRead } from './shell/shell-read.ts'
+import { type OpenSideChat, SideChatKey, sideChatPlugin, sideChatWidth } from './shell/side-chat-state.ts'
 import { ThreadMark } from './shell/thread-tab-act.ts'
 import { ThemeMessage } from './shell/theme-part.ts'
 import { QuickAction, canonicalQuickAction, isCommandQuickAction, isQuickActionId, quickActionAddPlan } from './shell/quick-actions.ts'
@@ -550,6 +551,9 @@ const ThreadId = Schema.String.check(Schema.isNonEmpty()).annotate({ description
 /** The thread the chrome acts on, as an island's `threadId` param: `''` when no thread tab is open. */
 const focusedThreadId = (model: ShellModel): string => model.threads[model.currentPanel]?.threadView.threadId ?? ''
 
+/** What the side chat commands change in the page's state (`page-agent-controller.ts`). */
+const sideChatPath = 'thread.sideChat'
+
 /** The threads plugin's list kind: `/` focuses its search. */
 const threadListKind = 'threads'
 
@@ -560,7 +564,7 @@ const threadListKind = 'threads'
 const steppedThread = (call: ActionCall, step: 1 | -1): ReadonlyArray<ShellMessage> | string => {
   const order = Array.isReadonlyArrayNonEmpty(call.model.threadOrder) ? call.model.threadOrder : call.model.threadTitles.map(thread => thread.threadId)
   if (Array.isReadonlyArrayEmpty(order)) return 'No thread to go to yet: start one with page.thread.new.'
-  const at = order.indexOf(focusedThreadId(call.model))
+  const at = order.indexOf(ShellRead.tabThreadId(call.model))
   const target = at === -1 ? order.at(step === 1 ? 0 : -1) : order[at + step]
   if (target === undefined) return []
   const title = call.model.threadTitles.find(thread => thread.threadId === target)?.title ?? ''
@@ -601,7 +605,7 @@ const placement = (opensIn: PanelPlacement | undefined, model: ShellModel): Drop
     return { _tag: 'Bottom', index: bottom === null ? 0 : (model.panels.layout.groups[bottom]?.panels.length ?? 0) }
   }
   if (opensIn !== 'beside') return undefined
-  const group = Object.values(model.panels.layout.groups).find(candidate => candidate.panels.includes(model.currentPanel))
+  const group = Object.values(model.panels.layout.groups).find(candidate => candidate.panels.includes(ShellRead.currentTab(model)))
   return group === undefined ? undefined : { _tag: 'Edge', group: group.id, edge: 'right' }
 }
 
@@ -627,7 +631,7 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
   const wanted = panels.filter(panel => panel.kind === kind.id && (params['threadId'] === undefined || panel.params['threadId'] === params['threadId']))
   const unnamed = wanted.filter(panel => !panel.params[key])
   const candidates = unnamed.length > 0 ? unnamed : wanted
-  return candidates.find(panel => panel.id === model.currentPanel) ?? candidates[0]
+  return candidates.find(panel => panel.id === ShellRead.currentTab(model)) ?? candidates[0]
 }
 
 /**
@@ -642,13 +646,13 @@ const panelShowingFocusedThread = (model: ShellModel, kind: PanelOpening, params
   if (!FollowsFocus.kind(kind)) return undefined
   const threadId = params['threadId']
   const anyThread = threadId === undefined
-  if (!anyThread && (typeof threadId !== 'string' || threadId === '' || threadId !== focusedThreadId(model))) return undefined
+  if (!anyThread && (typeof threadId !== 'string' || threadId === '' || threadId !== ShellRead.tabThreadId(model))) return undefined
   const layout = model.panels.layout
   const showing = Object.values(layout.panels).filter(
     panel => panel.kind === kind.id && (anyThread || panel.params['threadId'] === threadId || FollowsFocus.panel(panel)),
   )
   const there = chosen === undefined ? showing : showing.filter(panel => PanelPlacesStore.placeOf(layout, panel.id) === chosen)
-  return there.find(panel => panel.id === model.currentPanel) ?? there.find(panel => panel.params['threadId'] === threadId) ?? there[0]
+  return there.find(panel => panel.id === ShellRead.currentTab(model)) ?? there.find(panel => panel.params['threadId'] === threadId) ?? there[0]
 }
 
 interface AskedBeside {
@@ -678,7 +682,7 @@ const openPanel = (
   const missing = (kind.needs ?? []).find(param => typeof given[param] !== 'string' || given[param] === '')
   if (missing !== undefined) return `${kind.title} opens on one ${missing}: pass params.${missing}, or open it from a row that names one.`
   const fill = showsThread(kind) && !Object.hasOwn(given, 'threadId')
-  const threadId = focusedThreadId(call.model)
+  const threadId = ShellRead.tabThreadId(call.model)
   if (fill && threadId === '') return `${kind.title} shows one thread: focus a thread tab first (page.thread.open), or pass params.threadId.`
   const params = fill ? { ...given, threadId } : given
   const asked: AskedBeside =
@@ -721,7 +725,7 @@ const openPanel = (
   // left open elsewhere never decides. A wide view that declares the main area leaves a sidebar's rail wherever it sits
   // (shown 240 px wide it is unreadable).
   const remembered = PanelPlacesStore.remembered(kind.id)
-  const sitting = PanelPlacesStore.openPlace(call.model.panels.layout, kind.id, call.model.currentPanel)
+  const sitting = PanelPlacesStore.openPlace(call.model.panels.layout, kind.id, ShellRead.currentTab(call.model))
   const enforced = kind.opensIn === 'main' && (sitting === 'left' || sitting === 'right') ? 'main' : undefined
   // Opened on one thing (Workstreams from a thread's card), the view is not the one the person keeps in a sidebar.
   const narrowed = (kind.narrowedBy ?? []).some(param => typeof params[param] === 'string' && params[param] !== '')
@@ -758,6 +762,37 @@ interface PluginOwned {
  */
 const pluginOff = (entry: Pick<PluginOwned, 'plugin'>, state: { readonly enabledPlugins: ReadonlyArray<string>; readonly pluginsLoaded: boolean }): boolean =>
   entry.plugin !== undefined && state.pluginsLoaded && !state.enabledPlugins.includes(entry.plugin)
+
+/** The thread a `page.thread.side.*` command is about: the tab it is drawn in and the side chat open beside it. */
+interface SideChatPlace {
+  readonly main: string
+  readonly tab: string
+  /** The side chat's live view (`SideChatKey`), whether or not one is open. */
+  readonly key: string
+  readonly side: OpenSideChat | undefined
+}
+
+/** Where the side chat of `named` (the current tab's thread when left out) is drawn, or why it cannot be. */
+const sidePlace = (model: ShellModel, named: string | undefined): SideChatPlace | string => {
+  const owned: PluginOwned = { label: 'Side chats', plugin: sideChatPlugin }
+  if (pluginOff(owned, model)) return refusal(owned)
+  const current = ShellRead.currentTab(model)
+  const tabs = ShellRead.threadSlotsOf(model).filter(slot => slot.side === undefined && (named === undefined ? slot.key === current : slot.threadId === named))
+  const tab = tabs.find(slot => slot.key === current) ?? tabs[0]
+  if (tab === undefined)
+    return named === undefined
+      ? 'No thread tab is open: run page.thread.new or page.thread.open first.'
+      : `Thread ${named} is in no tab: open it first (page.thread.open).`
+  if (tab.threadId === '') return 'A new thread has nothing to ask about yet: send its first message, then open a side chat.'
+  return { main: tab.threadId, tab: tab.key, key: SideChatKey.of(tab.key), side: ShellRead.sideOf(model, tab.key) }
+}
+
+/** The open side chat a `page.thread.side.*` command changes, or why there is none. */
+const openSide = (model: ShellModel, named: string | undefined): (SideChatPlace & { readonly side: OpenSideChat }) | string => {
+  const place = sidePlace(model, named)
+  if (typeof place === 'string') return place
+  return place.side === undefined ? 'No side chat is open beside this thread: page.thread.side.open opens one.' : { ...place, side: place.side }
+}
 
 /** Why a view whose plugin is off refuses, in the same string shape the Processes opener returns: the way back, named. */
 const refusal = (entry: PluginOwned): string =>
@@ -1993,6 +2028,145 @@ export const shellActions: ReadonlyArray<ShellAction> = [
           ],
   }),
   action({
+    name: 'thread.side.open',
+    affects: [sideChatPath],
+    webmcpLocal: true,
+    title: 'Open a side chat',
+    description:
+      "Opens a side chat beside the thread `threadId` (left out, the current tab's; it must be open in a tab) and puts the cursor in its message box: a thread of its own that knows this one up to its last completed step and only reads files. Without more it is the one already open, else the latest, else a new one. `side` names one by its thread id and restores it when it was discarded; `new: true` starts another. `question` starts a new one and sends the question there; `keepDraft: true` takes the text of the open side chat's message box along. The thread itself gets no message. Run only when the user asked.",
+    input: Schema.Struct({
+      threadId: Schema.optionalKey(ThreadId),
+      side: Schema.optionalKey(ThreadId),
+      new: Schema.optionalKey(Schema.Boolean),
+      question: Schema.optionalKey(Schema.String),
+      keepDraft: Schema.optionalKey(Schema.Boolean),
+    }),
+    run: call => {
+      const place = sidePlace(call.model, call.input.threadId)
+      if (typeof place === 'string') return place
+      const { main, key } = place
+      const question = call.input.question?.trim() ?? ''
+      if (call.input.side !== undefined && (call.input.new === true || question !== ''))
+        return 'Name a side chat with `side`, or start a new one with `new` or `question`, not both.'
+      const fresh = call.input.new === true || question !== ''
+      const shown = place.side !== undefined && (call.input.side === undefined || call.input.side === place.side.threadId)
+      if (shown && !fresh) return [call.m.MovedToThreadView({ key })]
+      const kept = call.input.keepDraft === true ? (call.model.threads[key]?.threadView.draft ?? '') : ''
+      return [call.m.AskedSideChat({ main, side: call.input.side ?? '', fresh, draft: question === '' ? kept : question, send: question !== '' })]
+    },
+    palette: query =>
+      query.threadId === '' || query.replaying === true
+        ? []
+        : [{ label: 'New side chat', icon: 'chat', keywords: 'side question btw fork ask aside', input: { new: true }, onQuery: true }],
+  }),
+  action({
+    name: 'thread.side.focus',
+    affects: [sideChatPath],
+    webmcpLocal: true,
+    title: 'Go to the side chat, or back to its thread',
+    description:
+      "Moves the cursor between the current thread's message box and its side chat's. With no side chat open it opens the latest one, or a new one when the thread has none.",
+    input: Schema.Struct({}),
+    run: call => {
+      const place = sidePlace(call.model, undefined)
+      if (typeof place === 'string') return place
+      if (place.side === undefined) return [call.m.AskedSideChat({ main: place.main, side: '', fresh: false, draft: '', send: false })]
+      return [call.m.MovedToThreadView({ key: call.model.currentPanel === place.key ? place.tab : place.key })]
+    },
+    palette: query =>
+      query.threadId === '' || query.replaying === true
+        ? []
+        : [{ label: 'Go to the side chat, or back to its thread', icon: 'chat', keywords: 'side chat open btw question move focus', input: {} }],
+  }),
+  action({
+    name: 'thread.side.toggle',
+    affects: [sideChatPath],
+    webmcpLocal: true,
+    title: 'Show or hide the side chat',
+    description:
+      "Shows the latest side chat of the thread `threadId` (left out, the current tab's) beside it, a new one when it has none, or closes the one shown. A closed side chat keeps its messages and its draft.",
+    input: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+    run: call => {
+      const place = sidePlace(call.model, call.input.threadId)
+      if (typeof place === 'string') return place
+      return place.side === undefined
+        ? [call.m.AskedSideChat({ main: place.main, side: '', fresh: false, draft: '', send: false })]
+        : [call.m.ClosedSideChat({ main: place.main, side: place.side.threadId })]
+    },
+    palette: query =>
+      query.threadId === '' || query.replaying === true
+        ? []
+        : [{ label: 'Show or hide the side chat', icon: 'chat', keywords: 'side chat open close btw', input: {}, onQuery: true }],
+  }),
+  action({
+    name: 'thread.side.close',
+    affects: [sideChatPath],
+    paletteless: 'the palette offers Show or hide the side chat; its ✕ and its key run this one',
+    webmcpLocal: true,
+    title: 'Close the side chat',
+    description:
+      "Closes the side chat beside the thread `threadId` (left out, the current tab's). It keeps its messages and its draft; page.thread.side.open brings it back.",
+    input: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+    run: call => {
+      const place = openSide(call.model, call.input.threadId)
+      return typeof place === 'string' ? place : [call.m.ClosedSideChat({ main: place.main, side: place.side.threadId })]
+    },
+  }),
+  action({
+    name: 'thread.side.width',
+    affects: [sideChatPath],
+    paletteless: 'it needs a width: the side chat’s edge runs it',
+    webmcpLocal: true,
+    title: 'Set the side chat’s width',
+    description: `Sets the width of the side chat's column on this device, in px (${String(sideChatWidth.min)} to ${String(sideChatWidth.max)}); \`null\` is the default. The thread beside it always keeps its own room.`,
+    input: Schema.Struct({ width: Schema.NullOr(Schema.Number) }),
+    run: call => [call.m.ResizedSideChat({ width: call.input.width })],
+  }),
+  action({
+    name: 'thread.side.history',
+    affects: [sideChatPath],
+    paletteless: 'it needs the side chat it is about: its ⋯ and its first line run it',
+    webmcpLocal: true,
+    title: 'Show or hide what a side chat shares with its thread',
+    description:
+      "Draws the messages the open side chat shares with its thread above its own (`shown: true`), or leaves them out again. `threadId` is the thread it belongs to, the current tab's when left out.",
+    input: Schema.Struct({ threadId: Schema.optionalKey(ThreadId), shown: Schema.Boolean }),
+    run: call => {
+      const place = openSide(call.model, call.input.threadId)
+      if (typeof place === 'string') return place
+      return toThreadView(call, [ThreadViewMessage.SharedHistory({ after: call.input.shown ? 0 : place.side.after })], place.key)
+    },
+  }),
+  action({
+    name: 'thread.side.rename',
+    affects: [sideChatPath],
+    paletteless: 'its ⋯ runs it; page.thread.rename names a thread at once',
+    webmcpLocal: true,
+    title: 'Edit the side chat’s title',
+    description:
+      "Turns the open side chat's title into a field, as its ⋯ does; Enter saves. page.thread.rename sets a title without the field. `threadId` is the thread it belongs to, the current tab's when left out.",
+    input: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+    run: call => {
+      const place = openSide(call.model, call.input.threadId)
+      if (typeof place === 'string') return place
+      return [call.m.GotThreadsMessage({ key: place.key, message: ThreadPanelMessage.BeganTitle({ title: ShellRead.sideTitle(call.model, place.side) }) })]
+    },
+  }),
+  action({
+    name: 'thread.side.discard',
+    affects: [sideChatPath],
+    paletteless: 'it needs the side chat it is about: its ⋯ runs it',
+    webmcpLocal: true,
+    title: 'Discard the side chat',
+    description:
+      "Archives the side chat open beside the thread `threadId` (left out, the current tab's) and closes it; Undo, or page.thread.side.open with its id, brings it back. Run only when the user asked.",
+    input: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+    run: call => {
+      const place = openSide(call.model, call.input.threadId)
+      return typeof place === 'string' ? place : [call.m.DiscardedSideChat({ main: place.main, side: place.side.threadId })]
+    },
+  }),
+  action({
     name: 'replay.seek',
     affects: [WebPaths.items(WebItems.replay)],
     when: WebWhen.listed(WebItems.replay),
@@ -2770,7 +2944,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         if (!showsThread(registry.kind(tab.kind) ?? {})) return `${tab.title ?? tab.kind} shows no thread: only a view of one thread follows or pins.`
         const pinned = typeof tab.params['threadId'] === 'string' && tab.params['threadId'] !== ''
         const follow = call.input.follow ?? pinned
-        const threadId = follow ? '' : focusedThreadId(call.model)
+        const threadId = follow ? '' : ShellRead.tabThreadId(call.model)
         if (!follow && threadId === '') return 'No thread is focused to pin it to: focus a thread tab first (page.thread.open).'
         return [reopened(tab, { ...tab.params, threadId })]
       }),
