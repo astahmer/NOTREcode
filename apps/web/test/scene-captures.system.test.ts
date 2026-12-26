@@ -335,5 +335,38 @@ describe('the scene captures', () => {
         }
       }),
     )
+
+    // A stale row's "Land anyway" lay over the reason beside it (2026-12-26). It opens the page itself: the case above counts `openScene`.
+    it.effect('draws no button of a wide Workspaces row over the reason beside it', () =>
+      Effect.gen(function* () {
+        const { drawn, url } = yield* Viewer
+        const scene = drawn.find(each => each.id === 'workspace-populated')
+        // A capture run narrowed to other plugins does not open the board.
+        if (scene === undefined) return assert.isFalse(capturedPlugin('workspace'), 'the workspace plugin declares its populated board')
+        const page = yield* scenePage('1280')
+        yield* Effect.promise(() => page.goto(`${url}${captureLink(scene.id, '1280')}`))
+        yield* sceneReady(page, scene)
+        const rows = yield* Effect.promise(() =>
+          page.locator('[data-workspace]:has([data-workspace-reason]):has([data-action])').evaluateAll(all =>
+            all.map(each => ({
+              row: each.getAttribute('data-workspace'),
+              reasonEnds: each.querySelector('[data-workspace-reason]')?.getBoundingClientRect().right ?? 0,
+              // A closed menu's items have no box.
+              buttonsStart: Math.min(
+                ...[...each.querySelectorAll('[data-action]')]
+                  .map(button => button.getBoundingClientRect())
+                  .filter(box => box.width > 0)
+                  .map(box => box.left),
+              ),
+            })),
+          ),
+        )
+        assert.isNotEmpty(rows, 'the board draws rows with a reason and buttons')
+        assert.deepStrictEqual(
+          rows.filter(each => each.buttonsStart < each.reasonEnds),
+          [],
+        )
+      }),
+    )
   })
 })

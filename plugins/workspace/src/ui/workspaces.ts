@@ -345,11 +345,11 @@ const styles = {
     '&[data-state="stale"]': { backgroundColor: 'transparent', borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'fg-subtle' },
     '&[data-state="clean"]': { backgroundColor: 'border-strong' },
   }),
-  /** DSH's row grid: the thread, what it holds, its state, its actions; on a phone the cells stack. */
+  /** DSH's row grid: the thread, what it holds, its state, its actions (as wide as a stale row's three); on a phone the cells stack. */
   row: css.class({
     boxSizing: 'border-box',
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 9.5rem 13rem 11rem',
+    gridTemplateColumns: 'minmax(0, 1fr) 9.5rem 13rem 13.5rem',
     alignItems: 'center',
     columnGap: 2,
     rowGap: 0.75,
