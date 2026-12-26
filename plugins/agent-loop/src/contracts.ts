@@ -409,13 +409,18 @@ export const agentsList = defineOperation({
   kind: 'query',
   exposure: ['ui'],
   description:
-    "The configured agents (the default one included) with model, system prompt, tools and approval mode. `includeModels: true` adds each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it: process time, no tokens.",
+    "The configured agents (the default one included) with model, system prompt, tools and approval mode. `includeModels: true` adds each external agent CLI's recorded model catalog (`modelChoices`) without starting it; `readModels: true` starts each stale CLI profile once to read it: process time, no tokens. `model` answers only the CLI agents that run that model id.",
   input: Schema.Struct({
     includeModels: Schema.optionalKey(Schema.Boolean).annotate({
       description: "Also return each agent CLI's recorded model catalog in `modelChoices`; no CLI starts. Off by default.",
     }),
     readModels: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'With includeModels: start each stale CLI profile once to read its catalog (process time, no tokens). Off by default.',
+    }),
+    /** Which CLI runs a model id: a reader that asks only that gets one row, not every agent with every catalog. */
+    model: Schema.optionalKey(Schema.String).annotate({
+      description:
+        "Only the agents a CLI runs that can run this model id: the one the id starts with (`codex/…`), else each whose recorded catalog lists it (OpenCode's `provider/model`). Empty for a model no CLI runs; no CLI starts.",
     }),
     /**
      * The thread a composer lists agents for (M54): a thread another installation hosts and shares with the caller to

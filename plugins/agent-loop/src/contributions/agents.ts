@@ -55,7 +55,11 @@ export const agentsDomain: ContributionDomain = {
       contribute(agentsList).impl({
         name: 'configured',
         strength: 'default',
-        run: () => Effect.forEach(sources.settings.agents, agent => describeAgent(agent, sources.settings.startRoute?.model)),
+        // A read that asks which CLI runs a model wants none of the loop's own agents: each runtime adds itself.
+        run: input =>
+          input.model === undefined
+            ? Effect.forEach(sources.settings.agents, agent => describeAgent(agent, sources.settings.startRoute?.model))
+            : Effect.succeed([]),
       }),
     ]),
 }

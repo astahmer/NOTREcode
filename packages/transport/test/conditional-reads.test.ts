@@ -183,6 +183,25 @@ describe('conditional reads', () => {
       }).pipe(Effect.scoped),
     )
 
+    it.effect('a read kept in memory only is answered NotModified again and never reaches the store', () =>
+      Effect.gen(function* () {
+        const t = yield* start()
+        const shared = memoryStore()
+        const reads = () => makeConditionalReads({ revalidate: [], inMemory: ['catalog.list'], store: shared.store })
+        const page = yield* t.open({ reads: reads() })
+        const first = yield* page.invoke(catalog, {})
+        const again = yield* t.measure(page.invoke(catalog, {}))
+        assert.isBelow(again.bytes, 1024)
+        assert.deepStrictEqual(again.value, first)
+        yield* Ref.set(t.version, 2)
+        assert.deepStrictEqual(yield* page.invoke(catalog, {}), entries(2), 'a changed answer comes back whole')
+        yield* Effect.yieldNow
+        assert.deepStrictEqual(shared.reads(), [], 'nothing of it is on the device')
+        const reloaded = yield* t.open({ reads: reads() })
+        assert.isAbove((yield* t.measure(reloaded.invoke(catalog, {}))).bytes, 30_000, 'a reload reads it whole')
+      }).pipe(Effect.scoped),
+    )
+
     it.effect('an answer that changed (a plugin install bumps the generation) comes back whole and replaces the stored one', () =>
       Effect.gen(function* () {
         const t = yield* start()

@@ -113,6 +113,12 @@ const pageCatalogs = ['ui.contributions', 'ui.operations', 'plugins.list', 'tool
  */
 const deviceKeptReads = [...pageCatalogs, 'agents.list']
 
+/**
+ * What an open thread asks again every 30 seconds, for the cards and bands that announce no change: the same answer costs
+ * no body either. They say what the thread holds, so they stay in this page's memory.
+ */
+const pageKeptReads = ['ui.contextCards', 'ui.threadBands']
+
 /** The transport URL and token come from meta tags the dev entry injects; the browser socket is provided by the entry. */
 export const kernelClientLayer = (options: {
   readonly url: string
@@ -120,7 +126,7 @@ export const kernelClientLayer = (options: {
   /** A new credential when a server that took this one's place refuses the old one (`ConnectOptions.renewToken`). */
   readonly renewToken?: EffectType.Effect<Option.Option<string>>
 }) => {
-  const answers = makeConditionalReads({ revalidate: deviceKeptReads, store: cacheAnswerStore(options.url) })
+  const answers = makeConditionalReads({ revalidate: deviceKeptReads, inMemory: pageKeptReads, store: cacheAnswerStore(options.url) })
   return Layer.effect(
     KernelClient,
     Effect.gen(function* () {

@@ -76,4 +76,25 @@ host: an upper bound of the server's time, not a measured saving.
 | `agents.list` asked again after a thread was marked as read                                   | 4 "not modified" answers per 5 switches        | 60 ms          | small: marking as read names what it changes                                   |
 | a turn's subagents read twice when a thread opens                                             | 132 B and 1 call per 5 switches                | about 10 ms    | small: the second read waits for the first word of the watch                   |
 
+Then the agent list and the side cards, measured the same day on cachyos (12 cores) with 6 made-up threads, one run each
+side, no compression. The recordings are of the repairs above without and with these two:
+
+| case                                  | what                                       | received (B)    | sent (B)      |
+| ------------------------------------- | ------------------------------------------ | --------------- | ------------- |
+| one streamed answer                   | all                                        | 72,945 → 45,295 | 7,361 → 8,687 |
+|                                       | `agents.list`                              | 30,632 → 83     | 86 → 92       |
+|                                       | `ui.contextCards`, 3 times the same        | 3,615 → 228     | 417 → 417     |
+| five quiet minutes, one agent at work | all                                        | 52,694 → 41,754 | 6,241 → 7,221 |
+|                                       | `ui.contextCards`, 10 times the same       | 12,050 → 760    | 1,390 → 1,390 |
+|                                       | `ui.threadBands`, 10 times the same, empty | 410 → 760       | 1,180 → 1,180 |
+
+Opening cold, opening a long thread and a dropped connection stayed the same. The per-operation bytes sent leave out the
+marker of the answer held, which is most of the growth in the "all" rows. An empty answer is smaller than "not modified"
+(41 against 76 B), so bands that show nothing cost 350 B more in those five minutes. The streamed answer again had 45 calls
+on one side and 53 on the other, from the group of reads named above.
+
+- `agents.list` takes `model`: the page asks which agents can run the thread's model, not for every agent with all its models.
+- The cards and bands keep their 30 seconds timer, because many of them announce no change. The page holds their last
+  answer in memory, never on the device, and the server answers "not modified" when nothing changed. It still computes them.
+
 Not repaired, with their size, in [the work list](../../../plans/work/web-sync-engine.md#what-the-page-still-asks-twice-2026-12-26-ask-3d8knvx3).

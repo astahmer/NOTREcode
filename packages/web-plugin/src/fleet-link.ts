@@ -33,7 +33,7 @@ interface FleetLinksView {
  * decoded with the local contract). An open fleet thread's model picker and its header's route label read them here.
  */
 interface FleetCatalogView {
-  agents(host: string, input: { readonly includeModels?: boolean }): Effect.Effect<ReadonlyArray<AgentRow>, unknown, KernelClient>
+  agents(host: string, input: { readonly model?: string }): Effect.Effect<ReadonlyArray<AgentRow>, unknown, KernelClient>
   models(host: string): Effect.Effect<ReadonlyArray<FleetModel>, unknown, KernelClient>
   accounts(host: string): Effect.Effect<ReadonlyArray<AccountRow>, unknown, KernelClient>
 }

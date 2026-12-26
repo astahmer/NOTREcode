@@ -56,13 +56,18 @@ export interface ConditionalReads {
 }
 
 /**
- * Conditional reads below the client, on its socket: an `Invoke` of a read `revalidate` names (operation ids or
+ * Conditional reads below the client, on its socket: an `Invoke` of a read `revalidate` or `inMemory` names (operation ids or
  * `prefix.*`) carries the etag of the answer held for it, and the server answers `NotModified` instead of the same bytes;
  * the client reads the held answer as the `Result` it always did. `Hello` does the same for the contract fingerprints.
  * Naming a read vouches it is one. A server that predates them ignores both fields and answers in full. Its own module,
  * so the client itself (and the SDK) ships none of it.
  */
-export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArray<string>; readonly store?: AnswerStore | undefined }): ConditionalReads => {
+export const makeConditionalReads = (options: {
+  readonly revalidate: ReadonlyArray<string>
+  /** Reads named like `revalidate`'s whose answers stay in memory: a thread's content never reaches `store`. */
+  readonly inMemory?: ReadonlyArray<string>
+  readonly store?: AnswerStore | undefined
+}): ConditionalReads => {
   const memory = new Map<string, StoredAnswer>()
   const clear = Effect.suspend(() => {
     memory.clear()
@@ -74,21 +79,21 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
     socket: Socket.WebSocketLike,
     run: { readonly promise: <A>(effect: Effect.Effect<A>) => Promise<A>; readonly fork: (effect: Effect.Effect<void>) => Fiber.Fiber<void> },
   ): Socket.WebSocketLike => {
-    const held = (key: string): StoredAnswer | Promise<StoredAnswer | undefined> | undefined => {
+    const held = (key: string, stored: boolean): StoredAnswer | Promise<StoredAnswer | undefined> | undefined => {
       const kept = memory.get(key)
-      return kept !== undefined || options.store === undefined ? kept : run.promise(options.store.get(key))
+      return kept !== undefined || options.store === undefined || !stored ? kept : run.promise(options.store.get(key))
     }
-    const keep = (key: string, answer: StoredAnswer) => {
+    const keep = (key: string, answer: StoredAnswer, stored: boolean) => {
       const unchanged = memory.get(key)?.etag === answer.etag
       memory.delete(key)
       memory.set(key, answer)
       const oldest = memory.size > heldInMemory ? memory.keys().next() : undefined
       if (oldest !== undefined && oldest.done !== true) memory.delete(oldest.value)
-      if (!unchanged && options.store !== undefined) run.fork(options.store.put(key, answer))
+      if (!unchanged && stored && options.store !== undefined) run.fork(options.store.put(key, answer))
     }
     let participant: string | undefined
     let heldContracts: StoredAnswer | undefined
-    const pending = new Map<string, { readonly key: string; readonly held: StoredAnswer | undefined }>()
+    const pending = new Map<string, { readonly key: string; readonly stored: boolean; readonly held: StoredAnswer | undefined }>()
     // A lookup in `store` is asynchronous: frames behind it wait, so none overtakes the `Invoke` it would cancel or follow.
     let behind: Promise<void> | undefined
     let waiting = 0
@@ -105,13 +110,13 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
         if (waiting === 0) behind = undefined
       })
     }
-    const withHeld = (key: string, use: (answer: StoredAnswer | undefined) => string): string | Promise<string> => {
-      const answer = held(key)
+    const withHeld = (key: string, stored: boolean, use: (answer: StoredAnswer | undefined) => string): string | Promise<string> => {
+      const answer = held(key, stored)
       return answer instanceof Promise ? answer.then(use) : use(answer)
     }
     const conditional = (frame: string): string | Promise<string> => {
       if (tagged(frame, 'Hello'))
-        return withHeld(contractsKey, contracts => {
+        return withHeld(contractsKey, true, contracts => {
           heldContracts = contracts
           return withField({ frame, name: 'contractsEtag', value: contracts?.etag ?? '' })
         })
@@ -126,10 +131,13 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
       }
       if (!tagged(frame, 'Invoke')) return frame
       const invoke = Option.getOrUndefined(decodeInvoke(frame))
-      if (invoke === undefined || !options.revalidate.some(pattern => matches(invoke.operation, pattern))) return frame
+      if (invoke === undefined) return frame
+      const names = (patterns: ReadonlyArray<string> | undefined) => patterns?.some(pattern => matches(invoke.operation, pattern)) === true
+      const stored = names(options.revalidate)
+      if (!stored && !names(options.inMemory)) return frame
       const key = `${participant}\n${invoke.operation}\n${JSON.stringify(invoke.input ?? null)}`
-      return withHeld(key, answer => {
-        pending.set(invoke.id, { key, held: answer })
+      return withHeld(key, stored, answer => {
+        pending.set(invoke.id, { key, stored, held: answer })
         return withField({ frame, name: 'ifNoneMatch', value: answer?.etag ?? '' })
       })
     }
@@ -139,7 +147,7 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
       participant = welcome.participant.id
       if (welcome.contractsEtag === undefined) return frame
       if (welcome.contracts !== undefined) {
-        keep(contractsKey, { etag: welcome.contractsEtag, value: welcome.contracts })
+        keep(contractsKey, { etag: welcome.contractsEtag, value: welcome.contracts }, true)
         return frame
       }
       return heldContracts?.etag === welcome.contractsEtag ? withField({ frame, name: 'contracts', value: heldContracts.value }) : frame
@@ -157,10 +165,10 @@ export const makeConditionalReads = (options: { readonly revalidate: ReadonlyArr
       if (answer === undefined || request === undefined) return frame
       pending.delete(answer.id)
       if (notModified && request.held !== undefined) {
-        keep(request.key, request.held)
+        keep(request.key, request.held, request.stored)
         return JSON.stringify({ _tag: 'Result', id: answer.id, output: request.held.value })
       }
-      if (answer.etag !== undefined && answer.output !== undefined) keep(request.key, { etag: answer.etag, value: answer.output })
+      if (answer.etag !== undefined && answer.output !== undefined) keep(request.key, { etag: answer.etag, value: answer.output }, request.stored)
       return frame
     }
     const listeners = new Map<(event: Socket.WebSocketEvent) => void, (event: Socket.WebSocketEvent) => void>()

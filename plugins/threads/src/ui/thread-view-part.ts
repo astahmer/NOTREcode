@@ -5427,12 +5427,11 @@ const readModelRoute = (thread: string, changed: boolean): Stream.Stream<ThreadV
             const decoded = Schema.decodeUnknownOption(ThreadModelRoute)(found)
             if (Option.isNone(decoded)) return Stream.empty
             const route = decoded.value
-            const prefix = route.model.split('/')[0] ?? ''
             // A paired server's thread runs there: its agents and accounts are that machine's, read through its link.
             const host = ThreadRow.hostOf(thread)
             const readAgents: Effect.Effect<ReadonlyArray<AgentRow>, unknown, KernelClient> = host === ''
-              ? agentReads.of().agents(client, { includeModels: true })
-              : fleetLink.of().catalog.agents(host, { includeModels: true })
+              ? agentReads.of().agents(client, { model: route.model })
+              : fleetLink.of().catalog.agents(host, { model: route.model })
             const readAccounts: Effect.Effect<ReadonlyArray<AccountRow>, unknown, KernelClient> = host === ''
               ? agentReads.of().accounts(client)
               : fleetLink.of().catalog.accounts(host)
@@ -5453,11 +5452,8 @@ const readModelRoute = (thread: string, changed: boolean): Stream.Stream<ThreadV
               { concurrency: 'unbounded' },
             )
 
-            // The CLI whose runtime prefixes the id, else the one whose recorded catalog lists it (OpenCode's `provider/model`).
-            const runtime =
-              agents.find(agent => agent.external === true && agent.id === prefix)?.id ??
-              agents.find(agent => agent.external === true && (agent.modelChoices ?? []).some(choice => choice.id === route.model))?.id ??
-              ''
+            // The CLI that runs the model; none for a model the native loop runs.
+            const runtime = agents.find(agent => agent.external === true)?.id ?? ''
             const accountName = accounts.find(view => view.account.id === route.account)?.account.displayName ?? route.account ?? ''
             return Stream.make(ThreadViewMessage.ReceivedModelRoute({ thread, route, accountName, runtime, changed }))
           }),
