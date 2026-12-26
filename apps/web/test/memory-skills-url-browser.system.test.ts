@@ -51,6 +51,9 @@ const reopenedPanel = (page: Page, selector: string) =>
     yield* Effect.promise(() => page.locator(selector).waitFor({ state: 'attached', timeout: 30_000 }))
   })
 
+/** The panel the address bar says is in front, by its id on this device. */
+const panelInUrl = (page: Page) => Effect.sync(() => new URL(page.url()).searchParams.get('panel') ?? '')
+
 const click = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).click())
 const value = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).inputValue())
 const drawn = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
@@ -130,6 +133,8 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* seeAttached(page, '[data-search-hit]')
           assert.strictEqual(yield* drawn(page, '[data-search-hit]'), 1, 'and ran that search again')
 
+          const memoryPanel = yield* panelInUrl(page)
+
           // Skills: both real folders are listed, and a search narrows the list by name and description.
           yield* paletteRow({ page, query: 'Skills', value: 'action:panel.open:skills' })
           yield* seeAttached(page, '#skills-panel')
@@ -171,6 +176,17 @@ describe('the Memory and Skills islands put their search and their open item in 
           assert.strictEqual(yield* param(page, 'skills', 'q'), 'alpha', 'Back kept the search')
           yield* Effect.promise(() => page.goForward())
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
+
+          // A link from another device names the sender's panel ids: the one it gives Skills is Memory's here.
+          const skillsPanel = yield* panelInUrl(page)
+          assert.notStrictEqual(skillsPanel, memoryPanel, 'the two panels have their own ids')
+          const link = `${new URL(page.url()).origin}/?panel=${memoryPanel}&view=skills&p.skills.${memoryPanel}.q=beta`
+          yield* Effect.promise(() => page.goto(link))
+          yield* reopenedPanel(page, '#skills-panel')
+          yield* drawnAs(page, '[data-skill="alpha-writer"]', 0)
+          yield* drawnAs(page, '[data-skill="beta-reader"]', 1)
+          assert.strictEqual(yield* value(page, '#skills-search'), 'beta', 'the panel the link lands on has the search the link carries')
+          assert.strictEqual(new URL(page.url()).searchParams.get(`p.skills.${skillsPanel}.q`), 'beta', 'and the address bar names it under that panel')
 
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors: each island reads and writes its own place')

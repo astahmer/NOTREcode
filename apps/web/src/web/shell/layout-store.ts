@@ -1,7 +1,7 @@
 import { browserStore, kernelStore, LayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
 import { Deferred, Effect, Layer, Option } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
-import { applyThreadUrl } from '../layout-url.ts'
+import { applyThreadUrl, landedSettings } from '../layout-url.ts'
 import { PageUrl, type PageUrlState } from '../url-state.ts'
 import type { LayoutDocument } from '@notrecode/runtime-contracts/layout'
 import { viewer } from '@notrecode/web-plugin/viewer'
@@ -19,6 +19,12 @@ const guestLayoutKeyPrefix = 'notrecode.layout'
  */
 const guestStore = (participant: string, storage: Storage) => browserStore({ key: `${guestLayoutKeyPrefix}.${participant}`, storage })
 
+/** Moves the settings a link carries under the sender's panel id to the panel it landed on, before any panel reads them. */
+const settleLink = (landed: LayoutDocument, url: PageUrlState): LayoutDocument => {
+  PageUrl.write(landedSettings(landed, url, PageUrl.search()))
+  return landed
+}
+
 /**
  * The URL carries the open thread and its panel (`?thread=…&panel=…`, plans/plugin-ui.md K, QA #25): a load applies
  * the link's state to the restored layout, and the shell writes the focused thread back from its own Model
@@ -29,10 +35,10 @@ const withThreadUrl = (kernel: LayoutStoreShape, options: { readonly reuseBlank:
   load: kernel.load.pipe(
     Effect.map(document => {
       const url = PageUrl.read()
-      if (document !== null) return applyThreadUrl(document, url, options)
+      if (document !== null) return settleLink(applyThreadUrl(document, url, options), url)
       const fallback = ShellLayout.defaultDocument()
       const applied = applyThreadUrl(fallback, url, options)
-      return applied === fallback ? null : applied
+      return applied === fallback ? null : settleLink(applied, url)
     }),
   ),
 })
@@ -77,7 +83,9 @@ export const layoutStoreLayer = Layer.effect(
       // The copy this page paints before the store answers: this participant's, on this device, read once here, with the
       // link this page was opened on already applied, and the sidebar edge it drew so the frame holds still.
       const key = DrawnLayout.keyOf({ participant: Option.getOrElse(participant, () => ''), device })
-      const drawn = drawnAtBoot({ document: DrawnLayout.read(key), url: PageUrl.read(), reuseBlank: guest })
+      const url = PageUrl.read()
+      const drawn = drawnAtBoot({ document: DrawnLayout.read(key), url, reuseBlank: guest })
+      if (drawn !== null) settleLink(drawn, url)
       DrawnLayout.atBoot.key = key
       DrawnLayout.atBoot.document = drawn
       DrawnLayout.paintDockWidth(drawn)

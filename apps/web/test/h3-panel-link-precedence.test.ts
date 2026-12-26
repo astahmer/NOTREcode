@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Layout, LayoutDocument } from '@notrecode/docklayout'
-import { applyThreadUrl } from '../src/web/layout-url.ts'
+import { applyThreadUrl, landedSettings } from '../src/web/layout-url.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 
 /**
@@ -49,6 +49,39 @@ describe('a shared panel link lands on its view, not on a coincidental local tab
     const landed = applyThreadUrl(documentOf(withoutUsage), { ...PageUrl.initial, panel: 'p2', view: 'usage' })
     assert.strictEqual(landed.layout.panels['p6']?.kind, 'usage', 'no Usage tab was mounted, so one opens')
     assert.strictEqual(landed.layout.groups['g1']?.active, 'p6', 'the new tab is shown, not the Traces tab the id names here')
+  })
+})
+
+describe('the settings a shared panel link carries', () => {
+  /** The address bar after `search` opened on this device. */
+  const settled = (layout: Layout, search: string) => {
+    const url = PageUrl.decode(search)
+    return PageUrl.patch(search, landedSettings(applyThreadUrl(documentOf(layout), url), url, search))
+  }
+
+  it('go to the panel it lands on, also when this device uses the id for another panel', () => {
+    assert.strictEqual(
+      settled(device, '?panel=p2&view=usage&p.usage.p2.by=model&p.web.p2.width=900'),
+      '?panel=p2&view=usage&p.usage.p5.by=model&p.web.p5.width=900',
+    )
+  })
+
+  it('go to the tab opened for it when this device had none of that kind', () => {
+    assert.strictEqual(settled(withoutUsage, '?panel=p2&view=usage&p.usage.p2.by=model'), '?panel=p2&view=usage&p.usage.p6.by=model')
+  })
+
+  it('win over those of the sender’s other panel, whose id is the landed one here', () => {
+    assert.strictEqual(settled(device, '?panel=p2&view=usage&p.usage.p5.by=day&p.usage.p5.q=x&p.usage.p2.by=model'), '?panel=p2&view=usage&p.usage.p5.by=model')
+  })
+
+  it('stay as they are when the ids agree, and when it lands on another kind than it names', () => {
+    for (const search of ['?panel=p5&view=usage&p.usage.p5.by=model', '?thread=t1&panel=p9&view=usage&p.usage.p9.by=model'])
+      assert.strictEqual(settled(device, search), search)
+  })
+
+  it('move once: a second read of the same layout changes nothing', () => {
+    const once = settled(device, '?panel=p2&view=usage&p.usage.p2.by=model')
+    assert.strictEqual(settled(device, once), once)
   })
 })
 
