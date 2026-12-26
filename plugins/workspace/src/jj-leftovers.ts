@@ -11,6 +11,7 @@ import { workspacesList, workspaceRepos } from './contracts.ts'
 import { removeFolder } from './folder-removal.ts'
 import { type FolderDeps, Ignored, type IgnoredFiles } from './ignored-files.ts'
 import { commandText, type Jj } from './jj.ts'
+import type { PoolStore } from './pool-store.ts'
 import { jjContentReachedBase } from './vcs-jj.ts'
 
 const dayMillis = 86_400_000
@@ -27,6 +28,8 @@ interface StaleWorkspace {
   readonly name: string
   readonly root: string
 }
+
+type ScanDeps = FolderDeps & { readonly jj: Jj; readonly pool: Pick<PoolStore, 'list'> }
 
 /** The JJ workspace names a recorded thread workspace holds: one for a single repository, `<name>-<repo>` for several. */
 const ownedNames = (workspaces: ReadonlyArray<Workspace>): ReadonlySet<string> => {
@@ -159,13 +162,14 @@ const inspect = Effect.fn('workspace inspect')(function* (deps: FolderDeps & { r
  * `agent-<name>` workspaces, and anything else added by hand). One still holding commits nothing else keeps, or files
  * `jj` ignores that deleting the folder would lose, is listed with a blocker rather than called removable.
  */
-const scanStale = Effect.fn('stale scan')(function* (deps: FolderDeps & { readonly jj: Jj }, criteria: Criteria) {
+const scanStale = Effect.fn('stale scan')(function* (deps: ScanDeps, criteria: Criteria) {
   const now = yield* Clock.currentTimeMillis
   const cutoff = now - criteria.olderThanDays * dayMillis
   const kernel = yield* Kernel
   const query: { readonly project?: string } = criteria.project === null ? {} : { project: criteria.project }
   const recorded = yield* kernel.invoke(workspacesList, query)
-  const owned = ownedNames(recorded)
+  // Folders made ahead of their thread have no thread record yet. An unreadable record fails the scan: then nothing is removed.
+  const owned = new Set([...ownedNames(recorded), ...(yield* deps.pool.list()).map(folder => folder.name)])
   const projects = [...new Set(recorded.map(workspace => workspace.project))]
   const perProject = yield* Effect.forEach(
     projects,
@@ -279,7 +283,7 @@ const deleteFolder = Effect.fn('folder delete')(function* (
  * their folder is gone or their `@` is older than the grace period, and any other workspace no thread record owns. Reap
  * runs `jj workspace forget`, then deletes the folder when it exists and holds a `.jj` directory.
  */
-export const jjWorkspaceLeftovers = (deps: FolderDeps & { readonly jj: Jj; readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service'] }) => {
+export const jjWorkspaceLeftovers = (deps: ScanDeps & { readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service'] }) => {
   // These copies belong to a repository, not to a recorded thread: a thread's own list has none.
   const scan = (criteria: Criteria) =>
     ((criteria.thread ?? null) === null ? scanStale(deps, criteria) : Effect.succeed([])).pipe(

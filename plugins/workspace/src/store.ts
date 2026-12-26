@@ -111,6 +111,24 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // Folders made ahead of the threads that will use them (`pool-store.ts`). Never in `jj_workspaces`: no thread has one yet.
+    id: '008-jj-workspace-pool',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE jj_workspace_pool (
+          name TEXT PRIMARY KEY,
+          project TEXT NOT NULL,
+          path TEXT NOT NULL UNIQUE,
+          commit_id TEXT NOT NULL,
+          state TEXT NOT NULL,
+          thread_id TEXT UNIQUE,
+          created_at INTEGER NOT NULL,
+          taken_at INTEGER
+        )`,
+      ),
+    ),
+  },
 ]
 
 const WorkspaceRow = Schema.Struct({
@@ -175,6 +193,16 @@ const failStorage = (cause: { readonly message: string }) => Effect.fail(storage
 const busyRetry = Schedule.min([Schedule.exponential('100 millis'), Schedule.spaced('2 seconds')]).pipe(Schedule.upTo({ duration: '1 minute' }))
 
 const isBusy = (error: { readonly _tag: string }) => error instanceof SqlError.SqlError && error.reason._tag === 'LockTimeoutError'
+
+/** What every table of this plugin does with a held write lock and a failed statement. */
+export class Statements {
+  static readonly failure = storageFailure
+
+  /** Runs one statement again while another connection holds the write lock. */
+  static waitForLock<A, R>(statement: Effect.Effect<A, SqlError.SqlError, R>) {
+    return statement.pipe(Effect.retry({ while: isBusy, schedule: busyRetry }))
+  }
+}
 
 const notFound = (thread: string) =>
   new WorkspaceNotFound({ thread, hint: 'Create one with `workspaces.create`, or check the thread id with `workspaces.list`.' })

@@ -21,13 +21,14 @@ import { runsPlugin } from '@notrecode/runs'
 import { awaitApproval, runKind } from '@notrecode/runs/authoring'
 import { runsStart } from '@notrecode/runs/contracts'
 import { toolsCorePlugin } from '@notrecode/tools-core'
-import { Clock, type Duration, Effect, FileSystem, Logger, Option, Path, Queue, Schema, Stream } from 'effect'
+import { Clock, Deferred, type Duration, Effect, FileSystem, Logger, Option, Path, Queue, Schema, Stream } from 'effect'
 import { integrationsWatch, isSettled } from '../../integration-queue/src/contracts.ts'
 import { integrationQueuePlugin } from '../../integration-queue/src/index.ts'
 import { ChildProcess } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workspacesCreate, workspacesGet } from '../src/contracts.ts'
 import { workspacePlugin } from '../src/index.ts'
+import { makePoolStore } from '../src/pool-store.ts'
 import { asThread, initGitRepo, initRepo, overLimitJj, publishOrigin, services } from './harness.ts'
 
 /** The absolute path of an installed binary, found on `PATH` without spawning a shell (`test/harness.ts` does the same). */
@@ -818,6 +819,41 @@ const ignoreInBase = (jj: Effect.Success<typeof initRepo>['jj'], root: string, p
   })
 
 describe.concurrent('leftovers kind jj-workspace fails closed', () => {
+  it.live(
+    'a folder waiting for a thread is no leftover, and with its record unreadable the scan answers nothing to remove',
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const database = yield* Deferred.make<SqlClient.SqlClient>()
+        const shareDatabase = definePlugin({
+          id: 'fixture-database',
+          version: '1.0.0',
+          setup: Effect.flatMap(SqlClient.SqlClient, sql => Deferred.succeed(database, sql)).pipe(Effect.as([])),
+        })
+        const kernel = yield* kernelWith({ plugins: [shareDatabase] })
+        const fs = yield* FileSystem.FileSystem
+        const sql = yield* Deferred.await(database)
+        yield* kernel.invoke(workspacesCreate, { thread: 't-known', project: root })
+        const waiting = yield* addAgentWorkspace(jj, root, 'thread-pool-waiting')
+        yield* addAgentWorkspace(jj, root, 'agent-old')
+        yield* makePoolStore(sql).begin({ name: 'thread-pool-waiting', project: root, path: waiting, commit: 'c0', createdAt: 1 }, 1)
+
+        const listed = yield* kernel.invoke(leftoversList, { kinds: ['jj-workspace'], olderThanDays: 0 })
+        assert.deepStrictEqual(
+          listed.items.map(entry => entry.title),
+          ['agent-old'],
+        )
+        const ids = [`jj-workspace:${root}|thread-pool-waiting`]
+        const refused = yield* kernel.invoke(leftoversRemove, { ids, confirm: true, olderThanDays: 0 })
+        assert.isFalse(refused.outcomes[0]?.removed)
+
+        yield* sql`DROP TABLE jj_workspace_pool`
+        yield* Effect.exit(kernel.invoke(leftoversRemove, { ids, confirm: true, olderThanDays: 0 }))
+        assert.isTrue(yield* fs.exists(waiting))
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
   it.live(
     'a workspace whose folder holds an edit jj has not recorded yet is not removable, and removal leaves the edit in place',
     () =>
