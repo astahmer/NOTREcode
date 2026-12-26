@@ -86,6 +86,7 @@ const stateFor = Effect.fn('state for')(function* (sql: SqlClient.SqlClient) {
     bus: yield* EventBus,
     cache: yield* Ref.make<CachedSnapshot | undefined>(undefined),
     threads: new Map(),
+    lineages: new Map(),
     runs: new Map(),
     drafts: new Map(),
     spaces: new Map(),
