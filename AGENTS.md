@@ -164,9 +164,10 @@ Load the matching project skill (the `notrecode-skills` pack, `packs/notrecode-s
 15. `ask-rephrased` — validating or improving anything of ours that is weak: describe the need neutrally (never our version), ask agents and the other lead which software solved it best, fold the answers in.
 16. `ask-council` — a multi-model council (Opus, Astra, DeepSeek Flash) as read-only subagents to review or debate code, a design or a decision over rounds.
 17. `blind-council` — an outside read of notrecode: a "Harness X" snapshot with agent files and plans removed, one seat set per question through the official CLIs, answers verbatim, every claim verified on main before acting.
-18. `build-plugin` — adding a built-in plugin, panel, operation or island under `plugins/`: package, server side, island, registration, features, guards, checks and real-app proof, past [docs/guide/plugin-author.md](docs/guide/plugin-author.md).
-19. `megacook` — an open product, UX, design or default-value decision nobody made, or the owner says "megacook" / "cook it": `ask-rephrased`, then `replicate-best`, then a council, in one chain.
-20. `upstream-issue` — a bug, patch or workaround that traces back to a dependency or tool we do not own: duplicate search, minimal standalone repro, the Claude Opus disclosure line, then file and record the URL.
+18. `search-swarm` — a hard technical problem that needs ideas nobody here has, or the owner says "search swarm": about 50 Flash researchers across the web, one strong model to synthesize, then experiments with numbers.
+19. `build-plugin` — adding a built-in plugin, panel, operation or island under `plugins/`: package, server side, island, registration, features, guards, checks and real-app proof, past [docs/guide/plugin-author.md](docs/guide/plugin-author.md).
+20. `megacook` — an open product, UX, design or default-value decision nobody made, or the owner says "megacook" / "cook it": `ask-rephrased`, then `replicate-best`, then a council, in one chain.
+21. `upstream-issue` — a bug, patch or workaround that traces back to a dependency or tool we do not own: duplicate search, minimal standalone repro, the Claude Opus disclosure line, then file and record the URL.
 
 ## Delegation and recovery
 
