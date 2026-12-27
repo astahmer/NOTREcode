@@ -15,7 +15,7 @@ import { SqlClient } from 'effect/sql'
 import { threadsShare } from '../../members/src/contracts.ts'
 import { agentBackgroundCommands, agentStopBackgroundCommand } from '../src/contracts.ts'
 import { agentInterrupt, agentRun, agentSteer } from '../src/index.ts'
-import { scratch, session, type SessionOptions } from './harness.ts'
+import { modelHold, scratch, session, type SessionOptions } from './harness.ts'
 
 const model = 'scripted/default'
 const often = Schedule.spaced('50 millis')
@@ -130,6 +130,44 @@ const childOf = (dirs: Effect.Success<typeof scratch>) =>
   })
 
 describe('Stop while a command runs', () => {
+  live('an agent sending now still cuts a running command', () =>
+    turn(waits(), ({ kernel, runId, dirs, reaches, threadId }) =>
+      Effect.gen(function* () {
+        const child = yield* childOf(dirs)
+        yield* kernel.invoke(agentSteer, { runId, text: 'stop waiting', mode: 'now' }).pipe(
+          withInvocation({
+            participant: { kind: 'agent', id: 'agent:other' },
+            scope: { thread: threadId },
+            correlationId: 'other-agent',
+          }),
+        )
+        yield* reaches('completed')
+        assert.isFalse(yield* child.alive)
+      }),
+    ),
+  )
+
+  for (const force of [false, true]) {
+    live(`${force ? 'Force stop' : 'Stop'} ends a just-approved command moved by a person`, () =>
+      Effect.gen(function* () {
+        const reached = yield* Deferred.make<void>()
+        yield* turn({ ...waits(), asks: true, plugins: [modelHold({ holdOnCall: 2, reached })] }, ({ kernel, runId, dirs, stop, approve, reaches }) =>
+          Effect.gen(function* () {
+            yield* reaches('waitingApproval')
+            yield* approve
+            const child = yield* childOf(dirs)
+            yield* kernel.invoke(agentSteer, { runId, text: 'read this first', mode: 'now' }).pipe(withInvocation(human('alice')))
+            yield* Deferred.await(reached)
+            assert.isTrue(yield* child.alive)
+            yield* stop(force)
+            yield* reaches('cancelled')
+            yield* child.gone
+          }),
+        )
+      }),
+    )
+  }
+
   live('ends the command and its child process, and the record keeps its output and who stopped it', () =>
     turn(waits(), ({ dirs, stop, reaches, recorded }) =>
       Effect.gen(function* () {
@@ -306,13 +344,13 @@ describe('a command the agent started in the background on purpose', () => {
     ),
   )
 
-  live('lives on when Send now cuts the running command', () =>
+  live('lives on alongside the command moved by Send now', () =>
     turn({ ...waits('until test -e job.flag; do sleep 0.05; done; '), before: [background] }, ({ kernel, runId, dirs, reaches }) =>
       Effect.gen(function* () {
         const child = yield* childOf(dirs)
         yield* kernel.invoke(agentSteer, { runId, text: 'read this first', mode: 'now' }).pipe(withInvocation(human('alice')))
         yield* reaches('completed')
-        assert.isFalse(yield* child.alive, 'the running command was not cut')
+        assert.isTrue(yield* child.alive, 'the running command was cut')
         yield* livesOn({ kernel, dirs })
       }),
     ),

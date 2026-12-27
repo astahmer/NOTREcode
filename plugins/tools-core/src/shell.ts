@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
 import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { CommandText } from '@notrecode/runtime-contracts/command-text'
-import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { CommandHandoff, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { Clock, Config, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
@@ -539,6 +539,17 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
           const makesWay = detach === undefined ? Effect.never : Effect.andThen(Effect.sleep(makesWayAfterMs), yield* MessageWaiting)
           const start = yield* startJob({ command: input.command, cwd, ...tails, timeoutMs: deadlineMs })
           const stop = Effect.suspend(() => (start.job.fiber === undefined ? Effect.void : Fiber.interrupt(start.job.fiber)))
+          const offer = yield* CommandHandoff
+          let requested = false
+          const immediate =
+            detach === undefined || offer === undefined
+              ? Effect.never
+              : Effect.andThen(
+                  offer(stop),
+                  Effect.sync(() => {
+                    requested = true
+                  }),
+                )
           // Until it is kept as a job the command belongs to this call: a stopped turn stops it.
           /** Whether the command ended before its wait did, or before it made way for a message. */
           const settle = (leave: Effect.Effect<void>) =>
@@ -556,7 +567,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
           })
           // A command whose own timeout comes first is ended by it, so only a message moves it.
           const waited = detach?.afterMs === null && !keepOnTimeout ? Effect.never : Effect.sleep(waitMs)
-          if (yield* settle(Effect.raceFirst(waited, makesWay))) return yield* completed
+          if (yield* settle(Effect.raceFirst(waited, Effect.raceFirst(immediate, makesWay)))) return yield* completed
           const capacity = yield* registry.lock.withPermit(
             Effect.gen(function* () {
               const running = runningJobs()
@@ -567,6 +578,13 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
             }),
           )
           if (!capacity.kept) {
+            if (requested) {
+              yield* stop
+              start.job.stderr.push(
+                new TextEncoder().encode(`\nCould not move to the background. The command was stopped. ${jobLimitError(capacity.running).hint}\n`),
+              )
+              return { _tag: 'Completed', status: start.job.status, exitCode: start.job.exitCode, ...output(tails) } as const
+            }
             // No room for one more job: a command moved early stays in the foreground for the rest of its timeout.
             const leftMs = timeoutMs - ((yield* Clock.currentTimeMillis) - start.job.startedAt)
             if (leftMs > 0 && (yield* settle(Effect.sleep(leftMs)))) return yield* completed

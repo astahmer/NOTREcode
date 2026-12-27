@@ -11,9 +11,10 @@ interface PendingSteer {
 }
 
 /** What a cut waits for: a `now` steer, which stops the work, or a person's message, which a command makes way for. */
-type CutBy = 'now' | 'person'
+type CutBy = 'now' | 'person' | 'person-now' | 'other-now'
 
-const cutBy = (by: CutBy, steer: PendingSteer) => (by === 'now' ? steer.mode === 'now' : steer.person)
+const cutBy = (by: CutBy, steer: PendingSteer) =>
+  by === 'person' ? steer.person : steer.mode === 'now' && (by === 'now' || steer.person === (by === 'person-now'))
 
 interface ThreadSteering {
   readonly pending: Array<PendingSteer>

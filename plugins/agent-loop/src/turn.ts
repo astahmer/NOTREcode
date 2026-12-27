@@ -13,7 +13,7 @@ import { activity, awaitApproval, awaitEvent, RunScope, StepRecords, WaitRequest
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAttemptSink } from '@notrecode/models/contracts'
-import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { CommandHandoff, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
@@ -227,11 +227,11 @@ const cutReason = (cause: CutCause, started: boolean) => {
 const skipped = (cause: CutCause): ToolOutcome => ({ _tag: 'Done', output: { status: 'skipped', error: cutReason(cause, false) }, isError: true })
 
 /** What a call cut while it ran becomes: why, by whom, and what it had put out until then. */
-const cutOutcome = (cause: CutCause, soFar: Option.Option<Schema.Json>): ToolOutcome => ({
+const cutOutcome = (cause: CutCause, soFar: Option.Option<Schema.Json>, reason?: string): ToolOutcome => ({
   _tag: 'Done',
   output: {
     status: 'interrupted',
-    error: cutReason(cause, true),
+    error: reason ?? cutReason(cause, true),
     ...(cause._tag === 'Stop' ? { stoppedBy: cause.by } : {}),
     ...(Option.isSome(soFar) ? { soFar: soFar.value } : {}),
   },
@@ -547,7 +547,11 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     // A replay never calls the model; a live drive cuts an in-flight call when a cancel is recorded for this run.
     const replaying = scope.mode === 'replay'
     const abort = yield* Deferred.make<StoppedBy>()
-    if (!replaying) yield* Effect.forkScoped(Effect.flatMap(scope.stopRequested, by => Deferred.succeed(abort, by)))
+    const movedCommands = new Set<Effect.Effect<void>>()
+    if (!replaying)
+      yield* Effect.forkScoped(
+        Effect.flatMap(scope.stopRequested, by => Effect.andThen(Effect.all([...movedCommands], { discard: true }), Deferred.succeed(abort, by))),
+      )
     const base = { runId, threadId: input.threadId }
     const recorder = makeStepRecorder()
     // Set once a compaction this turn could not bring the prompt under the threshold: a retry each step would only burn
@@ -886,21 +890,42 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const stopped = yield* Deferred.poll(abort)
         if (Option.isSome(stopped)) return skipped({ _tag: 'Stop', by: yield* stopped.value })
         if (operation === undefined || !deps.settings.steering.interruptible(operation)) return yield* run
-        const steered = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through, by: 'now' })
+        const steered = yield* deps.steering.arm({ threadId: input.threadId, step: at.step, through: at.through, by: 'other-now' })
+        const person = yield* deps.steering.arm({ threadId: input.threadId, ...at, by: 'person-now' })
+        const move = yield* Deferred.make<void>()
+        let offered: Effect.Effect<void> | undefined
+        const sendNow = Effect.gen(function* () {
+          yield* Deferred.await(person)
+          if (offered === undefined) return byMessage
+          movedCommands.add(offered)
+          madeWay = at.step
+          yield* Deferred.succeed(move, undefined)
+
+          return yield* Effect.never
+        })
         const soFar = yield* Ref.make(Option.none<Schema.Json>())
         const cause = yield* Deferred.make<CutCause>()
         const cut = Effect.raceFirst(
-          Effect.as(Deferred.await(steered), byMessage),
+          Effect.raceFirst(Effect.as(Deferred.await(steered), byMessage), sendNow),
           Effect.map(Deferred.await(abort), (by): CutCause => ({ _tag: 'Stop', by })),
         ).pipe(Effect.flatMap(why => Deferred.succeed(cause, why)))
         // The race ends once the call it lost ended, so its output is read after the last line.
         const answer = yield* Effect.raceFirst(Effect.asSome(run), Effect.as(cut, Option.none<A>())).pipe(
+          Effect.provideService(CommandHandoff, stop => {
+            offered = stop
+            return Deferred.await(move)
+          }),
+          Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut: person })),
           Effect.provideService(OutputSoFar, output => Ref.set(soFar, Option.some(output))),
           Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut: steered })),
         )
         if (Option.isSome(answer)) return answer.value
         const why = yield* Deferred.await(cause)
         const output = yield* Ref.get(soFar)
+
+        if (operation.id === 'shell.run' && why._tag !== 'Stop' && (yield* Deferred.isDone(person))) {
+          return cutOutcome(why, output, 'The command could not move to the background and was interrupted. Check its output before retrying.')
+        }
 
         return cutOutcome(why, output)
       })
