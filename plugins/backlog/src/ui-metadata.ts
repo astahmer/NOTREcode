@@ -47,9 +47,13 @@ export const boardPanel = {
   pageColumn: false,
   /**
    * `item`: the card whose sheet opens with the board (the palette's Backlog row); `capture`: the column whose composer
-   * opens over it (Add to backlog), cleared once that composer is done. Omitted, the board opens alone.
+   * opens over it (Add to backlog), cleared once that composer is done; `project`: the project the board filters by, the
+   * page's own when it scopes one (views-and-projects VP21), unless the board opens on an item. Omitted, the board opens
+   * alone, on every project.
    */
-  params: ['item', 'capture'],
+  params: ['item', 'capture', 'project'],
+  instanceKey: 'item',
+  project: 'opens',
   paletteLabel: 'Open the board',
   // The board’s capture toolbar is the top.
   header: 'own',

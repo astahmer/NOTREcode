@@ -49,15 +49,17 @@ due date a calendar day, never a timestamp.
 
 1. **Board, List, Feed** (`Cmd/Ctrl+B` toggles board and list). Display options group by status, priority, assignee,
    label or parent (or none), order by manual, priority, created, updated or due (reversible except manual), and pick
-   the properties a card shows. Every option and filter is a `p.backlog.board.*` URL parameter, so a link is a saved
-   view.
+   the properties a card shows. The project filter beside the search keeps one project's items, or those with none; a
+   board opened while the page is on a project starts on it, and what the composer captures lands there. Every option
+   and filter is a `p.backlog.board.*` URL parameter, so a link is a saved view.
 2. **Keyboard**: `j`/`k` and arrows move, `x` picks, `Shift` extends, `Cmd/Ctrl+A` picks all, `Esc` closes a menu, the
    peek, then the pick. `s`, `p`, `a`, `l`, `Shift+E`, `Shift+D` set status, priority, assignee, a label, the estimate
    or the due day on the picks; digits choose in the status and priority menus. `Space` peeks, `Shift+←/→` moves a
    card one column, `Alt+Shift+↑/↓` sends it to the top or bottom.
 3. **Drag**: a picked card carries the pick. Dropping on another group writes that group's value (status, priority,
    assignee, label, parent); dropping between cards writes the shared manual order (`backlog.reorder`).
-4. **Item properties**: estimate (points), due day (`YYYY-MM-DD`), manual rank, sub-items with their progress.
+4. **Item properties**: project (changed from the item page), estimate (points), due day (`YYYY-MM-DD`), manual rank,
+   sub-items with their progress.
 5. **Brain dumps**: the Feed's capture box sends a text to `backlog.capture`; a list is one inbox item per entry.
    `backlog.triage` flags a suspected duplicate (never closes it), accepts a prioritised bug or task into todo, and with
    `triage: 'decide'` asks the judge whether a kept capture is work. `triage: 'rules'` or `'decide'` triages every

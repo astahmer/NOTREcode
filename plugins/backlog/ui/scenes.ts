@@ -39,6 +39,10 @@ const columns: ReadonlyArray<Column> = [
 const person = { id: 'local', kind: 'human' }
 const agent = { id: 'explorer', kind: 'agent' }
 
+/** Two projects, so the header offers its Project filter and the cards name theirs. */
+const viewer = '/home/me/src/scene-viewer'
+const website = '/home/me/src/website'
+
 const item = (input: {
   readonly id: string
   readonly title: string
@@ -86,6 +90,7 @@ const item = (input: {
 
 const claimed = item({
   id: 'k3f9',
+  project: viewer,
   title: 'Open a scene by its URL in the viewer',
   status: 'doing',
   priority: 'high',
@@ -112,6 +117,7 @@ const secondChild = item({
 
 const blocked = item({
   id: 'm7p2',
+  project: viewer,
   title: 'Price the fixture before the capture runs',
   status: 'todo',
   priority: 'urgent',
@@ -144,6 +150,7 @@ const day = 24 * hour
 const week: ReadonlyArray<Item> = [
   item({
     id: 'n4b8',
+    project: website,
     title: 'Retry does nothing after a **timeout**',
     status: 'backlog',
     priority: 'high',
@@ -172,6 +179,7 @@ const week: ReadonlyArray<Item> = [
   }),
   item({
     id: 'a9k4',
+    project: website,
     title: 'Show the estimate total in each column header',
     status: 'todo',
     priority: 'medium',
@@ -192,6 +200,7 @@ const week: ReadonlyArray<Item> = [
   }),
   item({
     id: 'w2e5',
+    project: website,
     title: 'Render comment bodies as Markdown in the peek',
     status: 'doing',
     priority: 'high',
@@ -204,6 +213,7 @@ const week: ReadonlyArray<Item> = [
   }),
   item({
     id: 'v7y1',
+    project: viewer,
     title: 'Move a card to the top with Alt+Shift+↑',
     status: 'review',
     priority: 'medium',

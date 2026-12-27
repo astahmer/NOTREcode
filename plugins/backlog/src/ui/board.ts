@@ -1,10 +1,10 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Pending, PickedFile } from '@notrecode/threads/web/attachments'
-import { ProjectPicker } from '@notrecode/threads/project-picker'
+import { ProjectPicker, projectName, projectNames } from '@notrecode/threads/project-picker'
 import { Html, HtmlCommand, HtmlFiles } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { IslandEvents, IslandInstance, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { composerDrafted, PluginComposer } from '@notrecode/web-plugin/composer'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -26,7 +26,7 @@ import { PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
-import { Clock, Context, Effect, Layer, Queue, Record, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Option, Queue, Record, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import { Capture } from '../capture.ts'
 import {
@@ -97,6 +97,7 @@ const Change = Schema.Union([
   Schema.TaggedStruct('Estimate', { estimate: Schema.NullOr(Schema.Number) }),
   Schema.TaggedStruct('Due', { dueOn: Schema.NullOr(Schema.String) }),
   Schema.TaggedStruct('Title', { title: Schema.NonEmptyString }),
+  Schema.TaggedStruct('Project', { project: Schema.NullOr(Schema.String) }),
 ])
 type Change = typeof Change.Type
 
@@ -111,6 +112,10 @@ export const BacklogMessage = UiSchema.TaggedEnum({
     item: Schema.optionalKey(Schema.String),
     /** The column the panel was opened to add to (the palette's Add to backlog): its composer opens on the first read. */
     capture: Schema.optionalKey(Schema.String),
+    /** The project the panel was opened on (its `project` param), which the first read filters by. */
+    project: Schema.optionalKey(Schema.String),
+    /** Someone opened the panel on that project just now, so it wins over the one the address bar names. */
+    asked: Schema.optionalKey(Schema.Boolean),
     at: Schema.optionalKey(Schema.Number),
     /** Whether `titleRoutes` names a model, so the item menu's Generate title can answer. */
     titling: Schema.optionalKey(Schema.Boolean),
@@ -193,6 +198,8 @@ export const BacklogMessage = UiSchema.TaggedEnum({
   SuggestionAnswered: { id: Schema.String, accept: Schema.Boolean },
   OverflowToggled: { open: Schema.Boolean },
   FiltersCleared: {},
+  /** The open item's Project property picked a folder (`''` takes it out of its project). */
+  ItemProjectChose: { id: Schema.String, project: Schema.String },
   LayoutPicked: { layout: Schema.Literals(BoardViews.layouts) },
   LayoutHints: { held: Schema.Boolean },
   /** A key on the board, its modifiers, whether it was typed into a field, and the card it was pressed on ('' elsewhere). */
@@ -261,6 +268,7 @@ const changeOne = (client: Context.Service.Shape<typeof KernelClient>, write: It
   if (change._tag === 'Parent') return client.invoke(backlogUpdate, { id, parent: change.parent })
   if (change._tag === 'Estimate') return client.invoke(backlogUpdate, { id, estimate: change.estimate })
   if (change._tag === 'Title') return client.invoke(backlogUpdate, { id, title: change.title })
+  if (change._tag === 'Project') return client.invoke(backlogUpdate, { id, project: change.project })
   return client.invoke(backlogUpdate, { id, dueOn: change.dueOn })
 }
 
@@ -270,6 +278,7 @@ const boardRead = () =>
     changes: changeEvents({ watch: [watchOf(backlogWatch, { about: change => change._tag === 'Changed' })], reloads: true }),
     read: Effect.gen(function* () {
       const params = yield* IslandParams
+      const instance = yield* Effect.serviceOption(IslandInstance)
       const client = yield* KernelClient
       const board = yield* readBoard(client)
 
@@ -278,6 +287,9 @@ const boardRead = () =>
         live: true,
         ...(params.item === undefined || params.item === '' ? {} : { item: params.item }),
         ...(params.capture === undefined || params.capture === '' ? {} : { capture: params.capture }),
+        ...(params.project === undefined || params.project === ''
+          ? {}
+          : { project: params.project, asked: Option.isSome(instance) && (instance.value.asked?.() ?? false) }),
       })
     }),
     failed: error => BacklogMessage.ReadFailed({ message: describeError(error) }),
@@ -733,8 +745,10 @@ const styles = {
     alignItems: 'center',
     flex: '0 1 220px',
     minWidth: '120px',
-    phone: { order: 9, flex: '1 1 100%' },
+    phone: { order: 9, flex: '1 1 55%' },
   }),
+  /** The project filter: beside the search, on the search's own row on a phone; a long name is cut before the row wraps. */
+  projectFilter: css.class({ display: 'flex', flex: '0 1 auto', minWidth: '72px', maxWidth: '200px', phone: { order: 9, flex: '1 1 40%' } }),
   searchIcon: css.class({ position: 'absolute', left: '8px', color: 'fg-subtle', pointerEvents: 'none' }),
   search: css.class(field, { width: '100%', minWidth: 0, paddingLeft: 4, borderColor: 'border' }),
   filters: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, overflowX: 'auto', paneCompact: { display: 'none' } }),
@@ -1685,6 +1699,20 @@ const stay = (model: BacklogModel): BoardStep => ({ model, commands: [] })
 const releaseCapture = <R, L>(next: Component.Step<BacklogModel, BacklogMessage, IslandEvents, R, L>) =>
   next.evolve({ captureAsk: 'none' }).emit(IslandEvents.ParamsChanged({ params: { capture: '' } }))
 
+/**
+ * A view the person picked. Its project goes to the panel's `project` param too, so a reload or a layout restored without
+ * its link opens on the project picked here, not on the one the panel first opened on.
+ */
+const movedView = (
+  $: BoardSetter & { readonly model: BacklogModel },
+  view: BoardView,
+): Component.Step<BacklogModel, BacklogMessage, IslandEvents, any, any> => {
+  const next = step($, writeView($.model, view))
+  return view.project === $.model.view.project
+    ? next
+    : next.emit(IslandEvents.PanelMoved({ params: { project: view.project === BoardViews.noProject ? '' : view.project } }))
+}
+
 /** Done while the item's review waits for a decision asks first: the move accepts that review (`acceptReview`). */
 /** Done while its review waits: only a person's accept moves it, so the board asks first. */
 const reviewPending = (board: BacklogModel, id: string, status: string) =>
@@ -1859,14 +1887,20 @@ const toEdge = (board: BacklogModel, edge: 'top' | 'bottom'): BoardStep => {
   return writeAll(board, [], { ids, after: BoardViews.anchorBefore(group, edge === 'top' ? 0 : group.items.length, ids) })
 }
 
+/** A board that filters by another project captures into it; without one, into the project the page or the open thread is in. */
+const captureProject = (board: BacklogModel, view: BoardView) =>
+  view.project === board.view.project
+    ? {}
+    : { dumpProject: view.project === '' ? startingProject() : view.project === BoardViews.noProject ? '' : view.project }
+
 /** The view the address bar names: a board already read into the feed asks triage, as a pick of Feed does. */
 const showUrlView = (board: BacklogModel, view: BoardView): BoardStep => ({
-  model: { ...board, view },
+  model: { ...board, view, ...captureProject(board, view) },
   commands: view.layout === 'feed' && board.view.layout !== 'feed' && board.available === 'on' ? [SuggestTriage.make()] : [],
 })
 
 const writeView = (board: BacklogModel, view: BoardView): BoardStep => ({
-  model: { ...board, view, viewPicked: true },
+  model: { ...board, view, viewPicked: true, ...captureProject(board, view) },
   commands: [boardUrl.save(BoardViews.toParams(view)), ...(view.layout === 'feed' && board.view.layout !== 'feed' ? [SuggestTriage.make()] : [])],
 })
 
@@ -2005,9 +2039,18 @@ const stepItem = (board: BacklogModel, by: -1 | 1): BoardStep => {
 interface Board {
   readonly h: Html.H<BacklogMessage>
   readonly model: BacklogModel
+  /** What each project the board knows is called, by its folder. */
+  readonly projects: ReturnType<typeof projectNames>
 }
 
 const cost = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`
+
+/** The projects the board can filter by: the ones its items are in, and the one it filters by already (a link's). */
+const knownProjects = (model: BacklogModel): Board['projects'] => {
+  const current = model.view.project
+  const paths = BoardViews.projects(model.items)
+  return projectNames(current === '' || current === BoardViews.noProject || paths.includes(current) ? paths : [...paths, current])
+}
 
 const shows = (model: BacklogModel, property: (typeof BoardViews.properties)[number]) => model.view.props.includes(property)
 
@@ -2063,8 +2106,14 @@ const avatar = (h: Html.H<BacklogMessage>, who: { readonly id: string; readonly 
     .attr('data-tip', who.id)
     .children(who.id.replace(/^agent:/u, '').slice(0, 1))
 
+/** What the board calls a project: its folder's name, and the parents that tell it from another folder of that name. */
+const projectLabel = (projects: Board['projects'], path: string) => {
+  const { name, suffix } = projects.get(path) ?? projectName(path)
+  return suffix === '' ? name : `${name} · ${suffix}`
+}
+
 /** The chips a card or row carries, the ones the display options keep, in Linear's order. */
-const chipsOf = ({ h, model }: Board, item: Item, options: { readonly priority: boolean }) => {
+const chipsOf = ({ h, model, projects }: Board, item: Item, options: { readonly priority: boolean }) => {
   const progress = BoardViews.subProgress(model.columns, model.items, item.id)
   return [
     ...(options.priority && shows(model, 'priority') && item.priority !== 'none'
@@ -2074,6 +2123,17 @@ const chipsOf = ({ h, model }: Board, item: Item, options: { readonly priority: 
             .attr('aria-label', `Priority ${item.priority}`)
             .attr('data-tip', priorityNames[item.priority])
             .children(priorityGlyph(h, item.priority)),
+        ]
+      : []),
+    // A board filtered by a project says it once, in its header.
+    ...(shows(model, 'project') && item.project !== null && model.view.project === ''
+      ? [
+          h.span
+            .class(styles.chip)
+            .attr('data-item-project', item.project)
+            .attr('data-tip', item.project)
+            .attr('aria-label', `Project ${projectLabel(projects, item.project)}`)
+            .children(h.span.class(iconMasks.folder).attr('aria-hidden', 'true'), h.span.class(truncate).children(projectLabel(projects, item.project))),
         ]
       : []),
     ...(shows(model, 'labels') ? item.tags.map(tag => h.span.class(styles.chip).children(h.span.class(styles.labelDot).children(), tag)) : []),
@@ -2650,6 +2710,7 @@ const propertyNames = {
   id: 'ID',
   priority: 'Priority',
   assignee: 'Assignee',
+  project: 'Project',
   labels: 'Labels',
   estimate: 'Estimate',
   due: 'Due date',
@@ -3093,6 +3154,14 @@ const sheet = ({ h, model }: Board) => {
         unset: item.assignee === null,
         value: item.assignee === null ? ['Unassigned'] : [avatar(h, item.assignee), item.assignee.id],
       }),
+      h.div.class(styles.prop).children(
+        h.span.class(styles.propName).children('Project'),
+        ProjectPicker(h, {
+          key: 'item-project',
+          props: { id: 'backlog-item-project', mode: 'choose', project: item.project ?? '', threadId: '', side: 'bottom' },
+          onEmit: event => (event._tag === 'Chose' ? BacklogMessage.ItemProjectChose({ id: item.id, project: event.project }) : undefined),
+        }),
+      ),
       propertyRow(h, {
         name: 'Labels',
         kind: 'labels',
@@ -3375,6 +3444,35 @@ const filterChips = ({ h, model }: Board) => {
   ]
 }
 
+/** One project's items at a time, among the projects the board's items are in; a board with none has nothing to pick. */
+const projectFilter = ({ h, model, projects }: Board) => {
+  const current = model.view.project
+  const paths = [...projects.keys()]
+  if (paths.length === 0) return []
+  return [
+    h.span.class(styles.projectFilter).children(
+      SelectField(h, {
+        key: 'backlog-project',
+        props: {
+          id: 'backlog-project',
+          label: 'Project',
+          value: current,
+          wide: true,
+          icon: 'folder',
+          options: [
+            { value: '', label: 'Every project' },
+            ...paths.map(path => ({ value: path, label: projectLabel(projects, path), title: path })),
+            ...(current === BoardViews.noProject || model.items.some(item => item.project === null)
+              ? [{ value: BoardViews.noProject, label: 'No project' }]
+              : []),
+          ],
+        },
+        onEmit: { Changed: ({ value }) => BacklogMessage.Viewed({ view: { ...model.view, project: value } }) },
+      }),
+    ),
+  ]
+}
+
 const header = (context: Board) => {
   const { h, model } = context
   return h.header
@@ -3406,6 +3504,7 @@ const header = (context: Board) => {
           .attr('aria-label', 'Filter items')
           .on('input', ({ value }) => BacklogMessage.Viewed({ view: { ...model.view, search: value } })),
       ),
+      ...projectFilter(context),
       h.div.class(styles.filters).children(...filterChips(context)),
       h.span.class(styles.spacer).children(),
       h.button
@@ -3637,10 +3736,16 @@ export const BacklogNoDeps = BacklogDef.make({
     Refresh: $ => $.evolve({ reads: $.model.reads + 1, ...($.model.available === 'failed' ? { available: 'loading' as const, readError: '' } : {}) }),
     // A write reloads the board; an open peek follows that reload, so the comment it just sent (or the status a move
     // changed) is drawn without reopening the item. A pick of an item that is gone is dropped.
-    Loaded: ($, { columns, items, item, capture, at, titling, live }) => {
+    Loaded: ($, { columns, items, item, capture, project, asked: justOpened, at, titling, live }) => {
       const asked = $.model.opened || item === undefined || item === '' ? $.model.selected : item
       const ids = new Set(items.map(entry => entry.id))
+      // The project the page is in filters a board that opens (views-and-projects VP21); a link's own project stays, unless
+      // someone opened the board on this one just now. After that the board's Project filter is the person's.
+      const scoped = $.model.opened || project === undefined || (justOpened !== true && $.model.view.project !== '') ? $.model.view.project : project
+      const view = { ...$.model.view, project: scoped }
       const loaded = {
+        view,
+        ...captureProject($.model, view),
         available: 'on' as const,
         columns,
         items,
@@ -3656,7 +3761,11 @@ export const BacklogNoDeps = BacklogDef.make({
         opened: true,
       }
       // The feed draws triage's suggestions: they are read again with the board, since any write may change them.
-      const follow = [...(asked === '' ? [] : [LoadItem.make({ id: asked })]), ...($.model.view.layout === 'feed' ? [SuggestTriage.make()] : [])]
+      const follow = [
+        ...(scoped === $.model.view.project ? [] : [boardUrl.save(BoardViews.toParams(view))]),
+        ...(asked === '' ? [] : [LoadItem.make({ id: asked })]),
+        ...($.model.view.layout === 'feed' ? [SuggestTriage.make()] : []),
+      ]
       // Opened to add an item (the palette's Add to backlog): the composer opens on its column, as New does.
       if (!$.model.opened && capture !== undefined) {
         const composing = openCapture({ ...$.model, ...loaded }, columns.some(column => column.id === capture) ? capture : '')
@@ -3676,9 +3785,10 @@ export const BacklogNoDeps = BacklogDef.make({
     Stepped: ($, { by }) => step($, stepItem($.model, by)),
     LayoutPicked: ($, { layout }) => step($, writeView($.model, { ...$.model.view, layout })),
     LayoutHints: ($, { held }) => ($.model.hints === held ? $ : $.evolve({ hints: held })),
-    Viewed: ($, { view }) => step($, writeView($.model, view)),
-    FiltersCleared: $ =>
-      step($, writeView($.model, { ...$.model.view, attention: false, priorities: [], assignees: [], labels: [], statuses: [], search: '' })),
+    Viewed: ($, { view }) => movedView($, view),
+    FiltersCleared: $ => movedView($, { ...$.model.view, attention: false, priorities: [], assignees: [], labels: [], statuses: [], project: '', search: '' }),
+    ItemProjectChose: ($, { id, project }) =>
+      step($, writeAll({ ...$.model, error: '' }, [{ id, change: { _tag: 'Project', project: project === '' ? null : project } }], null)),
     GroupToggled: ($, { key }) => $.evolve({ folded: toggled($.model.folded, key) }),
     CaptureOpened: ($, { status }) => step($, openCapture($.model, status)),
     CaptureClosed: $ => ($.model.captureAsk === 'open' ? releaseCapture($) : $).run(focusNew),
@@ -3813,7 +3923,7 @@ export const BacklogNoDeps = BacklogDef.make({
     // Nothing reads while a write runs: an answer from before it would undo what the person just did. One read follows it.
     !model.busy && Subscription.make('board', [model.reads] as const, boardRead),
   ],
-  view: (h, model) => board({ h, model }),
+  view: (h, model) => board({ h, model, projects: knownProjects(model) }),
 })
 
 /** The board on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
