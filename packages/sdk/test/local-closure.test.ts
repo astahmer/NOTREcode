@@ -45,7 +45,7 @@ const boots = 120_000
 
 /**
  * The SDK opens the runtime through the plugins' own loaders (`plugins/*\/src/builtin.ts`), so a script that turns the
- * agent loop off pays for none of its code. Planted fault: import `postOnce` from `@notrecode/agent-loop` instead of
+ * agent loop off pays for none of its code. Planted fault: import `agentLoopPlugin` from `@notrecode/agent-loop` beside
  * `@notrecode/agent-loop/tool-name` in `plugins/agent-toolkit/src/toolkit.ts`; the package's index pulls the engine back in.
  */
 describe('a local client without the agent loop', () => {

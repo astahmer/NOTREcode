@@ -1,3 +1,10 @@
+---
+work: plan
+id: anyp1gff
+workstream: rcjhw814
+short: PluginOff
+audience: internal
+---
 # Any plugin off: the measured matrix (2026-12-04)
 
 Golden rule 1 (AGENTS.md): any plugin, and any combination of plugins, can be disabled and notrecode still boots and stays usable on CLI, web, TUI and MCP — degraded is fine, broken is not. This file is the first measurement of that rule across every built-in, the causes of what broke and the ranked mechanical slices that fix the rest. Ledger row: [PI6](../17-verification-debt.md).
