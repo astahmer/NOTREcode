@@ -17,6 +17,7 @@ import { drawerKit } from './drawer.kit.ts'
 import { effectUiKitKit } from './effect-ui-kit.kit.ts'
 import { fallbackListKit } from './fallback-list.kit.ts'
 import { dragPreviewKit } from './drag-preview.kit.ts'
+import { rowDragKit } from './row-drag.kit.ts'
 import { gripKit } from './grip.kit.ts'
 import { headerChipKit } from './header-chip.kit.ts'
 import { iconsKit } from './icons.kit.ts'
@@ -82,6 +83,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   gripKit,
   boardLaneKit,
   dragPreviewKit,
+  rowDragKit,
   dialogChromeKit,
   drawerKit,
   identityKit,

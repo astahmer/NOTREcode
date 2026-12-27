@@ -2,13 +2,14 @@ import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentQueueList, QueuedMessage, QueueHold } from '../queue-contracts.ts'
 import { Quotes } from '@notrecode/threads/contracts'
-import { Effect, Queue as Mailbox, Schedule, Schema, Stream } from 'effect'
+import { Effect, Schedule, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, popupHeight, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { unlessNotExposed } from '@notrecode/web-plugin/unless-not-exposed'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Link } from '@notrecode/web-plugin/link'
 import { gripGlyph } from '@notrecode/web-plugin/grip'
+import { DragRows, RowDrag, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'
 import { Menu } from '@notrecode/web-plugin/menu'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -102,14 +103,6 @@ const heldWords = (input: { readonly held: QueueHold | null; readonly paused: 's
   }
 }
 
-/** A drag in progress, from the handle's pointer: the row it carries and where it would land. */
-const Drag = Schema.Union([
-  Schema.TaggedStruct('Over', { id: Schema.String, index: Schema.Int }),
-  Schema.TaggedStruct('Drop', { id: Schema.String, index: Schema.Int }),
-  Schema.TaggedStruct('Cancel', {}),
-])
-type Drag = typeof Drag.Type
-
 export const QueueMessage = UiSchema.TaggedEnum({
   Loaded: { messages: Schema.Array(QueuedMessage), paused: Schema.Boolean, held: Schema.NullOr(QueueHold) },
   Failed: { message: Schema.String },
@@ -126,7 +119,8 @@ export const QueueMessage = UiSchema.TaggedEnum({
   /** The header's Send all. */
   PressedSendAll: { mode: Schema.optionalKey(Schema.Literals(['next', 'split'])) },
   Pressed: { id: Schema.String, change: QueueChange },
-  Dragged: { drag: Drag },
+  /** The rows' drag: where the carried row would land, that it was dropped there, or that it was cancelled. */
+  Dragged: { drag: RowDrag },
   /** A row's "N images" or one of its @ImageN names: the gallery opens on that picture. */
   OpenedImages: { id: Schema.String, imageRef: Schema.NullOr(Schema.String) },
   /** The row asks for the Move to thread… dialog. */
@@ -264,68 +258,8 @@ const watchQueue = ([threadId]: readonly [string, string]) =>
 /** How long a call may stay unanswered before the card says what it waits for. */
 const patience = '2500 millis'
 
-/**
- * Where a dragged row would land: how many of the other rows have their middle above the pointer, which is the `index`
- * `agent.queue.move` takes (the list without the moving row).
- */
-const landing = (list: HTMLElement, id: string, y: number) =>
-  Array.from(list.querySelectorAll('[data-queued]')).filter(row => {
-    if (row.getAttribute('data-queued') === id) return false
-    const box = row.getBoundingClientRect()
-    return y > box.top + box.height / 2
-  }).length
-
-/**
- * The handles' drag, with pointer events so a mouse, a pen and a finger drag alike: the pointer is captured on the
- * handle, each move that changes the landing reports `Over`, release reports `Drop`, a cancelled touch `Cancel`.
- */
-export const DragQueued = Mount.makeStream('DragQueued', { args: {} }, (list: HTMLElement) =>
-  Stream.callback<Drag>(queue =>
-    Effect.gen(function* () {
-      const onDown = (down: PointerEvent) => {
-        if (!(down.target instanceof Element)) return
-        const grip = down.target.closest('[data-queue-grip]')
-        const row = grip?.closest('[data-queued]')
-        const id = row?.getAttribute('data-queued') ?? ''
-        if (!(grip instanceof HTMLElement) || id === '') return
-        down.preventDefault()
-        grip.setPointerCapture(down.pointerId)
-        let index = landing(list, id, down.clientY)
-        Mailbox.offerUnsafe(queue, { _tag: 'Over', id, index })
-        const onMove = (move: PointerEvent) => {
-          const next = landing(list, id, move.clientY)
-          if (next === index) return
-          index = next
-          Mailbox.offerUnsafe(queue, { _tag: 'Over', id, index })
-        }
-        const end = (drag: Drag) => () => {
-          grip.removeEventListener('pointermove', onMove)
-          grip.removeEventListener('pointerup', onUp)
-          grip.removeEventListener('pointercancel', onCancel)
-          Mailbox.offerUnsafe(queue, drag._tag === 'Drop' ? { _tag: 'Drop', id, index } : drag)
-        }
-        const onUp = end({ _tag: 'Drop', id, index })
-        const onCancel = end({ _tag: 'Cancel' })
-        grip.addEventListener('pointermove', onMove)
-        grip.addEventListener('pointerup', onUp)
-        grip.addEventListener('pointercancel', onCancel)
-      }
-      yield* Effect.acquireRelease(
-        Effect.sync(() => list.addEventListener('pointerdown', onDown)),
-        () => Effect.sync(() => list.removeEventListener('pointerdown', onDown)),
-      )
-      return yield* Effect.never
-    }),
-  ),
-)
-
-/** The list with `id` at `index`, as the store will answer it: the row is drawn there before the read confirms it. */
-const moved = (messages: ReadonlyArray<QueuedMessage>, id: string, index: number) => {
-  const moving = messages.find(message => message.id === id)
-  if (moving === undefined) return messages
-  const rest = messages.filter(message => message.id !== id)
-  return [...rest.slice(0, index), moving, ...rest.slice(index)]
-}
+/** The rows' handles drag the queue into another order (`RowDrags`): a press on a grip, a move, a drop or an Escape. */
+export const queueDrag = DragRows({ row: 'data-queued', grip: 'data-queue-grip' })
 
 const action = css.class({
   display: 'inline-flex',
@@ -430,19 +364,6 @@ const styles = {
     '&[data-drop="before"]': { borderTopColor: 'accent' },
     '&[data-drop="after"]': { borderBottomColor: 'accent' },
     phone: { minHeight: '44px', gap: 0.5, paddingInline: 0.5, paddingBlock: 0, lineHeight: 3.385 },
-  }),
-  grip: css.class({
-    display: 'inline-flex',
-    flex: 'none',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '20px',
-    height: '28px',
-    color: 'fg-subtle',
-    cursor: 'grab',
-    touchAction: 'none',
-    _active: { cursor: 'grabbing' },
-    phone: { width: '32px', height: '44px' },
   }),
   text: css.class({ minWidth: 0, flex: 1 }),
   /** Who wrote a row that is not the reader's own; the words keep the room a long name would take. */
@@ -755,14 +676,12 @@ const pendingWords = (entry: PendingDraft, slow: boolean): PendingWords => {
   return { short: 'Not sent yet', whole: files === '' ? 'Not sent yet, saved on this device' : `Not sent yet, saved on this device without ${files}` }
 }
 
-const dropSide = (model: typeof QueueModel.Type, id: string, index: number): string | null => {
+const dropSide = (model: typeof QueueModel.Type, index: number): string | null => {
   const drag = model.drag
-  if (drag === null || drag.id === id) return null
+  if (drag === null) return null
   const from = model.messages.findIndex(message => message.id === drag.id)
-  // The landing counts the rows without the dragged one: row `index` is under the line when the drag comes from above.
-  const at = from < index ? index - 1 : index
-  if (at !== drag.over) return null
-  return from < index ? 'after' : 'before'
+  // The landing counts the rows without the dragged one: `RowDrags.edge` says which row draws the line, and on which edge.
+  return RowDrags.edge({ from, over: drag.over, row: index }) ?? null
 }
 
 const QueueDef = Html.component({ name: 'Queue', props: QueueProps, model: QueueModel, message: QueueMessage, events: QueueEvents })
@@ -830,7 +749,7 @@ export const Queue = QueueDef.make({
         const index = Math.min(change.index, Math.max(0, $.model.messages.length - 1))
         const from = $.model.messages.findIndex(message => message.id === id)
         if (from === -1 || from === index) return $.evolve({ more: null })
-        return $.evolve({ messages: moved($.model.messages, id, index), error: '', more: null }).emit(
+        return $.evolve({ messages: RowDrags.placed($.model.messages, from, index), error: '', more: null }).emit(
           QueueEvents.Change({ id, change: { _tag: 'Move', index } }),
         )
       }
@@ -846,7 +765,7 @@ export const Queue = QueueDef.make({
       if (drag._tag === 'Cancel') return $.evolve({ drag: null })
       const from = $.model.messages.findIndex(message => message.id === drag.id)
       if (from === -1 || from === drag.index) return $.evolve({ drag: null })
-      return $.evolve({ drag: null, messages: moved($.model.messages, drag.id, drag.index), error: '' }).emit(
+      return $.evolve({ drag: null, messages: RowDrags.placed($.model.messages, from, drag.index), error: '' }).emit(
         QueueEvents.Change({ id: drag.id, change: { _tag: 'Move', index: drag.index } }),
       )
     },
@@ -932,7 +851,7 @@ export const Queue = QueueDef.make({
         .attr('data-taking', going === undefined ? undefined : (h.props.sends[queued.id]?.taking ?? h.props.sendingAll ?? 'sending'))
         .attr('data-queued', queued.id)
         .attr('data-dragging', model.drag?.id === queued.id ? 'true' : 'false')
-        .attr('data-drop', dropSide(model, queued.id, index) ?? '')
+        .attr('data-drop', dropSide(model, index) ?? '')
         .attr('tabindex', '0')
         .attr('data-queue-state', queued.state)
         .attr(
@@ -951,12 +870,7 @@ export const Queue = QueueDef.make({
           { preventDefault: true },
         )
         .children(
-          h.span
-            .class(styles.grip)
-            .attr('data-queue-grip', '')
-            .attr('data-tip', 'Drag to reorder')
-            .attr('aria-hidden', 'true')
-            .children(h.span.class(gripGlyph)),
+          h.span.class(rowGrip).attr('data-queue-grip', '').attr('data-tip', 'Drag to reorder').attr('aria-hidden', 'true').children(h.span.class(gripGlyph)),
           queued.grouped && h.span.class(styles.headerState).attr('data-queue-grouped', '').children('Next'),
           writer !== undefined &&
             h.span.class(classes(styles.writer, stackText)).attr('data-queue-writer', '').attr('data-tip', `Written by ${writer}`).children(writer),
@@ -1236,7 +1150,7 @@ export const Queue = QueueDef.make({
           h.ul
             .class(styles.list)
             .attr('data-part', 'queue-list')
-            .onMount(DragQueued({}).pipe(Mount.map(drag => QueueMessage.Dragged({ drag }))))
+            .onMount(queueDrag.pipe(Mount.map(drag => QueueMessage.Dragged({ drag }))))
             .children(...rows, ...pendingItems),
         moreMenu,
         model.error !== '' && h.p.class(inlineError).attr('role', 'alert').children(model.error),
