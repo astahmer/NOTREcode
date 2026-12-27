@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Path, Schedule, Schema } from 'effect'
-import { desktop, liveTimeout, notreCli, openSession, phone, platform, seeAttached, seeGone, seeText, seeVisible } from '@notrecode/web-plugin/testing'
+import { desktop, liveTimeout, openSession, phone, platform, seeAttached, seeGone, seeText, seeVisible } from '@notrecode/web-plugin/testing'
 
 /**
  * Excalidraw's own controls inside the page: the page's preset styles every bare checkbox and radio, and Excalidraw lays
@@ -34,8 +34,8 @@ describe('web: a whiteboard in the Excalidraw editor', () => {
       () =>
         Effect.gen(function* () {
           const path = yield* Path.Path
-          const { paths, home, invoke, openAt, pageErrors } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
-          yield* notreCli(home, ['plugins', 'enable', 'whiteboard'])
+          const { paths, invoke, openAt, pageErrors } = yield* openSession('[]', { artifacts: path.resolve(import.meta.dirname, '..', 'artifacts') })
+          yield* invoke('plugins.enable', { id: 'whiteboard' })
           const board = yield* invoke('whiteboard.create', {
             title: 'Login flow',
             shapes: [

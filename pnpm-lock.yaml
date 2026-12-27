@@ -11954,6 +11954,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.2
       '@types/react':
         specifier: 18.3.31
         version: 18.3.31

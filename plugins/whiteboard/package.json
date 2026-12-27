@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "@notrecode/kernel-test": "workspace:*",
+    "@playwright/test": "catalog:",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7"
   },
