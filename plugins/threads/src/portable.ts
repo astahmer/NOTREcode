@@ -6,6 +6,7 @@ import {
   projectImage,
   projectThreads,
   projectsMentionSource,
+  railThreadsItem,
   searchMessagesFallback,
   setupProjectPicker,
   threadBreadcrumb,
@@ -805,6 +806,7 @@ export const makePortableThreadsPlugin = (
             projectThreads,
             // The phone's landing hides where another place is calmer without it (`threads.phoneLanding: false`, zen).
             ...(options.phoneLanding === false ? [] : [phoneLandingThreads]),
+            railThreadsItem,
             setupProjectPicker,
             projectImage,
             threadBreadcrumb,
@@ -1178,7 +1180,7 @@ export const makePortableThreadsPlugin = (
         contribute(threadsAtWork).impl({
           name: 'facts',
           strength: 'default',
-          run: () => AtWork.read,
+          run: input => AtWork.read({ includeFailed: input.includeFailed === true }),
         }),
         contribute(threadsMark).impl({
           name: 'sqlite',

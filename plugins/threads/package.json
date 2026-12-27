@@ -40,6 +40,7 @@
     "./ui/project-threads": "./src/ui/project-threads.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
+    "./ui/rail-threads": "./src/ui/rail-threads.ts",
     "./ui/setup-project": "./src/ui/setup-project.ts",
     "./timeline": "./src/ui/timeline.ts",
     "./latest-messages": "./src/ui/latest-messages.ts",

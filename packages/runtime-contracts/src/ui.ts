@@ -53,6 +53,11 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     what: "Under the left rail's + after a hairline: one place per project or space (a layout plugin's project tiles); the phone's More sheet rows.",
   },
   {
+    name: 'shell.rail-threads',
+    params: [],
+    what: "Over a folded sidebar's rail, above its views: the threads that run or need the person, one tile each (the layout bounds it to five rows and the last tile counts the rest). A press opens the thread.",
+  },
+  {
     name: 'shell.rail-project-apps',
     params: ['compact'],
     what: 'Beside the left rail (a second 60 px column): the apps of the scoped project. Desktop only: a phone draws no second column. Nothing is drawn while no item fills it.',

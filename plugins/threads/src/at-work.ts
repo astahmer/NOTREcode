@@ -57,13 +57,29 @@ const deedOf = (tool: string, views: Views) => {
   return { now: `Using ${label}`, ask: `use ${label}` }
 }
 
+/** A group's name: one of the row states, or `failed` for the last turns that ended red (`includeFailed`). */
+type GroupId = RowState | 'failed'
+
 /** The list's groups in the order they are drawn: what needs the person, what works, what will. */
-const groups: ReadonlyArray<{ readonly id: RowState; readonly title: string }> = [
+const groups: ReadonlyArray<{ readonly id: GroupId; readonly title: string }> = [
   { id: 'asks', title: 'Needs you' },
+  // A failed last turn asks for the person like a question does (the thread list's own rule), and its own group says why.
+  { id: 'failed', title: 'Failed' },
   { id: 'working', title: 'Working' },
   { id: 'inLine', title: 'In line' },
   { id: 'waiting', title: 'Waiting' },
 ]
+
+/** The words a failed thread's row says instead of what it waits for: nothing runs, and the last turn ended red. */
+const failedWords = 'The last turn failed'
+
+/**
+ * Whether a thread's last turn failed and nobody answered it yet: not marked done, not settled by the settle delay, and
+ * not an empty draft, so the list of what needs a person holds it until a message or a mark takes it out. It reads the
+ * four fields a placement fact also carries, so a read that only placed the threads needs no facts page to ask it.
+ */
+const failedSince = (facts: Pick<ThreadFacts, 'state' | 'done' | 'settled' | 'empty'>): boolean =>
+  facts.state === 'failed' && !facts.done && !facts.settled && !facts.empty
 
 const stateOf = (facts: ThreadFacts): RowState => {
   if (facts.state === 'working') return 'working'
@@ -164,83 +180,110 @@ const looseRow = (run: RunSummary): StatusRow => {
   }
 }
 
-const read = Effect.gen(function* () {
-  const kernel = yield* Kernel
-  const placed = (yield* kernel.invoke(threadsPlacementFacts, {})).facts
-  const parents = new Map(placed.map(fact => [fact.thread, fact.parent] as const))
-  const moving = placed.filter(fact => fact.state === 'working' || fact.state === 'waiting')
-  const pages = Array.chunksOf(
-    moving.map(fact => fact.thread),
-    pageSize,
-  )
-  // A parent that rests is not a row, and still names the subagent that works under it.
-  const named = [...new Set(moving.flatMap(fact => (fact.parent === null ? [fact.thread] : [fact.thread, fact.parent])))]
-  const [factPages, titlePages, runs, views] = yield* Effect.all(
-    [
-      Effect.forEach(pages, threads => kernel.invoke(threadsFacts, { threads }), { concurrency: 3 }),
-      Effect.forEach(Array.chunksOf(named, pageSize), threads => kernel.invoke(threadsTitles, { threads }), { concurrency: 3 }),
-      // Without the runs plugin nothing runs outside a thread.
-      kernel.invoke(runsList, { states: goingStates, limit: 1000 }).pipe(Effect.orElseSucceed((): ReadonlyArray<RunSummary> => [])),
-      toolViews,
-    ],
-    { concurrency: 4 },
-  )
-  yield* Effect.annotateCurrentSpan({ threads: moving.length })
-  const titles = new Map(titlePages.flatMap(page => page.threads.map(thread => [thread.id, thread.title] as const)))
-  const titleOf = (id: string) => titles.get(id)?.trim() || 'Untitled thread'
-  const movingParents = new Set(moving.flatMap(fact => fact.parent ?? []))
-  const parkedAt = new Map<string, number>()
-  const placeOf = new Map<string, number>()
-  for (const run of runs) {
-    if (run.threadId === null || run.state === 'running') continue
-    parkedAt.set(run.threadId, Math.max(run.updatedAt, parkedAt.get(run.threadId) ?? 0))
-    if (run.place !== undefined) placeOf.set(run.threadId, run.place.at)
-  }
+/** A row and the group it stands in: a failed thread's state says what it asks (the person), its group says why. */
+interface Bucket {
+  readonly row: StatusRow
+  readonly group: GroupId
+}
 
-  const rows = factPages
-    .flatMap(page => page.facts)
-    // A thread that came to rest between the two reads is no row.
-    .filter(facts => facts.state === 'working' || facts.state === 'waiting')
-    .map((facts): StatusRow => {
-      const state = stateOf(facts)
-      const title = titleOf(facts.thread)
-      return {
-        id: facts.thread,
-        title,
-        ...detailOf({ facts, state, childrenMove: movingParents.has(facts.thread), views }),
-        since: state === 'working' ? facts.startedAt : (parkedAt.get(facts.thread) ?? facts.endedAt ?? facts.startedAt),
-        state,
-        model: facts.model,
-        account: facts.account,
-        depth: 0,
-        parent: facts.parent === null ? '' : titleOf(facts.parent),
-        command: { command: 'page.thread.open', input: { threadId: facts.thread, title } },
-      }
-    })
-  const newestFirst = rows.toSorted((left, right) => (right.since ?? 0) - (left.since ?? 0))
-  // Who waits longest for the person is first, a line reads in its order; elsewhere what moved last is first.
-  const ordered = {
-    asks: newestFirst.toReversed(),
-    working: newestFirst,
-    inLine: newestFirst.toSorted((left, right) => (placeOf.get(left.id) ?? Infinity) - (placeOf.get(right.id) ?? Infinity)),
-    waiting: newestFirst,
-  } satisfies Record<RowState, ReadonlyArray<StatusRow>>
-  const loose = runs.filter(run => run.threadId === null && run.held === undefined).map(looseRow)
-  const answer: StatusRows = {
-    groups: [
-      ...groups.map(group => ({
-        ...group,
-        folded: false,
-        rows: nested(
-          ordered[group.id].filter(row => row.state === group.id),
-          id => parents.get(id) ?? null,
-        ),
-      })),
-      { id: 'loose', title: 'Not in a thread', folded: true, rows: loose },
-    ].filter(group => group.rows.length > 0),
-  }
+/**
+ * The order of the Working group: the threads a person started first, the subagents that work under one after them
+ * (`row.parent` names a subagent's parent). A folded rail draws four tiles of it, so ten subagents must not fill them
+ * while the thread they work for stands below the fold; they still count in the rail's `+N`.
+ */
+const startedFirst = (rows: ReadonlyArray<StatusRow>): ReadonlyArray<StatusRow> =>
+  rows.toSorted((left, right) => Number(left.parent !== '') - Number(right.parent !== ''))
 
-  return answer
-}).pipe(Effect.withSpan('threads at work read'))
+const read = (input: { readonly includeFailed: boolean }) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const placed = (yield* kernel.invoke(threadsPlacementFacts, {})).facts
+    const parents = new Map(placed.map(fact => [fact.thread, fact.parent] as const))
+    const moving = placed.filter(fact => fact.state === 'working' || fact.state === 'waiting')
+    // Asked for a folded rail's list, the threads whose last turn failed come too: a folded sidebar has no thread list to
+    // say so (the status bar's list asks without them, so it stays what runs now).
+    const failing = input.includeFailed ? placed.filter(failedSince) : []
+    const failedThreads = new Set(failing.map(fact => fact.thread))
+    const listed = [...moving, ...failing]
+    const pages = Array.chunksOf(
+      listed.map(fact => fact.thread),
+      pageSize,
+    )
+    // A parent that rests is not a row, and still names the subagent that works under it.
+    const named = [...new Set(listed.flatMap(fact => (fact.parent === null ? [fact.thread] : [fact.thread, fact.parent])))]
+    const [factPages, titlePages, runs, views] = yield* Effect.all(
+      [
+        Effect.forEach(pages, threads => kernel.invoke(threadsFacts, { threads }), { concurrency: 3 }),
+        Effect.forEach(Array.chunksOf(named, pageSize), threads => kernel.invoke(threadsTitles, { threads }), { concurrency: 3 }),
+        // Without the runs plugin nothing runs outside a thread.
+        kernel.invoke(runsList, { states: goingStates, limit: 1000 }).pipe(Effect.orElseSucceed((): ReadonlyArray<RunSummary> => [])),
+        toolViews,
+      ],
+      { concurrency: 4 },
+    )
+    yield* Effect.annotateCurrentSpan({ threads: listed.length })
+    const titles = new Map(titlePages.flatMap(page => page.threads.map(thread => [thread.id, thread.title] as const)))
+    const titleOf = (id: string) => titles.get(id)?.trim() || 'Untitled thread'
+    const listedParents = new Set(listed.flatMap(fact => fact.parent ?? []))
+    const parkedAt = new Map<string, number>()
+    const placeOf = new Map<string, number>()
+    for (const run of runs) {
+      if (run.threadId === null || run.state === 'running') continue
+      parkedAt.set(run.threadId, Math.max(run.updatedAt, parkedAt.get(run.threadId) ?? 0))
+      if (run.place !== undefined) placeOf.set(run.threadId, run.place.at)
+    }
 
-export const AtWork = { read }
+    const buckets = factPages
+      .flatMap(page => page.facts)
+      // A thread that came to rest between the two reads is no row.
+      .filter(facts => facts.state === 'working' || facts.state === 'waiting' || (input.includeFailed && failedSince(facts)))
+      .map((facts): Bucket => {
+        const failed = failedThreads.has(facts.thread)
+        const state = failed ? 'asks' : stateOf(facts)
+        const title = titleOf(facts.thread)
+        return {
+          group: failed ? 'failed' : state,
+          row: {
+            id: facts.thread,
+            title,
+            ...(failed ? { detail: failedWords, at: null } : detailOf({ facts, state, childrenMove: listedParents.has(facts.thread), views })),
+            since: failed
+              ? (facts.endedAt ?? facts.startedAt)
+              : state === 'working'
+                ? facts.startedAt
+                : (parkedAt.get(facts.thread) ?? facts.endedAt ?? facts.startedAt),
+            state,
+            model: facts.model,
+            account: facts.account,
+            depth: 0,
+            parent: facts.parent === null ? '' : titleOf(facts.parent),
+            command: { command: 'page.thread.open', input: { threadId: facts.thread, title } },
+          },
+        }
+      })
+    const newestFirst = buckets.toSorted((left, right) => (right.row.since ?? 0) - (left.row.since ?? 0))
+    const rowsIn = (group: GroupId) => newestFirst.filter(entry => entry.group === group).map(entry => entry.row)
+    // Who waits longest for the person is first, a line reads in its order; elsewhere what moved last is first.
+    const ordered = {
+      asks: rowsIn('asks').toReversed(),
+      failed: rowsIn('failed'),
+      working: startedFirst(rowsIn('working')),
+      inLine: rowsIn('inLine').toSorted((left, right) => (placeOf.get(left.id) ?? Infinity) - (placeOf.get(right.id) ?? Infinity)),
+      waiting: rowsIn('waiting'),
+    } satisfies Record<GroupId, ReadonlyArray<StatusRow>>
+    const loose = runs.filter(run => run.threadId === null && run.held === undefined).map(looseRow)
+    const answer: StatusRows = {
+      groups: [
+        ...groups.map(group => ({
+          ...group,
+          folded: false,
+          rows: nested(ordered[group.id], id => parents.get(id) ?? null),
+        })),
+        { id: 'loose', title: 'Not in a thread', folded: true, rows: loose },
+      ].filter(group => group.rows.length > 0),
+    }
+
+    return answer
+  }).pipe(Effect.withSpan('threads at work read'))
+
+export const AtWork = { read, failedSince, startedFirst }

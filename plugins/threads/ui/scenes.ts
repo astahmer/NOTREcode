@@ -130,6 +130,81 @@ const listed = answers({
   projects: [project('shop', 3), project('website', 2)],
 })
 
+/** A `threads.atWork` row: a thread by its name, what it does or waits for, and what a press opens. */
+const atWorkRow = (id: string, title: string, detail: string, state: 'asks' | 'working', minutesAgo: number) => ({
+  id,
+  title,
+  detail,
+  at: null,
+  since: now - minutesAgo * minute,
+  state,
+  model: 'claude-code/opus',
+  account: '',
+  depth: 0,
+  parent: '',
+  command: { command: 'page.thread.open', input: { threadId: id, title } },
+})
+
+/** The groups a folded rail draws: what needs the person (a question, a failed turn), then what runs. */
+const rail = (options: { readonly needs: number; readonly failed: number; readonly running: number }) => ({
+  groups: [
+    ...(options.needs === 0
+      ? []
+      : [
+          {
+            id: 'asks',
+            title: 'Needs you',
+            folded: false,
+            rows: Array.from({ length: options.needs }, (_, at) =>
+              atWorkRow(
+                `rail-asks-${String(at)}`,
+                ['Land the collapsed rail', 'Check the phone layout', 'Answer the council', 'Tidy the plan'][at % 4] ?? 'A thread that asks',
+                'Asks you a question',
+                'asks',
+                at * 3 + 1,
+              ),
+            ),
+          },
+        ]),
+    ...(options.failed === 0
+      ? []
+      : [
+          {
+            id: 'failed',
+            title: 'Failed',
+            folded: false,
+            rows: Array.from({ length: options.failed }, (_, at) =>
+              atWorkRow(
+                `rail-failed-${String(at)}`,
+                ['The unit run that stopped', 'A turn that lost its provider', 'Rebase that gave up', 'Build that broke'][at % 4] ?? 'A thread that failed',
+                'The last turn failed',
+                'asks',
+                at * 4 + 2,
+              ),
+            ),
+          },
+        ]),
+    ...(options.running === 0
+      ? []
+      : [
+          {
+            id: 'working',
+            title: 'Working',
+            folded: false,
+            rows: Array.from({ length: options.running }, (_, at) =>
+              atWorkRow(
+                `rail-running-${String(at)}`,
+                ['Write the rail test', 'Read the design rules', 'Measure the bundle', 'Name the words'][at % 4] ?? 'A thread that runs',
+                'Using Read',
+                'working',
+                at * 2 + 1,
+              ),
+            ),
+          },
+        ]),
+  ],
+})
+
 export default defineScenes({
   plugin: 'threads',
   scenes: [
@@ -156,5 +231,29 @@ export default defineScenes({
       fixtures: listed,
     },
     { id: 'threads-phone', label: 'The same list on a phone, under its one-tap filters', state: 'phone', viewport: 'phone', fixtures: listed },
+    // Over a folded sidebar's rail (`plugins/threads/src/ui/rail-threads.ts`): what a person loses sight of when the list
+    // folds away, in 0, 3 and 12 threads — the last one showing how the rail says how many it leaves out.
+    {
+      id: 'threads-rail-none',
+      label: 'Folded sidebar with nothing running and nothing waiting',
+      state: 'empty',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'threads.atWork', input: { includeFailed: true }, reply: { ok: true, output: { groups: [] } } }],
+      drawsNothing: 'no thread runs and none needs the person, so the rail keeps its views alone',
+    },
+    {
+      id: 'threads-rail-three',
+      label: 'Folded sidebar with a question, a failed turn and a running turn',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'threads.atWork', input: { includeFailed: true }, reply: { ok: true, output: rail({ needs: 1, failed: 1, running: 1 }) } }],
+    },
+    {
+      id: 'threads-rail-twelve',
+      label: 'Folded sidebar with twelve threads that run or need you',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [{ operation: 'threads.atWork', input: { includeFailed: true }, reply: { ok: true, output: rail({ needs: 4, failed: 4, running: 4 }) } }],
+    },
   ],
 })

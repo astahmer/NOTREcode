@@ -42,6 +42,8 @@ const regions = {
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   // The bubblify plugin's bubbles are its only item (its `ui-metadata.ts`, off by default); the shell has none there.
   'shell.rail-projects': [],
+  // The threads plugin's list of what runs or needs the person is a folded rail's only item there (`ui-metadata.ts`).
+  'shell.rail-threads': [],
   // The bubblify plugin's apps column (VP8): a second 60 px column beside the rail, its only item.
   'shell.rail-project-apps': [],
   // The bubblify plugin's chip (VP11) is the phone lead's only item; the shell has none of its own there.

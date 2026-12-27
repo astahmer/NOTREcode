@@ -1251,6 +1251,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                         .attr('data-rail-top', '')
                         .children(railFoot(h, model, { compact: true, pick: { only: lifted }, key: 'rail-top' }))
                     : null,
+                // Folded, the rail stands alone: the threads that run or need the person go over its views, so folding the
+                // sidebar no longer hides both (a tile each, one `threads.atWork` read). Open, the thread list says it.
+                railBelow: (side, state) =>
+                  side === 'left' && state.collapsed && fills(model, ShellRegions.railThreads)
+                    ? region(h, model, { name: ShellRegions.railThreads, input: {}, key: 'rail-threads', core: {} })
+                    : null,
                 // At the rail's top, above the launchers and the +: the projects, Discord's servers (VP8, B8). The bubbles
                 // head the rail only while this layout scopes a project; scope off keeps today's rail, launchers on top.
                 railHead: side =>

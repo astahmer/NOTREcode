@@ -13,10 +13,27 @@ import { decodeScreenshot, writeScreenshot } from '@notrecode/web-testing/screen
  *
  * This is controlled evidence, not a production preference: the canonical capture stays one dark picture per declared scene,
  * the canonical enumerator (`scene-captures.system.test.ts`) keeps naming it, and nothing here reaches the app.
+ *
+ * The folded sidebar's threads ride in the same browser: three scenes of `plugins/threads/ui/scenes.ts` — none, three and
+ * twelve threads that run or need the person — each in the same four cells, written to `artifacts/collapsed-rail/` so a
+ * person compares the rail before and after the section in the same room, and no scene boots a browser of its own (G14).
  */
 
 /** The populated Health scene: two background failures, one of them recovered, with the doctor's report beside them. */
 const scene = 'health-populated'
+
+/** The scenes of a folded rail's threads: none, three and twelve of them. */
+const railCases = ['threads-rail-none', 'threads-rail-three', 'threads-rail-twelve'] as const
+
+/** The cells every scene of the matrix is drawn in, desktop pair first: the order the pictures are compared in. */
+const viewports = ['1280', '390'] as const
+const schemes = ['light', 'dark'] as const
+
+/** Where a folded rail's picture lands: its own folder beside the scene captures, named from the case, the viewport and the scheme. */
+const railFile = (options: { readonly root: string; readonly scene: string; readonly viewport: '1280' | '390'; readonly scheme: 'light' | 'dark' }) =>
+  Effect.map(Path.Path, path =>
+    path.join(options.root, 'artifacts', 'collapsed-rail', `${options.scene.replace(/^threads-rail-/u, 'rail-')}-${options.viewport}-${options.scheme}.webp`),
+  )
 
 /** Whether two pictures are the same bytes: a theme that painted leaves a different picture behind. */
 const sameBytes = (one: Uint8Array, other: Uint8Array) => one.length === other.length && one.every((byte, index) => byte === other[index])
@@ -81,7 +98,7 @@ describe('the matched scene matrix', () => {
 
   it.layer(NodeServices.layer, { excludeTestServices: true })(it => {
     it.effect(
-      'draws the one scene in all four cells — its own viewport, its own scheme, its own pixels — and writes the pictures only under NOTRECODE_SCREENSHOTS=1',
+      'draws the worked scene and a folded rail’s three in all four cells — its own viewport, its own scheme, its own pixels — and writes the pictures only under NOTRECODE_SCREENSHOTS=1',
       () =>
         Effect.gen(function* () {
           const pages = yield* serveSandbox()
@@ -145,8 +162,64 @@ describe('the matched scene matrix', () => {
               `${light.cell.scene}: the ${light.cell.viewport} light cell reads darker than its dark pair`,
             )
           }
+          // A folded sidebar's threads, in the same four cells: the rail's own section over a rail folded at 1280, and the
+          // same island re-framed at 390, where a phone opens its More sheet instead of a rail.
+          const railed: Array<{
+            readonly scene: (typeof railCases)[number]
+            readonly viewport: '1280' | '390'
+            readonly scheme: 'light' | 'dark'
+            readonly bytes: Uint8Array
+          }> = []
+          for (const railScene of railCases) {
+            const railDeclared = index.flatMap(entry => entry.scenes.scenes).find(found => found.id === railScene)
+            assert.isDefined(railDeclared, `the scene index declares ${railScene}`)
+            for (const viewport of viewports) {
+              for (const scheme of schemes) {
+                const page = yield* Effect.acquireRelease(
+                  Effect.promise(async () => {
+                    const opened = await browser.newPage({ viewport: captureViewport(viewport), reducedMotion: 'reduce', colorScheme: scheme })
+                    await opened.goto(`${pages.url}${captureLink(railScene, viewport, scheme)}`)
+                    return opened
+                  }),
+                  (opened: Page) => Effect.promise(() => opened.close()),
+                )
+                yield* sceneReady(page, railDeclared)
+                const frame = yield* Effect.promise(() =>
+                  page
+                    .locator('#scene-frame')
+                    .evaluate(element => ({ scene: element.getAttribute('data-scene'), viewport: element.getAttribute('data-viewport') })),
+                )
+                assert.strictEqual(frame.scene, railScene, `${railScene} ${viewport}/${scheme}: the frame names the case`)
+                assert.strictEqual(frame.viewport, viewport, `${railScene} ${viewport}/${scheme}: the frame is the cell's viewport`)
+                const bytes = yield* capturePicture(page, viewport)
+                const file = yield* railFile({ root, scene: railScene, viewport, scheme })
+                if (capturing) {
+                  yield* fs.makeDirectory(path.dirname(file), { recursive: true })
+                  yield* writeScreenshot({ file, bytes })
+                  assert.isTrue(yield* fs.exists(file), `${path.basename(file)} is on disk after writing it`)
+                  // The desktop dark cell is also the scene's canonical capture (`scene-captures.system.test.ts` asks every
+                  // declared scene for one), so the two names never disagree about the same picture.
+                  if (viewport === '1280' && scheme === 'dark') {
+                    yield* writeScreenshot({ file: path.join(root, 'artifacts', `scene-${railScene}-1280-dark.webp`), bytes })
+                  }
+                }
+                railed.push({ scene: railScene, viewport, scheme, bytes })
+              }
+            }
+          }
+          assert.lengthOf(railed, railCases.length * viewports.length * schemes.length, 'every case drew its four cells')
+          // A light cell is not its dark pair: a theme that painted leaves a different picture.
+          for (const railScene of railCases) {
+            for (const viewport of viewports) {
+              const light = railed.find(entry => entry.scene === railScene && entry.viewport === viewport && entry.scheme === 'light')
+              const dark = railed.find(entry => entry.scene === railScene && entry.viewport === viewport && entry.scheme === 'dark')
+              assert.isDefined(light, `${railScene} ${viewport}: the light cell drew`)
+              assert.isDefined(dark, `${railScene} ${viewport}: the dark cell drew`)
+              assert.isFalse(sameBytes(light.bytes, dark.bytes), `${railScene} ${viewport}: light and dark are one picture, so no theme painted`)
+            }
+          }
         }),
-      120_000,
+      300_000,
     )
   })
 })

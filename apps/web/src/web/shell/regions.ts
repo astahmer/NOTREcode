@@ -89,6 +89,12 @@ export const ShellRegions = {
    */
   railProjects: 'shell.rail-projects',
   /**
+   * Over a folded left rail, above its views (the layout's `railBelow`): the threads that run or need the person, which a
+   * folded sidebar would otherwise hide. The shell has no item here, and it draws the region only while the left area
+   * draws no list: open, the thread list already says what runs.
+   */
+  railThreads: 'shell.rail-threads',
+  /**
    * Beside the left rail, between it and the list (VP8's second column): the project's apps a plugin draws. The shell has
    * no item here and draws no region while nothing fills it, so the rail is today's. A desktop region only: a phone draws
    * no second column, not even in its More sheet (VP20).

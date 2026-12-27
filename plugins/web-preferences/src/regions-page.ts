@@ -23,6 +23,7 @@ const arranged: ReadonlyArray<readonly [slot: string, title: string]> = [
   ['thread.composer.working', 'Composer · working'],
   ['thread.composer.meter', 'Composer · meter'],
   ['shell.phone-bar', 'Phone bottom bar'],
+  ['shell.rail-threads', 'Folded sidebar'],
 ]
 
 /** Only the slots this build declares are listed: a slot renamed away cannot leave a region that arranges nothing. */
