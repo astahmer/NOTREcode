@@ -403,3 +403,12 @@ every line is applied again as before, each message still posted once.
 ## A guest's message starts its own turn: not checked yet (2026-12-26, mail 35871627)
 
 - [ ] Look at it where people see it: a browser that shows the writer's name in the queue row, and a message written on one real machine for a thread of another. Tests cover the rule itself, also that a chat guest's message waits when the chat's profile cannot be read (`plugins/chat-bridge/test/guests.test.ts`). Waits for the line on main; starts with a scratch server on the fleet, never the live one ^gstv4wqk
+
+## Mail after a handoff (2026-12-27, mail f32a9eb6)
+
+- [x] A quiet mail waits for the next requested prompt across a restart (rstml27k). The recovery test failed in 8f9a027a55858b04 and passed in 010216fe3c103df7 ^rstmz27k
+- [x] Two external agents trying to start a turn in one thread share the journal claim (twotrn27). The two run ids in 6d6b0929854760f6 became one in 010216fe3c103df7 ^tw2trn27
+- [x] Mail follows the named route across a queued steer, settlement and recovery. Another recovery pass leaves the answered mail alone. Fleet tests 010216fe3c103df7 cover those paths and a change of agent ^rtkeep27
+- [ ] Trace the eleven simultaneous fallback starts on a subscription with 6 % left (pnlmft27, mail f32a9eb6). The pin reproduction covers one thread. Resume when the lead supplies the fallback choices, eligible accounts and limits at the time, so a scratch test can distinguish an incorrect choice from several independent admissions ^pn6ft27a
+- [ ] Verify which delivery receipt exists for mail 6c174125 (rtkeep27, mail f32a9eb6). The tests cover a prompt the runtime recorded. If the lead identifies a manual read through a tool instead, reproduce that path in a scratch thread before changing what counts as read ^rm6c174a
+- [x] A live CLI session on another account yields to a usable thread pin (pnlmft27). Fleet run 8272343febc0e41d kept the old keeper, 155e27e1c4841012 switched to the selected account and dde1df6492949dc5 verified the account ranking ^pn6ft27b

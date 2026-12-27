@@ -2065,13 +2065,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       )
     /**
      * Whether the thread's live session, running on `account` while this turn leased another, takes the turn: only an
-     * unbound turn, and only while the account seam still leases that very account (not refused, spent or disabled).
+     * unbound turn, and only if ranking with that warm session still selects it. A required account would bypass the thread pin.
      * Adopted, the turn runs and is counted on it.
      */
     const adoptWarm = (account: string | null) =>
       Effect.gen(function* () {
         if (account === null || !accountsLoaded || boundTurn) return false
-        const leased = yield* kernel.invoke(agentExternalAccount, { ...accountRequest([]), requiredAccount: account }).pipe(withInvocation(as), Effect.option)
+        const leased = yield* kernel.invoke(agentExternalAccount, { ...accountRequest([]), warmAccount: account }).pipe(withInvocation(as), Effect.option)
         if (Option.isNone(leased) || leased.value.account !== account) return false
         yield* runOn(account)
 

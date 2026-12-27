@@ -4310,7 +4310,7 @@ describe('a wake run across a server stop', () => {
  * The account seam of a restart: it leases `leases` to an open request and, asked for one exact account, leases it while
  * `admits` names it and refuses it otherwise (spent, refused or disabled).
  */
-const leasingOnly = (options: { readonly home: string; readonly leases: string; readonly admits: ReadonlyArray<string> }) =>
+const leasingOnly = (options: { readonly home: string; readonly leases: string; readonly admits: ReadonlyArray<string>; readonly pinned?: boolean }) =>
   definePlugin({
     id: 'test-claude-code-account',
     version: '1.0.0',
@@ -4320,7 +4320,9 @@ const leasingOnly = (options: { readonly home: string; readonly leases: string; 
         name: 'claude-code-account',
         strength: 'normal',
         run: request => {
-          const account = request.requiredAccount ?? options.leases
+          const warm = request.warmAccount
+          const preferred = !options.pinned && warm !== undefined && options.admits.includes(warm) ? warm : options.leases
+          const account = request.requiredAccount ?? preferred
           if (request.requiredAccount !== undefined && !options.admits.includes(account))
             return Effect.fail(new ExternalAccountUnavailable({ agent: request.agent, message: `${account} is spent`, hint: 'Sign another account in.' }))
           return Effect.succeed({ account, environment: { CLAUDE_CONFIG_DIR: `${options.home}/${account}` } })
@@ -4550,7 +4552,7 @@ describe('a stopped turn tried again in a session that holds its message', () =>
  * A warm session on `claude-first` whose run a restart ended, then a second message whose turn leases `claude-second`
  * while the seam still leases `claude-first` only if `admits` names it.
  */
-const afterRestart = (admits: ReadonlyArray<string>) =>
+const afterRestart = (admits: ReadonlyArray<string>, pinned = false) =>
   Effect.gen(function* () {
     const dirs = yield* scratch
     yield* reapedAtEnd(dirs.home)
@@ -4563,7 +4565,7 @@ const afterRestart = (admits: ReadonlyArray<string>) =>
       keepers: true,
       claudeBinary: claude,
       runtimeOptions: { claudeSessions: true },
-      plugins: [leasingOnly({ home: dirs.home, leases: account, admits: admitted })],
+      plugins: [leasingOnly({ home: dirs.home, leases: account, admits: admitted, pinned })],
     })
     const crashed = yield* session(leasing('claude-first', ['claude-first']), serverDiesMidTurn('drift', 'first message'))
     // The turn is named before its keeper has started the CLI: the first claude is running before the restart is played.
@@ -4606,6 +4608,15 @@ describe('a warm Claude Code session whose run a restart ended', () => {
       assert.deepStrictEqual(after.keepers, ['claude-first'], `one keeper on the thread's session: ${after.names.join(', ')}`)
       assert.lengthOf(after.spawns, 1, 'one claude answered both runs')
       assert.notInclude(after.accounts, 'claude-second', 'the joined turn is counted on the account its session runs on')
+    }),
+  )
+
+  live('a thread pin wins over a still usable live session on another account', () =>
+    Effect.gen(function* () {
+      const after = yield* afterRestart(['claude-first', 'claude-second'], true)
+      assert.strictEqual(after.run.state, 'completed', after.run.reason ?? '')
+      assert.deepStrictEqual(after.keepers, ['claude-second'])
+      assert.include(after.accounts, 'claude-second')
     }),
   )
 
