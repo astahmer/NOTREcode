@@ -100,6 +100,54 @@ describe("a long command of an agent's turn", () => {
     spawning,
   )
 
+  it.live(
+    'a call outside a turn that names no timeout still ends at the default limit',
+    () =>
+      Effect.gen(function* () {
+        const { kernel } = yield* workspace({ tools: { limits: { shellTimeoutMs: 300 } } })
+        for (const onTimeout of [undefined, 'kill'] as const) {
+          const ended = yield* kernel
+            .invoke(shellRun, { command: untilTold, ...(onTimeout === undefined ? {} : { onTimeout }) })
+            .pipe(Effect.timeoutOption('4 seconds'))
+          if (ended._tag === 'None') return assert.fail('the command went on past the default limit')
+          assert.deepInclude(ended.value, { _tag: 'Completed', status: 'timedOut' })
+        }
+      }),
+    spawning,
+  )
+
+  it.live(
+    "with a full pool, the caller's own timeout and a stopped turn still end the command",
+    () =>
+      Effect.gen(function* () {
+        const { kernel, root } = yield* workspace({
+          tools: { limits: { shellMaxBackgroundJobs: 1 }, shell: { detachAfterMs: 10, warningMs: { general: 50 } } },
+        })
+        yield* kernel.invoke(shellRun, { command: untilTold, background: true })
+        const timed = yield* kernel.invoke(shellRun, { command: untilTold, timeoutMs: 500 }).pipe(withInvocation(agentIn('t1', root)))
+        if (timed._tag !== 'Completed') return assert.fail(`the command was expected to end in its turn, and it answered ${timed._tag}`)
+        assert.strictEqual(timed.status, 'timedOut')
+        assert.include(timed.stderr, 'No background slot is free')
+
+        const notices = yield* Queue.unbounded<string>()
+        const pending = yield* kernel.invoke(shellRun, { command: `echo $$ > pid; ${untilTold}` }).pipe(
+          withInvocation(agentIn('t1', root)),
+          Effect.provideService(CommandNotice, text => {
+            Queue.offerUnsafe(notices, text)
+          }),
+          Effect.forkChild,
+        )
+        assert.include(yield* Queue.take(notices), 'foreground')
+        yield* Fiber.interrupt(pending)
+        const gone = yield* kernel.invoke(shellRun, {
+          command: 'until ! kill -0 "$(cat pid)" 2>/dev/null; do /bin/sleep 0.05; done; echo gone',
+          timeoutMs: 5000,
+        })
+        assert.deepInclude(gone, { _tag: 'Completed', exitCode: 0, stdout: 'gone\n' })
+      }),
+    spawning,
+  )
+
   it.live.skipIf(globalThis.process.platform !== 'linux')(
     'a locked jj status keeps the same process until the disposable workspace is unlocked',
     () =>

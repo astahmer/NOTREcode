@@ -583,7 +583,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         const keepOnTimeout = (input.onTimeout ?? (options.shell?.timedOutToBackground === true ? 'background' : 'kill')) === 'background'
         const detach = yield* detachOf(input)
         if (input.background !== true && !keepOnTimeout && detach === undefined) {
-          const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined) }).pipe(
+          const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) }).pipe(
             Effect.onInterrupt(() => leaveOutput(tails)),
           )
           return { _tag: 'Completed', ...outcome, ...output(tails) } as const
