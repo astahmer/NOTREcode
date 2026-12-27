@@ -1,3 +1,11 @@
+---
+work: plan
+id: agprfev7
+workstream: rcjhw814
+short: AgentProfiles
+audience: internal
+---
+
 > Status (2026-12-05): **Validated by the notrecode lead; steps 1–5 built** (presets with call rules, role templates, the
 > evals plugin with task files, weighted scorers, a budgeted judge, history and the Evals panel). Owner round 17 item 11.
 > Resume here: repeats for variance (§12, open items), then the role's brief reaching a CLI-backed agent (§8).
