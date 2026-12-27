@@ -40,6 +40,19 @@ describe('the failed threads a folded rail is told about', () => {
   })
 })
 
+describe('the order of the failed threads a folded rail is told about', () => {
+  it('puts a thread a person started before the failed subagents that work under one', () => {
+    // Ten failed subagents of one parent and one failed thread of a person's, all ended at the same moment: a folded rail
+    // draws four tiles of this group, so the person's thread must not stand below the fold while they fill them, and the
+    // subagents still count in its `+N`.
+    const subagents = Array.from({ length: 10 }, (_, at) => ({ group: 'failed' as const, row: row(`sub-${String(at)}`, { parent: 'The parent' }) }))
+    const mine = { group: 'failed' as const, row: row('mine') }
+    const ordered = AtWork.orderedRows([...subagents, mine], new Map())
+    expect(ordered.failed.map(one => one.id)[0]).toBe('mine')
+    expect(ordered.failed).toHaveLength(11)
+  })
+})
+
 describe('the order of the threads at work', () => {
   it('draws a thread a person started before the subagents that work under one', () => {
     const subagent = (at: number) => row(`sub-${String(at)}`, { parent: 'The parent' })

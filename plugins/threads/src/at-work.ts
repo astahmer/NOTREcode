@@ -187,12 +187,31 @@ interface Bucket {
 }
 
 /**
- * The order of the Working group: the threads a person started first, the subagents that work under one after them
- * (`row.parent` names a subagent's parent). A folded rail draws four tiles of it, so ten subagents must not fill them
- * while the thread they work for stands below the fold; they still count in the rail's `+N`.
+ * The order of the groups a folded rail draws from (Working and Failed): the threads a person started first, the
+ * subagents that work under one after them (`row.parent` names a subagent's parent). The rail shows four tiles of each,
+ * so ten subagents must not fill them while the thread they work for stands below the fold; they still count in its `+N`.
  */
 const startedFirst = (rows: ReadonlyArray<StatusRow>): ReadonlyArray<StatusRow> =>
   rows.toSorted((left, right) => Number(left.parent !== '') - Number(right.parent !== ''))
+
+/**
+ * Each group's rows in the order its list draws them: who waits longest for the person first where a row queues for one,
+ * what moved last first elsewhere, and in the two groups a folded rail draws from (Working and Failed) the threads a
+ * person started before the subagents that work under one — the rail shows four tiles of each, and a subagent still counts
+ * in its `+N`.
+ */
+const orderedRows = (buckets: ReadonlyArray<Bucket>, placeOf: ReadonlyMap<string, number>) => {
+  const newestFirst = buckets.toSorted((left, right) => (right.row.since ?? 0) - (left.row.since ?? 0))
+  const rowsIn = (group: GroupId) => newestFirst.filter(entry => entry.group === group).map(entry => entry.row)
+
+  return {
+    asks: rowsIn('asks').toReversed(),
+    failed: startedFirst(rowsIn('failed')),
+    working: startedFirst(rowsIn('working')),
+    inLine: rowsIn('inLine').toSorted((left, right) => (placeOf.get(left.id) ?? Infinity) - (placeOf.get(right.id) ?? Infinity)),
+    waiting: rowsIn('waiting'),
+  } satisfies Record<GroupId, ReadonlyArray<StatusRow>>
+}
 
 const read = (input: { readonly includeFailed: boolean }) =>
   Effect.gen(function* () {
@@ -261,16 +280,7 @@ const read = (input: { readonly includeFailed: boolean }) =>
           },
         }
       })
-    const newestFirst = buckets.toSorted((left, right) => (right.row.since ?? 0) - (left.row.since ?? 0))
-    const rowsIn = (group: GroupId) => newestFirst.filter(entry => entry.group === group).map(entry => entry.row)
-    // Who waits longest for the person is first, a line reads in its order; elsewhere what moved last is first.
-    const ordered = {
-      asks: rowsIn('asks').toReversed(),
-      failed: rowsIn('failed'),
-      working: startedFirst(rowsIn('working')),
-      inLine: rowsIn('inLine').toSorted((left, right) => (placeOf.get(left.id) ?? Infinity) - (placeOf.get(right.id) ?? Infinity)),
-      waiting: rowsIn('waiting'),
-    } satisfies Record<GroupId, ReadonlyArray<StatusRow>>
+    const ordered = orderedRows(buckets, placeOf)
     const loose = runs.filter(run => run.threadId === null && run.held === undefined).map(looseRow)
     const answer: StatusRows = {
       groups: [
@@ -286,4 +296,4 @@ const read = (input: { readonly includeFailed: boolean }) =>
     return answer
   }).pipe(Effect.withSpan('threads at work read'))
 
-export const AtWork = { read, failedSince, startedFirst }
+export const AtWork = { read, failedSince, startedFirst, orderedRows }
