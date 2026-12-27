@@ -31,6 +31,7 @@ const theProgramIsTheAnswer = [
   'reviews.changes',
   'reviews.threadDiff',
   'threads.archiveHolds',
+  'toolchain.packageManagers',
   'toolchain.plan',
   'vcs.diff',
   'vcs.file',

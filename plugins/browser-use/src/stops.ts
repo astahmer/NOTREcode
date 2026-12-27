@@ -19,6 +19,7 @@ export const makeStops = Effect.gen(function* () {
   yield* migrate({ plugin: 'browser-use', migrations })
 
   return {
+    // whole-table-read: read once at start; one row per thread a person stopped, deleted when they let its agent go on.
     all: Effect.flatMap(sql`SELECT thread, reason FROM browser_use_stops`, decodeRows),
     keep: (thread: string, reason: string) =>
       Effect.flatMap(Clock.currentTimeMillis, at =>
