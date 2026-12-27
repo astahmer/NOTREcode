@@ -341,6 +341,57 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  // Owner 2026-12-27: "how come Claude V wont show the session quota?" Three accounts drew one dash for three reasons.
+  const claudeWith = (id: string, windows: NonNullable<AccountView['quota']>['windows'], signedIn: boolean): AccountView => ({
+    ...view(id, { kind: 'claude', displayName: `Claude ${id}` }, signedIn),
+    quota: {
+      account: id,
+      state: 'known',
+      windows,
+      extraUsage: null,
+      exhausted: false,
+      exhaustedUntil: null,
+      remainingPercent: 60,
+      reason: null,
+      checkedAt: readAt - 13 * hour,
+    },
+  })
+  const sessionUntil = (resetsAt: number) => ({ id: 'five_hour', label: 'Session', kind: 'session', usedPercent: 4, resetsAt, windowMinutes: 300 }) as const
+  const weekly = { id: 'seven_day', label: 'Weekly', kind: 'weekly', usedPercent: 40, resetsAt: readAt + 90 * hour, windowMinutes: 10_080 } as const
+  const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-account-row', id), locator)
+
+  it.effect('scene: a signed-out account says its last reading is old and offers to sign in again', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const out = claudeWith('out', [sessionUntil(readAt - 8 * hour), weekly], false)
+      const fine = claudeWith('fine', [sessionUntil(readAt + hour), weekly], true)
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [out, fine], now: readAt, focus: '' }))
+        .expect(inRow('out', Locator.attr('data-account-window', 'five_hour')))
+        .toHaveText('Reset8h 0m ago')
+        .expect(inRow('out', Locator.attr('data-part', 'account-old-reading')))
+        .toHaveText('Old reading, from 13h ago')
+        .expect(inRow('fine', Locator.attr('data-part', 'account-old-reading')))
+        .toBeAbsent()
+        .expect(inRow('fine', Locator.attr('data-sign-in-again')))
+        .toBeAbsent()
+        .click(Locator.attr('data-sign-in-again', 'out'))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.accounts' } }))
+    }),
+  )
+
+  it.effect('scene: an account whose reading names no session limit says so instead of a dash', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      const full = claudeWith('full', [sessionUntil(readAt + hour), weekly], true)
+      const weeklyOnly = claudeWith('weekly-only', [weekly], true)
+      s.subscription(listRead(0), PanelMessage.Loaded({ accounts: [full, weeklyOnly], now: readAt, focus: '' }))
+        .expect(inRow('weekly-only', Locator.attr('data-window-unreported', 'five_hour')))
+        .toHaveText('Not reported')
+        .expect(inRow('full', Locator.attr('data-window-unreported')))
+        .toBeAbsent()
+    }),
+  )
+
   it.effect('scene: a row’s menu opens Usage on that account, where its calls and quota rises show', () =>
     Effect.gen(function* () {
       const s = yield* fresh()

@@ -192,13 +192,18 @@ const resetParts = (window: QuotaWindow, now: number): ReadonlyArray<string> => 
 /** When it resets, after the window's spend when it is money (dshfiles' caption: "$12.34 of $50.00 · resets in 3d"). */
 const resetWords = (window: QuotaWindow, now: number) => resetParts(window, now).join(' · ')
 
+/** How long ago a window reset, `8h 0m ago`; null while it runs or when it names no reset. */
+const sinceReset = (window: QuotaWindow, now: number) => {
+  if (window.resetsAt === null || !QuotaSummary.isOver(window, now)) return null
+  const since = QuotaSummary.formatResetShort(now, window.resetsAt)
+  return since === null || since === 'now' ? 'just now' : `${since} ago`
+}
+
 /** `4d 9h · Thu 08:00` before the reset, `13h ago · Thu 08:00` after it; null when the provider names no reset. */
 const resetWhen = (window: QuotaWindow, now: number) => {
   if (window.resetsAt === null) return null
   const clock = QuotaSummary.resetClock(window.resetsAt)
-  if (!QuotaSummary.isOver(window, now)) return `${QuotaSummary.formatResetShort(window.resetsAt, now)} · ${clock}`
-  const since = QuotaSummary.formatResetShort(now, window.resetsAt)
-  return `${since === 'now' ? 'just now' : `${since} ago`} · ${clock}`
+  return `${sinceReset(window, now) ?? QuotaSummary.formatResetShort(window.resetsAt, now)} · ${clock}`
 }
 
 /**
@@ -301,9 +306,9 @@ const compact = <M>(
     )
 }
 
-/** What a table cell says is left: `74%`, `Spent`, `6.13 EUR`, `75% · 5,234 left`, or `—` for a window that is over. */
+/** What a table cell says is left: `74%`, `Spent`, `6.13 EUR`, `75% · 5,234 left`, or `Reset` for a window that is over. */
 const shortLeft = (window: QuotaWindow, now: number) => {
-  if (QuotaSummary.isOver(window, now)) return '—'
+  if (QuotaSummary.isOver(window, now)) return 'Reset'
   if (QuotaSummary.isSpent(window, now)) return 'Spent'
   const amount = amountOf(window)
   if (amount !== undefined) return `${Math.max(0, amount.limit - amount.used).toFixed(2)} ${amount.currency}`
@@ -312,9 +317,10 @@ const shortLeft = (window: QuotaWindow, now: number) => {
   return `${Math.round(QuotaSummary.percentLeft(window))}%`
 }
 
-/** A table cell's reset: the countdown, and for a count of units its day (`7d 21h · Jan 1`), which a month hides. */
+/** A table cell's reset: how long ago for a window that is over, else the countdown, and for a count of units its day (`7d 21h · Jan 1`), which a month hides. */
 const shortReset = (window: QuotaWindow, now: number) => {
-  if (window.resetsAt === null || QuotaSummary.isOver(window, now)) return null
+  if (QuotaSummary.isOver(window, now)) return sinceReset(window, now)
+  if (window.resetsAt === null) return null
   const countdown = QuotaSummary.formatResetShort(window.resetsAt, now)
   return unitsOf(window) === undefined ? countdown : `${countdown} · ${resetDay(window.resetsAt)}`
 }

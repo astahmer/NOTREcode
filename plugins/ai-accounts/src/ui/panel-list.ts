@@ -2,8 +2,10 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { type DragPreview, type DropEdge, DragPreviews, dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { switchControl } from '@notrecode/web-plugin/switch'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { AccountNames } from '../account-names.ts'
 import { QuotaSummary } from '../quota-summary.ts'
 import type { AccountKind, AccountView, QuotaWindow } from '../contracts.ts'
@@ -124,6 +126,19 @@ const styles = {
   // A count of units says more than a percent (`75% · 5,234 left`, `1,766 of 7,000 used`): it runs on into a column its group leaves empty.
   wide: css.class({ gridColumn: 'span 2', minWidth: 0, paneCompact: { gridColumn: 'auto' } }),
   none: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  // A signed-out account's own line under its windows: how old they are, and the way to read them again.
+  signedOut: css.class({
+    order: 1,
+    gridColumn: '2 / -1',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1,
+    minWidth: 0,
+    color: 'fg-muted',
+    fontSize: 'xs',
+    paneCompact: { gridColumn: '1 / -1' },
+  }),
   // The state and the tools keep the last two columns, however many windows the row fills before them.
   state: css.class({
     gridColumn: '-3',
@@ -207,6 +222,8 @@ interface ListInput<M> {
   readonly onPlace: (account: string, before: string | null) => M
   /** One place earlier or later in its kind: Alt+↑/↓. */
   readonly onStep: (account: string, direction: 'earlier' | 'later') => M
+  /** Sign in again: where the account's sign-in line is. */
+  readonly onSignIn: M
   /** The account a row drag carries, or empty. */
   readonly drag: DragPreview
   readonly onDrag: (account: string) => M
@@ -265,13 +282,42 @@ const row = <M>(
       : columns.map(column => {
           const window = windows.find(each => each.id === column.id)
           return window === undefined
-            ? h.span.key(column.id).class(styles.none).attr('data-dim', '').children('—')
+            ? h.span
+                .key(column.id)
+                .class(styles.none)
+                .attr('data-dim', '')
+                .attr('data-window-unreported', column.id)
+                .attr('data-tip', `${account.displayName}'s last reading names no ${QuotaWindowView.labelOf(column)} limit`)
+                .children('Not reported')
             : h.div
                 .key(column.id)
                 .class(columns.length === 1 && width > 1 && QuotaWindowView.unitsOf(window) !== undefined ? styles.wide : '')
                 .attr('data-dim', '')
                 .children(QuotaWindowView.cell(h, { maximums: account.maximums, window, now: input.now }))
         })
+  // A key has no sign-in to renew: its card in Settings names the secret instead.
+  const signedOut =
+    status.health !== 'down' || account.kind === 'api'
+      ? null
+      : h.div
+          .key('signed-out')
+          .class(styles.signedOut)
+          .children(
+            h.span
+              .attr('data-part', 'account-old-reading')
+              .children(
+                windows.length === 0 || view.quota?.checkedAt == null
+                  ? 'No quota reading yet'
+                  : `Old reading, from ${TextKit.age({ now: input.now, at: view.quota.checkedAt, style: 'detail' })}`,
+              ),
+            h.button
+              .attr('type', 'button')
+              .attr('data-sign-in-again', account.id)
+              .attr('aria-label', `Sign in to ${account.displayName} again`)
+              .class(buttonClasses.secondarySm)
+              .on('click', input.onSignIn)
+              .children('Sign in again'),
+          )
   const tip = (status.health === 'down' ? status.detail : undefined) ?? (stateWords === '' ? undefined : stateWords)
   const state = h.span
     .class(styles.state)
@@ -343,7 +389,7 @@ const row = <M>(
       h.div
         .class(styles.windows)
         .attr('data-part', 'account-windows')
-        .children(...cells),
+        .children(...cells, signedOut),
       state,
       tools,
     )

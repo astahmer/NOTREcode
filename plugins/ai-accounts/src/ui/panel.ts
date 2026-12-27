@@ -377,6 +377,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     LoadedGuardHook: ($, { answer }) =>
       $.evolve(answer.account === accountOf($.model.selected) ? { guardHook: answer, guardPending: '' } : { guardPending: '' }),
     PressedGuardHook: ($, { account, action }) => $.evolve({ guardPending: action, error: '' }).run(GuardHook.make({ account, action })),
+    PressedSignIn: $ => $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.accounts' } })),
     PressedBudgets: $ => $.emit(IslandEvents.RunCommand({ command: 'panel.open', input: { kind: 'budgets' } })),
     Changed: ($, { notice }) => {
       const next = $.evolve({ busy: false, notice, error: '', ...readNow($.model) })
@@ -571,6 +572,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             onToggle: (account, enabled) => PanelMessage.ToggledShown({ account, enabled }),
             onMenu: (account, at) => PanelMessage.OpenedMenu({ target: `account:${account}`, x: at.x, y: at.y }),
             onPlace: (account, before) => PanelMessage.DroppedAccount({ account, before }),
+            onSignIn: PanelMessage.PressedSignIn(),
             onStep: (account, direction) => PanelMessage.PressedMove({ account, direction }),
             drag: model.drag,
             onDrag: account => PanelMessage.DraggedAccount({ account }),

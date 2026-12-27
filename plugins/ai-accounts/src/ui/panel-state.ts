@@ -208,6 +208,7 @@ export const PanelMessage = UiSchema.TaggedEnum({
   PressedGuardHook: { account: Schema.String, action: GuardAction },
   /** Usage's Budgets: Settings › Budgets, where the account's rules are configured. */
   PressedBudgets: {},
+  PressedSignIn: {},
   Changed: { notice: Schema.String },
   Failed: { message: Schema.String },
   Selected: { target: Schema.String },
