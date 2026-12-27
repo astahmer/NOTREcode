@@ -2,7 +2,20 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Schema } from 'effect'
-import { fill, openMenu, openSession, pairedTools, platform, press, pressKey, seeAttached, seeVisible, type Viewport, waitStep } from '@notrecode/web-testing'
+import {
+  fill,
+  openMenu,
+  openSession,
+  openSettings,
+  pairedTools,
+  platform,
+  press,
+  pressKey,
+  seeAttached,
+  seeVisible,
+  type Viewport,
+  waitStep,
+} from '@notrecode/web-testing'
 
 /**
  * The lead's review of round 33 on the real page, at 1280 and 390 px: the status bar's layout chip names the shown
@@ -10,11 +23,14 @@ import { fill, openMenu, openSession, pairedTools, platform, press, pressKey, se
  * resets; the bottom panel hides whole and maximizes, its status item counts its views; closing a terminal whose shell
  * runs something asks first, and a shell at its prompt closes silently.
  *
- * Then the same page's strip: `web.tabWidth: fixed` holds every tab of a strip at one width, `web.tabProject` names a
- * tab's project before its title while the strip's tabs come from more than one project, and the All tabs switcher
- * previews the row it rests on. Each tab opens through the page command that opens a thread in a tab of its own
- * (`page.thread.open` with `newTab`), never by hunting for a row; a setting's write swaps the plugin generation and
- * withdraws the page's pairing, so the pass pairs again after the write it needs.
+ * Then the same page's strip: by default (`web.tabWidth: adaptive`) a tab takes the width its title asks for, up to
+ * `web.tabWidthCap`, and once seven no longer fit the widest give way first, down to the 104 px floor where twelve stand
+ * and the row scrolls; a close under the pointer keeps every other width until the pointer leaves; `web.tabWidth: fixed`
+ * holds every tab of a strip at one width; `web.tabProject` names a tab's project before its title — its mark, its two
+ * letters or its folder name — while the strip's tabs come from more than one project, and steps out under 150 px of
+ * tab; the All tabs switcher previews the row it rests on. Each tab opens through the page command that opens a thread
+ * in a tab of its own (`page.thread.open` with `newTab`), never by hunting for a row; a setting's write swaps the plugin
+ * generation and withdraws the page's pairing, so the pass pairs again after the write it needs.
  *
  * A page older than these settings answers `config.set` with "no setting is named web.tabWidth": the strip is then
  * drawn as that page has it (each tab as wide as its title, no prefix, no preview), which is what the before pictures
@@ -105,7 +121,7 @@ describe('web: the dock after the lead’s review of round 33', () => {
             },
             { text: ['Waiting on your answer about the width.'] },
           ])
-          const { open, paths, pageErrors } = yield* openSession(script, {
+          const { open, openAt, paths, pageErrors } = yield* openSession(script, {
             devArgs: ['--token', 'web-test-owner'],
             // A shell's own prompt prints `user@host`, and a picture may not carry this machine's name: the login shell
             // starts with a prompt that names neither, and sets it again before every prompt it draws.
@@ -247,9 +263,17 @@ describe('web: the dock after the lead’s review of round 33', () => {
               ),
             )
           const report = (
-            boxes: ReadonlyArray<{ readonly width: number; readonly titleWidth: number; readonly titleGap: number; readonly prefix: boolean; readonly dot: boolean }>,
+            boxes: ReadonlyArray<{
+              readonly width: number
+              readonly titleWidth: number
+              readonly titleGap: number
+              readonly prefix: boolean
+              readonly dot: boolean
+            }>,
           ) =>
-            boxes.map(box => `${box.width}px/${box.prefix ? 'named' : 'bare'}${box.dot ? ' ·' : ''}/title ${box.titleWidth}px, ${box.titleGap}px free`).join('; ')
+            boxes
+              .map(box => `${box.width}px/${box.prefix ? 'named' : 'bare'}${box.dot ? ' ·' : ''}/title ${box.titleWidth}px, ${box.titleGap}px free`)
+              .join('; ')
 
           /**
            * One tab's close button as the page paints it: the colour behind its glyph, how visible it is, and where its box
@@ -312,11 +336,7 @@ describe('web: the dock after the lead’s review of round 33', () => {
             assert.isFalse(letsLettersThrough(shown), `the cross paints over the letters under it: ${JSON.stringify(shown)}`)
             // The shown tab's focus line is the tab's own first 2 px, and a button over it cut the accent line in two.
             assert.isAtLeast(shown?.line ?? 0, 2, `the shown tab draws its focus line: ${JSON.stringify(shown)}`)
-            assert.isAtLeast(
-              (shown?.top ?? 0) - (shown?.tabTop ?? 0),
-              shown?.line ?? 0,
-              `the cross keeps clear of the tab’s line: ${JSON.stringify(shown)}`,
-            )
+            assert.isAtLeast((shown?.top ?? 0) - (shown?.tabTop ?? 0), shown?.line ?? 0, `the cross keeps clear of the tab’s line: ${JSON.stringify(shown)}`)
             // Its cross is always up, so its title reserves the button's room: the words end before it, an ellipsis there.
             assert.isTrue(
               (shown?.titleRight ?? Number.POSITIVE_INFINITY) <= (shown?.left ?? 0),
@@ -325,9 +345,7 @@ describe('web: the dock after the lead’s review of round 33', () => {
 
             // The same at the pointer: a tab the person points at that is not the shown one, whose cross appears with the
             // tab's own hover colour behind it.
-            yield* Effect.promise(() =>
-              strip.locator('[data-wb-center] [data-wb-tabs] [data-wb-tab]', { hasText: 'Hover a row in All tabs' }).first().hover(),
-            )
+            yield* Effect.promise(() => strip.locator('[data-wb-center] [data-wb-tabs] [data-wb-tab]', { hasText: 'Hover a row in All tabs' }).first().hover())
             // The pointer's arrival starts two fades (the tab's colour, the button's opacity): read them once they rest.
             yield* Effect.promise(() => strip.waitForTimeout(400))
             const underlined = yield* closeOf(tabTitles[10] ?? '')
@@ -337,10 +355,7 @@ describe('web: the dock after the lead’s review of round 33', () => {
 
             // Pressed, the cross keeps its box: a button that scales or drops under the finger can be missed.
             const before = yield* closeOf(tabTitles[0] ?? '')
-            const cross = strip
-              .locator('[data-wb-center] [data-wb-tabs] [data-wb-tab]', { hasText: 'Tab strip: one width' })
-              .first()
-              .locator('[data-wb-close]')
+            const cross = strip.locator('[data-wb-center] [data-wb-tabs] [data-wb-tab]', { hasText: 'Tab strip: one width' }).first().locator('[data-wb-close]')
             yield* Effect.promise(() => cross.hover())
             // Under the pointer the button wears its own hover colour: a wash there brings the title's letters back.
             yield* Effect.promise(() => strip.waitForTimeout(400))
@@ -360,9 +375,14 @@ describe('web: the dock after the lead’s review of round 33', () => {
           // The same three tabs naming the two projects they come from. Its write swaps the plugin generation, which leaves
           // a page that was already drawn naming no model in its header until the settings chunk answers again: the picture
           // of the prefix comes from a page opened after the write, whose first render already has it.
-          const named = yield* prefers('web.tabProject', true)
+          const named = yield* prefers('web.tabProject', 'full')
           strip = yield* open(desktop)
-          yield* waitStep({ page: strip, step: 'the named strip page connects', locator: strip.locator('#connection[data-status="connected"]'), state: 'attached' })
+          yield* waitStep({
+            page: strip,
+            step: 'the named strip page connects',
+            locator: strip.locator('#connection[data-status="connected"]'),
+            state: 'attached',
+          })
           const again = yield* pairedTools(strip, desktop)
           yield* openTab(again, opened[0] ?? '', 2, false)
           yield* openTab(again, opened[10] ?? '', 3)
@@ -378,15 +398,9 @@ describe('web: the dock after the lead’s review of round 33', () => {
               [180, 180, 180],
               `three tabs of one width: ${report(wide)}`,
             )
-            assert.isTrue(
-              wide.filter(box => box.prefix).length === 2,
-              `the two tabs from a project name it at 180 px: ${report(wide)}`,
-            )
+            assert.isTrue(wide.filter(box => box.prefix).length === 2, `the two tabs from a project name it at 180 px: ${report(wide)}`)
             // A prefix cut at three tenths keeps its dot: inside the name, the ellipsis took it with the letters.
-            assert.isTrue(
-              wide.filter(box => box.dot).length === 2,
-              `a named tab keeps its dot beside the cut name: ${report(wide)}`,
-            )
+            assert.isTrue(wide.filter(box => box.dot).length === 2, `a named tab keeps its dot beside the cut name: ${report(wide)}`)
             assert.isTrue(
               wide.every(box => !box.closeInFlow),
               `no tab keeps a close button's place: ${report(wide)}`,
@@ -424,9 +438,14 @@ describe('web: the dock after the lead’s review of round 33', () => {
           yield* waitStep({
             page: strip,
             step: 'the tab of the run that holds',
-            locator: strip.locator('[data-wb-center] [data-wb-tabs] [data-wb-tab] [data-wb-busy], [data-wb-center] [data-wb-tabs] [data-wb-tab] [data-wb-waiting]').first(),
+            locator: strip
+              .locator('[data-wb-center] [data-wb-tabs] [data-wb-tab] [data-wb-busy], [data-wb-center] [data-wb-tabs] [data-wb-tab] [data-wb-waiting]')
+              .first(),
             state: 'attached',
           })
+
+          // A busy tab can still hold only the prompt until the first reply arrives.
+          yield* waitStep({ page: strip, step: 'the scripted reply', locator: strip.getByText('Reading the tab strip’s widths.').first(), state: 'attached' })
 
           // All tabs: resting on a row draws what that tab holds under the list — its project, what it is doing, and the
           // last lines its thread said.
@@ -442,25 +461,330 @@ describe('web: the dock after the lead’s review of round 33', () => {
           yield* paths.shoot(strip, 'dock-review/switcher-desktop.png')
           yield* pressKey(strip, 'Escape')
 
-          // A fitted strip is what a person who touched no setting has: there the cross stands beside the title, as it
-          // always has, and hides nothing. This picture is also the before/after pair with main, whose strips are all
-          // fitted — the write is refused there, and the page draws its own fitted strip.
-          // The prefix off as well: this picture pairs with main's, where neither setting exists, and the pair is about
-          // the strip's widths.
-          yield* prefers('web.tabProject', false)
-          yield* prefers('web.tabWidth', 'fit')
+          /**
+           * Every tab of the strip as the page draws it, with the width the fitter wrote (`data-wb-fit-width`, `null`
+           * while the tabs fit) and what its title needs: the numbers the adaptive strategy is judged by, read off the
+           * browser rather than the styles.
+           */
+          const fittedBoxes = () =>
+            Effect.promise(() =>
+              strip.evaluate(() => {
+                const tabs = [...document.querySelectorAll('[data-wb-center] [data-wb-tabs] [data-wb-tab]')].filter(
+                  tab => tab.closest('[data-wb-bottom]') === null,
+                )
+                return tabs.map(tab => {
+                  const title = tab.querySelector('[data-wb-tab-title]')
+                  const box = tab.getBoundingClientRect()
+                  const titleBox = title?.getBoundingClientRect()
+                  const fit = tab.getAttribute('data-wb-fit-width')
+                  return {
+                    id: tab.getAttribute('data-wb-tab') ?? '',
+                    width: Math.round(box.width),
+                    fit: fit === null ? null : Number(fit),
+                    need: title === null || titleBox === undefined ? Math.round(box.width) : Math.round(title.scrollWidth + (box.width - titleBox.width)),
+                    cut: title === null ? false : title.scrollWidth > title.clientWidth + 1,
+                  }
+                })
+              }),
+            )
+          const widths = (boxes: ReadonlyArray<{ readonly width: number }>) => boxes.map(box => box.width).join('/')
+
+          // Adaptive is the default: each tab takes the width its title needs, up to the cap, and nobody shrinks while
+          // they all fit. A short title beside a long one shows what that buys.
+          const adaptive = yield* prefers('web.tabWidth', 'adaptive')
+          yield* prefers('web.tabWidthCap', 240)
+          yield* prefers('web.tabProject', 'off')
+          const made = (title: string) =>
+            Effect.map(call('threads.create', { title, project: 'notrecode' }), reply => Schema.decodeUnknownSync(Schema.fromJsonString(Created))(reply).id)
+          // Three tabs whose titles fit side by side: a short one, a medium one and a long one cut at the cap.
+          const shortId = yield* made('Fix flaky test')
+          const longId = yield* made('Hover a row in All tabs and read its last lines')
           strip = yield* open(desktop)
-          yield* waitStep({ page: strip, step: 'the fitted strip page connects', locator: strip.locator('#connection[data-status="connected"]'), state: 'attached' })
-          const fittedTools = yield* pairedTools(strip, desktop)
-          yield* openTab(fittedTools, opened[0] ?? '', 2, false)
-          yield* openTab(fittedTools, opened[10] ?? '', 3)
+          yield* waitStep({
+            page: strip,
+            step: 'the adaptive strip page connects',
+            locator: strip.locator('#connection[data-status="connected"]'),
+            state: 'attached',
+          })
+          const adaptiveTools = yield* pairedTools(strip, desktop)
+          // The page's own New thread tab leads the strip: a short title and a long one beside it make three.
+          yield* openTab(adaptiveTools, shortId, 2)
+          yield* openTab(adaptiveTools, longId, 3)
           yield* away()
-          yield* paths.shoot(strip, 'dock-review/tabs-fit-desktop.png')
-          const fitted = yield* closeOf(tabTitles[0] ?? '')
-          assert.isTrue(
-            fitted !== undefined && fitted.titleRight <= fitted.left,
-            `a fitted strip keeps the cross beside the title, never over it: ${JSON.stringify(fitted)}`,
-          )
+          yield* paths.shoot(strip, 'dock-review/tabs-adaptive-3-desktop.png')
+          if (adaptive) {
+            // Three tabs that fit: no width written, each as wide as its need, and the short one narrower than the long.
+            const three = yield* fittedBoxes()
+            assert.isTrue(
+              three.every(box => box.fit === null),
+              `a strip that fits writes no width: ${widths(three)}`,
+            )
+            // Only the cap cuts a title here: a tab at 240 px may be, and one under it may not.
+            assert.isTrue(
+              three.every(box => !box.cut || box.width >= 240),
+              `only the cap cuts a title while the tabs fit: ${widths(three)}`,
+            )
+            assert.isTrue((three[1]?.width ?? 0) < (three[2]?.width ?? 0), `the short title is a narrower tab: ${widths(three)}`)
+            assert.isTrue(
+              three.every(box => box.width <= 241),
+              `no tab grows past its cap of 240 px: ${widths(three)}`,
+            )
+          }
+
+          // Four more tabs: seven no longer fit, so the widest give way — and never a title that is whole while a wider
+          // tab stands beside it.
+          for (const [index, threadId] of opened.slice(1, 5).entries()) yield* openTab(adaptiveTools, threadId, 4 + index)
+
+          yield* tabs(7)
+          yield* away()
+          yield* paths.shoot(strip, 'dock-review/tabs-adaptive-7-desktop.png')
+          const seven = yield* fittedBoxes()
+          if (adaptive) {
+            assert.isTrue(
+              seven.every(box => !box.cut || seven.every(other => other.width >= box.width - 1)),
+              `the widest gave way first: ${widths(seven)}`,
+            )
+            // A short title is never cut while a longer tab is still wider than it.
+            for (const box of seven)
+              if (!box.cut)
+                assert.isTrue(
+                  seven.filter(other => other.width < box.width - 1).every(other => other.cut),
+                  `a whole title beside a narrower cut one: ${widths(seven)}`,
+                )
+
+            // A close under the pointer keeps every other width where it was, until the pointer leaves the strip.
+            const before = yield* fittedBoxes()
+            const closing = strip
+              .locator('[data-wb-center] [data-wb-tabs] [data-wb-tab]', { hasText: 'Hover a row in All tabs' })
+              .first()
+              .locator('[data-wb-close]')
+            yield* Effect.promise(() => closing.hover())
+            yield* Effect.promise(() => closing.click())
+            yield* tabs(6)
+            yield* Effect.promise(() => strip.waitForTimeout(300))
+            const held = yield* fittedBoxes()
+            assert.deepStrictEqual(
+              held.map(box => box.width),
+              before.filter(box => held.some(each => each.id === box.id)).map(box => box.width),
+              `the widths hold under the pointer: before ${widths(before)}, after ${widths(held)}`,
+            )
+            // Leaving the strip measures again: the six tabs take the room the seventh had.
+            yield* away()
+            yield* Effect.promise(() => strip.waitForTimeout(400))
+            const refitted = yield* fittedBoxes()
+            assert.isTrue(
+              refitted.every(box => box.width >= (held.find(each => each.id === box.id)?.width ?? 0)),
+              `the widths grow once the pointer leaves: held ${widths(held)}, refitted ${widths(refitted)}`,
+            )
+          }
+
+          // Six more tabs: twelve at the floor, every one the same width, and the row scrolls rather than going narrower.
+          for (const [index, threadId] of opened.slice(5, 11).entries()) yield* openTab(adaptiveTools, threadId, 7 + index)
+          yield* tabs(12)
+          yield* away()
+          yield* paths.shoot(strip, 'dock-review/tabs-adaptive-12-desktop.png')
+          if (adaptive) {
+            const twelve = yield* fittedBoxes()
+            assert.isTrue(
+              twelve.every(box => box.width === 104),
+              `twelve tabs stand at the 104 px floor: ${widths(twelve)}`,
+            )
+            assert.isTrue(
+              twelve.every(box => box.fit === 104),
+              `the fitter wrote the floor: ${JSON.stringify(twelve.map(box => box.fit))}`,
+            )
+            assert.isTrue(
+              yield* Effect.promise(() =>
+                strip.evaluate(() => {
+                  const list = document.querySelector('[data-wb-center] [data-wb-tabs]')
+                  return list === null ? false : list.scrollWidth > list.clientWidth + 1
+                }),
+              ),
+              'the row scrolls once the floor does not fit',
+            )
+          }
+
+          /**
+           * Every pair of capitals in a mark of this page, against that mark's inner width: the mark is the shared one
+           * (`@notrecode/web-plugin/project-mark`), so this reads both a tab's and a thread row's. The clone carries the
+           * mark's classes and nothing else, and the widest pair is the one that has to fit.
+           */
+          const airOfPairs = (page: Page, selector: string) =>
+            Effect.promise(() =>
+              page.evaluate(where => {
+                const sample = document.querySelector(where)
+                if (sample === null) return { pairs: 0, tightest: '', slack: 0 }
+                const probe = sample.cloneNode(false)
+                // The clone is the page's own element: a node of the document is an `HTMLElement` here.
+                if (!(probe instanceof HTMLElement)) return { pairs: 0, tightest: '', slack: 0 }
+                probe.style.position = 'absolute'
+                probe.style.visibility = 'hidden'
+                probe.style.left = '-1000px'
+                const text = document.createTextNode('')
+                probe.append(text)
+                document.body.append(probe)
+                const range = document.createRange()
+                const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+                let pairs = 0
+                let tightest = ''
+                let slack = Number.POSITIVE_INFINITY
+                for (const first of letters) {
+                  for (const second of letters) {
+                    text.data = `${first}${second}`
+                    range.selectNodeContents(probe)
+                    // Read once the pair is in the box: its inner width (`clientWidth`, the padding box) against the
+                    // letters they are, so what is left over is the air on both sides together.
+                    const air = probe.clientWidth - range.getBoundingClientRect().width
+                    pairs += 1
+                    if (air < slack) {
+                      slack = air
+                      tightest = text.data
+                    }
+                  }
+                }
+                probe.remove()
+                return { pairs, tightest, slack: Math.round(slack * 10) / 10 }
+              }, selector),
+            )
+
+          // A project on a strip this crowded: a prefix at the floor would leave the title a stub, so each tab asks its
+          // own width and the prefix steps out — the rule a fixed strip's tab answers, which a tab the fitter gave a
+          // width to answers as well.
+          const crowdedNamed = yield* prefers('web.tabProject', 'full')
+          strip = yield* open(desktop)
+          yield* waitStep({
+            page: strip,
+            step: 'the crowded strip page connects',
+            locator: strip.locator('#connection[data-status="connected"]'),
+            state: 'attached',
+          })
+          const crowded = yield* pairedTools(strip, desktop)
+          for (const [index, threadId] of opened.slice(0, 11).entries()) yield* openTab(crowded, threadId, 2 + index)
+          yield* tabs(12)
+          yield* away()
+          if (crowdedNamed) {
+            yield* waitStep({
+              page: strip,
+              step: 'a prefix that steps out',
+              locator: strip.locator('[data-wb-center] [data-wb-tab-project]').first(),
+              state: 'attached',
+            })
+            yield* paths.shoot(strip, 'dock-review/tabs-adaptive-12-project-desktop.png')
+            const crowdedBoxes = yield* tabBoxes()
+            assert.isTrue(
+              crowdedBoxes.every(box => box.width === 104),
+              `twelve named tabs stand at the floor: ${report(crowdedBoxes)}`,
+            )
+            assert.isTrue(
+              crowdedBoxes.every(box => !box.prefix && !box.dot),
+              `a tab at the floor shows no project, nor its dot: ${report(crowdedBoxes)}`,
+            )
+          }
+
+          // The project's mark, its two letters, or its folder name before the title: three pictures, one write each,
+          // and every one of them a page opened after the write that swaps the plugin generation. `withProject` stays
+          // true while the page the pictures come from draws a project at all, which is what the marks below need.
+          let withProject = false
+          for (const [show, picture] of [
+            ['icon', 'tabs-project-icon-desktop'],
+            ['short', 'tabs-project-short-desktop'],
+            ['full', 'tabs-project-full-desktop'],
+          ] as const) {
+            withProject = yield* prefers('web.tabProject', show)
+            strip = yield* open(desktop)
+            yield* waitStep({
+              page: strip,
+              step: `the ${show} strip page connects`,
+              locator: strip.locator('#connection[data-status="connected"]'),
+              state: 'attached',
+            })
+            const marks = yield* pairedTools(strip, desktop)
+            yield* openTab(marks, opened[0] ?? '', 2, false)
+            yield* openTab(marks, opened[10] ?? '', 3)
+            // The project a thread is in is read after the page is drawn: wait for the part each mode draws, so a
+            // picture is never of a strip whose names have not arrived.
+            const drawn = show === 'icon' ? '[data-wb-tab-project-mark]' : show === 'short' ? '[data-wb-tab-project]' : '[data-wb-tab-project-dot]'
+            if (withProject)
+              yield* waitStep({ page: strip, step: `a ${show} mark`, locator: strip.locator(`[data-wb-center] ${drawn}`).first(), state: 'attached' })
+            // The mark's own width was the fault: `AW` lost its left edge and `NO` touched both sides. Every pair of
+            // capitals keeps a pixel of air inside the mark now, in the tab and in the thread list, which share it.
+            if (withProject && show === 'icon') {
+              const tabPairs = yield* airOfPairs(strip, '[data-wb-center] [data-wb-tab-project-mark]')
+              assert.isTrue(
+                tabPairs.pairs === 676 && tabPairs.slack >= 1,
+                `a tab's mark holds 676 pairs with air, the tightest ${tabPairs.tightest} by ${tabPairs.slack}px: ${JSON.stringify(tabPairs)}`,
+              )
+            }
+            yield* away()
+            yield* paths.shoot(strip, `dock-review/${picture}.png`)
+          }
+
+          // The thread list's own marks, grouped by project: the same square as a tab's, so a person sees one mark for one
+          // folder on both surfaces. Grouped by its address, which is how a link to that list reads.
+          const grouped = yield* openAt(desktop, '/?p.threads.group=project')
+          yield* waitStep({ page: grouped, step: 'the project groups', locator: grouped.locator('[data-project-mark]').first(), state: 'attached' })
+          if (withProject) {
+            const rowPairs = yield* airOfPairs(grouped, '[data-project-mark]')
+            assert.isTrue(
+              rowPairs.pairs === 676 && rowPairs.slack >= 1,
+              `a thread row's mark holds 676 pairs with air, the tightest ${rowPairs.tightest} by ${rowPairs.slack}px: ${JSON.stringify(rowPairs)}`,
+            )
+          }
+          yield* Effect.promise(() => grouped.mouse.move(2, 2))
+          yield* paths.shoot(grouped, 'dock-review/thread-marks-desktop.png')
+          yield* Effect.promise(() => grouped.close())
+
+          // The settings rows a person reads: plain words for the width, its cap and the project before a tab.
+          yield* prefers('web.tabProject', 'off')
+          const withRows = yield* prefers('web.tabWidthCap', 240)
+          strip = yield* open(desktop)
+          yield* waitStep({
+            page: strip,
+            step: 'the settings page connects',
+            locator: strip.locator('#connection[data-status="connected"]'),
+            state: 'attached',
+          })
+          yield* openSettings(strip, desktop)
+          // The picture is of the three rows where a person meets them, in the Layout topic, read by their first line:
+          // the name they carry is a word, never a key.
+          if (withRows) {
+            yield* waitStep({
+              page: strip,
+              step: 'the tab width row',
+              locator: strip.locator('[data-setting-choice="web.tabWidth"]').first(),
+              state: 'attached',
+            })
+            yield* waitStep({ page: strip, step: 'the project row', locator: strip.locator('[data-key="web.tabProject"]').first(), state: 'attached' })
+            const rowNames = yield* Effect.promise(async () => {
+              await strip.locator('[data-key="web.tabWidth"]').first().scrollIntoViewIfNeeded()
+              const line = async (key: string) => (await strip.locator(`[data-key="${key}"] label`).first().innerText()).split('\n')[0] ?? ''
+              return { width: await line('web.tabWidth'), cap: await line('web.tabWidthCap'), project: await line('web.tabProject') }
+            })
+            assert.deepStrictEqual(
+              rowNames,
+              { width: 'Tab width', cap: 'Widest a tab grows', project: 'Project before a tab' },
+              `the three rows read in plain words: ${JSON.stringify(rowNames)}`,
+            )
+          }
+          yield* paths.shoot(strip, 'dock-review/settings-tabs-desktop.png')
+          yield* pressKey(strip, 'Escape')
+
+          // Once in the dark: the same strip, its tabs as wide as their titles need.
+          yield* prefers('web.theme', { mode: 'dark', name: 'default' })
+          strip = yield* open({ ...desktop, colorScheme: 'dark' })
+          yield* waitStep({
+            page: strip,
+            step: 'the dark strip page connects',
+            locator: strip.locator('#connection[data-status="connected"]'),
+            state: 'attached',
+          })
+          // `data-scheme` on the root is what every `--notre-*` variable reads: the picture waits for the dark one.
+          yield* Effect.promise(() => strip.waitForFunction(() => document.documentElement.dataset['scheme'] === 'dark', undefined, { timeout: 30_000 }))
+          const dark = yield* pairedTools(strip, desktop)
+          yield* openTab(dark, shortId, 2)
+          yield* openTab(dark, longId, 3)
+          yield* away()
+          yield* paths.shoot(strip, 'dock-review/tabs-adaptive-3-dark-desktop.png')
 
           // A phone draws no strip: its tabs are the rows of the sheet the drawer holds, and no row previews anything.
           const sheet = yield* open(phone)
