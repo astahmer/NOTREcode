@@ -1,9 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type AgentInfo, agentRun, agentsGet } from '@notrecode/agent-loop'
+import { type AgentInfo, agentRun, agentsGet, agentSteer } from '@notrecode/agent-loop'
 import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { contribute } from '@notrecode/kernel/contribution'
+import { localParticipant, withInvocation } from '@notrecode/kernel/invocation'
+import { runsGet } from '@notrecode/runs'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesSend, ModelChanges, threadsCreate } from '@notrecode/threads/contracts'
@@ -196,6 +198,36 @@ describe('a CLI turn that carries an agent', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two fake CLI starts, plus the first boot of a worker.
+    30_000,
+  )
+
+  it.live(
+    'mail queued behind a named route keeps its account when the turn ends',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
+        yield* session(
+          { ...dirs, mode: 'claude', plugins: [threadSettings(), accountsAsked(asked)] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'mail' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'go' }] })
+            const route = { model: 'claude-code/claude-opus-5-5', account: 'spare', effort: null }
+            const first = yield* kernel.invoke(agentRun, { threadId: thread.id, route, wait: true })
+            const second = yield* kernel.invoke(agentSteer, { runId: first.runId, text: 'follow up' }).pipe(
+              withInvocation({
+                participant: { id: 'mail:sender', kind: 'automation', onBehalfOf: localParticipant },
+                scope: { thread: thread.id },
+                correlationId: 'mail',
+              }),
+            )
+            const run = yield* kernel.invoke(runsGet, { runId: second.runId })
+            assert.containsSubset(run.input, { account: 'spare', model: route.model })
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // The scratch server boots and starts two CLI turns.
     30_000,
   )
 

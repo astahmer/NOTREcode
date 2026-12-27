@@ -9,7 +9,7 @@ import {
   postOnce,
   publishAgentEvent,
 } from '@notrecode/agent-loop'
-import { liveGoalRounds, nothingToRunHint, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { liveGoalRounds, nothingToRunHint, ThreadModelRoute, turnRunKind } from '@notrecode/agent-loop/contracts'
 import { agentQueueAdd } from '@notrecode/agent-loop/queue'
 import { TurnMessages } from '@notrecode/agent-loop/turn-messages'
 import { EventBus } from '@notrecode/events-bus'
@@ -1154,8 +1154,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
       })
       const kind = externalTurnKindOf(definition.id)
       const backgroundKind = `${kind}.background`
-      /** Held by the one turn of this agent the thread runs at a time, whichever server started it. */
-      const turnKeyOf = (threadId: string) => `${kind}:${threadId}`
+      /** All runtimes claim the same thread key, including the native loop and another server. */
+      const turnKeyOf = (threadId: string) => `${turnRunKind}:${threadId}`
       /** Held by the one wake run that reads a warm session at a time, whichever server started it: two would post its lines twice. */
       const wakeKeyOf = (keeperId: string) => `${kind}.wake:${keeperId}`
       /**
@@ -1460,8 +1460,14 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               : messages.findLast(message => message.author.id === `agent:${definition.id}`)
           const unread = ExternalThreadHistory.pending(messages, { after: turn.through, through: last?.seq ?? 0, agent: definition.id })
           if (pending === null || !unread.some(UnreadMail.wakes)) return
+          if (yield* UnreadNotice.readElsewhere({ threadId: turn.threadId, kind, unread })) return
           if (settled.state === 'cancelled' && (yield* waitsForRoom(turn.threadId))) return
-          yield* startReading(unread, { threadId: turn.threadId, agent: definition.id, ...profileOf(Option.some(turn)) })
+          yield* startReading(unread, {
+            threadId: turn.threadId,
+            agent: definition.id,
+            ...profileOf(Option.some(turn)),
+            ...(unread.every(UnreadMail.isMail) ? UnreadMail.continuation(turn) : {}),
+          })
         }).pipe(Effect.catchCause(() => resumeLatest(settled.turn.threadId)))
       const threadModel = (threadId: string) =>
         Effect.map(
@@ -1538,9 +1544,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               maxAgeMs: definition.unreadMailMaxAgeMs ?? unreadMailMaxAgeDefaultMs,
             })
           if (mailOnly && old) return yield* settled
-          const model = yield* threadModel(latest.threadId)
+          // Recovery visits the last turn of each runtime. Only the one still serving this thread may wake it.
+          if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return yield* settled
+          const continuation: Pick<typeof agentRun.input.Type, 'route'> = mailOnly ? UnreadMail.continuation(turn.value) : {}
+          const model = continuation.route?.model ?? (yield* threadModel(latest.threadId))
           if (model !== undefined && (yield* modelVerdict({ threadId: latest.threadId, model }))._tag === 'Deny') {
-            if (yield* UnreadNotice.readElsewhere({ threadId: latest.threadId, kind, unread })) return yield* settled
             // An agent's mail does not wait for a person: the turn that reads it runs on the thread's own model, as for a
             // mail that meets an idle thread (2026-12-25: a moved thread left four mails unread).
             if (unread.some(UnreadMail.isMail) && !old && !UnreadMail.startsByName(model, mailSkips)) {
@@ -1561,7 +1569,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           }
           if (mailOnly && UnreadMail.startsByName(definition.id, mailSkips)) return yield* settled
           if (latest.state === 'cancelled' && (yield* waitsForRoom(latest.threadId))) return false
-          const run = yield* startReading(unread, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn) })
+          const run = yield* startReading(unread, { threadId: latest.threadId, agent: definition.id, ...profileOf(turn), ...continuation })
           yield* settled
 
           return run.started

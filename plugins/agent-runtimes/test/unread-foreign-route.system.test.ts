@@ -140,6 +140,83 @@ const refusing = (on: { refuse: boolean }) =>
 
 describe('a follow-up turn that is refused', () => {
   live(
+    'a waking automation joins the other runtime’s journaled turn',
+    () =>
+      Effect.gen(function* () {
+        let joined: string | undefined
+        const competing = definePlugin({
+          id: 'test-competing-turn',
+          version: '1.0.0',
+          setup: Effect.succeed([
+            contribute(runsStart).around({
+              name: 'compete',
+              wrap: next => input =>
+                Effect.gen(function* () {
+                  const { threadId } = input
+                  if (input.kind === claudeTurnKind && threadId !== undefined && input.deferDrive !== true) {
+                    const kernel = yield* Kernel
+                    const answer = yield* kernel.invoke(agentRun, { threadId, agent: 'codex' }).pipe(
+                      withInvocation({
+                        participant: { id: 'mail:sender', kind: 'automation', onBehalfOf: localParticipant },
+                        scope: { thread: threadId },
+                        correlationId: 'competing',
+                      }),
+                      Effect.orDie,
+                    )
+                    joined = answer.runId
+                  }
+                  return yield* next(input)
+                }),
+            }),
+          ]),
+        })
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              const first = yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              assert.strictEqual(joined, first.runId)
+            }),
+          { plugins: [competing] },
+        )
+      }),
+    spawns(1),
+  )
+
+  live(
+    'mail arriving on an explicit route follows that route despite an older thread model',
+    () =>
+      Effect.gen(function* () {
+        const routes = new Map<string, string>()
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              routes.set(threadId, codexModel)
+              const route = { model: 'claude-code/opus', account: null, effort: null }
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', route, wait: true })
+              const runs = yield* kernel.invoke(runsList, { threadId, limit: 10 }).pipe(
+                Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: rows => rows.length >= 2 }),
+                Effect.timeout('10 seconds'),
+              )
+              assert.deepStrictEqual(runs.map(run => run.kind), [claudeTurnKind, claudeTurnKind])
+            }),
+          {
+            plugins: [
+              threadRoutes(routes),
+              joinsFirstTurn('mailed meanwhile', () => undefined, { id: 'mail:sender', kind: 'automation', onBehalfOf: localParticipant }),
+            ],
+          },
+        )
+      }),
+    spawns(2),
+  )
+
+  live(
     'says why at once, and starts without a restart or a recovery pass once the model of the thread fits again',
     () =>
       Effect.gen(function* () {
@@ -414,6 +491,62 @@ const mailAtServerStart = (
   })
 
 describe("another agent's unread mail when the server starts", () => {
+  live(
+    'the older runtime does not reclaim mail after another runtime took over',
+    () =>
+      Effect.gen(function* () {
+        const { pass, layer } = yield* passLog
+        const asked: Array<string> = []
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
+              yield* say(threadId, 'switch now')
+              const next = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+              assert.strictEqual(next.state, 'completed')
+              asked.length = 0
+              yield* mail(threadId, 'for the new agent', false)
+              yield* pass
+              assert.deepStrictEqual(asked, [])
+            }),
+          { plugins: [startsAsked(asked)] },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(3),
+  )
+
+  live(
+    'recovery follows the explicit route once and leaves the mail read on the next pass',
+    () =>
+      Effect.gen(function* () {
+        const routes = new Map<string, string>()
+        const { pass, layer } = yield* passLog
+        yield* withSession(
+          'both',
+          () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const threadId = yield* threadWith('first task')
+              routes.set(threadId, codexModel)
+              const route = { model: 'claude-code/opus', account: null, effort: null }
+              yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', route, wait: true })
+              yield* mail(threadId, 'after a restart', false)
+              yield* pass
+              const runs = kernel.invoke(runsList, { threadId, limit: 10 })
+              assert.deepStrictEqual((yield* runs).map(run => run.kind), [claudeTurnKind, claudeTurnKind])
+              yield* settledTurns(threadId, 2)
+              yield* pass
+              assert.lengthOf(yield* runs, 2)
+            }),
+          { plugins: [threadRoutes(routes)] },
+        ).pipe(Effect.provide(layer))
+      }),
+    spawns(2),
+  )
+
   live('leaves quiet mail for the next requested turn on either route', () => mailAtServerStart({ moved: 1, same: 1 }, {}, true), spawns(2))
 
   live(

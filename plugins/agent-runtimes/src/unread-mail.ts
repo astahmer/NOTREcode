@@ -1,3 +1,4 @@
+import type { ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import type { Message } from '@notrecode/threads/contracts'
 
 /**
@@ -15,6 +16,10 @@ export const unreadMailSkipsDefault: ReadonlyArray<string> = ['vibe']
  * on a runtime that is started by name only. Mail that starts nothing stays unread, and the thread's next turn reads it.
  */
 export class UnreadMail {
+  /** Mail continuing a specific turn inherits the route that call named, without changing the picker. */
+  static readonly continuation = (turn: ExternalTurnInput) =>
+    turn.model === undefined ? {} : { route: { model: turn.model, account: turn.account ?? null, effort: turn.reasoningEffort ?? null } }
+
   /** A quiet post belongs in the next prompt, but cannot request that prompt itself. */
   static readonly wakes = (message: Message) =>
     !message.parts.some(
