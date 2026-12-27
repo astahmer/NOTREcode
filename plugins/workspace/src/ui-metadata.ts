@@ -284,7 +284,8 @@ export const changesCard = {
   query: { operation: 'workspaces.changes', input: { thread: '{threadId}' } },
   has: { field: 'workspace' },
   needs: { field: 'conflicted', reason: ['A revision has conflicts: resolve them before landing'] },
-  summary: ['{branch} · {ahead} to land', '{ahead} to land'],
+  // Folded, the card still says when its count is old: first, because a phone cuts the end of the line off.
+  summary: ['{late.age} · {ahead} to land', '{branch} · {ahead} to land', '{ahead} to land'],
   // A narrow pane's header shows its own "↑ 2 to land" beside the strip; a phone folds that chip into its ⋯, so only a
   // phone's strip says it too (round 44 council: once per screen).
   strip: 'phone',
@@ -306,6 +307,13 @@ export const changesCard = {
       icon: 'file',
       when: { field: 'ahead' },
       open: { command: 'page.panel.open', input: { kind: 'review', params: { threadId: '{threadId}' } } },
+    },
+    // Counts from before the latest edits say so: a file just written would else read as no change.
+    {
+      label: 'Counts',
+      value: ['Up to {late.minutes|plural:minute|minutes} old: jj is busy', 'May miss the latest edits: jj is busy'],
+      icon: 'clock',
+      when: { field: 'late' },
     },
   ],
   // Review and the graph are plain head buttons: an icon beside a places caret read as an odd button group (owner

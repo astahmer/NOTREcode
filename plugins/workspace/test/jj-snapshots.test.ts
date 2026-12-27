@@ -1,8 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
+import { TestClock } from 'effect/testing'
 import { makeJj } from '../src/jj.ts'
-import { makeJjSnapshots } from '../src/jj-snapshots.ts'
+import { freshOrRecorded, makeJjSnapshots } from '../src/jj-snapshots.ts'
 import { executable, initRepo, jjEnvironment, services } from './harness.ts'
 
 /**
@@ -93,6 +94,37 @@ describe('reads of one folder share its recording', () => {
       assert.strictEqual(yield* Fiber.join(waited), 'stale')
       yield* folder.read()
       assert.strictEqual(folder.state.recordings, 2)
+    }),
+  )
+})
+
+/**
+ * On 2026-12-27 the Changes card waited 60 s for a recording twice, and the line above the composer was late 20 times in a
+ * row. A read that may be one edit old waits a second and then takes what was last recorded.
+ */
+describe('a read that takes the last recording once a fresh one is late', () => {
+  it.effect('gives up on an idle folder and on a busy one alike, and cuts no recording', () =>
+    Effect.gen(function* () {
+      const folder = yield* fakeFolder
+      const answer = Effect.sync(() => folder.state.recorded)
+      const ask = freshOrRecorded({ within: '1 second', fresh: folder.read(), recorded: answer })
+      folder.state.edits = 1
+      const alone = yield* Effect.forkChild(ask, { startImmediately: true })
+      yield* Deferred.await(folder.started)
+      const behind = yield* Effect.forkChild(ask, { startImmediately: true })
+      yield* TestClock.adjust('1 second')
+
+      assert.deepStrictEqual(yield* Fiber.join(alone), { answer: 0, late: true }, 'the read that started the recording')
+      assert.deepStrictEqual(yield* Fiber.join(behind), { answer: 0, late: true }, 'the read that waited behind it')
+      yield* Deferred.succeed(folder.gate, undefined)
+      assert.deepStrictEqual(yield* ask, { answer: 1, late: false }, 'the next one is fresh')
+    }),
+  )
+
+  it.effect('a fresh read that fails in time fails, it is not hidden behind the last recording', () =>
+    Effect.gen(function* () {
+      const failed = yield* Effect.flip(freshOrRecorded({ within: '1 second', fresh: Effect.fail('stale'), recorded: Effect.succeed(0) }))
+      assert.strictEqual(failed, 'stale')
     }),
   )
 })

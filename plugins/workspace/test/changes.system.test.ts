@@ -1,9 +1,35 @@
 import { assert, describe, it } from '@effect/vitest'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
-import { Effect, FileSystem, Path } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Layer, Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { TestClock } from 'effect/testing'
 import { workspacesChanges, workspacesCreate, workspacesSnapshot } from '../src/contracts.ts'
 import { changesCard } from '../src/ui-metadata.ts'
 import { initRepo, services, workspaceKernel } from './harness.ts'
+
+/** The real spawner, whose `jj` commands that record a folder wait at `gate` once `hold` is set. */
+const heldRecordings = Effect.gen(function* () {
+  const state = { hold: false, resumed: 0 }
+  const gate = yield* Deferred.make<void>()
+  const started = yield* Deferred.make<void>()
+  const layer = Layer.effect(
+    ChildProcessSpawner.ChildProcessSpawner,
+    Effect.map(ChildProcessSpawner.ChildProcessSpawner, spawner =>
+      ChildProcessSpawner.make(command => {
+        const records = command._tag === 'StandardCommand' && command.command.endsWith('jj') && !command.args.includes('--ignore-working-copy')
+        if (!state.hold || !records) return spawner.spawn(command)
+
+        return Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(gate)),
+          Effect.andThen(Effect.sync(() => (state.resumed += 1))),
+          Effect.andThen(spawner.spawn(command)),
+        )
+      }),
+    ),
+  )
+
+  return { state, gate, started, layer }
+})
 
 /**
  * `workspaces.changes`: the context column's Changes card (owner round 39). The figures a person reads beside the thread
@@ -70,6 +96,40 @@ describe('workspaces.changes', () => {
             ['Files', '2 files changed'],
           ],
         )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.effect(
+    'answers from the last recording after a second when jj is busy, says so, and leaves the recording running',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const held = yield* heldRecordings
+        const kernel = yield* workspaceKernel().pipe(Effect.provide(held.layer))
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'busy', project: root })
+        yield* fs.writeFileString(path.join(workspace.path, 'a.txt'), 'a\n')
+        const before = yield* kernel.invoke(workspacesChanges, { thread: 'busy' })
+        assert.strictEqual(before.files, 1)
+        assert.isUndefined(before.late, 'an answer in time says nothing about its age')
+
+        yield* TestClock.adjust('90 seconds')
+        yield* fs.writeFileString(path.join(workspace.path, 'b.txt'), 'b\n')
+        held.state.hold = true
+        const asked = yield* Effect.forkChild(kernel.invoke(workspacesChanges, { thread: 'busy' }))
+        yield* Deferred.await(held.started)
+        yield* TestClock.adjust('1 second')
+        const busy = yield* Fiber.join(asked)
+        assert.strictEqual(busy.files, 1, 'the edit jj has not recorded is not counted')
+        assert.deepStrictEqual(busy.late, { minutes: 2, age: '2m old' }, 'and the answer says how old it can be')
+
+        yield* Deferred.succeed(held.gate, undefined)
+        const after = yield* kernel.invoke(workspacesChanges, { thread: 'busy' })
+        assert.strictEqual(after.files, 2)
+        assert.isUndefined(after.late)
+        assert.isAtLeast(held.state.resumed, 1, 'the recording it stopped waiting for went on')
       }).pipe(Effect.provide(services)),
     30_000,
   )

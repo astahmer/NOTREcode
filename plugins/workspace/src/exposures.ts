@@ -413,7 +413,13 @@ export const entries: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'workspaces.changes',
-    render: { _tag: 'Text', lines: ['{workspace}\tbase {base}\t{ahead} ahead\t{conflicted} conflicted'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{workspace}\tbase {base}\t{ahead} ahead\t{conflicted} conflicted',
+        { when: '{late}', lines: [{ status: 'jj is busy: the counts may miss the latest edits[[ (up to {late.minutes} min old)]]' }] },
+      ],
+    },
   },
 
   {

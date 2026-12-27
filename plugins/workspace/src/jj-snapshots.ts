@@ -1,5 +1,5 @@
 import { makeSharedReads } from '@notrecode/kernel/shared-reads'
-import { Effect } from 'effect'
+import { type Duration, Effect, Option } from 'effect'
 
 /** How one read is run: by itself, or after a recording it shares with other reads of the folder. */
 export interface SnapshotRead<A, E, R> {
@@ -28,4 +28,20 @@ export const makeJjSnapshots = Effect.fn('jj snapshots make')(function* <E>() {
     folders.read({ key: request.cwd, alone: request.recording, shared: request.snapshot, answer: () => request.recorded, waitSpan: 'jj folder wait' })
 
   return { read }
+})
+
+/**
+ * A fresh read, or what was last recorded once the fresh one takes longer than `within`: `late` says which. For a figure
+ * that may be an edit old but not missing. It covers a read that records and one that waits behind a recording alike.
+ * Only the caller stops waiting: the recording itself goes on (`makeSharedReads`). A read that fails in time fails.
+ */
+export const freshOrRecorded = Effect.fn('jj fresh or recorded')(function* <A, E, R>(input: {
+  readonly within: Duration.Input
+  readonly fresh: Effect.Effect<A, E, R>
+  readonly recorded: Effect.Effect<A, E, R>
+}) {
+  const fresh = yield* Effect.timeoutOption(input.fresh, input.within)
+  if (Option.isSome(fresh)) return { answer: fresh.value, late: false }
+
+  return { answer: yield* input.recorded, late: true }
 })
