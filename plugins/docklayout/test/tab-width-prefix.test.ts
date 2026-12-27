@@ -8,6 +8,7 @@ import { Effect } from 'effect'
 import { documentVersion, emptyLayout, type Layout, type Panel, Layouts } from '@notrecode/runtime-contracts/layout'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
+import { TabLooksChunk } from '../src/ui/tab-looks-chunk.ts'
 import { LoadLayout, makeLayoutPart } from '../src/ui/update.ts'
 import { makeLayoutView } from '../src/ui/view.ts'
 import { emptyDocument, registerDemoKinds } from './ui-host.ts'
@@ -66,7 +67,7 @@ const projects = new Map([
 ])
 
 /**
- * The layout part with its view, drawn from the Model the given messages leave (`SetTabWidth`, `SetTabProject`: what the
+ * The layout part with its view, drawn from the Model the given messages leave (`SetTabLook`: what the
  * shell sends when the setting or the page changes). `projectOf` is the host's read of a tab's project.
  */
 const host = (options: { readonly messages?: ReadonlyArray<LayoutMessage>; readonly projectOf?: (panel: Panel) => string | undefined } = {}) => {
@@ -90,6 +91,12 @@ const host = (options: { readonly messages?: ReadonlyArray<LayoutMessage>; reado
 
 const restored = (layout: Layout) => LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' })
 
+/** The three tab settings as the shell sends them: the defaults, with what a case changes. */
+const look = (changed: Partial<LayoutModel['tabLook']>) => LayoutMessage.SetTabLook({ look: { width: 'adaptive', cap: 240, project: 'off', ...changed } })
+
+/** What the page's subscription sends once the late code behind a tab's project is there. */
+const looksLoaded = Effect.as(Effect.promise(TabLooksChunk.fetch), LayoutMessage.LoadedBody({ key: TabLooksChunk.key }))
+
 const strip = (group: string) => Locator.attr('data-wb-tabs', group)
 const tab = (panel: string) => Locator.attr('data-wb-tab', panel)
 
@@ -97,31 +104,25 @@ describe('tab width', () => {
   it.effect('gives every tab of every strip one width and one floor to shrink to, and leaves a tab its title’s own width by default', () =>
     Effect.gen(function* () {
       const arranged = twoStrips()
-      const fixed = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabWidth({ width: 'fixed' })] }), {})
+      const fixed = yield* HtmlScene.make(host({ messages: [look({ width: 'fixed' })] }), {})
       fixed.resolve(LoadLayout, restored(arranged))
       // Both strips side by side: each of a strip's tabs the same width, and the same minimum before the row scrolls.
-      fixed
-        .expect(strip(groupOf(arranged, 't0')))
-        .toHaveAttribute('data-wb-tab-width', 'fixed')
-        .expect(strip(groupOf(arranged, 't3')))
-        .toHaveAttribute('data-wb-tab-width', 'fixed')
       for (const thread of ['t0', 't1', 't2', 't3']) fixed.expect(tab(panelOf(arranged, thread))).toHaveAttribute('style', fixedStyle)
       // A long title is cut, and the whole one stays in the tab's hovercard.
       fixed.expect(tab(panelOf(arranged, 't0'))).toHaveAttribute('data-tip-when', 'cut')
 
-      // A fixed strip names no cap: its width is its own number, not the adaptive one's.
-      fixed.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-cap', false)
+      // A fixed strip names no cap, so the fitter leaves it alone: its width is its own number, not the adaptive one's.
+      for (const thread of ['t0', 't3']) fixed.expect(strip(groupOf(arranged, thread))).toHaveAttribute('data-wb-tab-cap', false)
 
       const adaptive = yield* HtmlScene.make(host(), {})
       adaptive.resolve(LoadLayout, restored(arranged))
       // Adaptive is what a page draws before anyone chooses: each tab takes what its title needs, up to the cap, and the
       // strip names the cap the fitter measures against.
-      adaptive.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-width', 'adaptive')
       adaptive.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-cap', '240')
       for (const thread of ['t0', 't1', 't2', 't3']) adaptive.expect(tab(panelOf(arranged, thread))).toHaveAttribute('style', adaptiveStyle)
 
       // The cap is its own setting, and the page follows it: 240 px by default, 160 px here.
-      const capped = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabWidthCap({ cap: 160 })] }), {})
+      const capped = yield* HtmlScene.make(host({ messages: [look({ cap: 160 })] }), {})
       capped.resolve(LoadLayout, restored(arranged))
       capped.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-cap', '160')
       capped.expect(tab(panelOf(arranged, 't0'))).toHaveAttribute('style', 'flex:0 0 auto;max-width:160px;box-sizing:border-box')
@@ -136,7 +137,7 @@ describe('a pinned tab in a fixed strip', () => {
     Effect.gen(function* () {
       const base = twoStrips()
       const arranged = Layouts.pinPanel(base, { panel: panelOf(base, 't1'), pinned: true })
-      const scene = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabWidth({ width: 'fixed' })] }), {})
+      const scene = yield* HtmlScene.make(host({ messages: [look({ width: 'fixed' })] }), {})
       scene.resolve(LoadLayout, restored(arranged))
       scene.expect(tab(panelOf(arranged, 't1'))).toHaveAttribute('data-wb-pinned', '')
       scene.expect(tab(panelOf(arranged, 't1'))).toHaveAttribute('style', false)
@@ -149,10 +150,16 @@ describe('a pinned tab in a fixed strip', () => {
 describe('project prefix on a thread tab', () => {
   it.effect('names a tab’s project only in a strip whose tabs come from more than one project, and only with the setting on', () =>
     Effect.gen(function* () {
+      const loaded = yield* looksLoaded
       const arranged = twoStrips()
       const projectOf = (panel: Panel) => projects.get(String(panel.params['threadId']))
-      const on = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show: 'full' })], projectOf }), {})
+      const on = yield* HtmlScene.make(host({ messages: [loaded, look({ project: 'full' })], projectOf }), {})
       on.resolve(LoadLayout, restored(arranged))
+      // Before that code is there the tabs draw all the same, without their project.
+      const early = yield* HtmlScene.make(host({ messages: [look({ project: 'full' })], projectOf }), {})
+      early.resolve(LoadLayout, restored(arranged))
+      early.expect(tab(panelOf(arranged, 't0'))).toExist()
+      early.expect(Locator.attr('data-wb-tab-project')).toBeAbsent()
       // `g1` holds two projects: each of its tabs says its own before its title; `g3` holds one, and says nothing.
       on.expect(Locator.inside(strip(groupOf(arranged, 't0')), Locator.attr('data-wb-tab-project')))
         .toHaveCount(3)
@@ -161,17 +168,18 @@ describe('project prefix on a thread tab', () => {
         .expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't0')))
         .toHaveText('notrecode')
       // The dot is its own span, outside the cut: inside the name, the ellipsis took it with the letters.
-      on.expect(Locator.inside(strip(groupOf(arranged, 't0')), Locator.attr('data-wb-tab-project-dot'))).toHaveCount(3)
+      on.expect(Locator.inside(strip(groupOf(arranged, 't0')), Locator.attr('data-wb-tab-project-dot')))
+        .toHaveCount(3)
         .expect(Locator.inside(strip(groupOf(arranged, 't3')), Locator.attr('data-wb-tab-project')))
         .toBeAbsent()
 
       // Off (the default), a strip spanning two projects names none either.
-      const off = yield* HtmlScene.make(host({ projectOf }), {})
+      const off = yield* HtmlScene.make(host({ messages: [loaded], projectOf }), {})
       off.resolve(LoadLayout, restored(arranged))
       off.expect(Locator.attr('data-wb-tab-project')).toBeAbsent()
 
       // On, with every tab of the strip in one project: the word would be the same three times, so nothing shows.
-      const one = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show: 'full' })], projectOf: () => 'notrecode' }), {})
+      const one = yield* HtmlScene.make(host({ messages: [loaded, look({ project: 'full' })], projectOf: () => 'notrecode' }), {})
       one.resolve(LoadLayout, restored(arranged))
       one.expect(Locator.attr('data-wb-tab-project')).toBeAbsent()
     }),
@@ -181,10 +189,10 @@ describe('project prefix on a thread tab', () => {
   // enough. Four values, and the whole name is in the tab's card in every case.
   it.effect('draws a project as its mark, its first two letters or its folder name, and nothing when it is off', () =>
     Effect.gen(function* () {
+      const loaded = yield* looksLoaded
       const arranged = twoStrips()
       const projectOf = (panel: Panel) => projects.get(String(panel.params['threadId']))
-      const made = (show: 'off' | 'icon' | 'short' | 'full') =>
-        HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show })], projectOf }), {})
+      const made = (show: 'off' | 'icon' | 'short' | 'full') => HtmlScene.make(host({ messages: [loaded, look({ project: show })], projectOf }), {})
 
       const icon = yield* made('icon')
       icon.resolve(LoadLayout, restored(arranged))
@@ -232,10 +240,11 @@ describe('project prefix on a thread tab', () => {
   // larger part of the room they share, at the strip's 104 px floor too.
   it.effect('cuts a long project at three tenths of the tab, so the title keeps the larger part of it', () =>
     Effect.gen(function* () {
+      const loaded = yield* looksLoaded
       const arranged = twoStrips()
       const longName = 'a-workspace-folder-with-a-long-name'
       const projectOf = (panel: Panel) => (panel.params['threadId'] === 't2' ? longName : 'notrecode')
-      const scene = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show: 'full' })], projectOf }), {})
+      const scene = yield* HtmlScene.make(host({ messages: [loaded, look({ project: 'full' })], projectOf }), {})
       scene.resolve(LoadLayout, restored(arranged))
       scene.expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't2'))).toHaveAttribute('style', projectStyle)
       scene.expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't2'))).toHaveText(longName)

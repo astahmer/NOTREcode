@@ -396,7 +396,7 @@ export interface RailPopoverInputs<M, R> {
    * What a tab holds, for the All tabs switcher's preview (`LayoutViewInputs.tabPreview`): the project, what it is doing
    * and the last lines of its last message. `undefined` draws no preview for that row.
    */
-  readonly tabPreview?: (panel: Panel) => TabPreview | undefined
+  readonly tabPreview: ((panel: Panel) => TabPreview | undefined) | undefined
   /**
    * A panel's count pill: `rail` pinned over a tile's corner, `row` inline after a row's label. A row is no positioned
    * box, so a `rail` pill there would hang off the sheet's corner instead of its row.
@@ -1391,7 +1391,7 @@ const tabPreviewBox = <M, R>(
 ): LayoutChild<M, R> => {
   const { h, model } = inputs
   const row = model.tabPreview
-  if (row === null || model.phone || tabs === undefined) return null
+  if (row === '' || model.phone || tabs === undefined) return null
   const panel = tabs.panels.find(each => each.id === row)
   const preview = panel === undefined ? undefined : inputs.tabPreview?.(panel)
   if (panel === undefined || preview === undefined) return null

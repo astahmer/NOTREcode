@@ -454,14 +454,16 @@ const threadProjects = (threadIds: ReadonlyArray<string>) =>
  * followed live. A value the page does not know, or a page whose settings predate the value, leaves the layout's default.
  */
 const tabLook = followWebSettings(['web.tabWidth', 'web.tabWidthCap', 'web.tabProject']).pipe(
-  Stream.flatMap(([width, cap, project]) =>
-    Stream.make(
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabWidth({ width: width === 'fixed' ? 'fixed' : 'adaptive' }) }),
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabWidthCap({ cap: typeof cap === 'number' ? cap : 240 }) }),
-      ShellMessage.GotPanelsMessage({
-        message: LayoutMessage.SetTabProject({ show: project === 'icon' || project === 'short' || project === 'full' ? project : 'off' }),
+  Stream.map(([width, cap, project]) =>
+    ShellMessage.GotPanelsMessage({
+      message: LayoutMessage.SetTabLook({
+        look: {
+          width: width === 'fixed' ? 'fixed' : 'adaptive',
+          cap: typeof cap === 'number' ? cap : 240,
+          project: project === 'icon' || project === 'short' || project === 'full' ? project : 'off',
+        },
       }),
-    ),
+    }),
   ),
 )
 
@@ -669,7 +671,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // change, and only while a prefix can show (`web.tabProject` on, or the All tabs switcher open).
       Subscription.make(
         'thread-projects',
-        [connected, openThreadIds(model), model.panels.tabProject, model.panels.menu?.startsWith('tabs:') === true],
+        [connected, openThreadIds(model), model.panels.tabLook.project, model.panels.menu?.startsWith('tabs:') === true],
         ([on, ids, prefix, switcher]) => (on && (prefix !== 'off' || switcher) ? threadProjects(ids === '' ? [] : ids.split(',')) : Stream.empty),
       ),
       Subscription.make('quick-actions', connected, on => (on ? quickActions : Stream.empty)),

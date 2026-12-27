@@ -60,6 +60,7 @@ const host = (options: { readonly look?: RailLook; readonly layout?: Layout } = 
         titleOf: panel => panel.title ?? testKinds.find(kind => kind.id === panel.kind)?.title ?? panel.kind,
         badgeOf: (panel, placement) =>
           panel.kind === 'notes' ? h.span.attr('data-test-badge', panel.id).attr('data-wb-badge-placement', placement).children('3') : null,
+        tabPreview: undefined,
         menuItem: item =>
           h.button.attr('type', 'button').attr('role', 'menuitem').attr(item.data[0], item.data[1]).on('click', item.message).children(item.label),
         classes: {

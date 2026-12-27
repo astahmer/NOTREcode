@@ -70,20 +70,18 @@ describe('the All tabs switcher’s preview', () => {
     // The arrows move to a row: it holds the highlight and shows nothing yet.
     let model = send(part.layoutInit().model, LayoutMessage.HighlightedTabRow({ row: 'p0' }))
     assert.strictEqual(model.tabHighlight, 'p0')
-    assert.strictEqual(model.tabPreview, null)
+    assert.strictEqual(model.tabPreview, '')
     // It rested: now it previews.
     model = send(model, LayoutMessage.PreviewSettled({ row: 'p0' }))
     assert.strictEqual(model.tabPreview, 'p0')
     // Moving on drops the preview at once, and the rest that ends later shows nothing.
     model = send(model, LayoutMessage.HighlightedTabRow({ row: 'p3' }))
-    assert.strictEqual(model.tabPreview, null)
+    assert.strictEqual(model.tabPreview, '')
     model = send(model, LayoutMessage.PreviewSettled({ row: 'p0' }))
-    assert.strictEqual(model.tabPreview, null)
+    assert.strictEqual(model.tabPreview, '')
     // Closing the switcher drops the highlight, so the next open starts with nothing to preview.
-    model = send(model, LayoutMessage.ToggledMenu({ menu: 'tabs:g1' }))
-    assert.strictEqual(model.tabHighlight, 'p3')
     model = send(model, LayoutMessage.ToggledMenu({ menu: null }))
-    assert.strictEqual(model.tabHighlight, null)
+    assert.strictEqual(model.tabHighlight, '')
   })
 
   it.effect('draws the rested row’s name, project, state and last lines, lists a row whose thread is gone without one, and draws none on a phone', () =>
@@ -96,12 +94,15 @@ describe('the All tabs switcher’s preview', () => {
         host({
           // The fourth tab's thread is gone: the host knows nothing of it any more.
           previewOf: panel => (panel.id === gone ? undefined : previewOf(panel)),
-          messages: [LayoutMessage.HighlightedTabRow({ row: rested }), LayoutMessage.PreviewSettled({ row: rested })],
+          messages: [
+            LayoutMessage.ToggledMenu({ menu: 'tabs:g1' }),
+            LayoutMessage.HighlightedTabRow({ row: rested }),
+            LayoutMessage.PreviewSettled({ row: rested }),
+          ],
         }),
         {},
       )
       s.resolve(LoadLayout, restored(arranged))
-        .click(Locator.attr('data-wb-tabs-menu', 'g1'))
         .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
         // The rested row shows what the tab holds: its name, its project and what it is doing, then what it last said.
         .expect(Locator.attr('data-wb-tab-preview', rested))

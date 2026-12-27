@@ -333,6 +333,9 @@ const pureCalls = [
 // on a Debian x64 host, after the menu's pin outline was dropped for the strip's own; ~100 B over that for the lander's host.
 // m1 (macOS), where the landing gate runs, packs the same code larger: 44 986 B gz, 44 882 once the pin's update, its
 // lookup and the tiles' options were written shorter (2026-12-27). The ceiling stays.
+// 2026-12-28: a tab's width and project came with this ceiling unmoved. The Retry button brought all 17 `buttonClasses` along
+// for one (about 790 B gz), and now names its own module; the strip's fitter, a tab's project and its close button's look load
+// after the first frame (`tab-looks.ts`).
 export const layoutBudgets = { eagerGzipBytes: 44_900 } as const
 
 const gzipBytes = (text: string) =>

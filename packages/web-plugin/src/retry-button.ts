@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { buttonClasses } from './button-classes.ts'
+import { secondarySm } from './button-secondary-sm.ts'
 
 /** The attribute a hint's button carries its step in: the page's click listener reads it and runs `page.hint.run`. */
 export const hintAttribute = 'data-hint-action'
@@ -9,4 +9,4 @@ export const hintAttribute = 'data-hint-action'
  * (`HintActions` decodes it), so the layout, which draws it with the server away, boots without the hints' Schemas.
  */
 export const retryButton = <M>(h: Html.H<M>) =>
-  h.button.attr('type', 'button').attr(hintAttribute, '{"_tag":"RetryParts"}').class(buttonClasses.secondarySm).children('Retry')
+  h.button.attr('type', 'button').attr(hintAttribute, '{"_tag":"RetryParts"}').class(secondarySm).children('Retry')

@@ -1,4 +1,5 @@
 import { css } from '@notrecode/design/css'
+import { secondarySm } from './button-secondary-sm.ts'
 
 /**
  * The button as YumCSS classes (DESIGN.md, "Components"): one plain class string per variant and size, which an Effect UI
@@ -150,12 +151,7 @@ export const buttonClasses = {
     borderColor: 'border-strong',
     _hover: { backgroundColor: 'bg-hover' },
   }),
-  secondarySm: css.class(base, press, sizeSm, raisedEdge, {
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    borderColor: 'border-strong',
-    _hover: { backgroundColor: 'bg-hover' },
-  }),
+  secondarySm,
   /**
    * A choice that answers a question in one press, on the run card and in the inbox alike: a strong secondary, its label
    * over its hint (`choiceHint`), bordered at rest, filled under the pointer, the accent edge once pressed.

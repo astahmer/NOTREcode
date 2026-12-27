@@ -9,6 +9,7 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, Layouts } from '@notrecode/runtime-contracts/layout'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
+import { TabLooksChunk } from '../src/ui/tab-looks-chunk.ts'
 import { FocusSelector, LoadLayout, makeLayoutPart } from '../src/ui/update.ts'
 import { makeLayoutView, RailPopoversChunk } from '../src/ui/view.ts'
 import { emptyDocument, registerDemoKinds } from './ui-host.ts'
@@ -78,7 +79,7 @@ describe('tab operations', () => {
  * The layout part with its view, the store answered by the scene; `newTab` is what a `+` opens. A marker shows while a
  * tab's menu is open, as the shell draws the menu itself from `menu`.
  */
-const host = (options: { readonly newTab?: boolean } = {}) => {
+const host = (options: { readonly newTab?: boolean; readonly looks?: boolean } = {}) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, newTab: () => ({ kind: 'thread', params: { threadId: 't9' } }) })
@@ -86,7 +87,8 @@ const host = (options: { readonly newTab?: boolean } = {}) => {
   const Host = Html.component({ name: 'TabStripHost', model: LayoutModel, message: LayoutMessage }).make({
     init: $ => {
       const started = part.layoutInit()
-      return $.set(started.model).run(...started.commands)
+      // A tab's close button comes with the late chunk (`tab-looks.ts`), which a test that presses it fetches first.
+      return $.set({ ...started.model, loaded: options.looks === true ? [TabLooksChunk.key] : [] }).run(...started.commands)
     },
     update: ($, message) => {
       const next = part.layoutUpdate($.model, message)
@@ -192,7 +194,8 @@ describe('strip controls', () => {
 
   it.effect('shows and focuses the tab an arrow, Home or End moves to, and the neighbour of a closed one', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(host(), {})
+      yield* Effect.promise(TabLooksChunk.fetch)
+      const s = yield* HtmlScene.make(host({ looks: true }), {})
       const tab = (panel: string) => Locator.attr('data-wb-tab', panel)
       const press = (from: string, key: string, to: string) =>
         s

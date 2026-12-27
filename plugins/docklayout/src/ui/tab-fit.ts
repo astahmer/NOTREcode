@@ -66,8 +66,7 @@ interface Held {
 const states = new WeakMap<HTMLElement, Held>()
 const observed = new WeakSet<HTMLElement>()
 
-const stripsOn = (): ReadonlyArray<HTMLElement> =>
-  typeof document === 'undefined' ? [] : Array.from(document.querySelectorAll<HTMLElement>('[data-wb-tabs]'))
+const stripsOn = (): ReadonlyArray<HTMLElement> => (typeof document === 'undefined' ? [] : Array.from(document.querySelectorAll<HTMLElement>('[data-wb-tabs]')))
 
 const looseTabs = (strip: HTMLElement): ReadonlyArray<HTMLElement> =>
   Array.from(strip.querySelectorAll<HTMLElement>('[data-wb-tab]')).filter(tab => tab.dataset['wbPinned'] === undefined)
@@ -127,7 +126,8 @@ const fitStrip = (strip: HTMLElement, forced = false) => {
   if (state.held && !forced) return
   state.held = false
 
-  if (strip.dataset['wbTabWidth'] !== 'adaptive') {
+  // Only an adaptive strip names a cap; a fixed one's tabs keep the width it gives them.
+  if (strip.dataset['wbTabCap'] === undefined) {
     for (const tab of loose) undrawWidth(tab)
     return
   }
@@ -193,7 +193,13 @@ const startTabFitting = () => {
       fitAll()
     })
   }
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-wb-tab-width', 'data-wb-tab-cap'] })
+  new MutationObserver(schedule).observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['data-wb-tab-cap'],
+  })
   attach(resizes)
 }
 

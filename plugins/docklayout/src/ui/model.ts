@@ -64,20 +64,23 @@ const PresetEntry = Schema.Struct({ name: Schema.String, panels: Schema.Int, sha
 /** Why a body cannot load when its code is gone with the build the page came from: only a reload of the page loads it. */
 export const needsReload = 'This view needs the new version. Reload to update.'
 
-/**
- * How wide a strip's tabs are (`web.tabWidth`): as wide as each title up to a cap, the widest giving way first once they
- * no longer fit (`adaptive`, the default), or one width for every tab of the strip (`fixed`). Chrome's, Zed's and
- * Firefox's strips are the first shape; VS Code's `fixed` tab sizing is the second.
- */
-const TabWidth = Schema.Literals(['adaptive', 'fixed'])
-type TabWidth = typeof TabWidth.Type
-
-/**
- * What a thread tab shows of its project before its title (`web.tabProject`): nothing (`off`), the project's mark, its
- * first two letters, or its folder name. Shown only while the strip's tabs come from more than one project.
- */
-const TabProject = Schema.Literals(['off', 'icon', 'short', 'full'])
-type TabProject = typeof TabProject.Type
+/** How a strip draws its tabs: the three `web.tab…` settings, which the page follows and sends together. */
+const TabLook = Schema.Struct({
+  /**
+   * `web.tabWidth`: as wide as each title up to a cap, the widest giving way first once they no longer fit (`adaptive`, the
+   * default), or one width for every tab of the strip (`fixed`). Chrome's, Zed's and Firefox's strips are the first shape;
+   * VS Code's `fixed` tab sizing is the second.
+   */
+  width: Schema.Literals(['adaptive', 'fixed']),
+  /** `web.tabWidthCap`: the widest a tab grows while its title needs it (adaptive only). */
+  cap: Schema.Number,
+  /**
+   * `web.tabProject`: what a thread tab shows of its project before its title — nothing (`off`), the project's mark, its
+   * first two letters, or its folder name — and then only while the strip's tabs come from more than one project (one
+   * project's tabs say nothing a person compares).
+   */
+  project: Schema.Literals(['off', 'icon', 'short', 'full']),
+})
 
 /**
  * What a switcher row shows once the pointer or the arrows rest on it: the project the tab's thread is in, what it is
@@ -100,20 +103,11 @@ export const LayoutModel = Schema.Struct({
   phone: Schema.Boolean,
   /** `web.maxTabs`: the most tabs the main area keeps open (the oldest closes beyond it). */
   maxTabs: Schema.Number,
-  /** `web.tabWidth`: a tab as wide as its title up to a cap, or every tab of a strip at one width that shrinks to a minimum. */
-  tabWidth: TabWidth,
-  /** `web.tabWidthCap`: the widest a tab grows while its title needs it (adaptive only). */
-  tabWidthCap: Schema.Number,
-  /**
-   * `web.tabProject`: what a thread tab shows of its project before its title (`off`, its mark, its first two letters, or
-   * its folder name), and then only while the strip's tabs come from more than one project (one project's tabs say
-   * nothing a person compares).
-   */
-  tabProject: TabProject,
-  /** The All tabs row the pointer or the arrows are on (`null` for none, not saved): the row a preview waits on. */
-  tabHighlight: Schema.NullOr(Schema.String),
+  tabLook: TabLook,
+  /** The All tabs row the pointer or the arrows are on (`''` for none, not saved): the row a preview waits on. */
+  tabHighlight: Schema.String,
   /** The All tabs row whose preview shows (not saved): the highlighted one, once it rested. */
-  tabPreview: Schema.NullOr(Schema.String),
+  tabPreview: Schema.String,
   /**
    * `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip), `tab:<panel>` (a tab's own menu),
    * `folder:<folder>` (a rail folder's popover), `add:<side>` (the rail `+`'s list of views) or `layouts` (the status
@@ -260,12 +254,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   KeptTab: { panel: Schema.String },
   /** Sets `web.maxTabs`: the most tabs the main area keeps open. */
   SetMaxTabs: { max: Schema.Number },
-  /** Sets `web.tabWidth`: each tab as wide as its title up to a cap (`adaptive`), or every tab at one width (`fixed`). */
-  SetTabWidth: { width: TabWidth },
-  /** Sets `web.tabWidthCap`: the widest a tab grows while its title needs it. */
-  SetTabWidthCap: { cap: Schema.Number },
-  /** Sets `web.tabProject`: what a thread tab shows of its project before its title. */
-  SetTabProject: { show: TabProject },
+  /** Sets how a strip draws its tabs (`web.tabWidth`, `web.tabWidthCap`, `web.tabProject`). */
+  SetTabLook: { look: TabLook },
   /** The All tabs row the arrows or the pointer moved to (`''` for none): its preview waits for a rest on it. */
   HighlightedTabRow: { row: Schema.String },
   /** The highlighted row rested: its preview shows, unless the highlight moved on meanwhile. */

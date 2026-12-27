@@ -13,7 +13,15 @@ describe('layout bundle', () => {
         const bytes = yield* eagerGzip(chunks)
         expect(bytes, `${bytes} B gz: ${JSON.stringify(eager.map(chunk => chunk.modules))}`).toBeLessThan(layoutBudgets.eagerGzipBytes)
         const eagerModules = eager.flatMap(chunk => chunk.modules)
-        for (const lazyOnly of ['src/keys.ts', 'src/dom.ts', 'src/preset-calls.ts', 'runtime-contracts/src/layout-operations.ts'])
+        for (const lazyOnly of [
+          'src/keys.ts',
+          'src/dom.ts',
+          'src/preset-calls.ts',
+          'src/ui/tab-looks.ts',
+          'src/ui/tab-fit.ts',
+          'web-plugin/src/project-mark.ts',
+          'runtime-contracts/src/layout-operations.ts',
+        ])
           expect(
             eagerModules.filter(module => module === lazyOnly || module.endsWith(`/${lazyOnly}`)),
             lazyOnly,
