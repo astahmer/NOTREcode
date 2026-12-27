@@ -17,7 +17,7 @@ const alice = who('human:alice', 'human')
 const claude = who(`agent:${agent}`, 'agent')
 const codex = who('agent:codex', 'agent')
 
-/** One message of a thread: who wrote it, and for an answer the prompt its turn had read (absent: it answers all before it). */
+/** One message of a thread: who wrote it, and for an answer the prompt its turn had read (absent: a direct post without proof of a read). */
 interface Line {
   readonly by: Invocation
   readonly readThrough?: number
@@ -74,11 +74,17 @@ const threads: ReadonlyArray<{ readonly name: string; readonly lines: ReadonlyAr
   { name: 'nothing new after a long turn', lines: [person, ...answers(60, 1)], waiting: [] },
   { name: 'a message the long turn did not read', lines: [person, ...answers(10, 1), person, ...answers(60, 1)], waiting: [12] },
   { name: 'one a later turn did read', lines: [person, ...answers(5, 1), person, ...answers(5, 7), ...answers(60, 1)], waiting: [] },
-  { name: 'one an unstamped answer followed', lines: [person, ...answers(5, 1), person, ...answers(1), ...answers(60, 1)], waiting: [] },
+  { name: 'a direct post before any prompt was read', lines: [person, ...answers(1)], waiting: [1] },
+  { name: 'a stamped reply after a direct post', lines: [person, ...answers(1), ...answers(1, 1)], waiting: [] },
+  {
+    name: 'one followed by a direct messages.send from the same agent',
+    lines: [person, ...answers(5, 1), person, ...answers(1), ...answers(60, 1)],
+    waiting: [7],
+  },
   {
     name: 'one sent while a question written before this rule was open',
     lines: [person, ...answers(5, 1), person, ...answers(2), ...answers(5, 1)],
-    waiting: [],
+    waiting: [7],
   },
   { name: 'one sent while a question was open', lines: [person, ...answers(5, 1), person, ...answers(1, 1), ...answers(1, 0), ...answers(5, 1)], waiting: [7] },
   { name: 'a prompt whose turn was stopped on its question', lines: [person, ...answers(1, 1)], waiting: [] },

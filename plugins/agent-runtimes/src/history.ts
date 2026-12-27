@@ -87,7 +87,8 @@ const steeredFor = (messages: ReadonlyArray<Message>, runId: string): ReadonlyAr
   )
 
 /**
- * How far a message of the agent answered the thread: the prompt its turn read (its step stamp), else its own seq. A
+ * How far a message of the agent answered the thread: only the prompt its step stamp says it read. A direct
+ * messages.send can follow unread input, so without a valid stamp it advances nothing. A
  * person's message posted while a turn ran is past that prompt and stays pending, even under the turn's later answers
  * (owner 2026-12-11: one joined a finishing turn, another arrived while a wake run posted, and both were skipped).
  */
@@ -97,7 +98,7 @@ const answeredThrough = (message: Message): number => {
     const stamp = decodeStepRead(part.data)
     if (stamp._tag === 'Some') return Math.min(message.seq, stamp.value.promptThrough)
   }
-  return message.seq
+  return 0
 }
 
 const lineEach = (messages: ReadonlyArray<Message>) =>
