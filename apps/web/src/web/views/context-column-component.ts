@@ -644,7 +644,8 @@ const styles = {
     gap: 0.75,
     minWidth: 0,
     minHeight: '24px',
-    // Its words fill the press's 24px height (sm type), so they stay centred on its icon while they set the row's baseline.
+    // Its words fill the press's height (24px in sm type, 44px on a phone), so they stay centred on its icon while they set
+    // the row's baseline.
     lineHeight: 1.715,
     // Its hover pad sits outside the value column, so its icon and words line up with the facts that do not open.
     paddingInline: 0.5,
@@ -657,7 +658,7 @@ const styles = {
     font: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
-    phone: { minHeight: '44px' },
+    phone: { minHeight: '44px', lineHeight: 3.143 },
     _hover: { backgroundColor: 'bg-hover' },
     '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
   }),

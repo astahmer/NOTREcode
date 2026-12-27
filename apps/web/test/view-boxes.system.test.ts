@@ -25,7 +25,8 @@ import { clickOn, door, isTouchTarget, makeProject, openOnPhone, openThreadId } 
 /**
  * The sizes and places of what a thread with work to land draws, whose content is checked in the test process
  * (`turn-land`, `thread-row-purge`, `dock-r33` and `context-column`): only a real browser lays them out. A width shows the
- * thread's context column or its one-line strip, never both, and a fact's label sits on its value's baseline. A card's
+ * thread's context column or its one-line strip, never both, and a fact's label sits on its value's baseline, its icon
+ * level with its words, also on a phone where the line of a fact that opens something is 44 px high. A card's
  * places menu opens in the top layer, every row whole and on top: the card and the column clipped its left half while it
  * hung off the chevron in place. The Landing card is the one whose action still has places. On a phone the turn's Land and
  * the purge question are 44 px targets inside the screen. The other views' boxes are in `answer-boxes`, so two workers can
@@ -128,6 +129,29 @@ const factBaselineGaps = (page: Page, selector: string) =>
     }, selector),
   )
 
+/** How far each fact's icon sits from the middle of its words, in CSS pixels: on a line that opens something as on any other. */
+const factIconGaps = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.evaluate(
+      query =>
+        [...document.querySelectorAll(`${query} [data-context-fact-value]`)].map(value => {
+          const [icon, words] = [...value.children].map(child => child.getBoundingClientRect())
+          return icon === undefined || words === undefined ? Number.POSITIVE_INFINITY : Math.abs(icon.top + icon.height / 2 - (words.top + words.height / 2))
+        }),
+      selector,
+    ),
+  )
+
+const assertIconsLevel = (page: Page, selector: string, where: string) =>
+  Effect.gen(function* () {
+    const gaps = yield* factIconGaps(page, selector)
+    assert.isAtLeast(gaps.length, 2, `${where}: the Changes card draws its facts`)
+    assert.isTrue(
+      gaps.every(gap => gap <= 2),
+      `${where}: each icon is level with its words, px apart: ${gaps.join(', ')}`,
+    )
+  })
+
 describe('web: the boxes of a thread with work to land', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -169,6 +193,7 @@ describe('web: the boxes of a thread with work to land', () => {
           const gaps = yield* factBaselineGaps(page, changes)
           assert.isAbove(gaps.length, 0, 'the Changes card draws its facts')
           for (const gap of gaps) assert.isBelow(Math.abs(gap), 0.05, 'a fact’s label sits on its value’s baseline')
+          yield* assertIconsLevel(page, changes, 'desktop')
           assert.isFalse(yield* visible(page, `${contextOf('context-strip')} button`), 'no strip beside the column')
 
           const small = yield* open(phone)
@@ -191,6 +216,10 @@ describe('web: the boxes of a thread with work to land', () => {
           yield* assertPlaceRows(small, phone)
           yield* pressKey(small, 'Escape')
           yield* waitStep({ page: small, step: 'the places menu closes', locator: small.locator(placesMenu), state: 'detached' })
+          const sheetChanges = '[data-part="context-sheet"] [data-context-card="workspace.changes"]'
+          yield* openCard(small, sheetChanges)
+          yield* waitStep({ page: small, step: 'the sheet draws the facts', locator: small.locator(`${sheetChanges} [data-context-fact]`).first(), state: 'visible' })
+          yield* assertIconsLevel(small, sheetChanges, 'phone')
           yield* clickOn(small, '[data-part="context-sheet-close"]')
 
           yield* openThreads(page, desktop)

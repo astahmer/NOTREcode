@@ -7,10 +7,11 @@ import { threadsArchiveHolds, threadsGet, ThreadsStorageFailure } from '@notreco
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { runsList } from '@notrecode/runs/contracts'
 import { orNoFolder, WorkspaceRootMissing, workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Config, Effect, Exit, FileSystem, Match, Option, Path } from 'effect'
+import { Clock, Config, type Duration, Effect, Exit, FileSystem, Match, Option, Path } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { removeFolder } from './folder-removal.ts'
+import { freshOrRecorded } from './jj-snapshots.ts'
 import {
   GitCommandFailed,
   JjCommandFailed,
@@ -94,6 +95,12 @@ type TargetProject =
   | { readonly source: 'explicit'; readonly project: string }
   | { readonly source: 'thread'; readonly project: string; readonly thread: string }
   | { readonly source: 'default'; readonly project: string }
+
+/**
+ * How long the Changes card waits for jj to record the folder before it takes the last recording. The card and the line
+ * above the composer give up on it after 5 s and then show nothing; an idle repository answers in about 0.1 s.
+ */
+const changesWait: Duration.Input = '1 second'
 
 /** A storage error's own one line, for a message that names what could not be read. */
 const reasonOfStorage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -340,15 +347,26 @@ export const workspaceContributions = ({
    */
   const workOf = (
     repo: WorkspaceRepo,
-    options: { readonly ignoreWorkingCopy?: boolean } = {},
-  ): Effect.Effect<{ readonly all: ReadonlyArray<Revision>; readonly toLand: ReadonlyArray<Revision> }, JjCommandFailed | GitCommandFailed> =>
+    options: {
+      readonly ignoreWorkingCopy?: boolean
+      /** Past this wait for a fresh recording, the revisions as jj last recorded them, with `late`. Git records nothing first. */
+      readonly freshWithin?: Duration.Input
+    } = {},
+  ): Effect.Effect<
+    { readonly all: ReadonlyArray<Revision>; readonly toLand: ReadonlyArray<Revision>; readonly late: boolean },
+    JjCommandFailed | GitCommandFailed
+  > =>
     Effect.gen(function* () {
       const backend = vcsOf(repo.vcs)
       const where = { cwd: repo.path, base: repo.base }
-      const revisions = yield* backend.log(where, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
+      const asked = backend.log(where, { ignoreWorkingCopy: options.ignoreWorkingCopy === true })
+      const { answer: revisions, late } =
+        options.freshWithin === undefined || isGit(repo)
+          ? { answer: yield* asked, late: false }
+          : yield* freshOrRecorded({ within: options.freshWithin, fresh: asked, recorded: backend.log(where, { ignoreWorkingCopy: true }) })
       const landed = yield* backend.landedCopies(where, revisions)
 
-      return { all: revisions, toLand: revisions.filter(revision => !landed.has(revision.changeId)) }
+      return { all: revisions, toLand: revisions.filter(revision => !landed.has(revision.changeId)), late }
     })
 
   const revisionsOf = (repo: WorkspaceRepo, options: { readonly ignoreWorkingCopy?: boolean } = {}) => Effect.map(workOf(repo, options), work => work.toLand)
@@ -370,6 +388,8 @@ export const workspaceContributions = ({
    */
   const keptFiles = new Map<string, { readonly key: string; readonly files: number }>()
   const keptBranch = new Map<string, { readonly key: string; readonly branch: string | null }>()
+  /** When each thread's folder last answered fresh (epoch ms): how old an answer from the last recording can be. */
+  const freshAt = new Map<string, number>()
 
   /** What a repository changed against its base, working copy and untracked files included, as VS Code's Changes list reads it. */
   const changedFiles = (
@@ -1260,8 +1280,16 @@ export const workspaceContributions = ({
           const workspace = yield* load(input.thread)
           yield* requireDirectory(workspace)
           const repos = workspaceRepos(workspace)
+          const asked = yield* Clock.currentTimeMillis
           // The revisions are each repository's first read, so they record its working copy; every read after it reads that record.
-          const works = yield* Effect.forEach(repos, repo => Effect.map(workOf(repo), work => ({ repo, ...work })), { concurrency: 1 })
+          const works = yield* Effect.forEach(repos, repo => Effect.map(workOf(repo, { freshWithin: changesWait }), work => ({ repo, ...work })), {
+            concurrency: 1,
+          })
+          const now = yield* Clock.currentTimeMillis
+          const fresh = freshAt.get(input.thread)
+          const minutes = fresh === undefined ? null : Math.max(1, Math.ceil((now - fresh) / 60_000))
+          const late = works.some(work => work.late) ? { minutes, age: minutes === null ? 'maybe old' : `${minutes}m old` } : undefined
+          if (late === undefined) freshAt.set(input.thread, asked)
           const revisions = works.flatMap(work => work.toLand)
           const places = JSON.stringify([workspace.base, repos.map(repo => [repo.path, repo.base])])
           // Git holds edits no commit names, so only a jj workspace has a key.
@@ -1272,7 +1300,7 @@ export const workspaceContributions = ({
           const knownBranch = keptBranch.get(input.thread)
           const filesKept = filesKey !== undefined && knownFiles?.key === filesKey
           const branchKept = branchKey !== undefined && knownBranch?.key === branchKey
-          yield* Effect.annotateCurrentSpan({ filesKept, branchKept })
+          yield* Effect.annotateCurrentSpan({ filesKept, branchKept, late: late !== undefined })
           const { files, branch } = yield* Effect.all(
             {
               files: filesKept
@@ -1299,6 +1327,7 @@ export const workspaceContributions = ({
             ahead: revisions.filter(revision => !revision.empty).length,
             files,
             conflicted: revisions.some(revision => revision.conflicted),
+            ...(late === undefined ? {} : { late }),
           }
         }).pipe(Effect.withSpan('workspace changes')),
     }),

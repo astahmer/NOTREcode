@@ -42,6 +42,34 @@ const makeProject = Effect.gen(function* () {
   return project
 })
 
+/**
+ * A folder with a `jj` that waits, while `hold` exists, before any command that records a working copy: what a machine
+ * with other agents at work does to it. Reads of the last recording go through.
+ */
+const waitingJj = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const search = globalThis.process?.env['PATH'] ?? ''
+  const found = yield* Effect.filter(
+    search.split(':').map(directory => path.join(directory, 'jj')),
+    file => Effect.orElseSucceed(fs.exists(file), () => false),
+  )
+  const real = found[0]
+  assert.isDefined(real, 'jj is on PATH')
+  const folder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-waiting-jj-' })
+  const hold = path.join(folder, 'hold')
+  const script = `#!/bin/sh
+case " $* " in
+  *" --ignore-working-copy "*) ;;
+  *) while [ -e '${hold}' ]; do sleep 0.1; done ;;
+esac
+exec '${real}' "$@"
+`
+  yield* fs.writeFileString(path.join(folder, 'jj'), script, { mode: 0o755 })
+
+  return { env: { PATH: `${folder}:${search}` }, hold: fs.writeFileString(hold, ''), release: fs.remove(hold, { force: true }) }
+})
+
 const Created = Schema.Struct({ id: Schema.String })
 const CreatedWorkspace = Schema.Struct({ path: Schema.String })
 
@@ -245,6 +273,54 @@ describe("web: the thread's context column", () => {
               yield* Effect.promise(() => page.keyboard.press('Escape'))
               yield* Effect.promise(() => page.locator('[data-part="context-sheet"]').waitFor({ state: 'detached', timeout: 5_000 }))
             }
+          }
+        }).pipe(Effect.scoped),
+      liveTimeout,
+    )
+
+    it.effect(
+      'the Changes card says how old its counts are while another command holds jj',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = yield* makeProject
+          const busy = yield* waitingJj
+          const { open, paths } = yield* openLiveSession(JSON.stringify([]), {
+            devArgs: ['--project', project],
+            env: { NOTRECODE_WEB_OWNER: '1', ...busy.env },
+          })
+          if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'context-column'), { recursive: true })
+          let thread = ''
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            if (thread === '') thread = yield* fixture(page, project)
+            const show = Effect.gen(function* () {
+              yield* openThread(page, viewport, thread)
+              if (viewport.name === 'desktop') return card(thread, 'workspace.changes')
+              yield* openStatus(page, `[data-thread-panel="${thread}"]`)
+              yield* Effect.promise(() => page.locator(`[data-thread-panel="${thread}"] [data-part="context-strip"] button`).click())
+
+              return '[data-part="context-sheet"] [data-context-card="workspace.changes"]'
+            })
+            const fresh = yield* show
+            const head = page.locator(`${fresh} [data-part="context-card-head"][aria-expanded="false"]`)
+            if (viewport.name === 'desktop') yield* Effect.promise(() => head.click())
+            yield* seeText(page, fresh, viewport.name === 'desktop' ? 'To land' : 'to land')
+            assert.notInclude(yield* Effect.promise(() => page.locator(fresh).innerText()), 'jj is busy')
+            yield* paths.shoot(page, `context-column/${viewport.name}-03-changes-fresh.png`)
+
+            yield* busy.hold
+            const late = yield* show
+            if (viewport.name === 'phone') {
+              yield* seeText(page, late, 'm old')
+              yield* paths.shoot(page, 'context-column/phone-04-changes-jj-busy.png')
+              yield* Effect.promise(() => page.locator(`${late} [data-part="context-card-head"][aria-expanded="false"]`).click())
+            }
+            yield* seeText(page, late, 'jj is busy')
+            yield* seeText(page, late, 'To land')
+            yield* paths.shoot(page, `context-column/${viewport.name}-${viewport.name === 'phone' ? '05-changes-jj-busy-open' : '04-changes-jj-busy'}.png`)
+            yield* busy.release
           }
         }).pipe(Effect.scoped),
       liveTimeout,

@@ -455,7 +455,7 @@ export const workspacesChanges = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base that the base does not already hold under a new commit id), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. Read-only: it never changes the repository.",
+    "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base that the base does not already hold under a new commit id), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. While another command holds jj for over a second, the figures come from the last recording and `late` says how old they can be. Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Schema.Struct({
     workspace: Schema.String,
@@ -466,6 +466,12 @@ export const workspacesChanges = defineOperation({
     /** Files changed against the base, working copy included. */
     files: Schema.Int,
     conflicted: Schema.Boolean,
+    /**
+     * Set when jj was too busy to record the folder in time, so the figures are from its last recording. `minutes`: how
+     * old they can be, at most; null when this server has not read the folder fresh yet. `age`: the same in two words,
+     * for a line that has room for no more.
+     */
+    late: Schema.optionalKey(Schema.Struct({ minutes: Schema.NullOr(Schema.Int), age: Schema.String })),
   }),
   error: CommandError,
 })
