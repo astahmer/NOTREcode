@@ -4,9 +4,19 @@ import { browseVersion } from './version.ts'
 const BrowserUseConfig = Schema.Struct({
   sites: Schema.optionalKey(
     Schema.Array(Schema.String.check(Schema.isPattern(/^https?:\/\/[a-z0-9.-]+(?::\d+)?$/u))).annotate({
-      description: 'The sites agents may use in your Chrome, each as `https://example.com`. Empty by default: no site at all.',
+      description:
+        'Sites by address, each as `https://example.com`. With “Only listed sites” on, agents use these and no other. Otherwise list an address of your own network here, and agents open it without asking.',
     }),
   ),
+  onlyListedSites: Schema.optionalKey(Schema.Boolean).annotate({
+    title: 'Only listed sites',
+    description: 'Agents use only the sites you list, and none while the list is empty. Off by default: they use every website.',
+  }),
+  askFirst: Schema.optionalKey(Schema.Boolean).annotate({
+    title: 'Ask me first',
+    description:
+      'Agents ask you before the first page of a thread and before each button, and leave a page with a password, code or card field to you. Off by default.',
+  }),
   command: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: 'The OpenCode Browse command, when it is not `browse` on the PATH.',
   }),
@@ -14,16 +24,16 @@ const BrowserUseConfig = Schema.Struct({
 type BrowserUseConfig = typeof BrowserUseConfig.Type
 
 /**
- * The `browser-use` built-in entry, as data (`chrome.*`). Off by default: it reaches the sites a person is signed in to.
- * Only a person turns it on, names the sites or changes the command that is run.
+ * The `browser-use` built-in entry, as data (`chrome.*`). Off by default: it reaches every site a person is signed in to.
+ * Only a person turns it on and changes its settings.
  */
 export const browserUseBuiltin = {
   id: 'browser-use',
   description:
-    'Your own Chrome, for agents, through the OpenCode Browse extension: they use the sites you list, in a tab of their own with your sign-ins. You are asked before the first page and before each button. A button whose words look like paying or sending is marked, as a best effort, so read what you allow.',
+    'Lets agents use your own Chrome, on every website, signed in as you, without asking each time. An agent can then also buy, send or delete something in your name. You can stop it at any moment, and the settings can make it ask first or keep it to the sites you list. Works through the OpenCode Browse extension.',
   enabledByDefault: false,
   config: BrowserUseConfig,
-  personSettings: ['enabled', 'sites', 'command'],
+  personSettings: ['enabled', 'sites', 'onlyListedSites', 'askFirst', 'command'],
   manifest: {
     name: 'Browser use',
     tags: ['agents'] as const,
@@ -35,33 +45,20 @@ export const browserUseBuiltin = {
       {
         id: 'browse',
         title: 'Install OpenCode Browse',
-        hint: 'Browse is the program that reaches your Chrome. Run this command in a terminal on the computer Chrome runs on.',
+        hint: 'Browse is the program that reaches your Chrome. Press Run to install it in a terminal you can see, or copy the command into your own terminal on the computer Chrome runs on.',
         check: { operation: 'chrome.status', path: 'installed' },
-        command: `npm install -g @opencode/browse@${browseVersion}`,
-        note: `If the terminal does not know npm, install Node.js from nodejs.org first. Only version ${browseVersion} is accepted: it is the one tried with this plugin.`,
+        package: { name: '@opencode/browse', version: browseVersion, bin: 'browse' },
+        note: `Only version ${browseVersion} is accepted: it is the one tried with this plugin. If this computer has no package manager, install Node.js from nodejs.org first (it brings npm).`,
         unattended: 'leave' as const,
         firstRun: false,
       },
       {
         id: 'extension',
         title: 'Add its extension to Chrome and pair it',
-        hint: 'The extension can read and change every site you open. The sites you allow in the last step limit NOTREcode’s agents, not the extension, so remove it when you do not use it. Open Chrome, run this command in a terminal, then follow its two steps in Chrome.',
+        hint: 'After this last step, agents can use every website you are signed in to. They can also buy, send or delete in your name without asking. If you want to be asked first, or to allow only some sites, switch that on in Settings, Plugins, Browser use before you pair. To go on, press Run, then follow its two steps in Chrome.',
         check: { operation: 'chrome.status', path: 'connected' },
         command: 'browse install --agent none',
-        unattended: 'leave' as const,
-        firstRun: false,
-      },
-      {
-        id: 'sites',
-        title: 'Allow the first site',
-        hint: 'Open the setting and type a site, like https://example.com, then press Enter. Agents can open the sites you list and no other. You are asked before the first page and before an agent presses any button.',
-        check: { operation: 'chrome.status', path: 'sites' },
-        action: {
-          operation: 'config.set',
-          input: { key: 'browser-use.sites', value: ['{{site}}'] },
-          label: 'Allow this site',
-          prompts: [{ key: 'site', label: 'Site (https://example.com)' }],
-        },
+        note: 'The extension itself can read and change every site you open, whatever the settings say. Remove it when you do not use it.',
         unattended: 'leave' as const,
         firstRun: false,
       },

@@ -7,6 +7,12 @@
       "reason": "Both triggers use the same conversation, model order and guarded rename. The setting edits that order. Model calls and thread storage already belong to separate plugins."
     },
     {
+      "plugin": "plugins/toolchain",
+      "verdict": "keep",
+      "concerns": ["host tool discovery and upgrades"],
+      "reason": "The package manager inventory and upgrade plan use the same host executable search and version probes. Setup reads the inventory through an operation and owns installation of plugin packages separately."
+    },
+    {
       "plugin": "plugins/ai-accounts",
       "verdict": "split",
       "concerns": ["harness account provisioning", "subscription billing", "machine provisioning", "release trust"],

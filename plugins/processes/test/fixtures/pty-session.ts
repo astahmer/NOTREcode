@@ -13,7 +13,7 @@ const session = Effect.gen(function* () {
   const pty = yield* spawnPty({ command: script, cwd: '/', env: { PATH: '/usr/bin:/bin' }, cols: 91, rows: 33 })
   let output = ''
   let answered = false
-  const exitCode = yield* Effect.callback<number>(resume => {
+  const exitCode = yield* Effect.callback<number | null>(resume => {
     pty.onData(data => {
       output += data
       if (answered || !output.includes('33 91')) return

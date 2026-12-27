@@ -90,6 +90,20 @@ export const OnboardingStep = Schema.Struct({
   ),
   /** The shell command doing the same, for people who prefer the terminal. */
   command: Schema.optionalKey(Schema.String),
+  /**
+   * The npm package that command installs, instead of it: the card builds one line per package manager the computer has
+   * (`npm install -g p@v`, `pnpm add -g p@v`, `bun add -g p@v`) and remembers which one the person picked. A step with
+   * neither is a step a person does by hand.
+   */
+  package: Schema.optionalKey(
+    Schema.Struct({
+      name: Schema.NonEmptyString,
+      /** Pinned exactly: the release the plugin was tried with. */
+      version: Schema.NonEmptyString,
+      /** The executable the package installs, which says which manager already has it here. */
+      bin: Schema.optionalKey(Schema.NonEmptyString),
+    }),
+  ),
   /** What to know about the command (what it needs, which version is accepted), said after it so that `hint` stays short. */
   note: Schema.optionalKey(Schema.NonEmptyString),
   /** An optional step never blocks `onboarding.status.complete`. */

@@ -18,7 +18,8 @@ export interface Pty {
   /** SIGHUP, as a terminal window closing sends it. */
   readonly hangUp: () => void
   readonly onData: (listener: (data: string) => void) => void
-  readonly onExit: (listener: (exit: { readonly exitCode: number }) => void) => void
+  /** `exitCode` is null for a session a signal ended (Ctrl+C on a command that is its own process): it gave no code. */
+  readonly onExit: (listener: (exit: { readonly exitCode: number | null }) => void) => void
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
@@ -48,6 +49,8 @@ interface BunTerminal {
 interface BunSubprocess {
   readonly pid: number
   readonly exited: Promise<number>
+  /** The signal that ended it, once it has. */
+  readonly signalCode?: string | null | undefined
   /** Absent on a Bun older than 1.3.5, which ignores the `terminal` option and spawns pipes. */
   readonly terminal?: BunTerminal | undefined
   readonly kill: (signal?: string) => void
@@ -91,10 +94,10 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
   const decoder = new TextDecoder()
   const pending: Array<string> = []
   let dataListener: ((data: string) => void) | undefined
-  let exitListener: ((exit: { readonly exitCode: number }) => void) | undefined
-  let processExit: number | undefined
+  let exitListener: ((exit: { readonly exitCode: number | null }) => void) | undefined
+  let processExit: number | null | undefined
   let streamClosed = false
-  let reported: number | undefined
+  let reported: number | null | undefined
   let closeTerminal: (() => void) | undefined
   // Bun delivers output from the moment it spawns, before the caller attaches a listener; nothing is dropped meanwhile.
   const emit = (text: string) => {
@@ -140,7 +143,7 @@ const bunPty = Effect.fn('pty spawn bun')(function* (bun: BunRuntime, options: P
   yield* Effect.promise(() => spawned.exited).pipe(
     Effect.tap(code =>
       Effect.sync(() => {
-        processExit = code
+        processExit = typeof spawned.signalCode === 'string' ? null : code
         finish()
       }),
     ),
@@ -200,7 +203,7 @@ const nodePty = Effect.fn('pty spawn node')(function* (options: PtyOptions) {
     resize: size => pty.resize(size.cols, size.rows),
     hangUp: () => pty.kill('SIGHUP'),
     onData: listener => void pty.onData(listener),
-    onExit: listener => void pty.onExit(exit => listener({ exitCode: exit.exitCode })),
+    onExit: listener => void pty.onExit(exit => listener({ exitCode: exit.signal === undefined || exit.signal === 0 ? exit.exitCode : null })),
   }
   return opened
 })

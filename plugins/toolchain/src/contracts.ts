@@ -108,6 +108,54 @@ export class ToolchainUpgradeRefused extends Schema.TaggedError<ToolchainUpgrade
   hint: Schema.String,
 }) {}
 
+/**
+ * The package managers a setup step's command may be written for, in the order its card offers them. Not the system
+ * managers `PackageManagerName` lists: one of these installs a command-line tool for the person, not a package on the host.
+ */
+export const setupManagers = ['npm', 'pnpm', 'bun'] as const
+
+export type SetupManager = (typeof setupManagers)[number]
+
+const SetupManagerName = Schema.Literals(setupManagers)
+
+/** One of them on this host: what it printed, where its programs land, and whether this server's `PATH` reaches there. */
+const SetupPackageManager = Schema.Struct({
+  id: SetupManagerName,
+  /** What it printed for `--version`; null when it printed none. */
+  version: Schema.NullOr(Schema.String),
+  /** The folder a global install puts its program in, as it printed it; null when it printed none. */
+  binDir: Schema.NullOr(Schema.String),
+  /** This server's `PATH` reaches `binDir`: a program installed there is found without restarting anything. */
+  onPath: Schema.Boolean,
+})
+
+const ToolchainPackageManagers = Schema.Struct({
+  /** The ones this host has, in `setupManagers` order; a manager that is absent is left out. */
+  managers: Schema.Array(SetupPackageManager),
+  /**
+   * Which of the asked executables a manager already installed, by executable name: the manager whose global folder holds
+   * it, else null. It says whose command a setup card should show first, so re-running a step offers the manager that
+   * wrote the tool rather than npm.
+   */
+  installedBy: Schema.Record(Schema.String, Schema.NullOr(SetupManagerName)),
+  /** This host cannot spawn a process (a Worker, a browser), so nothing was read. */
+  skipped: Schema.Boolean,
+})
+
+export const toolchainPackageManagers = defineOperation({
+  id: 'toolchain.packageManagers',
+  kind: 'query',
+  exposure: ['default'],
+  description:
+    'The package managers a setup step can install a command-line tool with on this host (npm, pnpm, bun), each with the version it printed, the folder its global programs land in and whether this server’s PATH reaches that folder, which decides whether a tool it installs is found without a restart. A manager that is not installed is left out. Runs `--version` and one global-folder query per manager, nothing else. Reads only.',
+  input: Schema.Struct({
+    bins: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(Schema.isMaxLength(16))).annotate({
+      description: 'The executables a setup step installs, as their manager names them: each answers which manager put it there.',
+    }),
+  }),
+  output: ToolchainPackageManagers,
+})
+
 export const toolchainRequirements = defineOperation({
   id: 'toolchain.requirements',
   kind: 'query',

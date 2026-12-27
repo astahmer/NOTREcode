@@ -61,6 +61,12 @@ const terminalOf = (record: Process): Terminal => ({
 const loginShell = 'exec "${SHELL:-/bin/sh}" -l'
 
 /**
+ * One command as the terminal's own process, in the person's shell with their profile: the terminal ends when it does,
+ * with its exit code. The command is one quoted word, so nothing in it reaches the shell that starts theirs.
+ */
+const commandShell = (command: string) => `exec "\${SHELL:-/bin/sh}" -lc '${command.replaceAll("'", `'\\''`)}'`
+
+/**
  * The caller is the installation owner: its live session says so, or it is an in-process caller rooted at the owner (the
  * same test `webmcp` uses). A non-loopback bind always has sessions: without web-auth `notre serve` binds loopback only.
  */
@@ -190,7 +196,7 @@ export const terminalPlugin = (options: TerminalOptions = {}) =>
               const cwd = input.cwd ?? (yield* workspaceOf(input.thread))
               const started = yield* invoke(processesStart, {
                 name: terminalName(input.thread, input.key ?? at.toString(36)),
-                command: options.shell ?? loginShell,
+                command: input.command === undefined ? (options.shell ?? loginShell) : commandShell(input.command),
                 cwd,
                 terminal: input.size,
               }).pipe(withInvocation(yield* inThread(input.thread)))

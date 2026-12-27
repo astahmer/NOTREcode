@@ -15,6 +15,9 @@ const say = (text, code = 0) => {
 }
 
 if (name === 'version') say(state.version)
+// What 0.5.2 prints while nothing of it runs, read from the real program: no `connected`, no `extension`.
+if (name === 'status' && state.relay === null)
+  say({ relay: { running: false, endpoint: 'http://127.0.0.1:1' }, setup: { installed: false, version: state.version, mcp: null, agents: [] } })
 if (name === 'status') say({ connected: state.connected, relay: { version: state.relay }, extension: { version: state.extension } })
 
 const input = JSON.parse(rest[rest.indexOf('--json') + 1])
@@ -40,9 +43,19 @@ if (name === 'tabs') {
   say({ closed: [7] })
 }
 if (name === 'wait_for') {
-  const found = input.selector === undefined ? state.outline.join('\n').includes(input.text) : state.privateField
+  const { selector } = input
+  const looksForOwnPage = selector?.includes('data-wb-root') === true
+  // `>> nth=1` is there when the page has two of them.
+  const found =
+    selector === undefined
+      ? state.outline.join('\n').includes(input.text)
+      : looksForOwnPage
+        ? state.ownPage === 'yes'
+        : state.privateFields > Number(/>> nth=(\d+)$/u.exec(selector)?.[1])
   if (found) say({ found: true })
-  say(state.waitFails ?? `Timed out after ${input.timeout} ms waiting for ${input.selector ?? input.text}`, 1)
+  if (looksForOwnPage && state.ownPage === 'unknown') say('The page is paused.', 1)
+  if (selector !== undefined && !looksForOwnPage && state.waitFails !== undefined) say(state.waitFails, 1)
+  say(`Timed out after ${input.timeout} ms waiting for ${input.selector ?? input.text}`, 1)
 }
 if (name === 'snapshot') {
   if (input.within === undefined) say(state.outline.join('\n'))

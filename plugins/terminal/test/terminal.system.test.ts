@@ -92,6 +92,47 @@ describe('terminal on a real supervisor', () => {
     30_000,
   )
 
+  // A setup step's Run: the command is the terminal's own process, so its end and its exit code are the answer. Nothing
+  // reads a prompt or an echo.
+  it.live(
+    'runs a command as its own process, and ends with its exit code: at once, after two seconds, or stopped by the person',
+    () =>
+      withTerminalRun({}, ({ kernel, fs, path, root }) =>
+        Effect.gen(function* () {
+          const size = { cols: 80, rows: 24 }
+          const endOf = (name: string) =>
+            kernel.stream(terminalFollow, { name }).pipe(
+              Stream.filter(event => event._tag === 'Ended'),
+              Stream.runHead,
+              Effect.map(event =>
+                event._tag === 'Some' && event.value._tag === 'Ended' ? { status: event.value.status, exitCode: event.value.exitCode } : null,
+              ),
+            )
+
+          const failed = yield* kernel.invoke(terminalOpen, { key: 'fails', cwd: root, size, command: "echo 'no such package'; exit 3" })
+          assert.deepStrictEqual(yield* endOf(failed.name), { status: 'failed', exitCode: 3 })
+          // Over before anyone looked: its output is still there to read.
+          assert.include((yield* kernel.invoke(processesLogs, { name: failed.name, tail: 20 })).text, 'no such package')
+
+          const marker = path.join(root, "it's done")
+          const slow = yield* kernel.invoke(terminalOpen, { key: 'slow', cwd: root, size, command: `sleep 2; touch "${marker}"` })
+          assert.deepStrictEqual(yield* endOf(slow.name), { status: 'exited', exitCode: 0 })
+          assert.isTrue(yield* fs.exists(marker), 'the end came after the command’s last act')
+
+          const stopped = yield* kernel.invoke(terminalOpen, { key: 'stopped', cwd: root, size, command: 'echo ready; exec sleep 600' })
+          yield* outputUntil(kernel.stream(terminalFollow, { name: stopped.name }), 'ready')
+          yield* kernel.invoke(terminalInput, { name: stopped.name, data: '\u0003' })
+          // Ctrl+C is not a success: a signal leaves no exit code.
+          assert.deepStrictEqual(yield* endOf(stopped.name), { status: 'lost', exitCode: null })
+
+          const closed = yield* kernel.invoke(terminalOpen, { key: 'closed', cwd: root, size, command: 'exec sleep 600' })
+          yield* kernel.invoke(terminalClose, { name: closed.name })
+          assert.deepStrictEqual(yield* endOf(closed.name), { status: 'stopped', exitCode: null })
+        }),
+      ),
+    30_000,
+  )
+
   it.live(
     'opens in the person’s home when the installation has no project for the thread',
     () =>

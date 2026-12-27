@@ -9,6 +9,7 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { PanelParts } from '@notrecode/web-plugin/panel'
 import { Clock, Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalResize } from '../contracts.ts'
@@ -27,14 +28,17 @@ import { excerptLabel } from './excerpt.ts'
  */
 
 export const TerminalMessage = UiSchema.TaggedEnum({
-  /** `pin`: the key and thread to keep in the panel's params, `null` when they already hold them. */
+  /** `pin`: the key and thread to keep in the panel's params, `null` when they already hold them (`command`: no longer a command's panel). */
   Opened: {
     name: Schema.String,
     thread: Schema.String,
-    pin: Schema.NullOr(Schema.Struct({ key: Schema.String, thread: Schema.String })),
+    pin: Schema.NullOr(Schema.Struct({ key: Schema.String, thread: Schema.optionalKey(Schema.String), command: Schema.optionalKey(Schema.Literal('shell')) })),
+    /** It ran one command and took no shell over: what ended is that command. */
+    command: Schema.optionalKey(Schema.Boolean),
   },
   /** `outdated`: an older build's supervisor refused to start the shell, so Restart supervisor is offered. */
   Failed: { message: Schema.String, outdated: Schema.Boolean },
+  BackPressed: {},
   PressedRestart: {},
   Restarted: {},
   Selected: { text: Schema.String, label: Schema.String },
@@ -59,6 +63,8 @@ const TerminalModel = Schema.Struct({
   notice: Schema.String,
   /** Restart supervisor: offered for an older build's supervisor, `restarting` once pressed. */
   restart: Schema.Literals(['none', 'offered', 'restarting']),
+  /** The terminal runs one command (`terminal.open`'s `command`), so its end is the command's. */
+  command: Schema.Boolean,
   /** Bumped by Reopen, so the mount starts again on the same shell name. */
   run: Schema.Int,
 })
@@ -76,9 +82,13 @@ const initialSize = { cols: 80, rows: 24 }
 /**
  * Opens (or finds again) this panel's shell by the key its params pin. A panel without one gets a key of its own, unless
  * the shell an earlier build keyed by the bare panel id still runs for this thread: that one is adopted, not orphaned.
+ *
+ * A panel opened on a command (`command: 'once'` in its params) shows that terminal as it is, ended or not: the command
+ * may be over before the panel is there, and opening its key again would put a new shell over what it printed. A new
+ * shell (`fresh`) in such a panel gets a key of its own, so the command's record stays.
  */
 export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-island/OpenTerminal', {
-  args: {},
+  args: { fresh: Schema.Boolean },
   success: TerminalMessage,
   mode: 'switch',
 }) {
@@ -97,10 +107,20 @@ export class OpenTerminal extends Command.Service<OpenTerminal>()('terminal-isla
           if (running.some(each => each.name === adopted && each.status === 'running')) return panel
           return `${panel}-${(yield* Clock.currentTimeMillis).toString(36)}`
         })
-      return () =>
+      return ({ fresh }) =>
         Effect.gen(function* () {
           const thread = params.thread ?? focused.current()
           const panel = Option.getOrUndefined(instance)
+          if (params.command === 'once' && params.key !== undefined) {
+            if (fresh) {
+              const key = `shell-${(yield* Clock.currentTimeMillis).toString(36)}`
+              const opened = yield* client.invoke(terminalOpen, { size: initialSize, key, ...(thread === '' ? {} : { thread }) })
+              return TerminalMessage.Opened({ name: opened.name, thread: opened.thread ?? '', pin: { key, command: 'shell' } })
+            }
+            const name = `terminal:${thread === '' ? 'here' : thread}:${params.key}`
+            const there = (yield* client.invoke(terminalList, {})).find(each => each.name === name)
+            if (there !== undefined) return TerminalMessage.Opened({ name, thread: there.thread ?? '', pin: null, command: true })
+          }
           const key = params.key ?? (panel === undefined ? undefined : yield* keyFor(panel.id, thread))
           const request = key === undefined ? { size: initialSize } : { size: initialSize, key }
           const opened = yield* client.invoke(terminalOpen, thread === '' ? request : { ...request, thread })
@@ -194,6 +214,8 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
         ),
         terminal => Effect.sync(() => terminal.dispose()),
       )
+      const params = yield* IslandParams
+      if (params.command === 'once' && params.line) attached.write(`$ ${params.line.replace(/\p{Cc}/gu, ' ')}\r\n`)
       const typing = Effect.forever(
         Effect.gen(function* () {
           const burst = yield* Queue.takeAll(keys)
@@ -224,6 +246,8 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
 )
 
 const styles = {
+  phoneHeader: css.class({ display: 'none', phone: { display: 'block', flex: 'none', paddingInline: 3 } }),
+  back: css.class({ phone: { minWidth: '44px', minHeight: '44px' } }),
   root: css.class({
     position: 'relative',
     display: 'flex',
@@ -268,15 +292,19 @@ const refusalOf = (error: string) => {
 }
 
 export const TerminalNoDeps = TerminalDef.make({
-  init: $ => $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', restart: 'none', run: 0 }).run(OpenTerminal.make()),
+  init: $ =>
+    $.set({ name: '', thread: '', error: '', ended: '', selection: '', label: '', notice: '', restart: 'none', command: false, run: 0 }).run(
+      OpenTerminal.make({ fresh: false }),
+    ),
   update: {
-    Opened: ($, { name, thread, pin }) => {
-      const opened = $.evolve({ name, thread, error: '', ended: '', restart: 'none' })
+    Opened: ($, { name, thread, pin, command }) => {
+      const opened = $.evolve({ name, thread, command: command === true, error: '', ended: '', restart: 'none' })
       return pin === null ? opened : opened.emit(IslandEvents.ParamsChanged({ params: pin }))
     },
     Failed: ($, { message, outdated }) => $.evolve({ error: message, restart: outdated ? 'offered' : 'none' }),
+    BackPressed: $ => $.emit(IslandEvents.RunCommand({ command: 'history.back', input: {} })),
     PressedRestart: $ => ($.model.restart === 'offered' ? $.evolve({ restart: 'restarting' }).run(RestartSupervisor.make()) : $),
-    Restarted: $ => $.run(OpenTerminal.make()),
+    Restarted: $ => $.run(OpenTerminal.make({ fresh: false })),
     Selected: ($, { text, label }) => (text === '' ? $.evolve({ selection: text, label }) : $.evolve({ selection: text, label, notice: '' })),
     RequestedSend: $ =>
       $.model.selection === '' || $.model.thread === ''
@@ -291,7 +319,7 @@ export const TerminalNoDeps = TerminalDef.make({
       exitCode === null || exitCode === 0
         ? $.evolve({ ended: status })
         : $.evolve({ ended: status }).emit(IslandEvents.Alerted({ message: `The shell in this terminal exited with code ${exitCode}.` })),
-    ClickedReopen: $ => $.evolve({ ended: '', run: $.model.run + 1 }).run(OpenTerminal.make()),
+    ClickedReopen: $ => $.evolve({ ended: '', run: $.model.run + 1 }).run(OpenTerminal.make({ fresh: true })),
   },
   view: (h, model) =>
     h.section
@@ -299,6 +327,20 @@ export const TerminalNoDeps = TerminalDef.make({
       .attr('aria-label', 'Terminal')
       .class(styles.root)
       .children(
+        model.command &&
+          h.div.class(styles.phoneHeader).children(
+            PanelParts.header(h, {
+              title: 'Terminal',
+              leading: [
+                h.button
+                  .attr('type', 'button')
+                  .attr('aria-label', 'Back')
+                  .class(`${buttonClasses.icon} ${styles.back}`)
+                  .on('click', TerminalMessage.BackPressed())
+                  .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
+              ],
+            }),
+          ),
         model.error !== '' &&
           h.div
             .attr('data-terminal-error', '')
@@ -345,7 +387,7 @@ export const TerminalNoDeps = TerminalDef.make({
               .attr('data-terminal-ended', model.ended)
               .class(styles.status)
               .children(
-                'The shell ended. ',
+                model.command ? 'The command ended. ' : 'The shell ended. ',
                 h.button
                   .attr('type', 'button')
                   .attr('data-terminal-reopen', '')

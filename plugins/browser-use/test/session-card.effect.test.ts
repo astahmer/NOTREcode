@@ -53,16 +53,17 @@ describe('the card of a thread that uses the owner’s Chrome', () => {
 
   it.effect('names the site the agent is on, and leaves it out when it is not known', () =>
     Effect.gen(function* () {
-      const on = yield* shown({ _tag: 'Acting', site: 'shop.example' })
+      const on = yield* shown({ _tag: 'Acting', site: 'shop.example', note: '' })
       on.expect(Locator.text('The agent is using your Chrome on shop.example')).toExist()
-      const unknown = yield* shown({ _tag: 'Acting', site: '' })
+      const unknown = yield* shown({ _tag: 'Acting', site: '', note: 'Know this.' })
       unknown.expect(Locator.text('The agent is using your Chrome')).toExist()
+      unknown.expect(Locator.text('In a tab of its own. Know this.')).toExist()
     }),
   )
 
   it.effect('stops at once from a question and while the agent acts', () =>
     Effect.gen(function* () {
-      for (const session of [asking, { _tag: 'Acting', site: 'shop.example' }] satisfies ReadonlyArray<ChromeSession>) {
+      for (const session of [asking, { _tag: 'Acting', site: 'shop.example', note: '' }] satisfies ReadonlyArray<ChromeSession>) {
         const s = yield* shown(session)
         s.click(HtmlLocator.role('button', { name: 'Stop using Chrome' }))
         s.expectHas(TakeStep.make({ step: { _tag: 'Stop' } }))
@@ -79,10 +80,10 @@ describe('the card of a thread that uses the owner’s Chrome', () => {
     }),
   )
 
-  it.effect('says why it ended, and lets the agent ask again only when pressed', () =>
+  it.effect('says why it ended, and lets the agent go on only when pressed', () =>
     Effect.gen(function* () {
       const s = yield* shown({ _tag: 'Ended', reason: 'you pressed Cancel in Chrome' })
-      s.click(HtmlLocator.role('button', { name: 'Let it ask again' }))
+      s.click(HtmlLocator.role('button', { name: 'Let it use Chrome again' }))
       s.expectHas(TakeStep.make({ step: { _tag: 'GoOn' } }))
       s.resolve(TakeStep, SessionCardMessage.Done())
     }),

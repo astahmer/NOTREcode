@@ -7,6 +7,7 @@ export class ChromeRefused extends Schema.TaggedError<ChromeRefused>()('ChromeRe
     'not-ready',
     'no-sites',
     'site-not-listed',
+    'closed-address',
     'other-thread',
     'no-session',
     'stopped',
@@ -26,11 +27,14 @@ const ref = Schema.String.check(Schema.isPattern(/^e\d{1,9}$/u)).annotate({ desc
 const Thread = Schema.Struct({ threadId })
 const Done = Schema.Struct({ threadId: Schema.String })
 
-/** What a thread does in the person's Chrome now. `Ended` stays until a person lets the agent ask again. */
+/** What a thread does in the person's Chrome now. `Ended` stays until a person lets the agent go on. */
 export const ChromeSession = Schema.Union([
   Schema.TaggedStruct('None', {}),
-  /** `site` is the listed site its tab was on at the last look, like `shop.example`; empty when that is not known. */
-  Schema.TaggedStruct('Acting', { site: Schema.String }),
+  /**
+   * `site` is the one its tab was on at the last look, like `shop.example`; empty when that is not known. `note` is what
+   * the person should know meanwhile, or empty.
+   */
+  Schema.TaggedStruct('Acting', { site: Schema.String, note: Schema.String }),
   /**
    * `warning` stands out on the card and `detail` is quiet, each empty when there is none; `scope` says what a yes covers,
    * `yes` is its button. `begins` is the question before the first page: nothing runs yet, so a no is the whole stop.
@@ -54,7 +58,7 @@ const errors = { error: ChromeRefused }
 const chromeStatus = defineOperation({
   id: 'chrome.status',
   kind: 'query',
-  description: 'Whether agents can use the person’s own Chrome, on which sites, and the next setup step when they cannot. Read-only.',
+  description: 'Whether agents can use the person’s own Chrome, on which sites, whether they ask first, and the next setup step when they cannot. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     ready: Schema.Boolean,
@@ -62,6 +66,9 @@ const chromeStatus = defineOperation({
     /** The set-up steps that are done: the command in the version this plugin was tried with, then Chrome paired with it. */
     installed: Schema.Boolean,
     connected: Schema.Boolean,
+    /** Whether `sites` are the only ones agents may use, and whether they ask before the first page and each button. */
+    onlyListed: Schema.Boolean,
+    askFirst: Schema.Boolean,
     sites: Schema.Array(Schema.String),
     extension: Schema.NullOr(Schema.String),
   }),
@@ -102,9 +109,9 @@ const chromeAnswer = defineOperation({
 const chromeGoOn = defineOperation({
   id: 'chrome.goOn',
   kind: 'mutation',
-  personOnly: 'press “Let it ask again” on the card above the message box of that thread',
+  personOnly: 'press “Let it use Chrome again” on the card above the message box of that thread',
   description:
-    'Lift a stop, so that the agent of this thread may ask again to use the person’s Chrome. It opens nothing by itself. Only a person lifts a stop. Runs only when the user asked.',
+    'Lift a stop, so that the agent of this thread may use the person’s Chrome again. It opens nothing by itself. Only a person lifts a stop. Runs only when the user asked.',
   input: Thread,
   output: Done,
   ...errors,
@@ -113,7 +120,7 @@ const chromeOpen = defineOperation({
   id: 'chrome.open',
   kind: 'mutation',
   description:
-    'Open a page of a listed site in this thread’s own tab of the person’s Chrome, with their sign-ins. The first one waits up to two minutes for their yes. Runs only when the user asked.',
+    'Open a web page in this thread’s own tab of the person’s Chrome, with their sign-ins. An address of their own computer or network waits up to two minutes for their yes; so does the first page when they set that agents ask first. Runs only when the user asked.',
   input: Schema.Struct({ threadId, url: Schema.NonEmptyString }),
   output: Done,
   ...errors,
@@ -134,7 +141,7 @@ const chromeClick = defineOperation({
   id: 'chrome.click',
   kind: 'mutation',
   description:
-    'Click an element. A link opens at once, unless its words look like paying or sending; that and anything else is shown to the person first and waits up to two minutes for their yes. Runs only when the user asked.',
+    'Click an element. It acts in the person’s name at once: pay, send or delete only what they asked for. When they set that agents ask first, anything but a plain link waits up to two minutes for their yes. Runs only when the user asked.',
   input: Schema.Struct({ threadId, ref }),
   output: Done,
   ...errors,
@@ -143,7 +150,7 @@ const chromeFill = defineOperation({
   id: 'chrome.fill',
   kind: 'mutation',
   description:
-    'Type into a field, without sending it. Refused on a page that shows a password, code or card field: hand the tab over. Text of several lines waits for the person’s yes. Runs only when the user asked.',
+    'Type into a field, without sending it. Refused for a password, code or card field: hand the tab over. A line break may send the text. When the person set that agents ask first, text of several lines waits for their yes. Runs only when the user asked.',
   input: Schema.Struct({ threadId, ref, value: Schema.String.check(Schema.isMaxLength(20_000)) }),
   output: Done,
   ...errors,
@@ -151,7 +158,8 @@ const chromeFill = defineOperation({
 const chromeChoose = defineOperation({
   id: 'chrome.choose',
   kind: 'mutation',
-  description: 'Choose an option of a list by its name. One whose words look like paying or sending waits for the person’s yes. Runs only when the user asked.',
+  description:
+    'Choose an option of a list by its name. When the person set that agents ask first, one whose words look like paying or sending waits for their yes. Runs only when the user asked.',
   input: Schema.Struct({ threadId, ref, value: Schema.String }),
   output: Done,
   ...errors,
@@ -159,7 +167,8 @@ const chromeChoose = defineOperation({
 const chromePress = defineOperation({
   id: 'chrome.press',
   kind: 'mutation',
-  description: 'Press one key on the focused element. Enter and Space wait for the person’s yes. Runs only when the user asked.',
+  description:
+    'Press one key on the focused element. Enter and Space can send a form; when the person set that agents ask first, they wait for their yes. Runs only when the user asked.',
   input: Schema.Struct({
     threadId,
     key: Schema.Literals([
@@ -208,7 +217,8 @@ const chromeBack = defineOperation({
 const chromePicture = defineOperation({
   id: 'chrome.picture',
   kind: 'query',
-  description: 'A PNG of the visible part of the page. Refused while it shows a password, code or card field. Read-only.',
+  description:
+    'A PNG of the visible part of the page. When the person set that agents ask first, refused while it shows a password, code or card field. Read-only.',
   input: Thread,
   output: Schema.Struct({ base64: Schema.String }),
   ...errors,

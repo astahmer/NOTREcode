@@ -3,7 +3,7 @@ import type { ChromeSession } from '../src/contracts.ts'
 
 /**
  * The card above the message box while a thread uses the owner's own Chrome (`src/ui/session-card.ts`): the first
- * question, a question about a button on a phone, the agent at work, the tab in the owner's hands, and a lasting stop.
+ * question, one about the owner's own network and one about a button on a phone, the agent at work, the tab in the owner's hands, and a lasting stop.
  */
 const session = (shown: ChromeSession) => [{ operation: 'chrome.session', reply: { ok: true as const, output: { session: shown } } }]
 
@@ -45,9 +45,25 @@ export default defineScenes({
         question: 'Let the agent use your Chrome on shop.example?',
         warning: '',
         detail: 'For “Order the spare parts”, signed in as you, starting at https://shop.example/cart',
-        scope: 'Yes covers shop.example in this thread until you stop it. You are asked again before it presses any button.',
+        scope: 'Yes covers every website in this thread until you stop it. You are asked again before it presses any button.',
         yes: 'Yes, allow',
         begins: true,
+      }),
+    },
+    {
+      id: 'browser-use-own-network',
+      label: 'The agent asks to open an address of the owner’s own network',
+      state: 'populated',
+      viewport: 'phone',
+      fixtures: session({
+        _tag: 'Asking',
+        id: 1,
+        question: 'Let the agent open 192.168.1.1, on this computer or your own network?',
+        warning: 'Pages there can control devices and programs, often without a password.',
+        detail: '',
+        scope: 'Yes covers this address in this thread until you stop it.',
+        yes: 'Yes, allow',
+        begins: false,
       }),
     },
     {
@@ -71,7 +87,7 @@ export default defineScenes({
       label: 'The agent uses Chrome',
       state: 'populated',
       viewport: 'desktop',
-      fixtures: session({ _tag: 'Acting', site: 'shop.example' }),
+      fixtures: session({ _tag: 'Acting', site: 'shop.example', note: '' }),
     },
     {
       id: 'browser-use-handed-over',

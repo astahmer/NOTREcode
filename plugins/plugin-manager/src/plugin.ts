@@ -6,7 +6,7 @@ import type { RenderSpec } from '@notrecode/runtime-contracts/exposure-presentat
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { KeyIdentities } from '@notrecode/federation/identity'
-import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore, SubscriptionRef } from 'effect'
+import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema, Semaphore, Stream, SubscriptionRef } from 'effect'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { repeatWhileCurrent } from '@notrecode/kernel/repeat-while-current'
@@ -39,6 +39,8 @@ import type { ChildProcessSpawner } from 'effect/process'
 import {
   onboardingExplainRepo,
   onboardingPlace,
+  onboardingRun,
+  onboardingRunEnd,
   onboardingSkip,
   onboardingStatus,
   operations,
@@ -351,6 +353,22 @@ const exposures = exposeTools({
           // Back to the solo set, by its name (M61): `minimal` unless the person selected another profile.
           { when: '{status.profile}', lines: ['profile: {status.profile}'] },
         ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: onboardingRun.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: ['{command} runs in {name}: watch it there, or press Check again on the card when it ends.'],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: onboardingRunEnd.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: ['{done|yes:the step is done now}{done|no:the command ended (exit code {exitCode}) and the step is still to do}'],
       },
     },
     {
@@ -988,6 +1006,11 @@ export const makePluginManagerPlugin = (options: {
         contribute(presetsInstallPreview).impl({ name: 'manager', run: input => run(manager.presetsInstallPreview(input)) }),
         contribute(presetsInstall).impl({ name: 'manager', run: input => run(manager.presetsInstall(input)) }),
         contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
+        contribute(onboardingRun).impl({ name: 'manager', run: input => run(manager.runStep(input)) }),
+        contribute(onboardingRunEnd).impl({
+          name: 'manager',
+          run: input => manager.runEnd(input).pipe(Stream.mapError(normalize), Stream.provideContext(digest), Stream.provideContext(services)),
+        }),
         contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
         contribute(onboardingPlace).impl({ name: 'manager', run: input => run(manager.placeSetup(input)) }),
         contribute(onboardingExplainRepo).impl({ name: 'manager', run: input => FirstTask.explainRepo(input) }),

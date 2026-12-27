@@ -13,6 +13,7 @@ import { makeBrowse } from './browse.ts'
 import { ChromeRefused, BrowserUse } from './contracts.ts'
 import { chromeExposures } from './exposures.ts'
 import { makeSessions } from './sessions.ts'
+import { makeStops } from './stops.ts'
 import { browserUseUi } from './ui-metadata.ts'
 
 /** The owner in person: no agent, automation, plan step or MCP client, and no guest of a shared thread. */
@@ -28,9 +29,8 @@ const ownThread = Effect.fn('browser-use own thread')(function* (threadId: strin
 })
 
 /**
- * `personOnly` asks for a human caller, which a step of a plan is too: it runs under the name of the owner who started
- * the plan. An answer or a lifted stop counts only when the owner gives it on the NOTREcode page, outside any run: it is
- * worth nothing when an agent can have a plan, an automation or a command line give it.
+ * Narrower than `personOnly`, which any person on any channel passes. An answer or a lifted stop counts only when the
+ * owner gives it on the NOTREcode page, outside any run: from a plan, an automation or a command line it is worth nothing.
  */
 const byOwnerAlone = (what: string) => () =>
   Effect.gen(function* () {
@@ -41,7 +41,8 @@ const byOwnerAlone = (what: string) => () =>
     return Verdict.deny(`Only the owner can ${what}, on the card above the message box of that thread. Go on without the browser.`)
   })
 
-const noSites = 'No site is allowed yet, so agents can open nothing. Add the first one in Settings, Plugins, Browser use, as `https://example.com`.'
+const noSites =
+  'Only listed sites are allowed and none is listed, so agents can open nothing. Add the first one in Settings, Plugins, Browser use, as `https://example.com`.'
 
 const Titled = Schema.Struct({ title: Schema.String })
 const titleOf = (threadId: string) =>
@@ -52,14 +53,18 @@ const titleOf = (threadId: string) =>
   }).pipe(Effect.orElseSucceed(() => threadId))
 
 /** The person's own Chrome, for agents, through OpenCode Browse as its authors ship it: one tab per thread. */
-export const browserUsePlugin = (options: { readonly sites?: ReadonlyArray<string>; readonly command?: string } = {}) =>
+export const browserUsePlugin = (
+  options: { readonly sites?: ReadonlyArray<string>; readonly onlyListedSites?: boolean; readonly askFirst?: boolean; readonly command?: string } = {},
+) =>
   definePlugin({
     id: 'browser-use',
     version: '0.1.0',
     operations: Object.values(BrowserUse),
     setup: Effect.gen(function* () {
       const browse = makeBrowse({ command: options.command ?? 'browse', spawner: yield* ChildProcessSpawner.ChildProcessSpawner })
-      const sessions = yield* makeSessions({ browse, sites: options.sites ?? [] })
+      const onlyListed = options.onlyListedSites ?? false
+      const askFirst = options.askFirst ?? false
+      const sessions = yield* makeSessions({ browse, stops: yield* makeStops, sites: options.sites ?? [], onlyListed, askFirst })
       const own = { name: 'browse', strength: 'default' } as const
       const done = <E, R>(threadId: string, act: Effect.Effect<unknown, E, R>) => Effect.as(Effect.andThen(ownThread(threadId), act), { threadId })
 
@@ -70,8 +75,8 @@ export const browserUsePlugin = (options: { readonly sites?: ReadonlyArray<strin
           ...own,
           run: () =>
             Effect.map(browse.readiness, found => {
-              const next = found.next ?? (sessions.sites.length === 0 ? noSites : null)
-              return { ...found, ready: next === null, next, sites: sessions.sites }
+              const next = found.next ?? (onlyListed && sessions.sites.length === 0 ? noSites : null)
+              return { ...found, ready: next === null, next, onlyListed, askFirst, sites: sessions.sites }
             }),
         }),
         contribute(BrowserUse.session).impl({
@@ -117,8 +122,7 @@ export const browserUsePlugin = (options: { readonly sites?: ReadonlyArray<strin
         whenLoaded(
           contribute(threadsPurge).observe({
             name: 'end-purged-chrome-sessions',
-            tap: event =>
-              event._tag === 'Succeeded' ? Effect.forEach(event.input.threads, thread => sessions.stop(thread, false), { discard: true }) : Effect.void,
+            tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.input.threads, sessions.forget, { discard: true }) : Effect.void),
           }),
         ),
         ...attentionContributions(sessions),

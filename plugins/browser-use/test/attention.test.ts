@@ -3,12 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { makeInboxPlugin } from '@notrecode/inbox'
 import { inboxChanges, inboxCounts, inboxList } from '@notrecode/inbox/contracts'
-import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
-import { definePlugin } from '@notrecode/kernel/plugin'
-import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { runsPlugin } from '@notrecode/runs'
-import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
 import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { threadsPlugin } from '@notrecode/threads'
@@ -19,21 +15,12 @@ import { TestClock } from 'effect/testing'
 import { BrowserUse } from '../src/contracts.ts'
 import { chromeNotificationKinds } from '../src/notification.ts'
 import { browserUsePlugin } from '../src/plugin.ts'
-import { agentOf, owner, sidesOf, site, standIn } from './harness.ts'
+import { agentOf, database, exposureBase, owner, sidesOf, site, standIn } from './harness.ts'
 
 /**
  * A question of an agent in the owner's Chrome reaches them wherever they are: its thread needs them in the list and in the
  * counts, on an open page at once, and the inbox (the bell) has a row, until it is answered, stopped or too late.
  */
-const exposureBase = definePlugin({
-  id: 'exposure-base',
-  version: '1.0.0',
-  operations: [toolsExposed],
-  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
-})
-
-const database = temporaryDatabase('browser-use.db')
-
 /** A thread whose agent has a page open in Chrome, on a server with a thread list and an inbox, and what the owner sees of it elsewhere. */
 const elsewhere = Effect.fn('elsewhere')(function* () {
   const { command, ran } = yield* standIn()
@@ -44,7 +31,7 @@ const elsewhere = Effect.fn('elsewhere')(function* () {
     runsPlugin(),
     makeInboxPlugin({ notificationKinds: [...chromeNotificationKinds], notificationOwner: owner.participant }),
     personOnlyPlugin,
-    browserUsePlugin({ sites: [site], command }),
+    browserUsePlugin({ askFirst: true, command }),
   ])
   const { id: threadId } = yield* kernel.invoke(threadsCreate, { title: 'Order the parts' }).pipe(withInvocation(owner))
   const sides = yield* sidesOf(kernel, threadId)

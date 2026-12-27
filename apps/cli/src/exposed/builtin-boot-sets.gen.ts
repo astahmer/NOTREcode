@@ -482,6 +482,7 @@ export const builtinContributors: Contributors = {
   "notreui.state.put": ["mcp","members","self-improve"],
   "onboarding.explainRepo": ["mcp","self-improve"],
   "onboarding.place": ["mcp","self-improve"],
+  "onboarding.run": ["mcp","self-improve"],
   "onboarding.skip": ["mcp","self-improve"],
   "operations.configure": ["mcp","self-improve"],
   "orgs.create": ["mcp","self-improve"],

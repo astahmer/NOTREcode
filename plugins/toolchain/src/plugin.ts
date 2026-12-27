@@ -1,9 +1,9 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { exposeTools } from '@notrecode/runtime-contracts/exposure'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { toolchainPlan, toolchainRequirements, toolchainUpgrade } from './contracts.ts'
+import { toolchainPackageManagers, toolchainPlan, toolchainRequirements, toolchainUpgrade } from './contracts.ts'
 import { ToolchainOperations } from './operations.ts'
 import { Toolchain } from './toolchain.ts'
 
@@ -24,6 +24,22 @@ export const toolchainExposures = exposeTools({
           { each: 'requirements', lines: ['{tool|pad:6}{minimum|pad:10}{required|yes:required}{required|no:optional}[[  raised by package.json {raisedBy}]]'] },
           '[[floors raised in {projectFile}]]',
           { each: 'unreadable', lines: ['! {field} `{value}`: {hint}'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: toolchainPackageManagers.id,
+      cli: { path: ['toolchain', 'package-managers'] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '[[{skipped|yes:this host cannot spawn a process, so no package manager was read}]]',
+          '{managers|none:no npm, pnpm or bun on this host}',
+          {
+            each: 'managers',
+            lines: ['{id|pad:6}{version|default:-|pad:10}{binDir|default:-}{onPath|yes:  (on this server’s PATH)}{onPath|no:  (not on this server’s PATH)}'],
+          },
         ],
       },
     },
@@ -69,7 +85,7 @@ export const toolchainExposures = exposeTools({
 })
 
 /** The operations the plugin declares, so a loader that wraps it declares the same ones. */
-export const toolchainOperations = [toolchainRequirements, toolchainPlan, toolchainUpgrade]
+export const toolchainOperations = [toolchainRequirements, toolchainPackageManagers, toolchainPlan, toolchainUpgrade]
 
 /**
  * The developer tools a host is held to, as operations every channel reaches: the same `Toolchain` the doctor's `tools`
@@ -90,6 +106,19 @@ export const toolchainPlugin = (settings: { readonly upgrades: boolean; readonly
       const project = settings.project
       return [
         contribute(toolchainRequirements).impl({ name: 'toolchain', run: () => Toolchain.table({ project }).pipe(Effect.provideContext(services)) }),
+        contribute(toolchainPackageManagers).impl({
+          name: 'toolchain',
+          run: input =>
+            Option.match(spawner, {
+              onNone: () => Effect.succeed({ managers: [], installedBy: {}, skipped: true }),
+              onSome: value =>
+                Effect.map(Toolchain.packageManagers({ spawner: value, bins: input.bins }).pipe(Effect.provideContext(services)), answer => ({
+                  managers: answer.managers,
+                  installedBy: answer.installedBy,
+                  skipped: false,
+                })),
+            }),
+        }),
         contribute(toolchainPlan).impl({
           name: 'toolchain',
           run: () => ToolchainOperations.plan({ spawner, project, upgrades: settings.upgrades }).pipe(Effect.provideContext(services)),
