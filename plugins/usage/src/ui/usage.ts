@@ -18,6 +18,7 @@ import {
   LoadTools,
   openingSorts,
   ReadInstance,
+  SavePlan,
   type RequestFilters,
   SeedDays,
   type UsageFilters,
@@ -369,6 +370,8 @@ export const UsageNoDeps = UsageDef.make({
       $.emit(UsageEvents.RunCommand(Link.command({ command: 'thread.open', input: { threadId, title } }, intent ?? 'current'))),
     ClickedStartThread: $ => $.emit(UsageEvents.RunCommand({ command: 'thread.new', input: {} })),
     ClickedOpenAccounts: $ => $.emit(UsageEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
+    ChosePlan: ($, { account, amount }) => $.run(SavePlan.make({ account, amount, key: $.model.dashboardKey })),
+    SavedPlan: $ => $.run(LoadDashboard.make({ key: $.model.dashboardKey, filters: $.model.filters })),
     ClickedPlanPrices: $ => $.emit(UsageEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'usage.subscriptions' } })),
     LoadedDashboard: ($, { key, dashboard, titles, now, cache, history, accounts }) =>
       key === $.model.dashboardKey
@@ -443,6 +446,7 @@ export const UsageNoDeps = UsageDef.make({
 
 /** Usage on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
 export const Usage = UsageNoDeps.pipe(
+  Component.provide(SavePlan.layer),
   Component.provide(LoadDashboard.layer),
   Component.provide(LoadRequests.layer),
   Component.provide(LoadTools.layer),

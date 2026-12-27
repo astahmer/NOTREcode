@@ -241,6 +241,10 @@ export const SubscriptionEstimates = Schema.Struct({
       source: Schema.Union([
         Schema.Struct({ kind: Schema.Literal('settings') }),
         Schema.Struct({ kind: Schema.Literal('official'), provider: Schema.String, plan: Schema.String, url: Schema.String, read: Schema.String }),
+        Schema.Struct({
+          kind: Schema.Literal('choice'),
+          choices: Schema.Array(Schema.Struct({ multiple: Schema.Int, usd: Schema.Int, url: Schema.String, read: Schema.String })),
+        }),
         Schema.Struct({ kind: Schema.Literal('unknown'), reason: Schema.String }),
       ]),
       /** That price for the window's length, in millionths of its own currency. */

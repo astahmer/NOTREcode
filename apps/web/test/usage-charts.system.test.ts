@@ -169,13 +169,16 @@ const recordedCosts = (home: string) =>
   })
 
 /** Writes the month into the session's database, beside the server that migrated it. */
-const seedMonth = (options: { readonly home: string; readonly rows: ReadonlyArray<ReadonlyArray<string | number | null>> }) =>
+const seedMonth = (options: { readonly now: number; readonly home: string; readonly rows: ReadonlyArray<ReadonlyArray<string | number | null>> }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const filename = path.join(options.home, 'data', 'notrecode.sqlite')
     yield* Effect.scoped(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
+        // A recorded Claude status can say Max without telling the two monthly prices apart.
+        const auth = JSON.stringify({ account: 'lab', state: 'authenticated', method: 'claude.ai', detail: 'Signed in', plan: 'max', checkedAt: options.now })
+        yield* sql`UPDATE ai_accounts_state SET auth = ${auth} WHERE account_id = 'lab'`
         yield* sql.withTransaction(
           Effect.forEach(
             options.rows,
@@ -284,6 +287,7 @@ describe('web: Observe › Usage', () => {
           yield* invoke('accounts.add', { id: 'codex-team', kind: 'codex' })
           // A subscription nobody entered a plan price for: its row offers to, beside what its calls would have cost.
           yield* invoke('accounts.add', { id: 'vibe-seat', kind: 'vibe' })
+          yield* invoke('accounts.add', { id: 'lab', kind: 'claude' })
           const resets = now + 3 * 3_600_000
           // The gateway's own reading: no page may write it, so the CLI does.
           yield* notreCli(home, [
@@ -305,7 +309,7 @@ describe('web: Observe › Usage', () => {
             JSON.stringify({ account: 'codex-team', windows: [{ id: 'five_hour', usedPercent: 91, resetsAt: resets, status: 'allowed' }] }),
           ])
           const rows = yield* priceRows({ invoke, rows: monthOf(threads, now) })
-          yield* seedMonth({ home, rows })
+          yield* seedMonth({ home, rows, now })
           // The card's figures are the recorded ones: per account they agree to the cent, so neither contradicts Totals.
           const estimates = Schema.decodeUnknownSync(Estimates)(yield* invoke('usage.dashboard', { from: 0, to: now + day }))
           const recorded = yield* recordedCosts(home)
@@ -340,18 +344,22 @@ describe('web: Observe › Usage', () => {
             const work = card.locator('[data-account="claude-work"]')
             const team = card.locator('[data-account="codex-team"]')
             yield* Effect.promise(async () => {
-              assert.include((await work.getAttribute('data-tip')) ?? '', 'Your price.')
+              assert.include((await work.getAttribute('data-tip')) ?? '', 'Your price of')
               assert.include((await card.locator('[data-account="vibe-seat"]').getAttribute('data-tip')) ?? '', 'CLI reported no plan')
               assert.include((await work.getAttribute('aria-label')) ?? '', '$25.00 a month')
               assert.include((await work.getAttribute('aria-label')) ?? '', 'above the plan')
               assert.include((await team.getAttribute('aria-label')) ?? '', '1 EUR = $1.08')
               assert.include((await team.getAttribute('aria-label')) ?? '', 'below the plan')
-              assert.include((await team.getAttribute('data-tip')) ?? '', 'A full bar is 3×')
+              assert.notInclude((await team.getAttribute('data-tip')) ?? '', 'full bar')
               // The in-process page has no layout, media queries or native focus-visible.
               if (!inBrowser) return
               assert.isTrue(await card.evaluate(node => node.scrollWidth <= node.clientWidth))
+              const max = card.locator('[data-account="lab"]')
+              const basic = max.getByRole('button', { name: '5× · $100' })
+              const higher = max.getByRole('button', { name: '20× · $200' })
               if (viewport.touch) {
-                const enter = card.locator('[data-usage-plan-prices]')
+                for (const choice of [basic, higher]) assert.isAtLeast((await choice.boundingBox())?.height ?? 0, 44)
+                const enter = card.getByRole('button', { name: 'Add plan price' })
                 assert.isAtLeast((await enter.boundingBox())?.height ?? 0, 44)
                 await work.tap()
                 assert.include(await work.evaluate(node => getComputedStyle(node, '::after').content), 'above the plan')
@@ -361,6 +369,9 @@ describe('web: Observe › Usage', () => {
                 assert.isTrue(await team.evaluate(node => document.activeElement === node))
                 await page.locator('[data-shell-tip]:popover-open').filter({ hasText: '1 EUR = $1.08' }).waitFor({ timeout: 5000 })
                 await page.keyboard.press('Escape')
+                await basic.focus()
+                await page.keyboard.press('Tab')
+                assert.isTrue(await higher.evaluate(node => document.activeElement === node))
               }
             })
             yield* seeText(page, '#usage-top-threads', 'Port the usage page')
@@ -371,6 +382,16 @@ describe('web: Observe › Usage', () => {
             yield* seeAttached(page, '#usage-totals [aria-expanded="true"]')
             yield* shoot(page, `${viewport.name}-01-overview.png`)
             yield* shootCard(page, { card: '#usage-cache-misses', name: `${viewport.name}-05-cache-misses.png` })
+
+            // The final viewport chooses a price after the screenshots. Reloading the dashboard must keep the EUR override.
+            if (inBrowser && viewport.touch)
+              yield* Effect.promise(async () => {
+                const max = card.locator('[data-account="lab"]')
+                await max.getByRole('button', { name: '20× · $200' }).tap()
+                await card.locator('[data-account="lab"][data-tip*="Your price"]').waitFor({ timeout: 8000 })
+                assert.include((await max.getAttribute('data-tip')) ?? '', '$200.00')
+                assert.include((await team.getAttribute('data-tip')) ?? '', '€82.00')
+              })
 
             yield* Effect.promise(() => page.locator('#usage [data-usage-share="account"]').click())
             yield* seeText(page, '#usage-where-map', 'claude-work')

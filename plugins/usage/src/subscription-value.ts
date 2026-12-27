@@ -2,7 +2,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
 import type { UsageDashboardRows } from './usage-dashboard.ts'
 import type { SubscriptionPrice } from './settings.ts'
-import { subscriptionPrices } from './subscription-prices.ts'
+import { maxChoices, subscriptionPrices } from './subscription-prices.ts'
 import type { SubscriptionEstimates } from './usage-contracts.ts'
 
 // ai-accounts and models depend on this plugin, so their operations are called by id and only what is used is decoded.
@@ -29,7 +29,7 @@ const priceFor = (entered: SubscriptionPrice | undefined, view: (typeof Accounts
     }
   const unknown = (reason: string): Price => ({ plan: null, source: { kind: 'unknown', reason } })
   if (!reported) return unknown('The CLI reported no plan.')
-  if (reported === 'max' && provider === 'claude') return unknown('Claude Max does not specify 5× or 20×.')
+  if (reported === 'max' && provider === 'claude') return { plan: null, source: { kind: 'choice', choices: maxChoices } }
   if (['team', 'business', 'enterprise'].includes(reported)) return unknown('The seat price depends on your contract.')
   return unknown('The reported plan has no unique monthly list price.')
 }

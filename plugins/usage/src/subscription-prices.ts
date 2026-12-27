@@ -6,6 +6,12 @@
 const pro = 'https://help.openai.com/en/articles/9793128-about-chatgpt-pro-tiers'
 const claude = 'https://claude.com/pricing'
 
+// Older Claude CLI status reports both as max. Anthropic now calls Max 20× Ultra.
+export const maxChoices = [
+  { multiple: 5, usd: 100, url: 'https://support.claude.com/en/articles/11049741-what-is-the-max-plan', read: '2026-12-27' },
+  { multiple: 20, usd: 200, url: 'https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan', read: '2026-12-27' },
+] as const
+
 export const subscriptionPrices = [
   { provider: 'codex', plan: 'free', usd: 0, url: 'https://chatgpt.com/pricing/', read: '2026-12-27' },
   { provider: 'codex', plan: 'go', usd: 8, url: 'https://openai.com/index/introducing-chatgpt-go/', read: '2026-12-27' },

@@ -76,6 +76,8 @@ it.live('Usage takes only exact CLI plans, keeps a typed price even without its 
     assert.deepStrictEqual(row('e')?.plan, { amount: 17, currency: 'EUR' })
     assert.isNull(row('e')?.timesPlan)
     assert.strictEqual(row('e')?.source.kind, 'settings')
+    assert.strictEqual(row('d')?.source.kind, 'choice')
+    for (const id of ['f', 'h', 'n', 'x']) assert.strictEqual(row(id)?.source.kind, 'unknown')
     for (const id of ['d', 'f', 'h', 'n', 'x']) assert.isNull(row(id)?.plan)
   }).pipe(Effect.provide(NodeServices.layer)),
 )

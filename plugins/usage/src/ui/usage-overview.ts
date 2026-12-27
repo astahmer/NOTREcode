@@ -60,6 +60,7 @@ const styles = {
     },
   }),
   account: css.class({ display: 'flex', gap: 0.75, alignItems: 'center', fontWeight: 'medium', minWidth: 0 }),
+  choices: css.class({ display: 'flex', gap: 3, phone: { gridColumn: '1 / -1' }, paneNarrow: { gridColumn: '1 / -1' } }),
   estimateAction: css.class({ '&[data-usage-plan-prices]': { color: 'accent', fontSize: 'sm', whiteSpace: 'nowrap' } }),
   meter: css.class({
     position: 'relative',
@@ -744,13 +745,12 @@ const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usage
 
 // A full track is always three plans. Even 10× fills only this row and keeps its actual number.
 const fullTrack = 3
-const scale = `The tick marks 1× the plan. A full bar is ${fullTrack}×. Higher values keep their number without stretching the scale.`
-
 const subscriptionRow = (h: Html.H<UsageMsg>, model: UsageModel, row: SubscriptionEstimates['rows'][number], prices: string) => {
   const { plan, planMicros, apiMicros, timesPlan, unpricedModels, account } = row
   const name = model.accountNames.find(entry => entry.id === account)?.name ?? account
   const rate = plan?.currency === 'USD' ? 1 : plan?.usdPerUnit
-  const action = plan === null ? 'Add plan price' : rate === undefined ? `Add ${plan.currency} rate` : null
+  const noPlan = row.source.kind === 'choice' ? 'Choose your Max plan' : 'Add plan price'
+  const action = plan === null ? noPlan : rate === undefined ? `Add ${plan.currency} rate` : null
   const missing = unpricedModels.length
   const api = apiMicros === null ? 'API price unknown' : `${missing ? '≥ ' : ''}${UsageFormat.money(apiMicros)} API`
   const amounts = [api]
@@ -760,26 +760,26 @@ const subscriptionRow = (h: Html.H<UsageMsg>, model: UsageModel, row: Subscripti
   const multiple = timesPlan === null ? '?' : `${missing ? '≥' : ''}${timesPlan.toFixed(1)}×`
   const { source } = row
   const facts: string[] = []
-  if (source.kind === 'official')
-    facts.push(`Official price, read ${UsageFormat.utcDay(Date.parse(source.read))}. US monthly list price excludes tax, annual billing and discounts.`)
-  else facts.push(source.kind === 'settings' ? 'Your price.' : source.reason)
-  if (plan !== null) {
-    facts.push(`${UsageFormat.priceIn(plan.amount, plan.currency)} a month.`)
-    if (plan.currency !== 'USD' && rate !== undefined) facts.push(`1 ${plan.currency} = ${UsageFormat.priceIn(rate, 'USD')}.`)
+  if (source.kind === 'choice') facts.push('Choose your Max plan. Change it later in Settings.')
+  else if (source.kind === 'unknown') facts.push(source.reason)
+  else if (plan !== null) {
+    const monthly = UsageFormat.priceIn(plan.amount, plan.currency)
+    if (source.kind === 'official') facts.push(`${monthly} a month, official US price of ${UsageFormat.utcDay(Date.parse(source.read))}, without tax.`)
+    else {
+      const conversion = plan.currency !== 'USD' && rate !== undefined ? ` (1 ${plan.currency} = ${UsageFormat.priceIn(rate, 'USD')})` : ''
+      facts.push(`Your price of ${monthly} a month${conversion}.`)
+    }
   }
   if (apiMicros !== null && planMicros !== null && rate !== undefined) {
     const difference = apiMicros - Math.round(planMicros * rate)
     const dollars = UsageFormat.money(Math.abs(difference))
-    if (missing)
-      facts.push(
-        difference >= 0 ? `API cost is at least ${dollars} above the plan.` : `Known API costs are ${dollars} below the plan. The full difference is unknown.`,
-      )
-    else facts.push(difference === 0 ? 'API and plan costs match.' : `API cost is ${dollars} ${difference > 0 ? 'above' : 'below'} the plan.`)
+    if (missing && difference < 0) facts.push('Full difference unknown.')
+    else facts.push(difference === 0 && !missing ? 'Costs match.' : `${missing ? 'At least ' : ''}${dollars} ${difference >= 0 ? 'above' : 'below'} the plan.`)
   }
+  const tip = facts.join(' ')
+  if (source.kind === 'official') facts.push('Excludes annual billing and discounts.')
   if (missing) facts.push(`No API price for ${unpricedModels.join(', ')}.`)
   facts.push(prices)
-  if (timesPlan !== null) facts.push(scale)
-  const tip = facts.join(' ')
   return h.div
     .key(account)
     .attr('role', 'group')
@@ -788,7 +788,7 @@ const subscriptionRow = (h: Html.H<UsageMsg>, model: UsageModel, row: Subscripti
     .attr('data-account', account)
     .attr('data-meter', timesPlan === null ? undefined : '')
     .attr('data-tip', tip)
-    .attr('aria-label', `${name}. ${detail}. ${action ?? (timesPlan === null ? 'Comparison unknown' : multiple + ' the plan')}. ${tip}`)
+    .attr('aria-label', `${name}. ${detail}. ${action ?? (timesPlan === null ? 'Comparison unknown' : multiple + ' the plan')}. ${facts.join(' ')}`)
     .class(styles.estimate)
     .children(
       h.div
@@ -815,14 +815,26 @@ const subscriptionRow = (h: Html.H<UsageMsg>, model: UsageModel, row: Subscripti
             ),
             h.span.class(styles.tick, styles.reference).style({ left: `${100 / fullTrack}%` }),
           ),
-      action === null
-        ? h.span.class(styles.tileValue, UsageParts.partStyles.number).children(multiple)
-        : h.button
-            .attr('type', 'button')
-            .attr('data-usage-plan-prices', '')
-            .class(UsageParts.partStyles.link, styles.estimateAction)
-            .on('click', UsageMessage.ClickedPlanPrices())
-            .children(action),
+      source.kind === 'choice'
+        ? h.div.class(styles.choices).children(
+            source.choices.map(({ multiple, usd }) =>
+              h.button
+                .key(String(multiple))
+                .attr('type', 'button')
+                .attr('data-usage-plan-prices', '')
+                .class(UsageParts.partStyles.link, styles.estimateAction)
+                .on('click', UsageMessage.ChosePlan({ account, amount: usd }))
+                .children(`${multiple}× · $${usd}`),
+            ),
+          )
+        : action === null
+          ? h.span.class(styles.tileValue, UsageParts.partStyles.number).children(multiple)
+          : h.button
+              .attr('type', 'button')
+              .attr('data-usage-plan-prices', '')
+              .class(UsageParts.partStyles.link, styles.estimateAction)
+              .on('click', UsageMessage.ClickedPlanPrices())
+              .children(action),
     )
 }
 
@@ -834,7 +846,9 @@ const subscriptionsCard = (h: Html.H<UsageMsg>, model: UsageModel, { pricedAt, r
       id: 'usage-subscriptions',
       title: 'Subscription estimates',
       note: `API cost vs. plan cost · ${dates}`,
-      control: rows.some(row => row.timesPlan !== null) ? h.span.class(styles.legend).children(h.span.class(styles.tick), '1× plan') : null,
+      control: rows.some(row => row.timesPlan !== null)
+        ? h.span.class(styles.legend).children(h.span.class(styles.tick), `1× plan · ${fullTrack}× full`)
+        : null,
     },
     h.div.children(rows.map(row => subscriptionRow(h, model, row, prices))),
   )

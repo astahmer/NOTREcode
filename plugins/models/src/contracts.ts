@@ -496,7 +496,7 @@ export const modelsCatalogCost = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'What token counts would cost at the public API prices of the model catalog, in micro-dollars: cache reads at the cached price, cache writes at 1.25 times the input price. Null for a model with no known price. An estimate: standard rates, without long-context surcharges, discounts or tool fees.',
+    'An estimate of what token counts cost at public API prices, in micro-dollars; null without a known price.',
   input: Schema.Struct({
     calls: Schema.Array(
       Schema.Struct({
@@ -507,7 +507,7 @@ export const modelsCatalogCost = defineOperation({
         cacheWriteTokens: Count,
         outputTokens: Count,
       }),
-    ).annotate({ description: 'The token counts to price, one entry per provider and model. inputTokens includes the cached and written ones.' }),
+    ).annotate({ description: 'One per model; inputTokens includes cached and written ones.' }),
   }),
   output: Schema.Struct({
     /** One cost per entry, in the order asked. */

@@ -7,6 +7,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { UsageEntry } from '@notrecode/runtime-contracts/usage'
 import { QuotaReading, QuotaRise, UsageDashboard, usageDashboard, UsageDimension, UsageGrain, usageQuotaRises, usageRequests } from '../usage-contracts.ts'
+import { SubscriptionPrice } from '../settings.ts'
 import { TableSort } from './usage-sort.ts'
 
 /**
@@ -407,6 +408,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ClickedOpenAccounts: {},
   /** Subscription estimates: Settings opens on the plan prices the person enters. */
   ClickedPlanPrices: {},
+  ChosePlan: { account: Schema.String, amount: Schema.Int },
+  SavedPlan: {},
   LoadedDashboard: {
     key: Schema.String,
     dashboard: UsageDashboard,
@@ -519,6 +522,36 @@ const requestsQuery = (options: { readonly filters: UsageFilters; readonly reque
   const search = options.requests.search.trim()
   if (search !== '') query.search = search
   return query
+}
+
+const configuredPrices = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.NullOr(Schema.Record(Schema.String, SubscriptionPrice)) })) })
+
+/** Read at write time so choosing one account preserves the other prices, including edits from Settings. */
+export class SavePlan extends Command.Service<SavePlan>()('usage/SavePlan', {
+  args: { account: Schema.String, amount: Schema.Int, key: Schema.String },
+  success: UsageMessage,
+  mode: 'queue',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const setting = 'usage.subscriptions'
+
+      return ({ account, amount, key }) =>
+        Effect.gen(function* () {
+          const result = yield* client.invokeById('config.get', { keys: [setting] }, { readOnly: true })
+          const { settings } = yield* Schema.decodeUnknownEffect(configuredPrices)(result)
+          const current = settings[0]
+          if (!current) return UsageMessage.FailedLoad({ part: 'dashboard', key, message: 'Open Settings to enter your plan price.' })
+          if (!Object.hasOwn(current.value ?? {}, account)) {
+            const value = { ...current.value, [account]: { amount, currency: 'USD' } }
+            yield* client.invokeById('config.set', { key: setting, value })
+          }
+
+          return UsageMessage.SavedPlan()
+        }).pipe(Effect.catch(failed('dashboard', key)))
+    }),
+  )
 }
 
 export class LoadDashboard extends Command.Service<LoadDashboard>()('usage/LoadDashboard', {

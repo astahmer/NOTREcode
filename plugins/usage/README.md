@@ -9,15 +9,16 @@ Usage → Overview shows, per subscription account, what its calls in the chosen
 prices, next to what the plan cost for the same dates. Usage checks the last plan reported by the official CLI
 against the [monthly USD list prices](src/subscription-prices.ts). A price entered in Settings
 (`usage.subscriptions`, by account id) always wins. For another currency, enter how many dollars one unit buys.
-No network lookup runs. The list price excludes tax, annual billing and discounts. If a plan is missing or ambiguous
-(for example Claude Max without a tier), the account offers **Add plan price** and explains why in its details.
+No network lookup runs. The list price excludes tax, annual billing and discounts. When Claude reports Max without a tier,
+choose **5× · $100** or **20× · $200** (now called Ultra). This saves the monthly USD price in Settings,
+where you can change it later. Other unclear plans offer **Add plan price** and explain why.
 
 The month is prorated to the dates (365 / 12 days), so 7 days of a plan stand against 7 days
 of use. `usage.dashboard` answers the same rows under `subscriptions`, for the CLI, tools and the web alike.
 
 The tick marks the cost of the plan for those dates. A full bar means three times that cost. A higher multiple
 still shows its number, so even 10× leaves the other bars on the same scale. Hover, focus or tap an account to see
-the dollar difference, monthly price and its source, any exchange rate and the date of the API prices.
+the dollar difference, monthly price and its source, and any exchange rate.
 
 The estimates use the model catalog
 (`models.catalog.cost`): cache reads at the cached price, cache writes at 1.25 times the input price, without

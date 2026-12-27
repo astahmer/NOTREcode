@@ -475,7 +475,7 @@ describe('Usage requests over the real store', () => {
           },
         })
         .expect(Locator.attr('data-account', 'plan-b'))
-        .toHaveAttribute('data-tip', /at least \$1\.60 above the plan.*No API price for gpt-5\.1-codex/u)
+        .toHaveAttribute('aria-label', /At least \$1\.60 above the plan.*No API price for gpt-5\.1-codex/u)
         .expect(Locator.attr('data-account', 'plan-b'))
         .toHaveText('plan-b≥ $2.60 API · €1.00 plan · 1 model unpriced≥2.6×')
         .expect(Locator.attr('data-account', 'low'))
@@ -483,7 +483,7 @@ describe('Usage requests over the real store', () => {
         .expect(Locator.attr('data-account', 'low'))
         .toHaveText('low$0.40 API · €1.00 plan0.4×')
         .expect(Locator.attr('data-account', 'high'))
-        .toHaveAttribute('data-tip', /Official price, read .*excludes tax, annual billing and discounts.*\$11\.00 above the plan.*full bar is 3×/u)
+        .toHaveAttribute('data-tip', /^\$17.00 a month, official US price .*without tax.*\$11\.00 above the plan\.$/u)
         .expect(Locator.attr('data-account', 'high'))
         .toHaveText('high$12.00 API · $1.00 plan12.0×')
         .expect(Locator.attr('data-account', 'unknown'))
