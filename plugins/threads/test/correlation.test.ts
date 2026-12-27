@@ -67,6 +67,14 @@ describe('messages.list without one participant', () => {
           const { spans, tracer } = recordingTracer()
           yield* kernel.invoke(messagesList, { thread: thread.id, ...input }).pipe(Effect.withSpan('asker'), Effect.withTracer(tracer))
 
+          if (input.notBy === 'bob' && input.cursor === undefined && input.within === undefined) {
+            const attrs = spans.find(span => span.attributes.has('messagesWalked'))?.attributes
+            assert.isDefined(attrs)
+            assert.isAbove(Number(attrs.get('messagesSteps')), 1)
+            assert.isNumber(attrs.get('messagesSqlMs'))
+            assert.isNumber(attrs.get('messagesWaitMs'))
+            assert.equal(attrs.get('messagesRows'), 2)
+          }
           return spans.flatMap(span => (span.attributes.has('messagesWalked') ? [span.attributes.get('messagesWalked')] : []))
         })
       assert.deepStrictEqual(yield* walked({ notBy: 'bob' }), [32], 'from the start to the end: 32 messages for two')

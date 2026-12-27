@@ -414,6 +414,8 @@ const decodeLinkKinds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ 
 const UnlistedForkRow = Schema.Struct({ thread_id: Schema.String, parent_thread: Schema.String, updated_at: Schema.Number })
 const decodeUnlistedForks = Schema.decodeUnknownEffect(Schema.Array(UnlistedForkRow))
 const decodeSeqAhead = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.NullOr(Schema.Number) })))
+type PageTiming = { messagesSteps: number; messagesSqlMs: number; messagesWaitMs: number }
+
 const decodeMessages = Schema.decodeUnknownEffect(Schema.Array(MessageRow))
 const decodeFoundMessages = Schema.decodeUnknownEffect(Schema.Array(FoundMessageRow))
 const decodeSearchEntries = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ entry: Schema.Number, id: Schema.String, text: Schema.String })))
@@ -671,8 +673,15 @@ const makeOwnStore = (options: StoreOptions) => {
       Effect.mapError(storageFailure),
       Effect.map(rows => rows.map(toThread)),
     )
-  const messages = (query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) =>
-    query.pipe(
+  const messages = (query: Effect.Effect<ReadonlyArray<unknown>, SqlError>, timing?: PageTiming) =>
+    (timing === undefined
+      ? query
+      : Effect.map(Effect.timed(query), ([elapsed, rows]) => {
+          timing.messagesSteps++
+          timing.messagesSqlMs += Duration.toMillis(elapsed)
+          return rows
+        })
+    ).pipe(
       Effect.flatMap(decodeMessages),
       Effect.mapError(storageFailure),
       Effect.map(rows => rows.map(toMessage)),
@@ -716,15 +725,25 @@ const makeOwnStore = (options: StoreOptions) => {
    * what its caller wrote before and writes after are seen together. Inside a transaction it waits for nobody: the
    * transaction holds the connection the page before it needs to go on.
    */
-  const inTurn = <A, E>(first: boolean, read: Effect.Effect<A, E>) =>
-    Effect.flatMap(Effect.serviceOption(sql.transactionService), transaction =>
-      Option.isSome(transaction) ? read : steps.withPermit(first ? read : Effect.andThen(Effect.yieldNow, read)),
-    )
+  const inTurn = <A, E>(first: boolean, read: Effect.Effect<A, E>, timing?: PageTiming) =>
+    Effect.flatMap(Effect.serviceOption(sql.transactionService), transaction => {
+      if (Option.isSome(transaction)) return read
+      const start = timing === undefined ? 0 : performance.now()
+      const admitted =
+        timing === undefined
+          ? read
+          : Effect.suspend(() => {
+              timing.messagesWaitMs += performance.now() - start
+              return read
+            })
+      return steps.withPermit(first ? admitted : Effect.andThen(Effect.yieldNow, admitted))
+    })
   /**
    * A page of a thread by `seq` alone, in steps. Each step goes on from the last `seq` read, so a message posted, changed or
    * removed meanwhile never doubles, hides or reorders another; a posted one joins an `asc` page that has room for it.
    */
   const pageOf = Effect.fnUntraced(function* (input: {
+    readonly timing?: PageTiming | undefined
     readonly thread: string
     readonly fields: typeof messageFields
     readonly order: 'asc' | 'desc'
@@ -740,10 +759,11 @@ const makeOwnStore = (options: StoreOptions) => {
       const read = Effect.timed(
         messages(
           sql`SELECT ${input.fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq < ${before} ORDER BY seq ${sql.literal(input.order === 'asc' ? 'ASC' : 'DESC')} LIMIT ${limit}`,
+          input.timing,
         ),
       )
       // A read that never needs a second step waits for nobody.
-      const [took, rows] = yield* input.limit <= firstStep ? read : inTurn(page.length === 0, read)
+      const [took, rows] = yield* input.limit <= firstStep ? read : inTurn(page.length === 0, read, input.timing)
       page.push(...rows)
       const last = rows.at(-1)
       if (last === undefined || rows.length < limit) break
@@ -760,6 +780,7 @@ const makeOwnStore = (options: StoreOptions) => {
    * (live, 2026-12-25). It ends at the message that was the newest when it began, as one statement would.
    */
   const foundOf = Effect.fnUntraced(function* (input: {
+    readonly timing?: PageTiming | undefined
     readonly thread: string
     readonly cursor: number | undefined
     readonly order: 'asc' | 'desc'
@@ -794,7 +815,7 @@ const makeOwnStore = (options: StoreOptions) => {
       sought += places
       const range = input.order === 'asc' ? { after, through: after + places } : { after: through - places, through }
       const read = Effect.timed(input.read({ ...range, limit: input.limit - page.length }))
-      const [took, rows] = yield* inTurn(first, read)
+      const [took, rows] = yield* inTurn(first, read, input.timing)
       first = false
       page.push(...rows)
       if (input.order === 'asc') after = range.through
@@ -812,6 +833,7 @@ const makeOwnStore = (options: StoreOptions) => {
    * is never told that a person wrote less than they did, and none waits for a whole history (live: 17.6 s for one page).
    */
   const writtenByPeople = (input: {
+    readonly timing?: PageTiming | undefined
     readonly thread: string
     readonly cursor: number | undefined
     readonly order: 'asc' | 'desc'
@@ -828,14 +850,18 @@ const makeOwnStore = (options: StoreOptions) => {
           read: ({ after, through, limit }) =>
             messages(
               sql`SELECT ${input.fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq <= ${through} ${authorKey('human')} ORDER BY seq ${order} LIMIT ${limit}`,
+              input.timing,
             ),
         })
 
       // `CROSS JOIN` keeps the turns outside: they come in order, so the read ends with the page.
-      return messages(sql`SELECT ${input.fields} FROM (SELECT seq AS asked FROM thread_turns WHERE thread_id = ${input.thread})
+      return messages(
+        sql`SELECT ${input.fields} FROM (SELECT seq AS asked FROM thread_turns WHERE thread_id = ${input.thread})
           CROSS JOIN messages ON thread_id = ${input.thread} AND seq = asked
           WHERE asked ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${amongKey(input.among, sql.literal('asked'))}
-          ORDER BY asked ${order} LIMIT ${input.limit}`)
+          ORDER BY asked ${order} LIMIT ${input.limit}`,
+        input.timing,
+      )
     })
   const updateThread = (thread: string, query: Effect.Effect<ReadonlyArray<unknown>, SqlError>) => Effect.flatMap(threads(query), oneThread(thread))
 
@@ -1757,6 +1783,7 @@ const makeOwnStore = (options: StoreOptions) => {
 
     /** One page. SQLite reads a limit under 1 as no limit at all, so a caller that passes one has a bug, not a page. */
     listMessages: (input: {
+      readonly timing?: PageTiming | undefined
       readonly thread: string
       readonly cursor: number | undefined
       readonly order: 'asc' | 'desc'
@@ -1785,6 +1812,7 @@ const makeOwnStore = (options: StoreOptions) => {
       if (input.author === 'human' && !filtered) return writtenByPeople({ ...input, fields })
       if (input.author === undefined && !filtered)
         return pageOf({
+          timing: input.timing,
           thread: input.thread,
           fields,
           order: input.order,
@@ -1811,10 +1839,12 @@ const makeOwnStore = (options: StoreOptions) => {
               read: ({ after, through, limit }) =>
                 messages(
                   sql`SELECT ${fields} FROM messages WHERE thread_id = ${input.thread} AND seq > ${after} AND seq <= ${through} ${kept} ORDER BY seq ${order} LIMIT ${limit}`,
+                  input.timing,
                 ),
             })
           : messages(
               sql`SELECT ${fields} FROM ${source} WHERE thread_id = ${input.thread} AND ${seq} ${input.order === 'asc' ? sql`> ${input.cursor ?? 0}` : sql`< ${input.cursor ?? Number.MAX_SAFE_INTEGER}`} ${amongKey(input.among, seq)} ${kept} ORDER BY ${seq} ${order} LIMIT ${input.limit}`,
+              input.timing,
             )
 
       return Effect.tap(read, rows => (walksThread(input) ? sayWalked(input, rows) : Effect.void))

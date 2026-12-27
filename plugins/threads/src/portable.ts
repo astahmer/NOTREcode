@@ -1791,7 +1791,10 @@ export const makePortableThreadsPlugin = (
               if (input.around !== undefined && start === undefined) return { messages: [], next: null }
               // One extra row says whether another page exists without a COUNT.
               let goesOn: number | undefined
+              // The tracing plugin already measures output.bytes. Accumulate across shared thread stretches.
+              const timing = { messagesSteps: 0, messagesSqlMs: 0, messagesWaitMs: 0 }
               const rows = yield* store.listMessages({
+                timing,
                 thread: input.thread,
                 cursor: start === undefined ? input.cursor : start - 1,
                 order: start === undefined ? (input.order ?? 'asc') : 'asc',
@@ -1810,6 +1813,7 @@ export const makePortableThreadsPlugin = (
               })
 
               const messages = rows.slice(0, limit)
+              yield* Effect.annotateCurrentSpan({ ...timing, messagesRows: messages.length })
               ;(yield* StoredPages)?.(messages)
               const last = messages.at(-1)
               const next = rows.length > limit && last ? last.seq : (goesOn ?? null)
