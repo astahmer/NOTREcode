@@ -2748,6 +2748,17 @@
         ]
       }
     },
+    "tools-core/composer-mode": {
+      "web": {
+        "files": [
+          "apps/web/artifacts/generated/panel-approval-mode-desktop.webp",
+          "apps/web/artifacts/generated/panel-approval-mode-phone.webp"
+        ],
+        "from": [
+          "panel:approval-mode"
+        ]
+      }
+    },
     "triggers/sources": {
       "cli": {
         "files": [

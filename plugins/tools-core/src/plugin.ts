@@ -2,6 +2,7 @@ import { Host } from '@notrecode/host'
 import { contributeHttpStream } from '@notrecode/runtime-contracts/http-streams'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
+  approvalModeChip,
   approvalModePanel,
   filesGoToFileCommand,
   filesMentionSource,
@@ -208,6 +209,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
             ...toolBodies,
             folderAsk,
             approvalModePanel,
+            approvalModeChip,
             filesPanel,
             filesOpenCommand,
             filesGoToFileCommand,

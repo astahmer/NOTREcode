@@ -181,6 +181,7 @@ export const pluginIslands = {
   '@notrecode/timestamps/ui/absolute': () => import('@notrecode/timestamps/ui/absolute'),
   '@notrecode/timestamps/ui/relative': () => import('@notrecode/timestamps/ui/relative'),
   '@notrecode/tools-core/ui/approval-mode': () => import('@notrecode/tools-core/ui/approval-mode'),
+  '@notrecode/tools-core/ui/approval-mode-chip': () => import('@notrecode/tools-core/ui/approval-mode-chip'),
   '@notrecode/tools-core/ui/files': () => import('@notrecode/tools-core/ui/files'),
   '@notrecode/tools-core/ui/folder-ask': () => import('@notrecode/tools-core/ui/folder-ask'),
   '@notrecode/tools-core/ui/tool-body': () => import('@notrecode/tools-core/ui/tool-body'),

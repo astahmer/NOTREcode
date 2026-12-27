@@ -16,6 +16,17 @@ export const approvalModePanel = {
   source: { _tag: 'Island', module: '@notrecode/tools-core/ui/approval-mode' },
 } satisfies UiContribution
 
+/** The same mode where a message is written: its name, and a menu that changes it for this thread. */
+export const approvalModeChip = {
+  _tag: 'SlotItem',
+  plugin: 'tools-core',
+  slot: 'thread.composer.start',
+  id: 'tools-core.approval-mode',
+  title: 'Approval mode',
+  after: ['core:attach'],
+  source: { _tag: 'Island', module: '@notrecode/tools-core/ui/approval-mode-chip' },
+} satisfies UiContribution
+
 /**
  * The Files panel (dshfiles' editor: a workspace tree, the file with line numbers, Edit and Save): one thread's
  * workspace, from its `threadId`. `path` and `line` are what an opener names (a mention, a diff row, a check failure);

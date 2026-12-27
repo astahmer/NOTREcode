@@ -46,6 +46,10 @@ const panel = (h: Html.H<typeof HostMessage.Type>, id: string) =>
     h.button.attr('data-context-meter', '').attr('data-percent', '12').attr('data-control', `${id}-context`).style({ display: 'none' }).children('context'),
     h.button.attr('data-status-button', '').attr('data-control', `${id}-status`).style({ display: 'none' }).children('status'),
     h.button.attr('data-plan-approve', '').attr('data-control', `${id}-approve`).style({ display: 'none' }).children('approve'),
+    h.button
+      .attr('data-approval-mode-chip', id === 'p1' ? 'Ask' : 'Full access')
+      .style({ display: 'none' })
+      .children('mode'),
     ComposerMore(h, { key: `more-${id}`, props: { id: `composer-more-${id}`, threadId: 'th-1', folderId: `folder-${id}` } }),
   )
 
@@ -128,6 +132,11 @@ describe('the composer ⋯ menu in two panels', () => {
       }
 
       yield* openMenu(element, 'p2')
+      assert.strictEqual(
+        panelOf(element, 'p2')?.querySelector('[data-more-entry="page:approval-mode"]')?.textContent,
+        'Approval mode: Full access',
+        'the second menu names the second panel’s folded approval mode',
+      )
       yield* pick(element, 'p2', 'page:quota')
       assert.deepStrictEqual(clicked(element), ['p2:p2-quota'], 'the second menu toggles the second panel’s auto-retry tick')
       element.querySelector('[data-clicked]')?.removeAttribute('data-clicked')

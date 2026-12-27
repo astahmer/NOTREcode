@@ -65,6 +65,35 @@
       ]
     },
     {
+      "id": "composer-mode",
+      "title": "The approval mode, read and changed where the message is written",
+      "summary": "A chip in the composer names the mode this thread runs in; its menu holds the three modes with what each lets run, where the mode comes from, and the way back to the inherited one. Full access asks once more before it is written. On a phone or in a half pane it is a row of the composer's ⋯ menu, which opens the Approval mode panel. A turn that already runs in a CLI keeps the mode it started with.",
+      "surfaces": ["web"],
+      "operations": ["approvals.getMode", "approvals.setMode"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approval-mode-chip.effect.test.ts",
+          "test": "full access is written only once the person confirmed it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tools-core/test/approval-mode-chip.effect.test.ts",
+          "test": "a refused write reopens the menu with the reason, and the mode does not move"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tools-core/test/approval-mode-chip.system.test.ts",
+          "test": "changes the thread’s mode from the message row at 1280, and from ⋯ at 390"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/tools-core/artifacts/approval-mode/chip-menu-desktop.webp",
+          "phone": "plugins/tools-core/artifacts/approval-mode/chip-phone.webp"
+        }
+      ]
+    },
+    {
       "id": "sandboxed-shell",
       "title": "A shell command runs inside an OS sandbox, or does not run",
       "summary": "`plugins.builtin.tools.config.sandbox` is off by default; `mode: enforce` runs every `shell.run` in bubblewrap: the whole disk read-only except the workspace and the paths `allowWrite` names, a private `/tmp`, its own PID/IPC/UTS namespaces, no network unless `network: true`, and the caps `memoryMb`, `fileSizeMb`, `openFiles` and `processes` through `prlimit`. On Linux local sockets are closed as well, so a command cannot ask Docker, a bus or the Nix daemon to write for it. A write the read-only view refuses comes back with the `allowWrite` line that grants it. With no mechanism the call is refused, naming the install command and `mode: off`: the only unsandboxed run is an explicit `mode: off`.",

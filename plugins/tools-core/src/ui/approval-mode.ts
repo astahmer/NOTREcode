@@ -25,14 +25,14 @@ import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 /** The mode a thread runs its tools under: the operation's own Schema is the source, the older `full-auto` included. */
 type Mode = typeof ModeSchema.Type
 
-/** The modes this panel offers: `full-auto` is the older name of `full-access` and is never written. */
-const choices = [
+/** The modes a person picks, here and on the composer's chip: `full-auto` is the older name of `full-access` and is never written. */
+export const choices = [
   { mode: 'ask', label: 'Ask', hint: 'Every file change and command asks first.' },
   { mode: 'auto-edit', label: 'Auto-edit', hint: 'File changes run; commands still ask.' },
   { mode: 'full-access', label: 'Full access', hint: 'Nothing asks: file tools, processes, code mode and MCP callers’ writes run unasked.' },
 ] as const satisfies ReadonlyArray<{ readonly mode: Mode; readonly label: string; readonly hint: string }>
 
-const ModeSource = Schema.Literals(['thread', 'parent', 'project', 'default'])
+export const ModeSource = Schema.Literals(['thread', 'parent', 'project', 'default'])
 type ModeSource = typeof ModeSource.Type
 
 export const ApprovalModeMessage = UiSchema.TaggedEnum({
@@ -137,6 +137,14 @@ export class SetMode extends Command.Service<SetMode>()('approval-mode-island/Se
   )
 }
 
+/** What a person answers before a thread runs unasked. */
+export const fullAccessQuestion = {
+  title: 'Turn on full access for this thread?',
+  body: 'Full access asks nothing: file changes, commands, processes, code mode and MCP callers’ writes run without a question.',
+  confirmLabel: 'Turn on full access',
+  danger: true,
+} as const
+
 const styles = {
   effective: css.class({ margin: 0, fontSize: 'md', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
   choices: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
@@ -173,7 +181,7 @@ const ApprovalModeDef = Html.component({ name: 'ApprovalMode', model: ApprovalMo
 /** The mode in the user's words, with the older name of `full-access` named as such rather than silently renamed. */
 const modeName = (mode: Mode): string => (mode === 'full-auto' ? 'full-access (older name `full-auto`)' : mode)
 
-const sourceText = {
+export const sourceText = {
   thread: 'set for this thread',
   parent: 'from the thread it was started from',
   project: 'from this project’s setting',
@@ -181,7 +189,7 @@ const sourceText = {
 } as const satisfies Record<ModeSource, string>
 
 /** The read the controls start from: the mode in effect, with the older `full-auto` shown as the mode it means. */
-const choiceOf = (mode: Mode): Mode => (mode === 'full-auto' ? 'full-access' : mode)
+export const choiceOf = (mode: Mode): (typeof choices)[number]['mode'] => (mode === 'full-auto' ? 'full-access' : mode)
 
 const choiceFor = (mode: Mode) => choices.find(choice => choice.mode === mode)
 
@@ -215,15 +223,7 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
     ClickedApply: $ => {
       const { choice, loaded, busy, confirming } = $.model
       if (!loaded || busy || choice === null) return $.evolve({})
-      if (choice === 'full-access' && !confirming)
-        return $.evolve({ confirming: true, error: '' }).run(
-          AskConfirm.make({
-            title: 'Turn on full access for this thread?',
-            body: 'Full access asks nothing: file changes, commands, processes, code mode and MCP callers’ writes run without a question.',
-            confirmLabel: 'Turn on full access',
-            danger: true,
-          }),
-        )
+      if (choice === 'full-access' && !confirming) return $.evolve({ confirming: true, error: '' }).run(AskConfirm.make(fullAccessQuestion))
       return $.evolve({ confirming: false, busy: true, notice: '', error: '' }).run(SetMode.make({ level: 'thread', id: $.model.threadId, mode: choice }))
     },
     // Clearing this thread's own setting: the project's setting, then the default, applies again.

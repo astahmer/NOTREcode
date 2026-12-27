@@ -102,7 +102,8 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
 6. **Approval is a separate, replaceable plugin.** One `contributeEach` admit guard per covered operation; the mode
    resolves thread → project → default per call from `CurrentInvocation`. Humans are exempt by default (they are the
    approver); only a human may change a mode, so an agent cannot grant itself `full-access`. Modes: `ask`, `auto-edit`
-   (file edits run), `full-access` (nothing asks; `full-auto` is its older name). Commands (`shell.run`, `shell.kill`,
+   (file edits run), `full-access` (nothing asks; `full-auto` is its older name). A person changes a thread's mode from the chip
+   in its composer (`src/ui/approval-mode-chip.ts`) or the Approval mode panel. Commands (`shell.run`, `shell.kill`,
    `processes.start/stop/restart`) run unasked only in `full-access`. The installation sets it with
    `notre config set approvals.mode full-access`; the MCP plugin's caller-writes guard and code mode's inner calls follow
    the same mode. A trigger that holds a command asks the same when it is armed ([plugins/triggers](../triggers/README.md#design)).
