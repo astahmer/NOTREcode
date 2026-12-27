@@ -33,7 +33,7 @@ import {
 import { MessagePages } from '@notrecode/threads/message-pages'
 import { type PlacementFacts, threadsPlacementFacts, threadsReadable } from '@notrecode/threads/facts'
 import { shellThreadJobs } from '@notrecode/tools-core/contracts'
-import { triggersCreate, triggersDisable, triggersGet, triggersUpdate } from '@notrecode/triggers/contracts'
+import { triggersCreate, triggersDisable, triggersGet, triggersList, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Cache, Cause, Clock, Duration, Effect, Exit, Option, Queue, RcMap, Result, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient, type Statement } from 'effect/sql'
 import { BackgroundJobs } from './background-jobs.ts'
@@ -401,6 +401,15 @@ const migrations: ReadonlyArray<Migration> = [
         trigger_id, reported_at, woken_at, resumed_at, parent_run, waiting_at, stalled_at, late_run,
         time_limit_minutes, time_limit_ends_at, time_limit_hit_at, time_limit_by)
         WHERE reported_at IS NULL AND stalled_at IS NULL`,
+    ),
+  },
+  {
+    id: '022-delegation-turn-waits',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`CREATE TABLE delegation_turn_waits (
+        run_id TEXT PRIMARY KEY, child_thread TEXT NOT NULL, ended_at INTEGER NOT NULL,
+        wakes TEXT, jobs TEXT, dead TEXT, ending TEXT
+      )`,
     ),
   },
 ]
@@ -1575,6 +1584,28 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       /** Why a child was started again, as its coordinator reads it. */
       const resumedWords = handbackAdvice === 'stopped' ? 'stopped without an answer; resumed once' : 'handed the task back; resumed once'
 
+      // The report and the lifecycle follower can see the same end. Keep the first observation,
+      // including when a later turn has already consumed the wake by the time the report fires.
+      const recordWait = (run: { runId: string; kind: string; updatedAt: number }, threadId: string, result: ReturnType<typeof lastResult>) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const kinds = yield* TurnRuns.kindsOf(kernel)
+          if (!kinds.has(run.kind)) return
+          const text = yield* result
+          const wakes = yield* kernel.invoke(triggersList, { threadId, enabled: true }).pipe(
+            Effect.map(list => JSON.stringify(list.map(t => ({ id: t.id, type: t.source.type, at: t.nextAt })))),
+            Effect.orElseSucceed(() => null),
+          )
+          const jobs = yield* kernel.invoke(runsList, { threadId, states: ['queued', 'running', 'waiting', 'waitingApproval'], limit: 1000 }).pipe(
+            Effect.map(list => JSON.stringify(list.filter(job => !kinds.has(job.kind)).map(job => ({ id: job.runId, kind: job.kind })))),
+            Effect.orElseSucceed(() => null),
+          )
+          const dead = (yield* placementsOf([threadId])).get(threadId)?.wake?.dead ?? null
+          yield* sql`INSERT INTO delegation_turn_waits (run_id, child_thread, ended_at, wakes, jobs, dead, ending)
+            VALUES (${run.runId}, ${threadId}, ${run.updatedAt}, ${wakes}, ${jobs}, ${dead}, ${text?.slice(-256) ?? null})
+            ON CONFLICT (run_id) DO NOTHING`
+        }).pipe(Effect.catchCause(cause => Effect.logWarning('Could not record subagent waits', { runId: run.runId, cause })))
+
       const report = (input: typeof delegationReport.input.Type) =>
         Effect.gen(function* () {
           const kernel = yield* Kernel
@@ -1604,6 +1635,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               const state = Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state })
               const answer = yield* lastAnswer(row.child_thread)
 
+              const text = runAnswer({ answer, run: Option.getOrNull(run) })
+              if (Option.isSome(run) && RunStates.isTerminal(run.value.state)) yield* recordWait(run.value, row.child_thread, Effect.succeed(text))
+              const wake = Option.isNone(live) && Option.exists(run, detail => detail.state === 'completed')
+                ? (yield* placementsOf([row.child_thread])).get(row.child_thread)?.wake
+                : null
+              const waiting = wake == null ? null : wake.dead ?? (wake.at === null ? wake.on : `Wakes ${TextKit.until({ now: yield* Clock.currentTimeMillis, at: wake.at })}`)
               return {
                 live,
                 waitingAt: row.waiting_at,
@@ -1623,12 +1660,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 startedAt,
                 failedAt: Option.match(run, { onNone: () => row.created_at, onSome: detail => detail.updatedAt }),
                 kind: Option.match(run, { onNone: () => '', onSome: detail => detail.kind }),
-                state,
-                reason: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason))),
+                state: waiting === null ? state : ('waiting' as const),
+                reason: waiting ?? Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(detail.reason))),
                 runAccount: ran?.account ?? ran?.route?.account ?? ran?.execution?.account ?? null,
                 atLimit: Option.getOrNull(Option.flatMap(run, detail => Option.fromNullishOr(TimeLimits.ended(row, detail)))),
                 stoppedByCoordinator: Option.exists(run, detail => detail.stoppedBy?.thread === row.parent_thread),
-                text: runAnswer({ answer, run: Option.getOrNull(run) }),
+                text,
               }
             }),
           )
@@ -3525,6 +3562,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const found = yield* byChild(run.threadId)
           if (Option.isNone(found)) return
           const row = found.value
+          yield* recordWait(run, run.threadId, lastAnswer(run.threadId).pipe(Effect.map(answer => runAnswer({ answer, run }))))
           // An unreported row is the report trigger's (or the stalled sweep's) to tell; an archived child is closed for good.
           if (row.reported_at === null || row.run_id === runId || row.late_run === runId) return
           if (run.state === 'completed') {

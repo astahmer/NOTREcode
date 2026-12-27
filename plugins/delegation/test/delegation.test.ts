@@ -304,7 +304,7 @@ const background = defineOperation({
 })
 
 /** A tool call that leaves a run of its own on the caller's thread, waiting until the test signals `done`. */
-const backgroundFixture = definePlugin({
+const backgroundWork = (timer: boolean) => definePlugin({
   id: 'fixture.background',
   version: '1.0.0',
   operations: [background],
@@ -325,6 +325,12 @@ const backgroundFixture = definePlugin({
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const thread = invocation.scope.thread
+          if (timer && thread !== undefined) {
+            yield* kernel.invoke(wakeMe, { threadId: thread, on: 'timer', target: '30m', message: 'Check the deploy.' }).pipe(
+              withInvocation(alice), Effect.orDie,
+            )
+            return { runId: 'timer' }
+          }
           // Started by the runtime, as a CLI's background run is, not by the agent's own grant.
           yield* kernel
             .invoke(runsStart, { kind: 'fixture.background', runId: 'fixture-background', input: {}, ...(thread === undefined ? {} : { threadId: thread }) })
@@ -342,6 +348,8 @@ const backgroundFixture = definePlugin({
     }),
   ]),
 })
+
+const backgroundFixture = backgroundWork(false)
 
 const textOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
 
@@ -2083,6 +2091,53 @@ describe.concurrent('a child that works again after its delegated turn', () => {
 describe.concurrent('a child whose turn ends while its work still runs', () => {
   // 2026-12-17: Claude Code executors ended their turn with "Waiting on remote run …; its completion notice wakes me" while
   // a background task ran, and the coordinator was told they completed.
+  it.live(
+    'reports an armed timer with the answer and records the turn',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        const database = (yield* Path.Path).join(home, 'data', 'notrecode.sqlite')
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            // The trigger supervisor runs only while its stream is read.
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'background child' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Run it in the background.' }] })
+            yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const reportWith = (heading: string) =>
+              kernel.stream(messagesWatch, { thread: thread.id }).pipe(
+                Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+                Stream.filter(message => textOf(message).includes(heading)),
+                Stream.runHead,
+                Effect.map(Option.getOrThrow),
+                Effect.timeout('10 seconds'),
+              )
+            const resultsOf = (message: Message) =>
+              message.parts.flatMap(part => (part._tag === 'Extension' && part.kind === 'delegation.results' ? [part.data] : []))
+
+            const notice = yield* reportWith('### bg —')
+            assert.include(textOf(notice), 'Waiting on the background job')
+            assert.include(textOf(notice), '### bg — waiting (Wakes in')
+            assert.include(JSON.stringify(resultsOf(notice)), '"state":"waiting"')
+            const [child] = yield* kernel.invoke(agentChildren, { threadId: thread.id })
+            const rows = yield* Effect.flatMap(SqlClient.SqlClient, sql => sql<{ wakes: string; jobs: string }>`SELECT wakes, jobs FROM delegation_turn_waits WHERE child_thread = ${child?.threadId ?? ''}`).pipe(
+              Effect.provide(SqlitePlatform.node({ filename: database })),
+              Effect.provide(NodeServices.layer),
+              Effect.scoped,
+            )
+            assert.lengthOf(rows, 1)
+            assert.include(rows[0]?.wakes ?? '', 'timer')
+            assert.strictEqual(rows[0]?.jobs, '[]')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [backgroundWork(true)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, four built-ins).
+    20_000,
+  )
   it.live(
     'is reported once as waiting on that work, then as completed when the work ends',
     () =>

@@ -167,3 +167,23 @@ path already reports that run (a brief from the coordinator) or when the child t
 4. `injectSettled` is a plugin option only: the settings registry key `delegation.injectSettled` needs the field in the
    entry's `DelegationConfig` (`plugins/delegation/src/builtin.ts`), which decides what
    `plugins.builtin.delegation.config` accepts. Until then it is set where the plugin is constructed.
+
+## Find waits that need attention
+
+List visible threads whose only recorded wake can no longer fire. A later message can still start a turn.
+
+```sh
+notre ops run threads.atWork '{}' --json | jq '[.groups[].rows[] | select(.detail == "Nothing will wake it: send it a message") | {id,title,since}] | {count:length,threads:.}'
+```
+
+For a historical count, run this read-only query on a copy of the installation database.
+It counts delegated turns whose last 256 characters mention waiting and whose first observation
+after settlement found no enabled trigger or live job. Failed reads are null and excluded.
+These are candidates for review. A person or another agent might have promised a reply.
+
+```sql
+SELECT child_thread, count(*) AS turns, max(ended_at) AS latest
+FROM delegation_turn_waits
+WHERE wakes = '[]' AND jobs = '[]' AND lower(ending) LIKE '%waiting%'
+GROUP BY child_thread ORDER BY latest DESC;
+```
