@@ -337,6 +337,8 @@ notify.publish
 notify.resolve
 onboarding.explainRepo
 onboarding.place
+onboarding.run
+onboarding.runEnd
 onboarding.skip
 onboarding.status
 operations.contracts

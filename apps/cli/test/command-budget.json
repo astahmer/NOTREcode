@@ -697,6 +697,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "toolchain package-managers": {
+      "spawns": 6,
+      "bytes": 1024
+    },
     "toolchain plan": {
       "spawns": 8,
       "bytes": 4227
@@ -1288,6 +1292,10 @@
     "fork status": {
       "dimensions": ["bytes"],
       "why": "it reads the checkout the fixture points it at, so its bytes follow that repository and its jj version, not the command"
+    },
+    "toolchain package-managers": {
+      "dimensions": ["bytes"],
+      "why": "it asks the package managers installed on this machine, so its bytes are the host's"
     },
     "toolchain plan": {
       "dimensions": ["bytes"],
