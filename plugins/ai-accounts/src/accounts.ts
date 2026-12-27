@@ -245,6 +245,12 @@ const periodSlack = 5 * 60_000
 /** Who a reading named, kept when a later one proves the sign-in without naming anybody. */
 const identityOf = (auth: AuthStatus | null) => (auth?.identity === undefined ? {} : { identity: auth.identity })
 
+// A usage reading proves the login but only auth status names its subscription.
+const loginOf = (auth: AuthStatus | null) => ({
+  ...identityOf(auth),
+  ...(auth?.state === 'authenticated' && auth.plan !== undefined ? { plan: auth.plan } : {}),
+})
+
 /** How the reason of a hold a reading recorded starts: a later reading with headroom lifts it (`recordHold`). */
 const planSpent = 'plan spent: '
 
@@ -1633,7 +1639,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       state: 'authenticated',
       method: state.auth?.method ?? null,
       detail: state.auth?.state === 'authenticated' ? state.auth.detail : 'signed in (its CLI reported rate limits during a turn)',
-      ...identityOf(state.auth),
+      ...loginOf(state.auth),
       ...SignInEndDate.kept(state.auth, now),
       checkedAt: now,
     })
@@ -1775,7 +1781,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
                   ? state.auth.detail
                   : 'signed in (its CLI answered a usage read)',
             ...(account.kind === 'api' ? { providerAnswer: 'accepted' as const } : {}),
-            ...identityOf(state.auth),
+            ...loginOf(state.auth),
             ...SignInEndDate.kept(state.auth, read.success.checkedAt),
             checkedAt: read.success.checkedAt,
           })

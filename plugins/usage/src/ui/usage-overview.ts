@@ -758,7 +758,11 @@ const subscriptionRow = (h: Html.H<UsageMsg>, model: UsageModel, row: Subscripti
   if (missing) amounts.push(`${missing} model${missing === 1 ? '' : 's'} unpriced`)
   const detail = amounts.join(' · ')
   const multiple = timesPlan === null ? '?' : `${missing ? '≥' : ''}${timesPlan.toFixed(1)}×`
+  const { source } = row
   const facts: string[] = []
+  if (source.kind === 'official')
+    facts.push(`Official price, read ${UsageFormat.utcDay(Date.parse(source.read))}. US monthly list price excludes tax, annual billing and discounts.`)
+  else facts.push(source.kind === 'settings' ? 'Your price.' : source.reason)
   if (plan !== null) {
     facts.push(`${UsageFormat.priceIn(plan.amount, plan.currency)} a month.`)
     if (plan.currency !== 'USD' && rate !== undefined) facts.push(`1 ${plan.currency} = ${UsageFormat.priceIn(rate, 'USD')}.`)

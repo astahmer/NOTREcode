@@ -399,7 +399,15 @@ describe('Usage requests over the real store', () => {
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/')
       const loaded = yield* dashboardOf(yield* realKernel)
-      const row = { account: 'plan-a', apiMicros: 2_400_000, unpricedModels: [], plan: null, planMicros: null, timesPlan: null }
+      const row = {
+        account: 'plan-a',
+        source: { kind: 'unknown' as const, reason: 'The CLI reported no plan.' },
+        apiMicros: 2_400_000,
+        unpricedModels: [],
+        plan: null,
+        planMicros: null,
+        timesPlan: null,
+      }
       const s = yield* HtmlScene.make(UsageNoDeps, {})
       s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
         .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
@@ -407,6 +415,8 @@ describe('Usage requests over the real store', () => {
           ...loaded,
           dashboard: { ...loaded.dashboard, totals: { ...loaded.dashboard.totals, requests: 1 }, subscriptions: { pricedAt: 0, rows: [row] } },
         })
+        .expect(Locator.attr('data-account', 'plan-a'))
+        .toHaveAttribute('data-tip', /CLI reported no plan/u)
         .expect(Locator.attr('data-account', 'plan-a'))
         .toHaveText('plan-a$2.40 APIAdd plan price')
         .click(HtmlLocator.role('button', { name: 'Add plan price' }))
@@ -420,6 +430,7 @@ describe('Usage requests over the real store', () => {
       const loaded = yield* dashboardOf(yield* realKernel)
       const partial = {
         account: 'plan-b',
+        source: { kind: 'settings' as const },
         apiMicros: 2_600_000,
         unpricedModels: ['gpt-5.1-codex'],
         plan: { amount: 18, currency: 'EUR', usdPerUnit: 1 },
@@ -428,6 +439,7 @@ describe('Usage requests over the real store', () => {
       }
       const noRate = {
         account: 'plan-c',
+        source: { kind: 'settings' as const },
         apiMicros: 2_600_000,
         unpricedModels: [],
         plan: { amount: 18, currency: 'EUR' },
@@ -448,7 +460,15 @@ describe('Usage requests over the real store', () => {
                 partial,
                 noRate,
                 { ...partial, account: 'low', apiMicros: 400_000, unpricedModels: [], timesPlan: 0.4 },
-                { ...partial, account: 'high', apiMicros: 12_000_000, unpricedModels: [], timesPlan: 12 },
+                {
+                  ...partial,
+                  source: { kind: 'official' as const, provider: 'sample', plan: 'sample', read: '2026-12-27', url: 'https://example.org/' },
+                  plan: { amount: 17, currency: 'USD' },
+                  account: 'high',
+                  apiMicros: 12_000_000,
+                  unpricedModels: [],
+                  timesPlan: 12,
+                },
                 { ...partial, account: 'unknown', apiMicros: null, timesPlan: null },
               ],
             },
@@ -459,13 +479,13 @@ describe('Usage requests over the real store', () => {
         .expect(Locator.attr('data-account', 'plan-b'))
         .toHaveText('plan-b≥ $2.60 API · €1.00 plan · 1 model unpriced≥2.6×')
         .expect(Locator.attr('data-account', 'low'))
-        .toHaveAttribute('aria-label', /\$0\.60 below the plan/u)
+        .toHaveAttribute('aria-label', /Your price.*\$0\.60 below the plan/u)
         .expect(Locator.attr('data-account', 'low'))
         .toHaveText('low$0.40 API · €1.00 plan0.4×')
         .expect(Locator.attr('data-account', 'high'))
-        .toHaveAttribute('data-tip', /\$11\.00 above the plan.*full bar is 3×/u)
+        .toHaveAttribute('data-tip', /Official price, read .*excludes tax, annual billing and discounts.*\$11\.00 above the plan.*full bar is 3×/u)
         .expect(Locator.attr('data-account', 'high'))
-        .toHaveText('high$12.00 API · €1.00 plan12.0×')
+        .toHaveText('high$12.00 API · $1.00 plan12.0×')
         .expect(Locator.attr('data-account', 'unknown'))
         .toHaveAttribute('aria-label', /Comparison unknown.*No API price for gpt-5\.1-codex/u)
         .expect(Locator.attr('data-account', 'unknown'))

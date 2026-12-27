@@ -63,6 +63,7 @@ const claude = () => {
     write({
       loggedIn,
       authMethod: loggedIn ? (profile.method ?? 'claude.ai') : 'none',
+      subscriptionType: loggedIn ? profile.plan : null,
       configDirectory: profileDir ?? null,
       email: profile?.email ?? null,
       orgName: profile?.orgName ?? null,

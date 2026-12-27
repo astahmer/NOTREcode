@@ -340,6 +340,8 @@ describe('web: Observe › Usage', () => {
             const work = card.locator('[data-account="claude-work"]')
             const team = card.locator('[data-account="codex-team"]')
             yield* Effect.promise(async () => {
+              assert.include((await work.getAttribute('data-tip')) ?? '', 'Your price.')
+              assert.include((await card.locator('[data-account="vibe-seat"]').getAttribute('data-tip')) ?? '', 'CLI reported no plan')
               assert.include((await work.getAttribute('aria-label')) ?? '', '$25.00 a month')
               assert.include((await work.getAttribute('aria-label')) ?? '', 'above the plan')
               assert.include((await team.getAttribute('aria-label')) ?? '', '1 EUR = $1.08')

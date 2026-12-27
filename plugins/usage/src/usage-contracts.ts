@@ -236,8 +236,13 @@ export const SubscriptionEstimates = Schema.Struct({
       apiMicros: Schema.NullOr(Count),
       /** The models used that have no known price. */
       unpricedModels: Schema.Array(Schema.String),
-      /** The price per month the person entered, with the rate they may have entered for another currency; null when they entered none. */
+      /** The monthly price from Settings or a unique official USD price for the reported plan. */
       plan: Schema.NullOr(SubscriptionPrice),
+      source: Schema.Union([
+        Schema.Struct({ kind: Schema.Literal('settings') }),
+        Schema.Struct({ kind: Schema.Literal('official'), provider: Schema.String, plan: Schema.String, url: Schema.String, read: Schema.String }),
+        Schema.Struct({ kind: Schema.Literal('unknown'), reason: Schema.String }),
+      ]),
       /** That price for the window's length, in millionths of its own currency. */
       planMicros: Schema.NullOr(Count),
       /**
@@ -296,7 +301,7 @@ export const usageDashboard = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, what caused the cache misses, requests and failures, time-to-first-token and duration percentiles, the costliest threads, and per subscription account an estimate of what its calls would have cost at public API prices next to the plan price the person entered. Read-only.',
+    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, what caused the cache misses, requests and failures, time-to-first-token and duration percentiles, the costliest threads, and per subscription account an estimate of what its calls would have cost at public API prices next to the price from Settings or the official monthly price for the reported plan. Read-only.',
   input: UsageDashboardQuery,
   output: UsageDashboard,
   error: UsageStoreError,
