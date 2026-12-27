@@ -536,6 +536,21 @@ const styles = {
   railSpacer: css.class({ flex: '1 1 0px', minHeight: 0 }),
   // A crowded rail scrolls its views alone: the foot (settings, notifications) stays in view, as VS Code's activity bar.
   railScroll: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '0 1 auto', minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none' }),
+  // The host's section over a folded rail's views (`LayoutViewInputs.railBelow`): bounded to five rows, the rest scrolling
+  // inside it, so what it holds never pushes the rail's views or its foot away (Arc's sidebar strip keeps the same cap).
+  // 173 px is five 32 px tiles and the 2 px between them (168), the 4 px under the last one and the hairline there (5): the
+  // host's own line and air, so a section that draws nothing is 0 px and no line. The number is written out because a
+  // `css.class` value built from an expression would ship the stylesheet runtime with the page.
+  railBelow: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    // It keeps its rows and the views give way (they scroll): a box the rail squeezed would cut the count it ends on.
+    flex: '0 0 auto',
+    minHeight: 0,
+    maxHeight: '173px',
+    overflowY: 'auto',
+    scrollbarWidth: 'none',
+  }),
   railItem: css.class({
     position: 'relative',
     display: 'flex',
@@ -1086,6 +1101,14 @@ export interface LayoutViewInputs<M, RV = never> {
    * column, such as the project's apps (views-and-projects VP8). It takes no room while it draws nothing.
    */
   readonly railBeside?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  /**
+   * Drawn over the rail, above its views, while the side area folds its list away: what the host still wants in sight
+   * there, such as the threads that run or need the person, which a folded sidebar would otherwise hide. The rail bounds
+   * it itself (`styles.railBelow`: five 32 px rows tall, the rest scrolls inside), so it never pushes the rail's views,
+   * its launchers or its foot out; the host says in its own tile how much is left (`+4`). `null` draws nothing, and the
+   * rail is the one it is without a section.
+   */
+  readonly railBelow?: (side: 'left' | 'right', state: { readonly collapsed: boolean }) => LayoutChild<M, RV> | null
   /**
    * A side area's head (DSH's sidebar head: collapse, back, forward, new thread, palette). Open, its `bar` sits across the
    * rail and the list. Folded, the `bar` keeps the cell over the rail and `lead` opens the stage's top-left tab strip, so
@@ -2593,6 +2616,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const stack = dock.stack === undefined ? undefined : model.layout.groups[dock.stack.group]
       const stackShown = stack === undefined ? undefined : model.layout.panels[stack.active]
       const stackedItems = stack === undefined || stackShown === undefined ? [] : stackedRail(side, stack, stackShown)
+      const shown = group === undefined ? undefined : model.layout.panels[group.active]
+      // Folded, the rail is all that stands of the area: the host draws what it keeps in sight over the rail's views
+      // (its threads that run or need the person), in the box the rail bounds below (`styles.railBelow`).
+      const below = inputs.railBelow?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
       const rail = h.div
         .class(styles.rail)
         .attr('data-side', side)
@@ -2615,6 +2642,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(
           head,
           head !== null && h.div.class(styles.railSpacer).attr('data-wb-rail-spacer', side).attr('aria-hidden', 'true'),
+          below !== null && h.div.class(styles.railBelow).attr('data-wb-rail-below', side).children(below),
           h.div
             .class(styles.railScroll)
             .attr('data-wb-rail-scroll', side)
@@ -2643,7 +2671,6 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           !(group === undefined && foot === null) && railFootZone(side, group, foot, footTarget),
         )
       const beside = inputs.railBeside?.(side) ?? null
-      const shown = group === undefined ? undefined : model.layout.panels[group.active]
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
       /** The rail and the list under the area's top bar, when the shell gives one. */
       const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || shown === undefined)

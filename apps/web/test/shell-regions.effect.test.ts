@@ -195,6 +195,28 @@ describe('the shell’s regions as slots', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('draws what a plugin fills over a folded rail, above its views, and nothing while the sidebar keeps its list', () =>
+    Effect.gen(function* () {
+      const registry = shellRegistry()
+      registry.registerSlotItem({ slot: 'shell.rail-threads', id: 'demo-rail', body: () => Promise.resolve(demoBody('Runs')) })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      // Open, the thread list is the place that says what runs: the rail draws no section.
+      assert.isNull(page.element.querySelector('[data-wb-rail-below]'))
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ToggledDock({ side: 'left' }) }))
+      const drawn = yield* appeared(page.element, '[data-wb-rail="left"] [data-wb-rail-below="left"] [data-ui-item="demo-rail"] [data-demo]')
+      assert.strictEqual(drawn.textContent, 'Runs')
+      // Above the rail's views, where the layout puts the host's section.
+      const below = page.element.querySelector('[data-wb-rail-below="left"]')
+      const views = page.element.querySelector('[data-wb-rail-scroll="left"]')
+      assert.isTrue(
+        below !== null && views !== null && below.compareDocumentPosition(views) === Node.DOCUMENT_POSITION_FOLLOWING,
+        'the section stands over the rail’s views',
+      )
+      conform(page.element)
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('orders a plugin’s item before a core item it names', () =>
     Effect.gen(function* () {
       const registry = shellRegistry()
