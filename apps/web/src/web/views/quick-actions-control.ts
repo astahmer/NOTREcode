@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import { describeError } from '@notrecode/web-plugin/errors'
@@ -6,6 +6,10 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { css } from '@notrecode/design/css'
 import { classes } from '@notrecode/web-plugin/design'
+import { dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
+import { gripGlyph } from '@notrecode/web-plugin/grip'
+import { DragRows, RowDrag, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'
+import { transient } from '@notrecode/web-plugin/transient'
 import { SettingRequirement } from '@notrecode/runtime-contracts/settings'
 import { Effect, Option, Schema } from 'effect'
 import type { KernelClient } from '../kernel-client.ts'
@@ -63,6 +67,13 @@ const styles = {
       height: '1px',
       backgroundColor: 'border',
     },
+    // A handle and its 8 px gap stand before the mark, so the hairline starts where the label still does: 28 px further
+    // on a desktop, 40 px on a phone where the handle is wider.
+    '&[data-grips="true"] + &[data-grips="true"]::before': { left: '64px', phone: { left: '76px' } },
+    // The drop line is 2 px over a row's edge, so the 1 px hairline there would run through it darker: hidden while the
+    // line is up, on the row that draws one above itself and on the row that follows one below.
+    '&[data-drop-edge="before"]::before': { display: 'none' },
+    '&[data-drop-edge="after"] + &::before': { display: 'none' },
     phone: { minHeight: '44px' },
     touch: { minHeight: '44px' },
   }),
@@ -213,6 +224,8 @@ const CommandRef = Schema.Struct({ name: Schema.String, title: Schema.String })
 const ControlModel = Schema.Struct({
   params: Schema.NullOr(ControlParams),
   bound: Schema.Array(QuickAction),
+  /** A row being dragged: the action it carries and the place it hovers, in the list without it. */
+  drag: transient(Schema.NullOr(Schema.Struct({ id: Schema.String, over: Schema.Int }))),
   choices: Schema.Array(ActionChoice),
   commands: Schema.Array(CommandRef),
   open: Schema.Boolean,
@@ -232,6 +245,8 @@ const SettingControlMessage = UiSchema.TaggedEnum({
   RequestedInputValue: { value: Schema.String },
   Picked: { value: Schema.String },
   Moved: { id: Schema.String, step: Schema.Number },
+  /** The rows' drag: where the carried row would land, that it was dropped there, or that it was cancelled. */
+  Dragged: { drag: RowDrag },
   Removed: { id: Schema.String },
   Highlighted: {},
   Settled: {},
@@ -322,6 +337,9 @@ const rowButton = <Msg>(
     .on('click', () => options.message)
     .children(h.span.class(classes(iconMasks[options.icon], styles.rowButtonIcon)).attr('aria-hidden', 'true'))
 
+/** The rows' handles drag the bound actions into another order (`RowDrags`): a press on one, a move, a drop or an Escape. */
+const quickActionsDrag = DragRows({ row: 'data-quick-action-row', grip: 'data-quick-action-grip' })
+
 /** The control's own component: the form's params come as `IslandParams`, the list's edits go as `SettingChanged`. */
 const QuickActionsControl = Html.component({
   name: 'QuickActionsControl',
@@ -334,6 +352,7 @@ const QuickActionsControl = Html.component({
       $.set({
         params: null,
         bound: [],
+        drag: null,
         choices: [],
         commands: [],
         open: false,
@@ -342,7 +361,7 @@ const QuickActionsControl = Html.component({
         error: '',
       }).run(LoadControlParams.make({}), LoadCommandOptions.make({})),
     update: {
-      ParamsRead: ($, { params }) => $.evolve({ params, bound: [...boundOf(params.value)] }),
+      ParamsRead: ($, { params }) => $.evolve({ params, bound: [...boundOf(params.value)], drag: null }),
       OptionsRead: ($, { choices, commands }) => $.evolve({ choices: [...choices], commands: [...commands], loading: false, error: '' }),
       OptionsFailed: ($, { message }) => $.evolve({ loading: false, error: message, choices: choiceRows(quickActionChoices([])), commands: [] }),
       RequestedOpen: $ => ($.model.bound.length >= maxQuickActions ? $ : $.evolve({ open: true, query: '' })),
@@ -357,6 +376,15 @@ const QuickActionsControl = Html.component({
         const next = moveQuickAction($.model.bound, id, step)
         if (next === $.model.bound) return $
         return $.evolve({ bound: [...next] }).emit(IslandEvents.SettingChanged({ value: [...next] }))
+      },
+      Dragged: ($, { drag }) => {
+        if (drag._tag === 'Over') return $.evolve({ drag: { id: drag.id, over: drag.index } })
+        if (drag._tag === 'Cancel') return $.evolve({ drag: null })
+        const from = $.model.bound.indexOf(drag.id)
+        // A row the list no longer holds, or one dropped where it stood, writes nothing at all.
+        if (from === -1 || from === drag.index) return $.evolve({ drag: null })
+        const next = RowDrags.placed($.model.bound, from, drag.index)
+        return $.evolve({ drag: null, bound: [...next] }).emit(IslandEvents.SettingChanged({ value: [...next] }))
       },
       Removed: ($, { id }) => {
         const next = removeQuickAction($.model.bound, id)
@@ -374,61 +402,82 @@ const QuickActionsControl = Html.component({
       const choices = model.choices.filter(choice => !model.bound.includes(choice.id))
       const choiceById = new Map(choices.map(choice => [choice.id, choice] as const))
       const comboboxItems = choices.map(choice => ({ value: choice.id, label: `${choice.label} ${choice.id}` }))
+      const dragging = model.drag
+      // One action has no order to change, and no handle.
+      const gripping = model.bound.length > 1
+      const from = dragging === null ? -1 : items.findIndex(item => item.id === dragging.id)
+      const list = h.ul
+        .class(styles.list)
+        .attr('aria-label', 'Bound quick actions')
+        .children(
+          ...items.map((item, index) => {
+            const moveUp = index > 0
+            const moveDown = index < items.length - 1
+            const removable = items.length > 1
+            const row = item.enabled ? styles.row : classes(styles.row, styles.unresolved)
+            const carried = dragging !== null && dragging.id === item.id
+            return (
+              h.li
+                .key(item.id)
+                .class(classes(row, dragPreviewRow))
+                .attr('data-quick-action-row', item.id)
+                .attr('data-unresolved', String(!item.enabled))
+                .attr('data-grips', gripping ? 'true' : undefined)
+                .attr('data-dragging', carried ? '' : undefined)
+                // The line shows only on the row the landing names: the row taken out counts from the list without it.
+                .attr('data-drop-edge', from === -1 || dragging === null ? undefined : RowDrags.edge({ from, over: dragging.over, row: index }))
+                .children(
+                  gripping
+                    ? h.span
+                        .class(rowGrip)
+                        .attr('data-quick-action-grip', item.id)
+                        .attr('data-tip', 'Drag to reorder')
+                        .attr('aria-hidden', 'true')
+                        .children(h.span.class(gripGlyph))
+                    : [],
+                  quickActionMark(h, item.icon, item.monogram),
+                  h.span
+                    .class(item.enabled ? styles.label : classes(styles.label, styles.dimmed))
+                    .attr('data-tip', item.label)
+                    .children(item.label),
+                  h.span.class(styles.actions).children(
+                    rowButton(h, {
+                      attr: 'data-quick-action-up',
+                      id: item.id,
+                      icon: 'arrowUp',
+                      label: `Move ${item.label} up`,
+                      disabled: !moveUp,
+                      message: SettingControlMessage.Moved({ id: item.id, step: -1 }),
+                    }),
+                    rowButton(h, {
+                      attr: 'data-quick-action-down',
+                      id: item.id,
+                      icon: 'arrowDown',
+                      label: `Move ${item.label} down`,
+                      disabled: !moveDown,
+                      message: SettingControlMessage.Moved({ id: item.id, step: 1 }),
+                    }),
+                    rowButton(h, {
+                      attr: 'data-quick-action-remove',
+                      id: item.id,
+                      icon: 'close',
+                      label: `Remove ${item.label}`,
+                      disabled: !removable,
+                      message: SettingControlMessage.Removed({ id: item.id }),
+                    }),
+                  ),
+                )
+            )
+          }),
+        )
       return h.div
         .class(styles.wrap)
         .attr('data-setting-list', params.id)
         .attr('data-quick-actions-control', params.id)
         .attr('data-invalid', String(params.invalid))
         .children(
-          h.ul
-            .class(styles.list)
-            .attr('aria-label', 'Bound quick actions')
-            .children(
-              ...items.map((item, index) => {
-                const moveUp = index > 0
-                const moveDown = index < items.length - 1
-                const removable = items.length > 1
-                const row = item.enabled ? styles.row : classes(styles.row, styles.unresolved)
-                return h.li
-                  .key(item.id)
-                  .class(row)
-                  .attr('data-quick-action-row', item.id)
-                  .attr('data-unresolved', String(!item.enabled))
-                  .children(
-                    quickActionMark(h, item.icon, item.monogram),
-                    h.span
-                      .class(item.enabled ? styles.label : classes(styles.label, styles.dimmed))
-                      .attr('data-tip', item.label)
-                      .children(item.label),
-                    h.span.class(styles.actions).children(
-                      rowButton(h, {
-                        attr: 'data-quick-action-up',
-                        id: item.id,
-                        icon: 'arrowUp',
-                        label: `Move ${item.label} up`,
-                        disabled: !moveUp,
-                        message: SettingControlMessage.Moved({ id: item.id, step: -1 }),
-                      }),
-                      rowButton(h, {
-                        attr: 'data-quick-action-down',
-                        id: item.id,
-                        icon: 'arrowDown',
-                        label: `Move ${item.label} down`,
-                        disabled: !moveDown,
-                        message: SettingControlMessage.Moved({ id: item.id, step: 1 }),
-                      }),
-                      rowButton(h, {
-                        attr: 'data-quick-action-remove',
-                        id: item.id,
-                        icon: 'close',
-                        label: `Remove ${item.label}`,
-                        disabled: !removable,
-                        message: SettingControlMessage.Removed({ id: item.id }),
-                      }),
-                    ),
-                  )
-              }),
-            ),
+          // The drag of the rows themselves: a press on a handle, a move, a drop or an Escape.
+          gripping ? list.onMount(quickActionsDrag.pipe(Mount.map(drag => SettingControlMessage.Dragged({ drag })))) : list,
           h.div.class(styles.addRow).children(
             Combobox(h, {
               key: 'quick-actions-add',
