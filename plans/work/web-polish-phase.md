@@ -49,6 +49,17 @@ phase". Written so any model can pick a slice and execute it without this conver
   own box on screen, and the pictures carry names a person writes and a run that holds on its question, so the switcher's
   preview shows a state and the last lines it said. ^txp6m2ka
 
+- [ ] A cut project name is shown whole somewhere (reviewer mcp:claude-code, 2026-12-27, question fa6d434f): the tab's
+  hover card now carries `project · title` — always for `web.tabProject: icon` and `short`, whose mark is never cut, and
+  while the title is cut for `full`, where the folder name is cut where it meets the title. Waiting on the owner's second
+  look and its handover run for the sha. ^tjcard26
+
+- [ ] The settings search names a row as its own pane does (this line's own finding, 2026-12-27): the General pane draws
+  `Widest a tab grows` and `Project before a tab` from its topic's rows, while the search results pane derives
+  `Tab width cap` and `Tab project` from the keys (`settingLabel`), so a person finds a setting by one name and reads it
+  by another. The fix is one fallback — a row's schema title before `settingLabel(info.key)` — and it moves every
+  setting's searched label, so it wants its own pictures. Waiting on the owner's second look on the tabs. ^tabsnam2
+
 ### PP1 — drag from anywhere (r14-img1, img2, img3)
 
 Today a panel moves only by its tab (`packages/docklayout/src/dom.ts` gestures, `page.layout.move`).

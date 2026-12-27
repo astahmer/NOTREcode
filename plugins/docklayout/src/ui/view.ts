@@ -3,6 +3,9 @@ import type { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
+import { classes } from '@notrecode/web-plugin/design'
+import { projectHueOf, projectInitialsOf, projectMarkClass } from '@notrecode/web-plugin/project-mark'
+import { TabFit } from './tab-fit.ts'
 import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { pageCode } from '@notrecode/web-plugin/page-part'
@@ -99,7 +102,8 @@ const fixedTabStyle = {
  *
  * Under 150 px of tab there is no larger part to keep — at the strip's 104 px floor a prefix left the title a stub, and
  * both read as `not… T…` — so the prefix steps out and the title takes the whole room. The tab is the query container
- * (`fixedTabStyle`), so this follows the width on screen without a measurement in code.
+ * (`fixedTabStyle`, and a tab the fitter gave a width to: `tab-fit.ts`), so this follows the width on screen without a
+ * measurement in code.
  */
 const tabProjectStyle = {
   // It keeps its share of the tab and never shrinks: shrinking it with the title took it to two letters at 180 px,
@@ -208,10 +212,16 @@ const styles = {
   }),
   /**
    * A tab's project before its title (`web.tabProject`): quieter than the title, and cut where it meets it. Under 150 px
-   * of tab it steps out entirely, which is the tab's own width asking (`fixedTabStyle` is the container), so the title
-   * has the whole room at the strip's floor.
+   * of tab it steps out entirely, which is the tab's own width asking (the tab is the container: `fixedTabStyle`, or the
+   * width `tab-fit.ts` wrote), so the title has the whole room at the strip's floor.
    */
   tabProject: css.class({ color: 'fg-subtle', fontSize: 'xs', '@container (width < 150px)': { display: 'none' } }),
+  /**
+   * Where a project's mark before a title (`web.tabProject: icon`) sits: the square itself is the thread list's, from
+   * `@notrecode/web-plugin/project-mark`, so a tab and a row wear one mark. Only its leaving is a tab's own — under 150 px
+   * of tab it steps out with the folder name, and the title takes the whole room.
+   */
+  tabProjectMark: css.class({ '@container (width < 150px)': { display: 'none' } }),
   /** The prefix's `·`, which never shrinks: inside the shortened name it went with the letters it was cut with. */
   tabProjectDot: css.class({
     color: 'fg-subtle',
@@ -1378,7 +1388,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      * project, since one project's tabs all carry the same word and a person compares nothing there.
      */
     const projectOf = (group: Group, panel: Panel): string | undefined => {
-      if (!model.tabProject) return undefined
+      if (model.tabProject === 'off') return undefined
       const name = inputs.tabProject?.(panel)
       if (name === undefined || name === '') return undefined
       const projects = new Set(
@@ -1390,6 +1400,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       )
       return projects.size > 1 ? name : undefined
     }
+    /**
+     * A project's mark before a title (`web.tabProject: icon`): the square the thread list's rows wear, drawn here rather
+     * than loaded from that plugin's UI.
+     */
+    const projectMarkOf = (panel: Panel, project: string): Out =>
+      h.span
+        .class(classes(projectMarkClass.box, projectMarkClass.small, projectMarkClass.wash, styles.tabProjectMark))
+        .attr('data-wb-tab-project', panel.id)
+        .attr('data-wb-tab-project-mark', panel.id)
+        .style({ '--project-hue': String(projectHueOf(project)) })
+        .children(projectInitialsOf(project))
     /** A title as drawn: a pending panel's is a quiet bar, never its raw kind id. */
     const shownTitle = (panel: Panel): Out => titleOf(panel) || h.span.class(styles.titlePending).attr('data-wb-title-pending', panel.id)
 
@@ -1594,6 +1615,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(glyph('plus'))
 
     const tab = (group: Group, panel: Panel): Out => {
+      // An adaptive strip (`web.tabWidth: adaptive`) measures its tabs once per change and gives the widest way first;
+      // the fitter starts itself once per page, from the first tab drawn.
+      TabFit.start()
       const title = titleOf(panel)
       const project = projectOf(group, panel)
       const selected = group.active === panel.id
@@ -1609,17 +1633,25 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
           .attr('data-wb-asks-close', model.prompts[panel.id] === undefined ? undefined : '')
           .class(styles.tab)
-          // One width for every tab of the strip, and the same minimum they shrink to before the strip scrolls. A pinned
-          // tab keeps its own width: it is the strip's small mark, drawn as narrow as its title in either width.
-          .style(model.tabWidth === 'fixed' && panel.pinned !== true ? fixedTabStyle : {})
+          // One width for every tab of a fixed strip; an adaptive tab first takes what its title needs, up to
+          // `web.tabWidthCap`, and the fitter gives way from there (`tab-fit.ts`). A pinned tab keeps its own width in both.
+          .style(
+            panel.pinned === true
+              ? {}
+              : model.tabWidth === 'fixed'
+                ? fixedTabStyle
+                : ({ flex: '0 0 auto', maxWidth: `${model.tabWidthCap}px`, boxSizing: 'border-box' } as const),
+          )
           .attr('aria-selected', String(selected))
           .attr('data-focused', String(selected && model.layout.active === group.id))
           .attr('data-insert', insert)
           .attr('aria-controls', `wb-panel-${group.id}`)
           .attr('tabindex', selected ? '0' : '-1')
-          // VS Code's and Chrome's tab hovercard: under the tab from its left edge, and only while the title is cut.
-          .attr('data-tip', title)
-          .attr('data-tip-when', 'cut')
+          // VS Code's and Chrome's tab hovercard: under the tab from its left edge. It names the whole project as well as
+          // the title, so it shows while the title is cut — and always while the tab shows only a mark or two letters,
+          // which are never "cut" and would otherwise leave the project's name nowhere on the page.
+          .attr('data-tip', project === undefined ? title : `${project} · ${title}`)
+          .attr('data-tip-when', model.tabProject === 'icon' || model.tabProject === 'short' ? undefined : 'cut')
           .attr('data-tip-side', 'bottom')
           .attr('data-tip-align', 'start')
           .attr('data-wb-pinned', panel.pinned === true ? '' : undefined)
@@ -1650,13 +1682,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           )
           .children(
             iconOf(panel),
-            project !== undefined && h.span.class(styles.tabProject).style(tabProjectStyle).attr('data-wb-tab-project', panel.id).children(project),
-            // The dot is the prefix's punctuation, not part of its name: its own span, outside the cut, so a shortened
-            // project still reads `notrec… ·`.
-            project !== undefined && h.span.class(styles.tabProjectDot).attr('data-wb-tab-project-dot', panel.id).children('·'),
+            // What a tab shows of its project (`web.tabProject`): its mark, its first two letters, or its folder name cut
+            // where it meets the title — and the dot as a span of its own, outside that cut, so `notrec… ·` still reads.
+            project !== undefined && model.tabProject === 'icon' && projectMarkOf(panel, project),
+            project !== undefined && model.tabProject === 'short' && h.span.class(styles.tabProject).attr('data-wb-tab-project', panel.id).children(projectInitialsOf(project)),
+            project !== undefined &&
+              model.tabProject === 'full' &&
+              h.span.class(styles.tabProject).style(tabProjectStyle).attr('data-wb-tab-project', panel.id).children(project),
+            project !== undefined && model.tabProject === 'full' && h.span.class(styles.tabProjectDot).attr('data-wb-tab-project-dot', panel.id).children('·'),
             inputs.tabLabel?.(panel) ??
               h.span
-                .class(...(model.tabWidth === 'fixed' ? [styles.tabTitle, selected ? styles.tabTitleReserved : styles.tabTitleOverlaid] : [styles.tabTitle]))
+                .class(styles.tabTitle, selected ? styles.tabTitleReserved : styles.tabTitleOverlaid)
                 .attr('data-wb-tab-title', panel.id)
                 .children(shownTitle(panel)),
             badgeOf(panel, 'tab'),
@@ -1665,7 +1701,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               ? h.span.class(styles.icon).attr('data-wb-pin', panel.id).attr('aria-label', 'Pinned').children(glyph('pin'))
               : h.button
                   .attr('type', 'button')
-                  .class(...(model.tabWidth === 'fixed' ? [styles.closeOver] : [styles.iconButton, styles.close]))
+                  .class(styles.closeOver)
                   .attr('data-wb-close', panel.id)
                   .attr('tabindex', '-1')
                   .attr('aria-label', `Close ${title}`)
@@ -2075,6 +2111,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                   .class(styles.strip)
                   .attr('data-wb-tabs', group.id)
                   .attr('data-wb-tab-width', model.tabWidth)
+                  .attr('data-wb-tab-cap', model.tabWidth === 'adaptive' ? String(model.tabWidthCap) : undefined)
                   .attr('aria-label', 'Tabs')
                   .style({ position: 'relative' })
                   .children(

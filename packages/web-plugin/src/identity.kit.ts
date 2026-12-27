@@ -3,6 +3,7 @@ import { agentTile } from './agent-tile.ts'
 import { Identity, Meta } from './identity.ts'
 import { type KitEntry, kitLayout } from './kit.ts'
 import { ProfilePictures } from './profile-pictures.ts'
+import { projectHueOf, projectInitialsOf, projectMarkClass } from './project-mark.ts'
 import { viewToneClassOf } from './view-tint.ts'
 
 const picture =
@@ -18,6 +19,7 @@ export const identityKit: KitEntry = {
     '@notrecode/web-plugin/agent-tile',
     '@notrecode/web-plugin/agent-glyphs',
     '@notrecode/web-plugin/profile-pictures',
+    '@notrecode/web-plugin/project-mark',
     '@notrecode/web-plugin/view-tint',
   ],
   description: 'Whose a row is: a person as a round tile or their picture, an agent as a square one, a view in its tone. One id keeps one colour everywhere.',
@@ -73,6 +75,24 @@ export const identityKit: KitEntry = {
       states: ['variant'],
       code: 'h.span.class(viewToneClassOf({ id: view.id, plugin: view.plugin })).children(icon)',
       render: h => h.div.class(kitLayout.row).children(...['threads', 'inbox', 'runs', 'board'].map(id => h.span.class(viewToneClassOf({ id })).children(id))),
+    },
+    {
+      id: 'project-marks',
+      label: "A project's two letters in the hue its name picks, 18 or 16 px",
+      states: ['size', 'variant'],
+      code: "h.span.class(`${projectMarkClass.box} ${projectMarkClass.small} ${projectMarkClass.wash}`).style({ '--project-hue': String(projectHueOf(name)) }).children(projectInitialsOf(name))",
+      render: h =>
+        h.div.class(kitLayout.row).children(
+          ...(['regular', 'small'] as const).flatMap(size =>
+            ['notrecode', 'web-app', 'docs'].map(name =>
+              h.span
+                .class(`${projectMarkClass.box} ${projectMarkClass[size]} ${projectMarkClass.wash}`)
+                .attr('aria-hidden', 'true')
+                .style({ '--project-hue': String(projectHueOf(name)) })
+                .children(projectInitialsOf(name)),
+            ),
+          ),
+        ),
     },
     {
       id: 'directory-marks',

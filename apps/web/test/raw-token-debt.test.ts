@@ -663,17 +663,18 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
   // A backlog item's title, renamed in place, grows with its text like the heading it replaces; the preset has no
   // `field-sizing`.
-  { file: '../../plugins/backlog/src/ui/board.ts', recipe: 'styles.titleField', property: 'fieldSizing', value: 'content', count: 1 }, // A project's badge takes its colour from the project's own hue (`--project-hue`), which no palette token holds.
+  { file: '../../plugins/backlog/src/ui/board.ts', recipe: 'styles.titleField', property: 'fieldSizing', value: 'content', count: 1 },
+  // A project's mark takes its colour from the project's own hue (`--project-hue`), which no palette token holds.
   {
-    file: '../../plugins/threads/src/ui/project-mark.ts',
-    recipe: 'styles.badge',
+    file: '../../packages/web-plugin/src/project-mark.ts',
+    recipe: 'projectMarkClass.wash',
     property: 'color',
     value: 'color-mix(in oklch, oklch(0.72 0.14 var(--project-hue)) 72%, var(--notre-color-fg))',
     count: 1,
   },
   {
-    file: '../../plugins/threads/src/ui/project-mark.ts',
-    recipe: 'styles.badge',
+    file: '../../packages/web-plugin/src/project-mark.ts',
+    recipe: 'projectMarkClass.wash',
     property: 'backgroundColor',
     value: 'oklch(0.72 0.14 var(--project-hue) / 0.18)',
     count: 1,

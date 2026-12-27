@@ -207,7 +207,8 @@
     "./unless-not-exposed": "./src/unless-not-exposed.ts",
     "./ui-source": "./src/ui-source.ts",
     "./vite-ui-source": "./src/vite-ui-source.ts",
-    "./fallback-list": "./src/fallback-list.ts"
+    "./fallback-list": "./src/fallback-list.ts",
+    "./project-mark": "./src/project-mark.ts"
   },
   "dependencies": {
     "@codemirror/language": "6.13.1",

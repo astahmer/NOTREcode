@@ -28,6 +28,12 @@ import { emptyDocument, registerDemoKinds } from './ui-host.ts'
  */
 const fixedStyle = 'flex:0 1 180px;width:180px;min-width:104px;box-sizing:border-box;container-type:inline-size'
 
+/**
+ * What an adaptive tab carries: it takes the width its title needs (no basis, no floor), up to the cap, and the fitter
+ * (`tab-fit.ts`) writes a width only once the tabs stop fitting.
+ */
+const adaptiveStyle = 'flex:0 0 auto;max-width:240px;box-sizing:border-box'
+
 /** What a tab's project takes: at most three tenths of the tab, cut with an ellipsis, so the title keeps the larger part. */
 const projectStyle = 'flex:0 0 auto;max-width:30%;min-width:0px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'
 
@@ -103,11 +109,22 @@ describe('tab width', () => {
       // A long title is cut, and the whole one stays in the tab's hovercard.
       fixed.expect(tab(panelOf(arranged, 't0'))).toHaveAttribute('data-tip-when', 'cut')
 
-      const fit = yield* HtmlScene.make(host(), {})
-      fit.resolve(LoadLayout, restored(arranged))
-      // Fit is what a page draws before anyone chooses: no width, no floor, the tab as wide as its title.
-      fit.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-width', 'fit')
-      for (const thread of ['t0', 't1', 't2', 't3']) fit.expect(tab(panelOf(arranged, thread))).toHaveAttribute('style', false)
+      // A fixed strip names no cap: its width is its own number, not the adaptive one's.
+      fixed.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-cap', false)
+
+      const adaptive = yield* HtmlScene.make(host(), {})
+      adaptive.resolve(LoadLayout, restored(arranged))
+      // Adaptive is what a page draws before anyone chooses: each tab takes what its title needs, up to the cap, and the
+      // strip names the cap the fitter measures against.
+      adaptive.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-width', 'adaptive')
+      adaptive.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-cap', '240')
+      for (const thread of ['t0', 't1', 't2', 't3']) adaptive.expect(tab(panelOf(arranged, thread))).toHaveAttribute('style', adaptiveStyle)
+
+      // The cap is its own setting, and the page follows it: 240 px by default, 160 px here.
+      const capped = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabWidthCap({ cap: 160 })] }), {})
+      capped.resolve(LoadLayout, restored(arranged))
+      capped.expect(strip(groupOf(arranged, 't0'))).toHaveAttribute('data-wb-tab-cap', '160')
+      capped.expect(tab(panelOf(arranged, 't0'))).toHaveAttribute('style', 'flex:0 0 auto;max-width:160px;box-sizing:border-box')
     }),
   )
 })
@@ -134,7 +151,7 @@ describe('project prefix on a thread tab', () => {
     Effect.gen(function* () {
       const arranged = twoStrips()
       const projectOf = (panel: Panel) => projects.get(String(panel.params['threadId']))
-      const on = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ on: true })], projectOf }), {})
+      const on = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show: 'full' })], projectOf }), {})
       on.resolve(LoadLayout, restored(arranged))
       // `g1` holds two projects: each of its tabs says its own before its title; `g3` holds one, and says nothing.
       on.expect(Locator.inside(strip(groupOf(arranged, 't0')), Locator.attr('data-wb-tab-project')))
@@ -154,9 +171,60 @@ describe('project prefix on a thread tab', () => {
       off.expect(Locator.attr('data-wb-tab-project')).toBeAbsent()
 
       // On, with every tab of the strip in one project: the word would be the same three times, so nothing shows.
-      const one = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ on: true })], projectOf: () => 'notrecode' }), {})
+      const one = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show: 'full' })], projectOf: () => 'notrecode' }), {})
       one.resolve(LoadLayout, restored(arranged))
       one.expect(Locator.attr('data-wb-tab-project')).toBeAbsent()
+    }),
+  )
+
+  // The owner's own question (27 Dec): a project's name before a title is one thing, but its mark or two letters may say
+  // enough. Four values, and the whole name is in the tab's card in every case.
+  it.effect('draws a project as its mark, its first two letters or its folder name, and nothing when it is off', () =>
+    Effect.gen(function* () {
+      const arranged = twoStrips()
+      const projectOf = (panel: Panel) => projects.get(String(panel.params['threadId']))
+      const made = (show: 'off' | 'icon' | 'short' | 'full') =>
+        HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show })], projectOf }), {})
+
+      const icon = yield* made('icon')
+      icon.resolve(LoadLayout, restored(arranged))
+      // The mark wears the two letters the thread list's own square falls back to, one per tab, and only where the strip
+      // spans two projects. Two letters are never "cut", so the card cannot wait for a cut: it always names the project.
+      icon
+        .expect(Locator.attr('data-wb-tab-project-mark', panelOf(arranged, 't0')))
+        .toHaveText('NO')
+        .expect(Locator.attr('data-wb-tab-project-mark', panelOf(arranged, 't2')))
+        .toHaveText('DS')
+        .expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't3')))
+        .toBeAbsent()
+      icon.expect(tab(panelOf(arranged, 't0'))).toHaveAttribute('data-tip-when', false)
+
+      const short = yield* made('short')
+      short.resolve(LoadLayout, restored(arranged))
+      short
+        .expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't0')))
+        .toHaveText('NO')
+        .expect(Locator.attr('data-wb-tab-project-dot'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-tab-project-mark'))
+        .toBeAbsent()
+      short.expect(tab(panelOf(arranged, 't0'))).toHaveAttribute('data-tip-when', false)
+
+      const full = yield* made('full')
+      full.resolve(LoadLayout, restored(arranged))
+      full
+        .expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't0')))
+        .toHaveText('notrecode')
+        .expect(Locator.attr('data-wb-tab-project-dot', panelOf(arranged, 't0')))
+        .toHaveText('·')
+        .expect(Locator.attr('data-wb-tab-project-mark'))
+        .toBeAbsent()
+      // The folder name is cut where it meets the title, so its card waits for a cut, as a title's does.
+      full.expect(tab(panelOf(arranged, 't0'))).toHaveAttribute('data-tip-when', 'cut')
+
+      const off = yield* made('off')
+      off.resolve(LoadLayout, restored(arranged))
+      off.expect(Locator.attr('data-wb-tab-project')).toBeAbsent()
     }),
   )
 
@@ -167,7 +235,7 @@ describe('project prefix on a thread tab', () => {
       const arranged = twoStrips()
       const longName = 'a-workspace-folder-with-a-long-name'
       const projectOf = (panel: Panel) => (panel.params['threadId'] === 't2' ? longName : 'notrecode')
-      const scene = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ on: true })], projectOf }), {})
+      const scene = yield* HtmlScene.make(host({ messages: [LayoutMessage.SetTabProject({ show: 'full' })], projectOf }), {})
       scene.resolve(LoadLayout, restored(arranged))
       scene.expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't2'))).toHaveAttribute('style', projectStyle)
       scene.expect(Locator.attr('data-wb-tab-project', panelOf(arranged, 't2'))).toHaveText(longName)

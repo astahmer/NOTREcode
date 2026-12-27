@@ -146,17 +146,32 @@ const WebConfig = Schema.Struct({
     }),
   ),
   tabWidth: Schema.optionalKey(
-    Schema.Literals(['fit', 'fixed']).annotate({
+    Schema.Union([Schema.Literal('adaptive').annotate({ title: 'As needed' }), Schema.Literal('fixed').annotate({ title: 'One width' })]).annotate({
+      title: 'Tab width',
       description:
-        'How wide a tab is: as wide as its title (the default), or one width for every tab of a strip, its long titles cut with the whole title in the tooltip and the tabs shrinking together to a minimum before the row scrolls. Every open page follows a change.',
-      default: 'fit',
+        'How wide a tab is. As needed (the default): as wide as its title asks, up to the cap; when the row is full the widest give way first, down to a minimum, then it scrolls. One width: every tab of a strip the same, its long titles cut. Every open page follows a change.',
+      default: 'adaptive',
+    }),
+  ),
+  tabWidthCap: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 120, maximum: 480 })).annotate({
+      title: 'Widest a tab grows',
+      description:
+        'The widest a tab grows while its title needs it, in pixels. 240 px draws five tabs across a 1280 px window; a longer title is cut there, and the whole one is in its tooltip. Every open page follows a change.',
+      default: 240,
     }),
   ),
   tabProject: Schema.optionalKey(
-    Schema.Boolean.annotate({
+    Schema.Union([
+      Schema.Literal('off').annotate({ title: 'Off' }),
+      Schema.Literal('icon').annotate({ title: 'Icon' }),
+      Schema.Literal('short').annotate({ title: 'Short name' }),
+      Schema.Literal('full').annotate({ title: 'Full name' }),
+    ]).annotate({
+      title: 'Project before a tab',
       description:
-        "Whether a thread tab names the project it is in before its title, and then only while the strip's tabs come from more than one project: one project's tabs all carry the same word. Off by default. Every open page follows a change.",
-      default: false,
+        "What a thread tab shows of its project before its title, only while the strip's tabs come from more than one project: nothing (the default), the project's own mark, its first two letters, or its folder name, cut where it meets the title. The whole name is in the tab's tooltip. Every open page follows a change.",
+      default: 'off',
     }),
   ),
   subagentsShown: Schema.optionalKey(

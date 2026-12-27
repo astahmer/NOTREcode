@@ -449,12 +449,18 @@ const threadProjects = (threadIds: ReadonlyArray<string>) =>
         ),
       )
 
-/** How wide a tab is (`web.tabWidth`) and whether it names its project (`web.tabProject`), both followed live. */
-const tabLook = followWebSettings(['web.tabWidth', 'web.tabProject']).pipe(
-  Stream.flatMap(([width, project]) =>
+/**
+ * How wide a tab is (`web.tabWidth`, its cap `web.tabWidthCap`) and what it shows of its project (`web.tabProject`), all
+ * followed live. A value the page does not know, or a page whose settings predate the value, leaves the layout's default.
+ */
+const tabLook = followWebSettings(['web.tabWidth', 'web.tabWidthCap', 'web.tabProject']).pipe(
+  Stream.flatMap(([width, cap, project]) =>
     Stream.make(
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabWidth({ width: width === 'fixed' ? 'fixed' : 'fit' }) }),
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabProject({ on: project === true }) }),
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabWidth({ width: width === 'fixed' ? 'fixed' : 'adaptive' }) }),
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.SetTabWidthCap({ cap: typeof cap === 'number' ? cap : 240 }) }),
+      ShellMessage.GotPanelsMessage({
+        message: LayoutMessage.SetTabProject({ show: project === 'icon' || project === 'short' || project === 'full' ? project : 'off' }),
+      }),
     ),
   ),
 )
@@ -664,7 +670,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make(
         'thread-projects',
         [connected, openThreadIds(model), model.panels.tabProject, model.panels.menu?.startsWith('tabs:') === true],
-        ([on, ids, prefix, switcher]) => (on && (prefix || switcher) ? threadProjects(ids === '' ? [] : ids.split(',')) : Stream.empty),
+        ([on, ids, prefix, switcher]) => (on && (prefix !== 'off' || switcher) ? threadProjects(ids === '' ? [] : ids.split(',')) : Stream.empty),
       ),
       Subscription.make('quick-actions', connected, on => (on ? quickActions : Stream.empty)),
       Subscription.make('search-pins', connected, on => (on ? searchPins : Stream.empty)),
