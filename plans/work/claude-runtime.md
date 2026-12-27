@@ -410,3 +410,4 @@ logged each start's argv, stdin and stdout, and each mode's Claude session trans
 ## Open items
 
 - [x] A warm session with an open permission request is not closed as idle or to make room, so its keeper no longer leaves while a request waits; done by `49f4494bb229` with its own tests (`plugins/agent-runtimes/test/keeper-closing.system.test.ts`) ^kp7asw3d #internal
+- [x] Close a Claude turn when its result names only the first 64 messages and the remaining commands completed. Live tracking, stop and replay without resending passed in session-tracker.test.ts on Emi (ea9c94213d4c07a9). ^rnstk27k #internal

@@ -59,6 +59,48 @@ const abortedResult = (...uuids: ReadonlyArray<string>) =>
 const controlAnswer = (request_id: string, response: Schema.Json) =>
   JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id, response } })
 
+describe('a completed batch whose result names only its first 64 messages', () => {
+  const ids = Array.from({ length: 73 }, (_, index) => String(index))
+  const finalResult = JSON.stringify({ type: 'result', terminal_reason: 'completed', user_message_uuids: ids.slice(0, 64) })
+  const batch = [
+    ...ids.map(id => lifecycle(id, 'started')),
+    ...ids.slice(1).map(id => lifecycle(id, 'completed')),
+    answer,
+    finalResult,
+    lifecycle('0', 'completed'),
+    controlAnswer('stop', { still_queued: [] }),
+  ]
+  it.effect('settles live on the result', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker(ids, false)
+      assert.strictEqual((yield* Effect.forEach(batch, tracker.observe)).indexOf(true), batch.length - 3)
+    }),
+  )
+  it.effect('a stop during the batch settles at its result and leaves no unanswered message', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker(ids, false)
+      yield* Effect.forEach(batch.slice(0, -3), tracker.observe)
+      assert.isDefined(tracker.stop(() => 'stop'))
+      assert.isTrue(yield* tracker.observe(finalResult))
+      assert.deepStrictEqual(tracker.unanswered(), [])
+    }),
+  )
+  it.effect('a later steer and a running background task survive the batch', () =>
+    Effect.gen(function* () {
+      const tracker = yield* makeTracker([...ids, 'later'], false)
+      yield* tracker.observe(JSON.stringify({ type: 'system', subtype: 'task_started', task_id: 'job' }))
+      assert.isFalse((yield* Effect.forEach(batch, tracker.observe)).includes(true))
+      assert.deepStrictEqual(tracker.unanswered(), ['later'])
+      assert.deepStrictEqual(tracker.running(), ['job'])
+    }),
+  )
+  it.effect('settles from acknowledged lines after restart without posting again', () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* replay(ids, batch), { settledAt: batch.length - 3, written: [], held: [] })
+    }),
+  )
+})
+
 describe('a turn a person stops', () => {
   it.effect('settles on the interrupted result, and the message the CLI did not read is given back', () =>
     Effect.gen(function* () {

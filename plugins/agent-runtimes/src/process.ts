@@ -312,6 +312,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
   yield* Effect.sync(() => {
     for (const uuid of uuids) expectNow(uuid)
   })
+  const completed = new Set<string>()
   /** The messages the turn itself sends; a steer is known as sent by the line it keeps. */
   const written = new Set(uuids)
   /** The line that sends each unread message again, should a person take it now. */
@@ -444,6 +445,7 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
         if (wake && entry === undefined && line.value.state === 'started') othersMessage = line.value.command_uuid
         if (line.value.state === 'completed' && line.value.command_uuid === othersMessage) othersMessage = undefined
         if (line.value.state === 'started') lines.delete(line.value.command_uuid)
+        if (entry !== undefined && line.value.state === 'completed' && Deferred.isDoneUnsafe(entry.delivered)) completed.add(line.value.command_uuid)
         if (entry !== undefined && line.value.state === 'started') yield* Deferred.succeed(entry.delivered, undefined)
         // A resumed claude completes a message its session already holds without a turn (resume-same-uuid.ndjson, claude
         // 2.1.332): twelve retried turns waited on it for hours (2026-12-19 18:17), their sessions held answering.
@@ -468,7 +470,12 @@ export const makeTracker = Effect.fn('claude session tracker')(function* (
       working = false
       // A wake turn ends at the result of the CLI's own next turn, which answers no message (claude 2.1.332, recorded).
       if (wake && line.value.user_message_uuids === undefined) woken = true
-      for (const uuid of line.value.user_message_uuids ?? []) {
+      // Claude named only the first 64 of 73 messages in one result (fe91b992). Count the overflow
+      // only at that result, and only for commands the CLI both started and completed in this batch.
+      const named = line.value.user_message_uuids ?? []
+      const answered = named.length === 64 && line.value.terminal_reason === 'completed' ? new Set([...named, ...completed]) : named
+      completed.clear()
+      for (const uuid of answered) {
         if (uuid === othersMessage) othersMessage = undefined
         const entry = tracked.get(uuid)
         if (entry === undefined) continue
