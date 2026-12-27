@@ -576,7 +576,8 @@ const styles = {
     '[aria-expanded="false"] > &': { transform: 'rotate(-90deg)' },
   }),
   icon: css.class(iconBox),
-  // A labelled verb's icon is in its button's own ink, as the kit's buttons draw theirs: the page on a primary's fill.
+  // A labelled verb's icon, and the main verb's always, is in its button's own ink, as the kit's buttons draw theirs: the
+  // page on a primary's fill.
   actionIcon: css.class(iconBox, { color: 'inherit' }),
   cardTitle: css.class({ flex: 'none', color: 'fg' }),
   cardSummary: css.class({ flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal' }),
@@ -967,6 +968,8 @@ const styles = {
   action: css.class({
     display: 'inline-flex',
     alignItems: 'center',
+    // A phone's 44 px target is wider than an icon alone.
+    justifyContent: 'center',
     gap: 0.75,
     minHeight: '28px',
     paddingInline: 1,
@@ -1692,7 +1695,7 @@ const actionView = (
       .attr('data-tip-side', iconOnly ? 'left' : undefined),
     { as: 'button', activate: intent => ContextColumnMessage.PressedRow({ command: action.command, input: action.input, intent }) },
   ).children(
-    icon !== undefined && h.span.class(classes(iconOnly ? styles.icon : styles.actionIcon, icon)).attr('aria-hidden', 'true'),
+    icon !== undefined && h.span.class(classes(iconOnly && !action.primary ? styles.icon : styles.actionIcon, icon)).attr('aria-hidden', 'true'),
     iconOnly ? h.span.class(styles.actionLabelHidden).children(action.title) : action.title,
   )
   if (!opensPanel(action.command) || !action.places) return button
