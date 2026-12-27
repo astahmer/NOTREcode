@@ -311,6 +311,62 @@ describe.concurrent('removing a workspace from the command line', () => {
   )
 })
 
+describe.concurrent('a removal that cannot delete its folder', () => {
+  live(
+    'a failed rm leaves the row blocked and unreadable — no Land, and plain words for why — and Remove again finishes it',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        yield* initRepo(dirs.project)
+        const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
+        const thread = parse<{ id: string }>((yield* run(['threads', 'new', 'Delete a folder nothing can empty', '--json'])).stdout).id
+        const workspace = parse<{ path: string }>((yield* run(['workspaces', 'create', thread, '--base', 'main', '--json'])).stdout)
+        // A folder nothing may write into: the run forgets the workspace in jj, then `rm` cannot empty it.
+        yield* fs.writeFileString(path.join(workspace.path, 'inside.txt'), 'inside\n')
+        yield* Effect.addFinalizer(() => fs.chmod(workspace.path, 0o700).pipe(Effect.ignore))
+        yield* fs.chmod(workspace.path, 0o500)
+
+        const failed = yield* run(['workspaces', 'remove', thread, '--yes', '--force'])
+        assert.isFalse(failed.success, failed.output)
+        assert.isTrue(yield* fs.exists(path.join(workspace.path, 'inside.txt')), 'nothing was deleted')
+
+        // What the board really shows: the record is still there, and jj already forgot the workspace, so the folder can no
+        // longer say what it holds. The row is blocked (so it offers no Land), and the failure reads in a person's words.
+        const read = yield* run(['ops', 'run', 'workspaces.landing', '{}'])
+        assert.isTrue(read.success, read.output)
+        const board = parse<{
+          projects: ReadonlyArray<{
+            rows: ReadonlyArray<{
+              thread: string
+              state: string
+              reason: string
+              pending: number | null
+              behind: number | null
+              removalFailure?: { message: string }
+            }>
+          }>
+        }>(read.stdout)
+        const row = board.projects.flatMap(project => project.rows).find(each => each.thread === thread)
+        assert.strictEqual(row?.state, 'blocked', read.stdout)
+        assert.isNull(row?.pending ?? null, 'its revisions cannot be read, so nothing says how much it holds')
+        assert.isNull(row?.behind ?? null)
+        assert.include(row?.reason ?? '', 'could not be read')
+        assert.isDefined(row?.removalFailure, read.stdout)
+        assert.notInclude(row?.removalFailure?.message ?? '', 'WorkspaceIoFailure', 'a person reads no error tag')
+        assert.include(row?.removalFailure?.message ?? '', 'Could not delete the folder')
+
+        // Fixed, the same Remove finishes it: one folder, one record, nothing left over.
+        yield* fs.chmod(workspace.path, 0o700)
+        const again = yield* run(['workspaces', 'remove', thread, '--yes', '--force'])
+        assert.isTrue(again.success, again.output)
+        assert.isFalse(yield* fs.exists(workspace.path))
+      }),
+    90_000,
+  )
+})
+
 describe.concurrent('a thread with no workspace yet', () => {
   live(
     'notre workspaces recipe previews and names the command that creates the workspace',

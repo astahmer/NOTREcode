@@ -113,11 +113,23 @@ const removing: ReadonlyArray<LandingProject> = [
   ]),
 ]
 
-/** The same folder after that removal failed: the record is still there, the row says what stopped it, Remove is offered again. */
+/**
+ * The same folder after that removal failed with `rm`: the record is still here, and the repository forgot the workspace
+ * before `rm` ran, so the folder can no longer say what it holds — blocked, its revisions unreadable, no Land on offer —
+ * and the row says what stopped it in a person's words, with Remove offered again.
+ */
 const removalFailed: ReadonlyArray<LandingProject> = [
   project('/home/dev/notrecode', [
-    row('rmv1', 'Delete the old screenshots', 'ready', {
-      removalFailure: { runId: 'rmv-4c1a', message: 'WorkspaceIoFailure: rm could not delete /home/dev/notrecode-threads/thread-rmv1' },
+    row('rmv1', 'Delete the old screenshots', 'blocked', {
+      reason: LandingModel.unread,
+      pending: null,
+      behind: null,
+      changedAt: null,
+      removalFailure: {
+        runId: 'rmv-4c1a',
+        message:
+          'Could not delete the folder: directory not empty. Check that no process holds a file open inside the folder and that this user may delete it, then ask for the removal again.',
+      },
     }),
     row('rdy1', 'Add the landing board to Workspaces', 'ready', { behind: 3 }),
   ]),

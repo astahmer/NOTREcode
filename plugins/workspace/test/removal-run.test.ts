@@ -17,7 +17,15 @@ import { agentLoopPlugin } from '@notrecode/agent-loop'
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Clock, Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
-import { workspacesCreate, workspacesForget, workspacesGet, workspacesList, workspacesRemove } from '../src/contracts.ts'
+import {
+  type LandingProject,
+  workspacesCreate,
+  workspacesForget,
+  workspacesGet,
+  workspacesLanding,
+  workspacesList,
+  workspacesRemove,
+} from '../src/contracts.ts'
 import { FolderRemoval } from '../src/folder-removal.ts'
 import { workspacePlugin } from '../src/index.ts'
 import { asThread, executable, initRepo, installationRoot, jjEnvironment } from './harness.ts'
@@ -27,14 +35,14 @@ import { asThread, executable, initRepo, installationRoot, jjEnvironment } from 
  * a real installation makes of it. Two boots on one file are a restart, and a lifetime that ends is a server that stopped.
  */
 // oxlint-disable-next-line typescript/no-explicit-any -- accepts the plugins a case builds, like makeKernelWithBus
-const boot = (db: string, plugins: ReadonlyArray<Plugin<any>>, options: { readonly autoWorkspace?: string } = {}) =>
+const boot = (db: string, plugins: ReadonlyArray<Plugin<any>>, options: { readonly autoWorkspace?: string; readonly jj?: string } = {}) =>
   Effect.gen(function* () {
     const sql = yield* Layer.build(SqlitePlatform.node({ filename: db }))
 
     return yield* makeKernelWithBus([
       runsPlugin(),
       workspacePlugin({
-        command: yield* executable('jj'),
+        command: options.jj ?? (yield* executable('jj')),
         git: { command: yield* executable('git') },
         environment: jjEnvironment,
         autoWorkspace: options.autoWorkspace === undefined ? undefined : { projectRoot: options.autoWorkspace },
@@ -60,6 +68,30 @@ const heldWork = definePlugin({
       run: () => Effect.as(awaitApproval('hold the workspace'), {}),
     }),
   ),
+})
+
+/**
+ * The real jj behind a script that fails one read the way a held lock does: a failure that is not a workspace the
+ * repository forgot, so the checks may not read it as "nobody else works here".
+ */
+const lockedJj = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const jj = yield* executable('jj')
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-locked-jj-' })
+  const command = path.join(directory, 'jj')
+  yield* fs.writeFileString(
+    command,
+    String.raw`#!/bin/sh
+case " $* " in
+  *working_copies*) printf 'Error: Failed to snapshot the working copy: another process holds the lock\n' >&2; exit 1 ;;
+  *) exec "${jj}" "$@" ;;
+esac
+`,
+  )
+  yield* fs.chmod(command, 0o755)
+
+  return command
 })
 
 /** What a test provides once: the platform, the installation's own workspace root and the shell jobs the tools read. */
@@ -452,6 +484,94 @@ describe('removing a workspace in the background', () => {
         assert.isTrue(yield* fs.exists(workspace.path), 'the folder is still there: only the next step deletes it')
         assert.notInclude(yield* jj.text(['workspace', 'list'], { cwd: root }), 'thread-t1')
         assert.strictEqual((yield* kernel.invoke(workspacesGet, { thread: 't1' })).path, workspace.path)
+      }),
+    ).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a failure from the workspace the thread had before is not shown on the row of the one it has now', () =>
+    withDatabaseFile('removal-old-failure.db', db =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root } = yield* initRepo
+        // A second repository, so the workspace the thread gets afterwards sits at another path: a folder `rm` left behind
+        // is a record of its own, and what this case is about is the row, not that.
+        const other = yield* initRepo
+        const kernel = yield* boot(db, [])
+        const first = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+        // A folder nothing may write into: the removal forgets the workspace, then cannot empty the folder.
+        yield* fs.writeFileString(path.join(first.path, 'inside.txt'), 'inside\n')
+        yield* Effect.addFinalizer(() => fs.chmod(first.path, 0o700).pipe(Effect.ignore))
+        yield* fs.chmod(first.path, 0o500)
+        const failed = yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true, force: true, wait: true }))
+        assert.strictEqual(failed._tag, 'WorkspaceRemovalFailed')
+        // The board's own row for the thread, as `workspaces.landing` answers it: nothing here narrows the shape.
+        const rowOf = (board: { readonly projects: ReadonlyArray<LandingProject> }) =>
+          board.projects.flatMap(project => project.rows).find(row => row.thread === 't1')
+        const afterFailure = rowOf(yield* kernel.invoke(workspacesLanding, {}))
+        assert.strictEqual(afterFailure?.removalFailure?.runId, (yield* kernel.invoke(runsList, { kind: 'workspace.remove' }))[0]?.runId)
+
+        // Fixed, the same removal goes through and the record is dropped; the thread then gets a workspace of its own again.
+        yield* fs.chmod(first.path, 0o700)
+        yield* kernel.invoke(workspacesRemove, { thread: 't1', confirm: true, force: true, wait: true })
+        const second = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: other.root })
+        assert.notEqual(second.createdAt, first.createdAt, 'a record of its own, made after the failure')
+        // Nothing of that old failure is about this workspace: its row shows the workspace, not a removal that is over.
+        const row = rowOf(yield* kernel.invoke(workspacesLanding, {}))
+        assert.strictEqual(row?.thread, 't1')
+        assert.isUndefined(row?.removalFailure, 'the failed removal belongs to the record it kept, and that one is gone')
+      }),
+    ).pipe(Effect.provide(platform)),
+  )
+
+  it.live('a turn is refused in a folder being deleted even when the thread makes no workspace for itself', () =>
+    withDatabaseFile('removal-turn-kept-by-hand.db', db =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { root } = yield* initRepo
+        const gate = yield* gateOnForget
+        // No `autoWorkspace`: the kernel makes no workspace on its own, so the refusal may not ride on that wrap.
+        const kernel = yield* boot(db, [
+          threadsPlugin,
+          modelsPlugin({ usage: false }),
+          scriptedModels({ turns: [{ text: ['Done.'] }, { text: ['Done again.'] }] }),
+          agentLoopPlugin({ defaultModel: 'scripted/default' }),
+          gate.plugin,
+        ])
+        const thread = yield* kernel.invoke(threadsCreate, { title: 'Kept by hand', project: root })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: thread.id, project: root })
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Go.' }] })
+
+        const removed = yield* kernel.invoke(workspacesRemove, { thread: thread.id, confirm: true })
+        yield* gate.reached
+        const refused = yield* Effect.flip(kernel.invoke(agentRun, { threadId: thread.id }))
+        assert.strictEqual(refused._tag, 'AgentLoopFailure')
+        if (refused._tag === 'AgentLoopFailure') assert.include(refused.message, "This thread's workspace is being deleted")
+
+        yield* gate.release
+        yield* settle(kernel, removed.runId)
+        assert.isFalse(yield* fs.exists(workspace.path), 'the folder is gone')
+        // Afterwards the same turn works: the thread has no workspace, and nothing refused it.
+        yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Again.' }] })
+        const after = yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+        assert.strictEqual(after.state, 'completed')
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(workspacesGet, { thread: thread.id })))._tag, 'WorkspaceNotFound')
+      }).pipe(Effect.provide(Layer.mergeAll(platform, Layer.succeed(ModelsConfig, {})))),
+    ),
+  )
+
+  it.live('a jj read that failed for another cause refuses the removal instead of answering "nobody works here"', () =>
+    withDatabaseFile('removal-lock.db', db =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const { root } = yield* initRepo
+        const kernel = yield* boot(db, [], { jj: yield* lockedJj })
+        const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
+
+        const refused = yield* Effect.flip(kernel.invoke(workspacesRemove, { thread: 't1', confirm: true }))
+        assert.strictEqual(refused._tag, 'JjCommandFailed', 'a lock is not a reason to delete a folder unseen')
+        assert.isTrue(yield* fs.exists(workspace.path), 'nothing was forgotten or deleted')
+        assert.deepStrictEqual(yield* kernel.invoke(runsList, { kind: 'workspace.remove' }), [], 'no removal was started')
       }),
     ).pipe(Effect.provide(platform)),
   )

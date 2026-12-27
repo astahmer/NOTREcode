@@ -73,7 +73,12 @@ const boardWithRemoval = [project('/p/notrecode', [row('r1', 'blocked', { reason
 
 /** The board after that removal failed: the record is still there, the row says what stopped it, and Remove is offered again. */
 const boardWithRemovalFailure = [
-  project('/p/notrecode', [row('r1', 'ready', { behind: 3, removalFailure: { runId: 'run-1', message: 'the folder could not be emptied' } })]),
+  project('/p/notrecode', [
+    row('r1', 'ready', {
+      behind: 3,
+      removalFailure: { runId: 'run-1', message: 'Could not delete the folder: directory not empty. Choose Remove again once that is fixed.' },
+    }),
+  ]),
 ]
 
 /** A scene whose URL read answered with the defaults: no filter, nothing folded. */
@@ -223,7 +228,8 @@ describe('Workspaces landing board on Effect UI', () => {
       const s = yield* fresh()
       s.resolve(LoadBoard, loaded(boardWithRemovalFailure))
         .expect(inRow('r1', Locator.attr('data-workspace-removal-failure')))
-        .toHaveText('Deleting it failed: the folder could not be emptied')
+        // What happened and the next step, in the board's own words: the run's error tag stays on the run's page.
+        .toHaveText('Could not delete the folder: directory not empty. Choose Remove again once that is fixed.')
         .expect(inRow('r1', Locator.attr('data-workspace-state')))
         .toHaveText('Ready to land')
         // The record is still there, so the row's menu offers the removal again.

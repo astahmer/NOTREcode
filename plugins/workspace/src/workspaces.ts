@@ -449,9 +449,19 @@ export const workspaceContributions = ({
     })
 
   /**
+   * Whether a jj read failed because the folder is no longer a workspace this repository knows: one a removal already
+   * forgot, naming no working-copy commit, or whose store cannot be read at all. That is the one answer that says nothing
+   * about other workspaces; a lock, a stale working copy or any other failure says nothing about them either, and reading
+   * it as "nobody works here" would delete a folder another workspace builds on.
+   */
+  const unknownWorkspace = (error: JjCommandFailed): boolean =>
+    /doesn't have a working-copy commit|repository appears broken or inaccessible|Failed to determine the secure config for a repo/u.test(error.stderr)
+
+  /**
    * Who else works in a workspace: other jj workspaces whose `@` is one of its revisions above the base or builds on them,
    * and processes whose working folder is inside it. Removing it under any of them deletes the folder it works in. This
-   * asks the folder's own repositories, so a folder whose repository cannot be read answers none of them here.
+   * asks the folder's own repositories: one jj no longer knows answers none, and a read that failed for another cause
+   * refuses the removal rather than answer for a folder nobody could look into.
    */
   const folderHoldersOf = (workspace: Workspace) =>
     Effect.gen(function* () {
@@ -471,9 +481,10 @@ export const workspaceContributions = ({
                     .filter(name => name.length > 0)
                     .map(name => `${repo.name}: jj workspace ${name}`),
                 ),
-                // jj refuses a folder whose workspace it already forgot (".jj" is there, the store no longer knows it):
-                // that answers no holder here, and the checks that follow decide by what the folder holds.
-                Effect.orElseSucceed((): ReadonlyArray<string> => []),
+                // jj refuses a folder whose workspace it already forgot (".jj" is there, the store no longer knows it), and
+                // one whose store cannot be read: those answer no holder here, and the checks that follow decide by what the
+                // folder holds. Every other failure is a check nobody could make, and it refuses.
+                Effect.catchIf(unknownWorkspace, () => Effect.succeed<ReadonlyArray<string>>([])),
               ),
           ),
         { concurrency: 1 },
@@ -1247,6 +1258,26 @@ export const workspaceContributions = ({
     unlandedHold,
     // Its leftover kinds count unlanded work as auto-archive does: contributed only when the leftovers plugin is loaded too.
     ...workspaceLeftovers({ jj, git, fs, path, home, unlanded: unlandedCount }),
+    // A folder on its way out is no place to start a turn, whether or not the thread makes its own workspaces: the record
+    // outlives the removal's first step, so knowing there is one says nothing about what is still in it.
+    whenLoaded(
+      contribute(agentRun).around({
+        name: 'removing-workspace',
+        band: 'policy',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            // An isolated turn works in the folder its caller made for it, which no removal takes apart.
+            if (input.isolation !== undefined) return yield* next(input)
+            const removing = yield* removalOf(input.threadId)
+            if (Option.isSome(removing))
+              return yield* new AgentLoopFailure({
+                message: `This thread's workspace is being deleted. Send again when it is gone (\`notre runs follow ${removing.value.runId}\` says when).`,
+                hint: 'The removal run deletes the folder; a turn started now would write into it while it comes apart. Nothing of this message was sent.',
+              })
+            return yield* next(input)
+          }),
+      }),
+    ),
     // Opt-in: a thread that has no workspace gets one before its first turn runs, so `threads.create` stays instant and a
     // failure surfaces in the thread instead of archiving it.
     ...(autoWorkspace === undefined
@@ -1269,17 +1300,7 @@ export const workspaceContributions = ({
                         }),
                     ),
                   )
-                  if (Option.isSome(existing)) {
-                    // A folder on its way out is no place to start a turn: the record outlives the removal's first step, so
-                    // knowing there is one says nothing about what is still in it. Say what is happening, and when to send again.
-                    const removing = yield* removalOf(input.threadId)
-                    if (Option.isSome(removing))
-                      return yield* new AgentLoopFailure({
-                        message: `This thread's workspace is being deleted. Send again when it is gone (\`notre runs follow ${removing.value.runId}\` says when).`,
-                        hint: 'The removal run deletes the folder; a turn started now would write into it while it comes apart. Nothing of this message was sent.',
-                      })
-                    return yield* next(input)
-                  }
+                  if (Option.isSome(existing)) return yield* next(input)
                   const when = autoWorkspace.when
                   if (when !== undefined && !(yield* when({ thread: input.threadId }))) return yield* next(input)
                   const kernel = yield* Kernel

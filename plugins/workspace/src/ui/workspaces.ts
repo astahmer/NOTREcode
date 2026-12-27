@@ -30,6 +30,7 @@ import {
   workspacesLanding,
   workspacesRemove,
 } from '../contracts.ts'
+import { removalFailureWords } from '../removal-words.ts'
 import { landRefusal } from './land-refusal.ts'
 
 /**
@@ -688,10 +689,9 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingR
       h.div.class(styles.state).children(
         h.span.attr('data-workspace-state', row.state).class(styles.stateLabel).children(dot(h, row.state), stateLabels[row.state]),
         row.reason === '' ? [] : h.p.attr('data-workspace-reason', thread).class(styles.reason).children(row.reason),
-        // A removal that failed left the record here: the row says why, and its Remove is offered again.
-        row.removalFailure === undefined
-          ? []
-          : h.p.attr('data-workspace-removal-failure', thread).class(styles.reason).children(`Deleting it failed: ${row.removalFailure.message}`),
+        // A removal that failed left the record here: the row says what happened and the next step in a person's words —
+        // never the run's error tag (the run's own page keeps that line under Details) — and its Remove is offered again.
+        row.removalFailure === undefined ? [] : h.p.attr('data-workspace-removal-failure', thread).class(styles.reason).children(row.removalFailure.message),
       ),
       h.div.class(styles.actions).children(
         landable
@@ -942,7 +942,7 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       if (removal === null) return $.evolve({})
       return $.evolve({
         removal: null,
-        notice: state === 'completed' ? `Removed ${removal.name}.` : `Deleting ${removal.name} stopped: ${reason}`,
+        notice: state === 'completed' ? `Removed ${removal.name}.` : `Deleting ${removal.name} stopped. ${removalFailureWords(reason)}`,
       }).run(LoadBoard.make())
     },
     Failed: ($, { message }) => $.evolve({ busy: false, reading: false, error: message }),

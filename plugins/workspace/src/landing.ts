@@ -18,6 +18,7 @@ import {
   workspacesLandReady,
   workspacesRevision,
 } from './contracts.ts'
+import { removalFailureWords } from './removal-words.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { type LandingFacts, LandingModel, queueOff } from './landing-model.ts'
@@ -150,14 +151,16 @@ export const landingContributions = (deps: {
     // One list of states for every run a row reads, the removal's own included: a removal the list left out would read as a
     // workspace at rest.
     const runs = yield* kernel.invoke(runsList, { states: [...workspaceRemovalInFlight], limit: 1000 }).pipe(Effect.option)
-    // The last removal that failed, per thread: the record stayed because of it, so the row says so until one goes through.
-    const failed = yield* kernel.invoke(runsList, { kind: workspaceRemovalKind, states: ['failed'], perThread: 1, limit: 1000 }).pipe(Effect.option)
+    // Each thread's newest removal, whatever state it reached. A failure says why a record is still here only while no removal
+    // came after it: one that went through, and the record the thread got afterwards, are not that failure (`rowOf` gates it
+    // on the record's own `createdAt`). Every state is asked for — leaving out `completed` would bring old failures back.
+    const newest = yield* kernel.invoke(runsList, { kind: workspaceRemovalKind, perThread: 1, limit: 1000 }).pipe(Effect.option)
     const questions = yield* kernel.invoke(questionsList, { status: 'open', limit: 200 }).pipe(Effect.option)
 
     const working = new Set<string>()
     const waiting = new Map<string, 'question' | 'approval'>()
     const removals = new Map<string, { readonly runId: string; readonly startedAt: number }>()
-    const removalFailures = new Map<string, { readonly runId: string; readonly message: string }>()
+    const removalFailures = new Map<string, { readonly runId: string; readonly startedAt: number; readonly message: string }>()
     for (const run of runs._tag === 'Some' ? runs.value : []) {
       if (run.threadId === null) continue
       // A removal is not an agent at work: the row says it is being deleted instead (LandingModel.classify).
@@ -169,9 +172,9 @@ export const landingContributions = (deps: {
       if (run.state === 'waitingApproval') waiting.set(run.threadId, 'approval')
       else if (run.state === 'queued' || run.state === 'running') working.add(run.threadId)
     }
-    for (const run of failed._tag === 'Some' ? failed.value : [])
-      if (run.threadId !== null && !removalFailures.has(run.threadId))
-        removalFailures.set(run.threadId, { runId: run.runId, message: run.reason ?? 'the removal did not finish' })
+    for (const run of newest._tag === 'Some' ? newest.value : [])
+      if (run.threadId !== null && run.state === 'failed' && !removalFailures.has(run.threadId))
+        removalFailures.set(run.threadId, { runId: run.runId, startedAt: run.createdAt, message: removalFailureWords(run.reason ?? '') })
     for (const question of questions._tag === 'Some' ? questions.value : []) if (question.threadId !== null) waiting.set(question.threadId, 'question')
     return { working, waiting, removals, removalFailures, known: runs._tag === 'Some' || questions._tag === 'Some' }
   })
@@ -203,8 +206,10 @@ export const landingContributions = (deps: {
       const base = baseBookmarkName(workspace.base)
       const verdict = LandingModel.classify({ facts, now, staleAfterDays, base })
       const removal = live.removals.get(workspace.thread)
-      // A removal still on its way says that; one that failed says why the record is still here. Only one of the two.
-      const removalFailure = removal === undefined ? live.removalFailures.get(workspace.thread) : undefined
+      // A removal still on its way says that; one that failed says why the record is still here. Only one of the two, and a
+      // failure only for the record it kept: one that started before this workspace was made is about the record before it.
+      const failedRemoval = live.removalFailures.get(workspace.thread)
+      const removalFailure = removal === undefined && failedRemoval !== undefined && failedRemoval.startedAt >= workspace.createdAt ? failedRemoval : undefined
       const title = yield* kernel.invoke(threadsGet, { thread: workspace.thread }).pipe(
         Effect.map(thread => thread.title),
         Effect.orElseSucceed(() => ''),
@@ -222,7 +227,7 @@ export const landingContributions = (deps: {
         reason: verdict.reason,
         changedAt: facts.changedAt,
         ...(removal === undefined ? {} : { removal }),
-        ...(removalFailure === undefined ? {} : { removalFailure }),
+        ...(removalFailure === undefined ? {} : { removalFailure: { runId: removalFailure.runId, message: removalFailure.message } }),
       } satisfies LandingRow
     })
 
