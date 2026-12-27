@@ -44,7 +44,7 @@ interface BackgroundJob {
   readonly callId: string | null
   /** The command on one line, or its description when the call names one. */
   readonly name: string
-  /** The command itself on one line, when the name is its description. */
+  /** The quiet second line: the command behind a description or the shell's warning under a command. */
   readonly command: string
   readonly mark: 'running' | 'passed' | 'failed' | 'stopped' | 'unknown'
   readonly startedAt: number
@@ -220,7 +220,7 @@ const ofShell = (jobs: ShellJobs, now: number): ReadonlyArray<BackgroundJob> => 
     id: job.jobId,
     callId: null,
     name: oneLine(job.name, 120),
-    command: '',
+    command: job.warning ?? '',
     mark: 'running',
     startedAt: job.startedAt,
     since: job.startedAt,

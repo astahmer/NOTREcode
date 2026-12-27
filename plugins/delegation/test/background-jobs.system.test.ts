@@ -191,6 +191,7 @@ describe('web: the Background commands card', () => {
           yield* fs.makeDirectory(path.join(paths.artifacts, 'background-jobs'), { recursive: true })
           yield* invoke('config.set', { key: 'agent-loop.agents', value: [{ id: 'default', tools: ['shell.run'], model: 'scripted/default' }] })
           yield* invoke('config.set', { key: 'approvals.mode', value: 'full-access' })
+          yield* invoke('config.set', { key: 'tools.shellWarningMs', value: { general: 100 } })
           for (const viewport of viewports) {
             const title = `Two commands on ${viewport.name}`
             const { id: thread } = Schema.decodeUnknownSync(Created)(yield* invoke('threads.create', { title, project }))
@@ -219,6 +220,7 @@ describe('web: the Background commands card', () => {
             if (phone) assert.isAtLeast(Math.round(Math.min(box?.width ?? 0, box?.height ?? 0)), 44, 'a finger hits Stop')
             assert.isAtMost((box?.x ?? viewport.width) + (box?.width ?? 0), viewport.width, `${viewport.name}: Stop is inside the page`)
             yield* seeText(page, `${commands} [data-part="context-card-head"]`, '2 running')
+            yield* seeText(page, commands, 'Taking longer than usual')
             yield* paths.shoot(page, `background-jobs/${viewport.name}-02-running.png`)
 
             yield* Effect.promise(() => stopOf(ended).click())

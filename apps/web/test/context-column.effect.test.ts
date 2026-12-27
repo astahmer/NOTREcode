@@ -740,7 +740,7 @@ it.effect('a row action that says it works keeps the column open and takes no se
     const stop = (id: string) => ({
       id: 'stop',
       title: 'Stop',
-      icon: null,
+      icon: 'stop',
       busy: 'Stopping…',
       command: 'page.delegation.stopbackgroundcommand',
       input: { threadId: 't1', id },
@@ -758,6 +758,7 @@ it.effect('a row action that says it works keeps the column open and takes no se
     const working = Locator.attr('data-busy', '')
     const pressed = ContextColumnEvents.Ran({ command: 'delegation.stopbackgroundcommand', input: { threadId: 't1', id: 'dev' } })
     scene.expect(working).toBeAbsent()
+    scene.expect(Locator.attr('aria-label', 'Stop dev')).toHaveAttribute('data-tip', 'Stop')
     scene.click(Locator.attr('aria-label', 'Stop dev')).emitted(pressed)
     scene.expect(working).toHaveCount(1)
     scene.expect(working).toHaveText('Stopping…')

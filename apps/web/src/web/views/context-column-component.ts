@@ -1322,21 +1322,19 @@ const rowView = (
         .class(classes(styles.rowAction, icon !== undefined && styles.rowActionIcon, phoneTargets))
         .attr('data-context-row-action', action.id)
         .attr('data-quiet', action.quiet ? '' : undefined)
-      if (action.busy !== undefined) {
-        // At work it keeps its place and the focus, and says so: disabled for a press, never taken away under a finger.
-        if (place.working.some(each => each.key === actionKey(action))) return named.attr('aria-disabled', 'true').attr('data-busy', '').children(action.busy)
-        return named
-          .attr('aria-label', `${action.title} ${row.label}`)
-          .on('click', ContextColumnMessage.PressedBusyAction({ card: place.card, command: action.command, input: action.input }))
-          .children(action.title)
-      }
-      const button = named.on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
+      const busy = action.busy !== undefined && place.working.some(each => each.key === actionKey(action))
+      const title = busy ? (action.busy ?? action.title) : action.title
+      const button = busy
+        ? named.attr('aria-disabled', 'true').attr('data-busy', '')
+        : action.busy === undefined
+          ? named.on('click', ContextColumnMessage.PressedRow({ command: action.command, input: action.input }))
+          : named.on('click', ContextColumnMessage.PressedBusyAction({ card: place.card, command: action.command, input: action.input }))
       return icon === undefined
-        ? button.children(action.title)
+        ? button.attr('aria-label', action.busy === undefined ? undefined : `${title} ${row.label}`).children(title)
         : button
-            .attr('aria-label', action.title)
-            .attr('data-tip', action.title)
-            .children(h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'))
+            .attr('aria-label', action.busy === undefined ? title : `${title} ${row.label}`)
+            .attr('data-tip', title)
+            .children(h.span.class(classes(styles.icon, icon)).attr('aria-hidden', 'true'), busy && h.span.class(srOnly).children(title))
     })
   // A row that opens nothing: its words are their own press, which unfolds them whole.
   const words =

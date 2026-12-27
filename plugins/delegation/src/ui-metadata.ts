@@ -186,6 +186,7 @@ export const backgroundJobsCard = {
       {
         id: 'stop',
         title: 'Stop',
+        icon: 'stop',
         busy: 'Stopping…',
         command: 'page.delegation.stopbackgroundcommand',
         input: { threadId: '{threadId}', id: '{id}' },
