@@ -37,7 +37,7 @@ describe('LandingModel.classify', () => {
   it('revisions nobody could read are unknown, never "nothing to land", and only the person’s answer comes first', () => {
     const unread = classify({ pending: null, behind: null })
     assert.strictEqual(unread.state, 'blocked')
-    assert.include(unread.reason, 'could not be read, so what it holds is unknown')
+    assert.include(unread.reason, 'could not be read')
     assert.strictEqual(classify({ pending: null, waiting: 'question' }).reason, 'Waiting for your answer')
   })
 

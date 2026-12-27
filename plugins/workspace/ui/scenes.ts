@@ -127,8 +127,7 @@ const removalFailed: ReadonlyArray<LandingProject> = [
       changedAt: null,
       removalFailure: {
         runId: 'rmv-4c1a',
-        message:
-          'Could not delete the folder: directory not empty. Check that no process holds a file open inside the folder and that this user may delete it, then ask for the removal again.',
+        message: 'Could not delete the folder: directory not empty. Close what still uses it, then choose Remove again.',
       },
     }),
     row('rdy1', 'Add the landing board to Workspaces', 'ready', { behind: 3 }),

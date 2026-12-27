@@ -29,8 +29,8 @@ export interface LandingFacts {
   readonly removing: string | null
 }
 
-/** What a row says when its revisions could not be read: unknown, never "nothing to land". */
-const unread = 'Its revisions could not be read, so what it holds is unknown. Run `notre workspaces status` in the thread to see why'
+/** What a row says when its revisions could not be read: unknown, never "nothing to land". A few words, no command. */
+const unread = 'Its revisions could not be read.'
 
 /** One workspace's state and the one sentence that explains it (`''` when ready or clean). */
 interface LandingVerdict {

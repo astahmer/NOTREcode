@@ -106,7 +106,7 @@ describe('workspaces.landing and workspaces.landAll', () => {
           ['alpha', 'blocked', null],
           ['clash', 'blocked', null],
         ])
-        assert.include(unread?.rows[0]?.reason, 'could not be read, so what it holds is unknown')
+        assert.include(unread?.rows[0]?.reason, 'could not be read')
         assert.deepStrictEqual((yield* kernel.invoke(workspacesLandAll, { project: root })).outcomes, [])
 
         // The revisions to land.

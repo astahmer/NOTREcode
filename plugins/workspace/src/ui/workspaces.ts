@@ -376,7 +376,12 @@ const styles = {
   row: css.class({
     boxSizing: 'border-box',
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 9.5rem 13rem 13.5rem',
+    // Every column but the buttons gives way, and each of those keeps a floor a person can read: the work column asks for
+    // what its longest line needs (`Pending revisions: unknown`), which 9.5rem did not hold, and the buttons wrap instead
+    // of being pushed out of the row. A narrow pane makes the row taller; nothing a row says paints over the column beside it.
+    gridTemplateColumns: 'minmax(9rem, 1fr) minmax(6rem, 11rem) minmax(9rem, 13rem) minmax(2.75rem, 13.5rem)',
+    // One column as soon as the four cannot hold their floors (`paneCompact`, 42rem): a pane that narrow gets the stacked
+    // row, as a phone does, instead of four columns squeezed past their own boxes.
     alignItems: 'center',
     columnGap: 2,
     rowGap: 0.75,
@@ -385,7 +390,7 @@ const styles = {
     paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     _hover: { backgroundColor: 'bg-hover' },
-    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
+    paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
   }),
   thread: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
@@ -416,17 +421,18 @@ const styles = {
     minWidth: 0,
     fontSize: 'sm',
     fontVariantNumeric: 'tabular-nums',
-    paneNarrow: { gridColumn: '1 / -1', flexDirection: 'row', gap: 1.5 },
+    paneCompact: { gridColumn: '1 / -1', flexDirection: 'row', gap: 1.5 },
     phone: { gridColumn: '1 / -1', flexDirection: 'row', gap: 1.5 },
   }),
-  pending: css.class({ color: 'fg', whiteSpace: 'nowrap', '&[data-none]': { color: 'fg-muted' } }),
-  behind: css.class({ color: 'fg-muted', whiteSpace: 'nowrap', '&[data-behind]': { color: 'warning-ink' } }),
+  // Both wrap rather than run into the state column: a narrow pane makes the row taller, never overlapping.
+  pending: css.class({ color: 'fg', overflowWrap: 'anywhere', '&[data-none]': { color: 'fg-muted' } }),
+  behind: css.class({ color: 'fg-muted', overflowWrap: 'anywhere', '&[data-behind]': { color: 'warning-ink' } }),
   state: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 0.25,
     minWidth: 0,
-    paneNarrow: { gridColumn: '1 / -1' },
+    paneCompact: { gridColumn: '1 / -1' },
     phone: { gridColumn: '1 / -1' },
   }),
   stateLabel: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.75, fontSize: 'sm', color: 'fg', whiteSpace: 'nowrap' }),
@@ -435,8 +441,9 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 0.5,
-    paneNarrow: { justifyContent: 'flex-start' },
+    paneCompact: { justifyContent: 'flex-start' },
     phone: { justifyContent: 'flex-start' },
   }),
   /** The row's diff, under it across every column. */
@@ -688,30 +695,34 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: LandingR
       workView(h, row),
       h.div.class(styles.state).children(
         h.span.attr('data-workspace-state', row.state).class(styles.stateLabel).children(dot(h, row.state), stateLabels[row.state]),
-        row.reason === '' ? [] : h.p.attr('data-workspace-reason', thread).class(styles.reason).children(row.reason),
         // A removal that failed left the record here: the row says what happened and the next step in a person's words —
         // never the run's error tag (the run's own page keeps that line under Details) — and its Remove is offered again.
+        // What it says comes before the state's few words: the failure is what the row is about.
         row.removalFailure === undefined ? [] : h.p.attr('data-workspace-removal-failure', thread).class(styles.reason).children(row.removalFailure.message),
+        row.reason === '' ? [] : h.p.attr('data-workspace-reason', thread).class(styles.reason).children(row.reason),
       ),
-      h.div.class(styles.actions).children(
-        landable
-          ? Button(h, {
-              props: { type: 'button', disabled: model.busy },
-              onPress: WorkspacesMessage.ClickedLand({ thread, base: row.base, pending: row.pending }),
-            })
-              .attr('data-action', 'land')
-              .attr('data-primary', row.state === 'ready' ? 'true' : undefined)
-              .class(classes(row.state === 'ready' ? buttonClasses.secondarySm : buttonClasses.ghostSm, phoneTargets))
-              .children(row.state === 'ready' ? 'Land' : 'Land anyway')
-          : [],
-        row.pending === 0 || row.pending === null
-          ? []
-          : Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedReview({ thread }) })
-              .attr('data-action', 'review')
-              .class(classes(buttonClasses.ghostSm, phoneTargets))
-              .children('Review'),
-        rowMenu(h, row, menuOpen),
-      ),
+      h.div
+        .attr('data-workspace-actions', thread)
+        .class(styles.actions)
+        .children(
+          landable
+            ? Button(h, {
+                props: { type: 'button', disabled: model.busy },
+                onPress: WorkspacesMessage.ClickedLand({ thread, base: row.base, pending: row.pending }),
+              })
+                .attr('data-action', 'land')
+                .attr('data-primary', row.state === 'ready' ? 'true' : undefined)
+                .class(classes(row.state === 'ready' ? buttonClasses.secondarySm : buttonClasses.ghostSm, phoneTargets))
+                .children(row.state === 'ready' ? 'Land' : 'Land anyway')
+            : [],
+          row.pending === 0 || row.pending === null
+            ? []
+            : Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.ClickedReview({ thread }) })
+                .attr('data-action', 'review')
+                .class(classes(buttonClasses.ghostSm, phoneTargets))
+                .children('Review'),
+          rowMenu(h, row, menuOpen),
+        ),
       model.diffOf === thread ? diffView(h, model) : [],
     )
 })

@@ -76,7 +76,7 @@ const boardWithRemovalFailure = [
   project('/p/notrecode', [
     row('r1', 'ready', {
       behind: 3,
-      removalFailure: { runId: 'run-1', message: 'Could not delete the folder: directory not empty. Choose Remove again once that is fixed.' },
+      removalFailure: { runId: 'run-1', message: 'Could not delete the folder: directory not empty. Close what still uses it, then choose Remove again.' },
     }),
   ]),
 ]
@@ -229,7 +229,7 @@ describe('Workspaces landing board on Effect UI', () => {
       s.resolve(LoadBoard, loaded(boardWithRemovalFailure))
         .expect(inRow('r1', Locator.attr('data-workspace-removal-failure')))
         // What happened and the next step, in the board's own words: the run's error tag stays on the run's page.
-        .toHaveText('Could not delete the folder: directory not empty. Choose Remove again once that is fixed.')
+        .toHaveText('Could not delete the folder: directory not empty. Close what still uses it, then choose Remove again.')
         .expect(inRow('r1', Locator.attr('data-workspace-state')))
         .toHaveText('Ready to land')
         // The record is still there, so the row's menu offers the removal again.
