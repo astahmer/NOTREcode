@@ -5,7 +5,7 @@ import { isGuestSubject } from '@notrecode/runtime-contracts/guests'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { HostHours } from './allowed-hours.ts'
-import { FleetFailure, type fleetHostConnect, type FleetHost } from './contracts.ts'
+import { FleetFailure, type fleetHostConnect, type FleetHost, type HostStartStep } from './contracts.ts'
 import type { Coordinator } from './coordinator.ts'
 import type { NotrecodeCaller } from './protocol.ts'
 
@@ -75,6 +75,11 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
       if (!host.connected) return yield* new FleetFailure({ message: `${label} is offline`, hint: 'Start that machine, or choose another one.' })
 
       const kernel = yield* Kernel
+      // What this click is doing there, as it happens: the row under the chip says it while it runs, and nothing of it
+      // outlives the call, whichever way it ends.
+      const step = (next: HostStartStep | null) => coordinator.announceStep(host.id, next)
+      yield* Effect.addFinalizer(() => step(null))
+      yield* step('reaching')
       const listed = yield* kernel.invokeEncoded('web.servers', {}).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Servers)),
         Effect.mapError(
@@ -96,6 +101,7 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
           hint: `Run \`notre serve\` on ${label}, then try again.`,
         })
 
+      yield* step('starting')
       const running = yield* coordinator.startNotrecode({ workerId: host.id, caller: callerOf(participant) }).pipe(
         Effect.mapError(
           error =>
@@ -122,6 +128,8 @@ export const hostConnect = (coordinator: Coordinator, hostList: Effect.Effect<Re
         ),
       )
       const forget = Effect.ignore(kernel.invokeEncoded('servers.remove', { name, confirm: true }))
+      // A pairing a person already made still answered: nothing is paired here, so the row never says it is.
+      if (!known) yield* step('pairing')
       yield* Effect.uninterruptibleMask(restore =>
         restore(known ? Effect.void : Effect.asVoid(pair)).pipe(
           Effect.andThen(keep),

@@ -12,10 +12,11 @@ import { ServerList } from '@notrecode/runtime-contracts/servers'
 import { SecretNotFound } from '@notrecode/runtime-contracts/secrets'
 import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { DateTime, Effect, Fiber, FileSystem, Layer, Logger, Path, Redacted, Schedule, Schema, Tracer } from 'effect'
+import { DateTime, Effect, Fiber, FileSystem, Layer, Logger, Path, PubSub, Redacted, Schedule, Schema, Tracer } from 'effect'
 import { Socket } from 'effect/socket'
 import { HostHours } from '../src/allowed-hours.ts'
-import { fleetHostConnect, fleetHostSet } from '../src/contracts.ts'
+import { fleetHostConnect, fleetHostSet, HostStartStep, hostStartStepWords } from '../src/contracts.ts'
+import type { CoordinatorEvent } from '../src/coordinator.ts'
 import { fleetPlugin } from '../src/index.ts'
 import { CoordinatorMessageJson, type NotrecodeCaller } from '../src/protocol.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
@@ -471,6 +472,63 @@ describe('choosing a machine of the fleet for a new thread', () => {
           const failed = yield* Effect.flip(here.kernel.invoke(fleetHostConnect, { host: desk }))
           assert.include(failed.message, 'already paired at http://192.0.2.1:7340')
           assert.deepStrictEqual(here.state.settings.get(serversKey), byHand)
+          assert.deepStrictEqual(yield* here.lines('calls'), [])
+        }),
+      ),
+    20_000,
+  )
+
+  // The words are the closed list of steps: a step with no words, or words for a step that does not exist, is a red.
+  it('every step a click can be on has its words, in the present tense', () => {
+    assert.deepStrictEqual(Object.keys(hostStartStepWords).toSorted(), [...HostStartStep.literals].toSorted())
+    for (const words of Object.values(hostStartStepWords)) assert.match(words, /^[A-Z][^.!?]*…$/u, words)
+  })
+
+  /**
+   * The steps a click says, read off the coordinator's own events once it ends: what every `fleet.watch` was told, in the
+   * order it was told, so nothing is sampled from a clock and no step falls between two looks.
+   */
+  const watching = (here: Effect.Success<ReturnType<typeof machine>>) => PubSub.subscribe(here.coordinator.events)
+
+  const stepsSaid = (subscription: PubSub.Subscription<CoordinatorEvent>) =>
+    PubSub.takeUpTo(subscription, 256).pipe(
+      Effect.map(events =>
+        events
+          .filter((event): event is Extract<CoordinatorEvent, { _tag: 'HostStarting' }> => event._tag === 'HostStarting' && event.workerId === desk)
+          .map(event => event.step),
+      ),
+    )
+
+  // 20 s: as above.
+  it.live(
+    'a click says the step it is on, in order, and says nothing once it ends',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const here = yield* machine()
+          const queue = yield* watching(here)
+          assert.deepStrictEqual(yield* here.kernel.invoke(fleetHostConnect, { host: desk }).pipe(as(person)), { server: desk, started: true })
+          // Each step once, in the order the call really does them, and the end last: only the steps it reached.
+          assert.deepStrictEqual(yield* stepsSaid(queue), ['reaching', 'starting', 'pairing', null])
+          // Nothing stays on the machine once the call ends, whichever way it ends.
+          assert.strictEqual(yield* here.coordinator.startingStep(desk), null)
+        }),
+      ),
+    20_000,
+  )
+
+  // 20 s: a refusal answers before any step, so no step is ever said.
+  it.live(
+    'a click that is refused before it starts anything says no step at all',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const here = yield* machine()
+          yield* here.kernel.invoke(fleetHostSet, { host: desk, takesThreads: false })
+          const queue = yield* watching(here)
+          const failed = yield* Effect.flip(here.kernel.invoke(fleetHostConnect, { host: desk }).pipe(as(person)))
+          assert.strictEqual(failed._tag, 'FleetFailure')
+          assert.deepStrictEqual(yield* stepsSaid(queue), [], 'a step that does not happen is never said')
           assert.deepStrictEqual(yield* here.lines('calls'), [])
         }),
       ),

@@ -23,7 +23,7 @@ import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket, SocketServer } from 'effect/socket'
 import type { SealedEnvelope } from '@notrecode/drop/contracts'
-import { type CommandResult, type HostAnswer, type HostAsk, WorkerNotBound } from './contracts.ts'
+import { type CommandResult, type HostAnswer, type HostAsk, type HostStartStep, WorkerNotBound } from './contracts.ts'
 import {
   type CachedRun,
   CoordinatorMessage,
@@ -105,6 +105,8 @@ export type CoordinatorEvent =
   | { readonly _tag: 'WorkerDraining'; readonly workerId: string }
   /** A reserved slot is free again: the work settled, was interrupted or failed before it was dispatched. */
   | { readonly _tag: 'SlotReleased'; readonly workerId: string; readonly ticket: string }
+  /** A click on a machine under "Runs on" moved to its next step there, or ended on it (`null`). */
+  | { readonly _tag: 'HostStarting'; readonly workerId: string; readonly step: HostStartStep | null }
 
 /**
  * A slot a caller holds before it dispatches: the first snapshot await comes after this, so two callers cannot both take
@@ -575,6 +577,21 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   /** The rejoin tokens earlier processes handed out, by hash: what a restart would otherwise have to refuse. */
   const kept = new Map<string, KeptToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
+  /**
+   * The step each machine is on, while a person's click is getting NOTREcode ready there: what `fleet.watch` says about
+   * it, and nothing that outlives the call. A step that a call does not reach is never set.
+   */
+  const starting = yield* Ref.make<ReadonlyMap<string, HostStartStep>>(new Map())
+  const announceStep = (workerId: string, step: HostStartStep | null) =>
+    Effect.gen(function* () {
+      yield* Ref.update(starting, steps => {
+        const next = new Map(steps)
+        if (step === null) next.delete(workerId)
+        else next.set(workerId, step)
+        return next
+      })
+      publish({ _tag: 'HostStarting', workerId, step })
+    })
   const roster = yield* HostRoster.make({ file: options.hostsFile })
   const sighted = (session: WorkerSession) =>
     roster.seen(
@@ -2058,6 +2075,15 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     processCall,
     openTunnel,
     startNotrecode,
+    /**
+     * Says what a click on a machine is doing there (`fleet.hostConnect`), or that it ended with `null`: the step a row
+     * shows, and never a history of them. It reaches every `fleet.watch` at once.
+     */
+    announceStep,
+    /** The step each host is on, for the hosts a click is starting a machine on. */
+    startingStep: (workerId: string): Effect.Effect<HostStartStep | null> => Effect.map(Ref.get(starting), steps => steps.get(workerId) ?? null),
+    /** The steps every host is on, as `fleet.watch` reads them in one go. */
+    startingSteps: Ref.get(starting),
     /** The address a worker's NOTREcode is paired at on this machine: the same one after a restart. */
     notrecodeOrigin: forwards.origin,
     /** Live workers that run placed processes and carry every label in `labels`, in id order. */

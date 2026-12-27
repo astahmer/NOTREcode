@@ -147,6 +147,8 @@ const joinMachine = Effect.fn('scratch machine join')(function* (session: Sessio
 const chip = '[data-start-host]'
 const folder = '[data-part="start-bar-row"] [data-project-chip]'
 const row = (id: string) => `[data-host-option="host:${id}"]`
+/** A row's hover card, which says what its one line leaves out. */
+const card = (id: string) => `[data-start-host-card="host:${id}"]`
 const line = (state: string) => `[data-start-line="${state}"]`
 const action = (name: string) => `[data-start-action="${name}"]`
 
@@ -186,9 +188,20 @@ const runsOn = (options: { readonly session: Session; readonly viewport: Viewpor
 
     yield* fill(page, '#message-draft', text)
     yield* clickOn(page, chip)
-    yield* seeText(page, row(id), 'Outside agent hours · Starts NOTREcode when picked')
-    yield* seeText(page, row('archive'), 'Not for threads · set on the Fleet page')
-    yield* Effect.promise(() => page.locator(row(id)).hover())
+    // A machine marked not for threads is left out of the menu: the Fleet page is where that is set.
+    yield* seeGone(page, row('archive'))
+    if (viewport.name === 'desktop') {
+      // The arrow keys reach a row too: the one they land on opens its card, as a rest does.
+      yield* press(page, '[aria-label="Runs on"]', 'ArrowDown')
+      yield* seeVisible(page, '[data-start-host-card]')
+      // One line per machine; what a pick does first, its note and its hours wait in the row's hover card.
+      yield* Effect.promise(() => page.locator(row(id)).hover())
+      yield* seeVisible(page, card(id))
+      yield* seeText(page, card(id), 'Outside agent hours · Starts NOTREcode when picked')
+    } else {
+      // A phone has no room for a card: the same words sit on the row's second line.
+      yield* seeText(page, row(id), 'Outside agent hours · Starts NOTREcode when picked')
+    }
     yield* shoot(page, '01-menu')
     yield* clickOn(page, row(id))
 

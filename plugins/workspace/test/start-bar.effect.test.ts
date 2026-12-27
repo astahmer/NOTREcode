@@ -1,8 +1,10 @@
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
+import { Subscription } from '@effect/ui'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { hoverIntent } from '@notrecode/web-plugin/hover-intent'
 import { Effect, Stream } from 'effect'
 import {
   hostChoices,
@@ -34,12 +36,26 @@ const rich = {
   workspaces: [{ name: 'fix', path: '/srv/app-trees/fix', date: now - 2 * 24 * hour, author: 'Ada', description: 'fix the login cookie' }],
 }
 const option = (value: string) => Locator.attr('data-where-option', value)
-const startHost = (id: string, over: { readonly label?: string; readonly state?: string; readonly disabled?: boolean; readonly starts?: string } = {}) => ({
+const startHost = (
+  id: string,
+  over: {
+    readonly label?: string
+    readonly state?: string
+    readonly details?: string
+    readonly disabled?: boolean
+    readonly starts?: string
+    readonly noThreads?: boolean
+  } = {},
+) => ({
   id,
   label: over.label ?? id,
+  /** The one grey word at the row's end, only while the machine cannot be picked. */
   state: over.state ?? '',
+  /** The rest, which a desktop keeps in the row's hover card and a phone under the name. */
+  details: over.details ?? '',
   disabled: over.disabled ?? false,
   starts: over.starts ?? '',
+  noThreads: over.noThreads ?? false,
 })
 /** A machine as `fleet.hosts` lists it: connected, open to threads and last seen now. */
 const fleetHost = (id: string, over: Partial<Parameters<typeof hostChoices>[1][number]> = {}) => ({
@@ -250,7 +266,7 @@ describe('the new-thread start bar', () => {
       assert.deepStrictEqual(
         loaded,
         StartBarMessage.LoadedHosts({
-          hosts: [startHost('studio', { label: 'Studio desk' }), startHost('attic', { state: 'Offline', disabled: true })],
+          hosts: [startHost('studio', { label: 'Studio desk' }), startHost('attic', { state: 'Offline', details: 'Offline', disabled: true })],
         }),
       )
     }),
@@ -290,27 +306,94 @@ describe('the new-thread start bar', () => {
         startHost('studio'),
         startHost('box', { state: 'Offline', disabled: true }),
         // Paired, but nothing answers there: the fleet still reaches the machine, so a pick starts it again.
-        startHost('Stopped', { label: 'stopped', state: startsWhenPicked, starts: 'stopped' }),
-        startHost('private', { state: 'Not for threads · set on the Fleet page', disabled: true }),
-        startHost('evening', { state: 'Outside agent hours' }),
-        startHost('fresh', { label: 'Fresh box', state: startsWhenPicked, starts: 'fresh' }),
-        startHost('light', { state: `Light work only · ${startsWhenPicked}`, starts: 'light' }),
-        startHost('gone', { state: 'Offline since 00:05', disabled: true }),
+        startHost('Stopped', { label: 'stopped', details: startsWhenPicked, starts: 'stopped' }),
+        // A machine nobody may start a thread on is left out of the menu; its row carries the reason in the card.
+        startHost('private', { details: 'Not for threads · set on the Fleet page', noThreads: true }),
+        startHost('evening', { details: 'Outside agent hours' }),
+        startHost('fresh', { label: 'Fresh box', details: startsWhenPicked, starts: 'fresh' }),
+        startHost('light', { details: `Light work only · ${startsWhenPicked}`, starts: 'light' }),
+        startHost('gone', { state: 'Offline', details: 'Offline since 00:05', disabled: true }),
         // The hours keep agents off it, not the person who picks.
-        startHost('night', { state: `Outside agent hours · ${startsWhenPicked}`, starts: 'night' }),
-        startHost('day', { state: startsWhenPicked, starts: 'day' }),
+        startHost('night', { details: `Outside agent hours · ${startsWhenPicked}`, starts: 'night' }),
+        startHost('day', { details: startsWhenPicked, starts: 'day' }),
         startHost('slow', { state: 'Paused', disabled: true }),
         startHost('leaving', { state: 'Draining', disabled: true }),
-        startHost('never', { state: 'Not for threads · set on the Fleet page', disabled: true }),
+        startHost('never', {
+          details: 'Not for threads · set on the Fleet page · Offline since 00:05',
+          noThreads: true,
+        }),
       ])
       assert.notInclude(JSON.stringify(choices).toLowerCase(), 'paired')
+      // One word at a row's end, and only where a machine cannot be picked now.
+      assert.deepStrictEqual(
+        choices.filter(choice => choice.state !== '').map(choice => [choice.id, choice.state]),
+        [
+          ['box', 'Offline'],
+          ['gone', 'Offline'],
+          ['slow', 'Paused'],
+          ['leaving', 'Draining'],
+        ],
+      )
       const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, openHost: true })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: choices }))
       s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
       s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveAttribute('data-disabled')
-      s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveText(/gone.*Offline since 00:05/u)
+      s.expect(Locator.attr('data-host-option', 'host:gone')).toHaveText(/gone.*Offline since 00:05.*Offline/u)
       s.expect(Locator.attr('data-host-option', 'host:fresh')).toHaveAttribute('data-disabled', false)
       s.expect(Locator.attr('data-host-option', 'host:fresh')).toHaveText(/Fresh box.*Starts NOTREcode when picked/u)
+      // The row's own words are its description, so a screen reader hears what the hover card shows.
+      s.expect(Locator.attr('data-host-option', 'host:fresh')).toHaveAttribute('aria-describedby', 'thread-start-host-row-host-fresh-details')
+      s.expect(Locator.attr('id', 'thread-start-host-row-host-fresh-details')).toHaveText(startsWhenPicked)
+      // A machine that takes no thread is not in the menu at all: only the Fleet page and the row it is set to name it.
+      s.expect(Locator.attr('data-host-option', 'host:private')).toBeAbsent()
+      s.expect(Locator.attr('data-host-option', 'host:never')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a machine that takes no thread stays as the ticked row of the machine this thread is on, and nowhere else', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, host: 'studio', openHost: true })
+      const hosts = [
+        startHost('studio', { details: 'Not for threads · set on the Fleet page', noThreads: true }),
+        startHost('attic', { details: 'Not for threads · set on the Fleet page', noThreads: true }),
+        startHost('desk'),
+      ]
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(
+        StartBarEvents.Loaded({ project: '', host: 'studio', vcs: null, base: '', mode: 'folder' }),
+      )
+      s.expect(Locator.attr('data-host-option', 'host:studio')).toExist()
+      s.expect(Locator.attr('data-host-option', 'host:attic')).toBeAbsent()
+      s.expect(Locator.attr('data-host-option', 'host:desk')).toExist()
+    }),
+  )
+
+  it.effect('a row keeps its rest in its hover card, beside the row that was rested on', () =>
+    Effect.gen(function* () {
+      yield* hoverIntent.loadPreviewCard
+      const s = yield* HtmlScene.make(StartBarNoDeps, { ...bar, host: '', openHost: true })
+      const hosts = [
+        startHost('gone', { state: 'Offline', details: 'Offline since 00:05 · Light work only', disabled: true }),
+        startHost('fresh', { details: 'Starts NOTREcode when picked' }),
+      ]
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: null, now })).emitted(noFolder)
+      s.expect(Locator.attr('data-start-host-card', 'host:fresh')).toBeAbsent()
+      // A passing pointer shows nothing; a rest opens the card of the row, beside it, with the words the row left out.
+      s.fire(Locator.attr('data-host-option', 'host:fresh'), 'mouseenter')
+      s.subscription(Subscription.keyOf('start-host-rest', 'host:fresh'), StartBarMessage.RestedOnHost({ host: 'host:fresh' }))
+      s.expect(Locator.attr('data-start-host-card', 'host:fresh')).toExist()
+      s.expect(Locator.attr('data-start-host-card', 'host:fresh')).toHaveText(/fresh.*Starts NOTREcode when picked/u)
+      // The word before the line is the kit's icon mask, drawn by a class and holding no text of its own.
+      s.expect(Locator.attr('data-line-glyph')).toHaveText('')
+      // The next row takes the open card with it at once, and the row left behind keeps nothing.
+      s.fire(Locator.attr('data-host-option', 'host:gone'), 'mouseenter')
+      s.expect(Locator.attr('data-start-host-card', 'host:fresh')).toBeAbsent()
+      s.expect(Locator.attr('data-start-host-card', 'host:gone')).toHaveText(/gone.*Offline since 00:05 · Light work only/u)
+      // The pointer leaves: the card lingers for a moment, then closes.
+      s.fire(Locator.attr('data-host-option', 'host:gone'), 'mouseleave')
+      s.subscription(Subscription.keyOf('start-host-linger', 'host:gone'), StartBarMessage.ClosedHostCard())
+      s.expect(Locator.attr('data-start-host-card', 'host:gone')).toBeAbsent()
     }),
   )
 

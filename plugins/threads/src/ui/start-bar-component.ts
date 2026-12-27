@@ -5,6 +5,8 @@ import { Menu } from '@notrecode/web-plugin/menu'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Effect, Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'
+import { hoverCard } from '@notrecode/web-plugin/hover-card'
+import { hoverIntent, HoverIntent, LeftAt } from '@notrecode/web-plugin/hover-intent'
 import { css } from '@notrecode/design/css'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { KernelClient } from '@notrecode/web-plugin/client'
@@ -55,11 +57,18 @@ const HostEntry = Schema.Struct({
   /** What the thread's host is set to: the paired server's name, or the fleet host's id until it is paired. */
   id: Schema.String,
   label: Schema.String,
-  /** The row's second line: why it cannot be picked now, what a pick does first, or the owner's note; `''` for none. */
+  /** The one grey word at a row's end, only while the machine cannot be picked now: `Offline`, `Paused`, `Draining`. */
   state: Schema.String,
+  /** The rest of what a person should know before the press, in the row's hover card (a phone draws it under the name). */
+  details: Schema.String,
   disabled: Schema.Boolean,
   /** The fleet host a pick starts NOTREcode on (`fleet.hostConnect`); `''` when the machine is ready as it is. */
   starts: Schema.String,
+  /**
+   * A machine a person decided keeps every thread off it. It is left out of the menu, and stays only as the row of the
+   * machine this thread is already set to; the Fleet page is where that is set.
+   */
+  noThreads: Schema.Boolean,
 })
 type HostEntry = typeof HostEntry.Type
 
@@ -71,30 +80,37 @@ const offlineSince = (at: number, now: number): string => {
   return `Offline since ${sameDay ? time : `${seen.toLocaleDateString([], { day: 'numeric', month: 'short' })}, ${time}`}`
 }
 
-/** What a person decided about a machine that keeps every thread off it, whatever its connection; `''` when nothing does. */
-const closedReason = (host: FleetHost): string => {
-  if (!host.takesThreads) return 'Not for threads · set on the Fleet page'
-  return host.paused ? 'Paused' : ''
-}
-
-/** What the row of a machine that can be picked says about it: its note, and that only agents wait for its hours. */
-const about = (host: FleetHost, ...rest: ReadonlyArray<string>): string =>
-  [host.note.trim(), host.hours === null || host.hours.open ? '' : 'Outside agent hours', ...rest].filter(part => part !== '').join(' · ')
+/** What a person decided about a machine that keeps every thread off it, whatever its connection. */
+const notForThreads = 'Not for threads · set on the Fleet page'
 
 const startsWhenPicked = 'Starts NOTREcode when picked'
 
-/** A fleet machine with no NOTREcode answering yet: a pick starts it over the fleet's own connection, when it can. */
-const startable = (host: FleetHost, id: string, now: number): HostEntry => {
+/**
+ * The row's card: whatever the row has to say first (since when it is away, why it is closed), then the note a person
+ * left for the machine, its agent hours, and last what a press does before the thread starts.
+ */
+const cardText = (host: FleetHost, parts: ReadonlyArray<string>, does = ''): string =>
+  [...parts, host.note.trim(), host.hours === null || host.hours.open ? '' : 'Outside agent hours', does].filter(part => part !== '').join(' · ')
+
+/**
+ * A fleet machine as one row: the word at its end says why it cannot be picked now and nothing else does, since the
+ * rest (since when it is away, the note, its hours, what a pick does first) is in the row's hover card.
+ */
+const fleetRow = (host: FleetHost, id: string, now: number): HostEntry => {
   const label = host.name === '' ? host.id : host.name
   const away = host.connected ? '' : offlineSince(host.lastSeenAt, now)
-  const reason = closedReason(host) || away || (host.status === 'draining' ? 'Draining' : '')
-  if (reason !== '') return { id, label, state: reason, disabled: true, starts: '' }
-  return { id, label, state: about(host, startsWhenPicked), disabled: false, starts: host.id }
+  // A machine nobody may start a thread on is left out of the menu; only the row it is already set to carries the reason.
+  if (!host.takesThreads) return { id, label, state: '', details: cardText(host, [notForThreads, away]), disabled: false, starts: '', noThreads: true }
+  if (host.paused) return { id, label, state: 'Paused', details: cardText(host, [away]), disabled: true, starts: '', noThreads: false }
+  if (away !== '') return { id, label, state: 'Offline', details: cardText(host, [away]), disabled: true, starts: '', noThreads: false }
+  if (host.status === 'draining') return { id, label, state: 'Draining', details: cardText(host, []), disabled: true, starts: '', noThreads: false }
+  return { id, label, state: '', details: cardText(host, [], startsWhenPicked), disabled: false, starts: host.id, noThreads: false }
 }
 
 /**
  * Every machine the start bar can name, the paired servers first, then the fleet's other hosts: one list, since a person
- * picks a machine and not the way it is reached. A machine that cannot take a thread now stays listed, disabled, with why.
+ * picks a machine and not the way it is reached. A machine that cannot take a thread now stays listed, disabled, with the
+ * reason at the end of its row; one that takes no thread at all is `noThreads`, and the view leaves it out.
  */
 export const hostChoices = (
   servers: ReadonlyArray<{ readonly name: string; readonly status: string }>,
@@ -108,14 +124,14 @@ export const hostChoices = (
     const away = status === 'offline' || status === 'connecting'
     if (host === undefined) {
       const state = status === 'offline' ? 'Offline' : status === 'connecting' ? 'Connecting…' : ''
-      return { id: name, label: name, state, disabled: away, starts: '' }
+      return { id: name, label: name, state, details: '', disabled: away, starts: '', noThreads: false }
     }
-    if (away) return startable(host, name, now)
+    if (away) return fleetRow(host, name, now)
     // It answers, so a pick needs no start: only what a person decided about the machine keeps threads off it.
-    const closed = closedReason(host)
-    return { id: name, label: host.name === '' ? name : host.name, state: closed === '' ? about(host) : closed, disabled: closed !== '', starts: '' }
+    const row = fleetRow(host, name, now)
+    return row.state === '' && !row.noThreads ? { ...row, label: host.name === '' ? name : host.name, details: cardText(host, []), starts: '' } : row
   })
-  const others = fleetHosts.filter(host => !servers.some(server => matches(server.name, host))).map(host => startable(host, host.id, now))
+  const others = fleetHosts.filter(host => !servers.some(server => matches(server.name, host))).map(host => fleetRow(host, host.id, now))
   return [...paired, ...others]
 }
 
@@ -159,6 +175,13 @@ export const StartBarMessage = UiSchema.TaggedEnum({
   /** `now` dates each row's last revision ("3h", "2d") without the view reading a clock. */
   LoadedOptions: { options: Schema.NullOr(StartOptions), now: Schema.Number },
   LoadedHosts: { hosts: Schema.Array(HostEntry) },
+  /** The pointer came onto a machine's row, or the arrow keys reached it. */
+  PointedHost: { host: Schema.String },
+  /** The pointer left a machine's row; `at` is where, so a mouse on its way to the row's card keeps it. */
+  LeftHost: { host: Schema.String, at: LeftAt },
+  /** The pointer rested on a row long enough for its card to open. */
+  RestedOnHost: { host: Schema.String },
+  ClosedHostCard: {},
   ToggledWhere: { open: Schema.Boolean },
   ToggledHost: { open: Schema.Boolean },
   Typed: { value: Schema.String },
@@ -313,8 +336,8 @@ const styles = {
     },
   }),
   wide: css.class({ width: '380px' }),
-  // `Outside agent hours · Starts NOTREcode when picked` fits on one line; a machine with a long note wraps, so what a pick does is never cut.
-  hosts: css.class({ width: '352px', maxHeight: 'min(480px, 60dvh, var(--available-height, 480px))' }),
+  // A name, the one word that says why it cannot be picked, and nothing more: the rest waits in the row's hover card.
+  hosts: css.class({ width: '260px', maxHeight: 'min(480px, 60dvh, var(--available-height, 480px))' }),
   searchRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 'none', marginBottom: 0.5 }),
   search: css.class({
     boxSizing: 'border-box',
@@ -394,6 +417,12 @@ const styles = {
   label: css.class({ flex: 1, minWidth: 0 }),
   check: css.class({ flex: 'none', color: 'fg-muted' }),
   spacer: css.class({ flex: 'none', width: '16px' }),
+  /** The one grey word at a machine's row's end, while it cannot be picked; a phone's second line already says it. */
+  endWord: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', phone: { display: 'none' } }),
+  /** A machine's second line, which only a phone has: a desktop keeps those words in the row's hover card. */
+  phoneLine: css.class({ display: 'none', phone: { display: 'block' } }),
+  /** The shared hover card's box beside a row: no room for it under a finger, which reads the second line instead. */
+  hostCard: css.class({ phone: { display: 'none' } }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
   lead: css.class({ marginTop: 0.25 }),
   note: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
@@ -405,6 +434,8 @@ const StartBarModel = Schema.Struct({
   now: Schema.Number,
   refs: RefScope,
   hosts: Schema.Array(HostEntry),
+  /** Which machine's row the pointer or the arrow keys are on, and which row's card is open. */
+  hover: HoverIntent,
   whereOpen: Schema.Boolean,
   hostOpen: Schema.Boolean,
   query: Schema.String,
@@ -428,8 +459,12 @@ interface Row {
   readonly meta?: string
   /** When that revision was committed, epoch milliseconds. */
   readonly date?: number | null
-  /** A row the menu lists but cannot pick yet, with its state beside its name. */
+  /** A row the menu lists but cannot pick yet, with its reason at the row's end. */
   readonly disabled?: boolean
+  /** The one grey word at a row's end, only while it cannot be picked now; `''` for none. */
+  readonly state?: string
+  /** The rest of what a person should know before the press, in the row's hover card. */
+  readonly details?: string
 }
 
 const metaOf = (entry: { readonly author: string; readonly description: string }) =>
@@ -468,20 +503,30 @@ const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): Read
   return [...(matches(inFolder.label, project) ? [inFolder] : []), ...workspaces, ...bases]
 }
 
+/**
+ * The menu's rows: this machine, then every machine that can take a thread, and the one this thread is already set to
+ * even when it takes none (a ticked row is the only sign of where the thread is).
+ */
 const hostRows = (model: StartBarModel, props: typeof StartBarProps.Type): ReadonlyArray<Row> => [
-  { value: 'host:', label: 'This machine', section: 'Runs on', selected: props.host === '', disabled: false },
-  ...model.hosts.map(host => ({
-    value: `host:${host.id}`,
-    label: host.label,
-    section: 'Runs on',
-    selected: props.host === host.id,
-    meta: host.state,
-    disabled: host.disabled,
-  })),
+  { value: 'host:', label: 'This machine', section: 'Runs on', selected: props.host === '', disabled: false, state: '', details: '' },
+  ...model.hosts
+    .filter(host => !host.noThreads || host.id === props.host)
+    .map(host => ({
+      value: `host:${host.id}`,
+      label: host.label,
+      section: 'Runs on',
+      selected: props.host === host.id,
+      disabled: host.disabled,
+      state: host.state,
+      details: host.details,
+    })),
 ]
 
 /** The Runs on menu's last row (Linear's and Raycast's "Add…" at a list's foot): never a host name, which is `host:<name>`. */
 const addMachineValue = 'add-machine'
+
+/** A row's element id, so the hover card can be placed against it: `host:studio` is a value, not an id. */
+const hostRowId = (id: string, value: string) => `${id}-host-row-${value.replace(/[^a-zA-Z0-9_-]/gu, '-')}`
 
 /** What a Works row picks: in the folder, or a new workspace from the row's base. */
 const whereChoice = (input: { readonly value: string; readonly base: string }) => {
@@ -492,10 +537,20 @@ const whereChoice = (input: { readonly value: string; readonly base: string }) =
 
 export const StartBarNoDeps = StartBarDef.make({
   init: $ =>
-    $.set({ options: null, now: 0, refs: 'local', hosts: [], whereOpen: false, hostOpen: $.props.openHost, query: '', error: '' }).run(
+    $.set({ options: null, now: 0, refs: 'local', hosts: [], hover: hoverIntent.idle, whereOpen: false, hostOpen: $.props.openHost, query: '', error: '' }).run(
       LoadOptions.make({ project: $.props.project, host: $.props.host }),
       LoadHosts.make(),
     ),
+  subscriptions: $ => [
+    // The rest, the linger and the way to a card the pointer travels to: one card shared by the menu's rows, as a list's rows have.
+    ...hoverIntent.subscriptions({
+      key: 'start-host',
+      state: $.model.hover,
+      card: '[data-start-host-card]',
+      rested: host => StartBarMessage.RestedOnHost({ host }),
+      closed: () => StartBarMessage.ClosedHostCard(),
+    }),
+  ],
   update: {
     LoadedOptions: ($, { options, now }) => {
       const next = $.evolve({ options, now })
@@ -510,12 +565,17 @@ export const StartBarNoDeps = StartBarDef.make({
       )
     },
     LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
+    // The arrow keys move the menu's highlight: the row they reach opens its card at once, as a focused trigger's does.
+    PointedHost: ($, { host }) => $.evolve({ hover: hoverIntent.pointed($.model.hover, host) }),
+    LeftHost: ($, { host, at }) => $.evolve({ hover: hoverIntent.left($.model.hover, host, at) }),
+    RestedOnHost: ($, { host }) => $.evolve({ hover: hoverIntent.rested($.model.hover, host) }),
+    ClosedHostCard: $ => $.evolve({ hover: hoverIntent.closed() }),
     ToggledWhere: ($, { open }) => $.evolve({ whereOpen: open, query: '', error: '' }),
     // Closing gives the focus back to the chip: the menu leaves the page with its focus.
     ToggledHost: ($, { open }) =>
       open
-        ? $.evolve({ hostOpen: true })
-        : $.evolve({ hostOpen: false })
+        ? $.evolve({ hostOpen: true, hover: hoverIntent.closed() })
+        : $.evolve({ hostOpen: false, hover: hoverIntent.closed() })
             .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
             .emit(StartBarEvents.AnsweredHost()),
     Typed: ($, { value }) => $.evolve({ query: value }),
@@ -697,7 +757,6 @@ export const StartBarNoDeps = StartBarDef.make({
     // its chip, as the model picker and the tab menu are: the kit's Menu moves the focus into its rows and asks to close
     // on Escape or a press outside; the chip toggles it and takes the focus back (owner round 17, r17-img1).
     const hosts = hostRows(model, props)
-    const oneLine = (row: { readonly meta?: string | undefined }) => row.meta === undefined || row.meta === ''
     const hostChip = h.button
       .attr('type', 'button')
       .attr('id', `${props.id}-host`)
@@ -742,7 +801,8 @@ export const StartBarNoDeps = StartBarDef.make({
         },
         onEmit: {
           Picked: ({ value }) => StartBarMessage.Picked({ value }),
-          Highlighted: () => undefined,
+          // The arrow keys are the pointer here: the row they reach is the row whose card opens.
+          Highlighted: ({ value, reason }) => (value === null || reason !== 'keyboard' ? undefined : StartBarMessage.PointedHost({ host: value })),
           RequestedQuery: () => undefined,
           Settled: () => undefined,
           RequestedOpen: () => undefined,
@@ -758,23 +818,37 @@ export const StartBarNoDeps = StartBarDef.make({
               .children(
                 h.div.class(styles.heading).attr('aria-hidden', 'true').children('Runs on'),
                 menu.radioGroup({ element: h.div.class(styles.list), value: `host:${props.host}` }).children(
-                  ...hosts.map(row =>
-                    menu
-                      .radioItem({ element: h.div, value: row.value, closeOnClick: true })
-                      .class(oneLine(row) ? styles.entry : classes(styles.entry, styles.rich))
-                      .attr('data-host-option', row.value)
-                      .children(
-                        row.selected
-                          ? h.span.class(classes(iconMasks.check, styles.check, oneLine(row) ? '' : styles.lead)).attr('aria-hidden', 'true')
-                          : h.span.class(classes(styles.spacer, oneLine(row) ? '' : styles.lead)),
-                        h.span
-                          .class(styles.lines)
-                          .children(
+                  ...hosts.map(row => {
+                    const rowId = hostRowId(props.id, row.value)
+                    const details = row.details ?? ''
+                    return (
+                      menu
+                        .radioItem({ element: h.div, value: row.value, closeOnClick: true })
+                        .class(styles.entry)
+                        .attr('id', rowId)
+                        .attr('data-host-option', row.value)
+                        // The row's own words are its description too: a screen reader hears what the card shows.
+                        .attr('aria-describedby', details === '' ? undefined : `${rowId}-details`)
+                        .on('mouseenter', StartBarMessage.PointedHost({ host: row.value }))
+                        .on('mouseleave', payload => StartBarMessage.LeftHost({ host: row.value, at: hoverIntent.at(payload) }))
+                        .children(
+                          row.selected ? h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true') : h.span.class(styles.spacer),
+                          h.span.class(styles.lines).children(
                             h.span.class(truncate).children(row.label),
-                            !oneLine(row) && h.span.class(row.disabled === true ? styles.meta : styles.effect).children(row.meta),
+                            // A phone keeps the second line; on a desktop the same words are in the row's card.
+                            details !== '' &&
+                              h.span
+                                .class(classes(row.disabled === true ? styles.meta : styles.effect, styles.phoneLine))
+                                .attr('id', `${rowId}-details`)
+                                .attr('data-host-details', '')
+                                .children(details),
                           ),
-                      ),
-                  ),
+                          row.state !== undefined &&
+                            row.state !== '' &&
+                            h.span.class(classes(styles.endWord, truncate)).attr('data-host-word', row.state).children(row.state),
+                        )
+                    )
+                  }),
                 ),
                 menu.separator(h.div.class(styles.separator)),
                 menu
@@ -788,7 +862,59 @@ export const StartBarNoDeps = StartBarDef.make({
               ),
           ),
       })
-    const host = h.span.children(hostChip, model.hostOpen && hostMenu())
+    /**
+     * The card of the row the pointer or the arrow keys are on: the kit's hover card, as the thread list's rows have, so
+     * a row says one line and keeps the rest one rest away (owner review of the Runs on pictures).
+     */
+    const hostCard = () => {
+      const row = hosts.find(each => each.value === model.hover.open)
+      const details = row?.details ?? ''
+      const PreviewCard = hoverIntent.previewCard()
+      if (row === undefined || details === '' || PreviewCard === undefined) return null
+      const rowId = hostRowId(props.id, row.value)
+      return PreviewCard(h, {
+        key: 'start-host-card',
+        props: {
+          open: true,
+          triggerId: rowId,
+          // Placed against the whole row, past its end, so it never covers the row's own words.
+          anchor: rowId,
+          side: 'inline-end',
+          align: 'start',
+          sideOffset: 16,
+          collisionPadding: 8,
+          positionMethod: 'fixed',
+        },
+        onEmit: {
+          RequestedOpen: () => undefined,
+          // The intent owns that timing: a card the kit closed on its own hover would close under the pointer on its way in.
+          RequestedClose: ({ reason }) => (hoverIntent.owns(reason) ? undefined : StartBarMessage.ClosedHostCard()),
+          Settled: () => undefined,
+        },
+        view: card =>
+          h.div.attr('data-part', 'start-host-card').children(
+            card.portal(h.div)?.children(
+              card.positioner(h.div.class(hoverCard.positioner)).children(
+                card
+                  .popup(h.div.class(classes(hoverCard.popup, styles.hostCard)))
+                  .attr('data-start-host-card', row.value)
+                  .on('mouseenter', StartBarMessage.PointedHost({ host: row.value }))
+                  .on('mouseleave', payload => StartBarMessage.LeftHost({ host: row.value, at: hoverIntent.at(payload) }))
+                  .children(
+                    h.div.class(hoverCard.head).children(h.span.class(classes(hoverCard.title, truncate)).children(row.label)),
+                    h.div
+                      .class(hoverCard.line)
+                      .children(
+                        h.span.class(classes(iconMasks.monitor, hoverCard.lineGlyph)).attr('data-line-glyph', '').attr('aria-hidden', 'true'),
+                        h.span.children(details),
+                      ),
+                  ),
+              ),
+            ),
+          ),
+      })
+    }
+    const host = h.span.children(hostChip, model.hostOpen && hostMenu(), model.hostOpen && hostCard())
     return h.span.class(styles.bar).attr('id', props.id).attr('data-part', 'start-bar').children(where, host)
   },
 })

@@ -754,7 +754,10 @@ describe('fleet: the status bar count', () => {
         .subscription('hosts', FleetChipMessage.Seen({ hosts: [] }))
         .expect(chip)
         .toBeAbsent()
-        .subscription('hosts', FleetChipMessage.Seen({ hosts: roster.map(host => ({ ...host, offlineSince: host.connected ? null : host.lastSeenAt })) }))
+        .subscription(
+          'hosts',
+          FleetChipMessage.Seen({ hosts: roster.map(host => ({ ...host, offlineSince: host.connected ? null : host.lastSeenAt, connecting: null })) }),
+        )
         .expectNone()
         .expect(chip)
         .toHaveText('2/4 hosts · 1 paused')

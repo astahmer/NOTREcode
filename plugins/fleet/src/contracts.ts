@@ -287,11 +287,29 @@ export const fleetHosts = defineOperation({
   output: Schema.Struct({ hosts: Schema.Array(FleetHost) }),
 })
 
+/**
+ * What a click on a machine under "Runs on" is doing there, as `fleet.hostConnect` really does it, in this order: it
+ * reaches the machine to see what answers on it, starts NOTREcode there (or finds the one that runs), then pairs it. A
+ * step that does not happen is never reported. The machine's own wait for its server to answer is inside the start it is
+ * asked for, so it is not a step here.
+ */
+export const HostStartStep = Schema.Literals(['reaching', 'starting', 'pairing'])
+export type HostStartStep = typeof HostStartStep.Type
+
+/** Each step's words, present tense, for the line under a new thread's bar. */
+export const hostStartStepWords = {
+  reaching: 'Reaching the machine…',
+  starting: 'Starting NOTREcode…',
+  pairing: 'Pairing…',
+} satisfies Record<HostStartStep, string>
+
 /** What of a host `fleet.watch` says: what a list of machines draws, and nothing the landing queue has to be asked for. */
 export const WatchedHost = Schema.Struct({
   ...Struct.pick(FleetHost.fields, ['id', 'name', 'connected', 'status', 'paused', 'hours', 'note', 'takesThreads']),
   /** When it was last connected; null while it is, and for a host that never joined. */
   offlineSince: Schema.NullOr(Schema.Number),
+  /** The step a person's click on it is on there, `null` when nothing is being started or paired on it. */
+  connecting: Schema.NullOr(HostStartStep),
 })
 export type WatchedHost = typeof WatchedHost.Type
 

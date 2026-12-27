@@ -1186,8 +1186,9 @@ export const fleetPlugin = (options: FleetOptions) =>
           concurrency: 'unbounded',
         },
       ).pipe(
-        Stream.mapEffect(() => hostList),
-        Stream.map(hosts => ({
+        // The step a click is on, read beside the hosts: a start moving to its next step is a change a row draws.
+        Stream.mapEffect(() => Effect.all([hostList, coordinator.startingSteps], { concurrency: 2 })),
+        Stream.map(([hosts, starting]) => ({
           hosts: hosts.map(({ id, name, connected, status, paused, hours, note, takesThreads, lastSeenAt }) => ({
             id,
             name,
@@ -1199,6 +1200,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             takesThreads,
             // A connected host is seen at every read: only the time it left stays the same between two of them.
             offlineSince: connected || lastSeenAt === 0 ? null : lastSeenAt,
+            connecting: starting.get(id) ?? null,
           })),
         })),
         Stream.changesWith((before, after) => JSON.stringify(before) === JSON.stringify(after)),
