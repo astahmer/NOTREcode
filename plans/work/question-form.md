@@ -58,6 +58,7 @@ per slice, failing test first. Reuse `plugins/agent-loop/src/ui/question-card.ts
 - [x] The bands opened from the thread's line fold by themselves only once none has a row left: finished subagents stay listed while the turn waits on a person, until the person folds them (owner, 2026-12-23: only a press opens or closes the subagents list). Proof: `apps/web/test/thread-panel-part.effect.test.ts`, `plugins/delegation/test/turn-subagents.effect.test.ts` ^w3hnq7ze state:built owner:agent
 - [ ] A message sent with `messages.send` while a CLI turn waits on a question is never read: the question's own messages carry no `agent.step` stamp, so `answeredThrough` (`history.ts`) counts all before them as answered, against the owner's rule of 2026-12-11. Seen in fleet run e7de4052689f4d1b of the work on database speed; same rule on main, scene not run there. Repair to try: stamp them. Waits for the orchestrator. ^qfmw7k3d #internal
 - [x] A message an agent posts into its own thread with `messages.send` no longer counts earlier input as answered without a prompt stamp. Proof: `plugins/agent-runtimes/test/turn-start-reads.test.ts` checks whole and paged reads, including a later stamped answer. ^qfsw4n8t #internal
+- [x] A side chat leaves out input sent while a question was open until a turn reads it. Question stamps carry `promptThrough` without a run id. Proof in `plugins/side-chat/test/cut.test.ts` for whole and paged history. ^qfsc6r2v #internal
 
 ## Resume here
 

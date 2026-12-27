@@ -52,6 +52,22 @@ describe('where a side chat’s fork ends', () => {
     assert.deepStrictEqual(cutOf(late, true), { seq: 2, leftOut: true })
   })
 
+  it('leaves out input sent while a question without a run id was open', () => {
+    const asking = history(
+      1,
+      ['human', text('start')],
+      ['agent', text('started'), step('r1', 1)],
+      ['human', text('continue')],
+      ['agent', { _tag: 'ToolCall', callId: 'q', tool: 'questions.ask', input: {} }, mark('agent.step', { promptThrough: 3 })],
+    )
+    const answered = ['agent', result('q'), mark('agent.step', { promptThrough: 0 })] as const
+    assert.deepStrictEqual(cutOf([...asking, ...history(5, answered)], true), { seq: 5, leftOut: false })
+    const waiting = [...asking, ...history(5, ['human', text('also this')], answered)]
+    assert.deepStrictEqual(cutOf(waiting, true), { seq: 2, leftOut: true })
+    assert.deepStrictEqual(cutOf(waiting, false), { seq: 2, leftOut: true })
+    assert.deepStrictEqual(cutOf([...waiting, ...history(7, ['agent', text('both'), step('r2', 5)])], true), { seq: 7, leftOut: false })
+  })
+
   it('counts another agent’s words as something to answer', () => {
     const mailed = history(1, ['human', text('hi')], ['agent', text('hello'), step('r1', 1)], ['other', text('news'), mark('agent-mail')])
     assert.deepStrictEqual(cutOf(mailed, true), { seq: 2, leftOut: true })

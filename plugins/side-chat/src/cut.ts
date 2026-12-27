@@ -10,7 +10,7 @@ export interface Cut {
   readonly leftOut: boolean
 }
 
-const decodeStep = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String, promptThrough: Schema.Number }))
+const decodeStep = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.optionalKey(Schema.String), promptThrough: Schema.Number }))
 
 const kindsOf = (message: Message) => message.parts.flatMap(part => (part._tag === 'Extension' ? [part.kind] : []))
 
