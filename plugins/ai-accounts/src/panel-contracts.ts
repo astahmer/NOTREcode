@@ -4,6 +4,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 import {
   Account,
+  AccountCards,
   AccountId,
   AccountKind,
   AccountNotFound,
@@ -28,7 +29,7 @@ export const accountsUpdate = defineOperation({
   kind: 'mutation',
   exposure: ['admin'],
   description:
-    "Sets a maximum with maximumWindow and maximumPercent or removes it with clearMaximum. A person must approve. Work already running can go slightly past it. Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
+    "Sets a maximum with maximumWindow and maximumPercent or removes it with clearMaximum. A person must approve. Work already running can go slightly past it. Renames an account (`displayName`), changes whether routing may bill the provider's extra usage once its plan is spent (`allowExtraUsage`), limits an API-key account to named models (`models`), turns a Mistral API-key account's API credit on or off (`spendCredit`) or its Vibe turns (`runVibe`), draws its two quotas on one card or two (`cards`), or replaces its labels (`labels`; `council` keeps it for councils). Reverse by calling it again with the old value. Runs only when the user asked.",
   input: Schema.Struct({
     account: AccountId.annotate({ description: 'The account id, as `notre accounts list` prints it.' }),
     useFullyBeforeAnnouncedReset: Schema.optionalKey(Schema.Boolean).annotate({
@@ -48,6 +49,13 @@ export const accountsUpdate = defineOperation({
     spendCredit: Schema.optionalKey(Schema.Boolean).annotate({
       description:
         'A Mistral API-key account: false stops every spend of its API credit (the `mistral/*` models, and a Vibe turn whose subscription is spent) and keeps reading its budgets; true allows spending. Off by default.',
+    }),
+    runVibe: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'A Mistral API-key account: false starts no Vibe turn, on its key or on a Vibe login, and keeps reading its budgets; true starts them again. On by default. Only the owner changes it, in person.',
+    }),
+    cards: Schema.optionalKey(AccountCards).annotate({
+      description: 'A Mistral API-key account: `one` card in the accounts list for API credit and Vibe, or `two`, one for each. It stays one account.',
     }),
     models: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))).annotate({
       description: 'Only these `<provider>/<model>` ids; null allows every model again.',

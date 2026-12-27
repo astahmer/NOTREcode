@@ -5,7 +5,17 @@ import { Clock, Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AccountSlug } from './account-slug.ts'
 import { type ClaudeAllowRecord, ClaudeProfileSettings } from './claude-settings.ts'
-import { Account, type AccountChange, AccountKind, AccountStoreFailure, AuthStatus, Quota, type QuotaReadingSpan, QuotaWindow } from './contracts.ts'
+import {
+  Account,
+  type AccountCards,
+  type AccountChange,
+  AccountKind,
+  AccountStoreFailure,
+  AuthStatus,
+  Quota,
+  type QuotaReadingSpan,
+  QuotaWindow,
+} from './contracts.ts'
 import { makeOtherServers } from './other-servers.ts'
 
 /**
@@ -199,6 +209,16 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '019-ai-accounts-reset-opt-in',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts ADD COLUMN use_before_reset INTEGER NOT NULL DEFAULT 0`),
   },
+  {
+    // A Mistral API-key account's Vibe lane (on unless a person switches it off) and whether the list draws its lanes apart.
+    id: '018-ai-accounts-mistral-lanes',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.andThen(
+        sql`ALTER TABLE ai_accounts ADD COLUMN run_vibe INTEGER NOT NULL DEFAULT 1`,
+        sql`ALTER TABLE ai_accounts ADD COLUMN cards TEXT NOT NULL DEFAULT 'one'`,
+      ),
+    ),
+  },
 ]
 
 /** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
@@ -246,6 +266,8 @@ const AccountRow = Schema.Struct({
   maximums: Schema.NullOr(Schema.String),
   allow_extra_usage: Schema.Number,
   spend_credit: Schema.Number,
+  run_vibe: Schema.Number,
+  cards: Schema.String,
   expected_identity: Schema.NullOr(Schema.String),
   created_at: Schema.Number,
 })
@@ -315,7 +337,7 @@ const fromRow = Effect.fn('from row')(function* (row: AccountRow) {
     ...(models === null ? {} : { models }),
     ...(row.maximums === null ? {} : { maximums: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(row.maximums) }),
     allowExtraUsage: row.allow_extra_usage === 1,
-    ...(row.kind === 'api' && row.provider === 'mistral' ? { spendCredit: row.spend_credit === 1 } : {}),
+    ...(row.kind === 'api' && row.provider === 'mistral' ? { spendCredit: row.spend_credit === 1, runVibe: row.run_vibe === 1, cards: row.cards } : {}),
     ...(row.expected_identity === null ? {} : { expectedIdentity: row.expected_identity }),
     createdAt: row.created_at,
   })
@@ -414,11 +436,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       readonly maximumPercent: number | undefined
       readonly allowExtraUsage: boolean
       readonly spendCredit: boolean
+      readonly runVibe: boolean
+      readonly cards: AccountCards
       readonly models: ReadonlyArray<string> | null
       readonly labels: ReadonlyArray<string>
     },
   ) =>
-    sql`UPDATE ai_accounts SET use_before_reset = COALESCE(${change.useFullyBeforeAnnouncedReset === undefined ? null : Number(change.useFullyBeforeAnnouncedReset)}, use_before_reset), maximums = CASE WHEN ${change.maximumWindow ?? null} IS NULL THEN maximums ELSE NULLIF(json_patch(COALESCE(maximums, '{}'), ${JSON.stringify({ [change.maximumWindow ?? '']: change.maximumPercent ?? null })}), '{}') END, display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, spend_credit = ${change.spendCredit ? 1 : 0}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
+    sql`UPDATE ai_accounts SET use_before_reset = COALESCE(${change.useFullyBeforeAnnouncedReset === undefined ? null : Number(change.useFullyBeforeAnnouncedReset)}, use_before_reset), maximums = CASE WHEN ${change.maximumWindow ?? null} IS NULL THEN maximums ELSE NULLIF(json_patch(COALESCE(maximums, '{}'), ${JSON.stringify({ [change.maximumWindow ?? '']: change.maximumPercent ?? null })}), '{}') END, display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0}, spend_credit = ${change.spendCredit ? 1 : 0}, run_vibe = ${change.runVibe ? 1 : 0}, cards = ${change.cards}, models = ${change.models === null ? null : JSON.stringify(change.models)}, labels = ${JSON.stringify(change.labels)} WHERE id = ${id}`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('update the account')),
       announce(id, 'updated'),

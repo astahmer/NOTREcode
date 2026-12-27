@@ -6,6 +6,7 @@ import { Clock, Effect, Option, Schema } from 'effect'
 import type { AccountKind, AccountView, AuthState } from './contracts.ts'
 import { drivers } from './drivers.ts'
 import { AccountNames } from './account-names.ts'
+import { MistralCredit } from './mistral-credit.ts'
 import { QuotaLanes } from './quota-lanes.ts'
 
 /** The agents as people name their CLIs. */
@@ -48,6 +49,12 @@ const scriptedOnly = Effect.flatMap(Effect.service(Kernel), kernel =>
  */
 const answersNoStatus = (kind: AccountKind) => kind !== 'api' && drivers[kind].status === null
 
+/** The accounts a person lets threads use: enabled, and no Vibe login while a Mistral account's Vibe lane is off. */
+const usableNow = (views: ReadonlyArray<AccountView>) => {
+  const vibeOff = MistralCredit.vibeRefusal(views.map(view => view.account)) !== null
+  return views.filter(view => view.account.enabled && !(vibeOff && view.account.kind === 'vibe'))
+}
+
 /**
  * Dogfooding F7: `notre setup --yes` adopted the Codex and OpenCode logins and still picked `offline/default`, because a
  * subscription is not a model route: its turns run through the official CLI as an external agent. `models.recommend`
@@ -70,7 +77,7 @@ export const subscriptionRoute = <ListFailure extends { readonly _tag: string },
       map: (recommendation): Effect.Effect<ModelRecommendation, never, Kernel> =>
         Effect.gen(function* () {
           const kinds = new Set<AccountKind>(Object.values(options.agents))
-          const enabled = (yield* Effect.orElseSucceed(options.list, () => [])).filter(view => view.account.enabled && kinds.has(view.account.kind))
+          const enabled = usableNow(yield* Effect.orElseSucceed(options.list, () => [])).filter(view => kinds.has(view.account.kind))
           /** `unknown` is "could not ask" for a kind with no status command, and a timeout or a crash for one with it. */
           const countsAsSignedIn = (kind: AccountKind, state: AuthState) => state === 'authenticated' || (state === 'unknown' && answersNoStatus(kind))
           const signedIn = yield* Effect.filter(enabled, view => {
@@ -157,10 +164,8 @@ export const healthyAlternative = Effect.fn('accounts healthy alternative')(func
   const now = yield* Clock.currentTimeMillis
   // A route is the kind its CLI runs as: an account spent for another lane (Mistral's API credit beside its Vibe
   // allowance) still answers here.
-  const enabled = views.filter(
-    view =>
-      view.account.enabled &&
-      QuotaLanes.blockFor({ quota: view.quota, now, route: QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider }) }) === null,
+  const enabled = usableNow(views).filter(
+    view => QuotaLanes.blockFor({ quota: view.quota, now, route: QuotaLanes.routeOf({ kind: view.account.kind, provider: view.account.provider }) }) === null,
   )
   const candidates = Object.entries(options.agents).filter(
     ([, kind]) =>

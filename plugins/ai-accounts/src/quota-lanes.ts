@@ -43,13 +43,15 @@ const reportsSpend = (quota: Pick<Quota, 'windows' | 'exhausted'>, now: number):
  * credit funds `mistral/*`, the Vibe & Studio allowance is the `vibe` lane). A stored reading that names none of them was
  * taken before this rule, so it is due at once: an existing home corrects itself after the update with no hand edit.
  */
-const declaredLaneSets: ReadonlyArray<{ readonly provider: string; readonly lanes: ReadonlyArray<string> }> = [
-  { provider: 'mistral', lanes: ['mistral/*', 'vibe'] },
-]
+const declaredLaneSets: ReadonlyArray<{ readonly provider: string; readonly lanes: ReadonlyArray<string>; readonly names: Readonly<Record<string, string>> }> =
+  [{ provider: 'mistral', lanes: ['mistral/*', 'vibe'], names: { 'mistral/*': 'API credit', vibe: 'Vibe & Studio' } }]
 
 /** The lanes this account's provider bills on it: empty for a provider that bills one lane, which a plan window holds. */
 const declaredLanes = (account: { readonly kind: AccountKind; readonly provider?: string | null | undefined }): ReadonlyArray<string> =>
   declaredLaneSets.find(entry => entry.provider === account.provider)?.lanes ?? []
+
+/** The provider's own name of a lane it declares (`API credit`), said also when no reading names it. */
+const laneName = (lane: string): string => declaredLaneSets.find(entry => entry.names[lane] !== undefined)?.names[lane] ?? lane
 
 /** `*` covers every route, `<provider>/*` its models, and anything else exactly the route it names. */
 const covers = (gate: string, route: string): boolean => gate === everyRoute || gate === route || (gate.endsWith('/*') && route.startsWith(gate.slice(0, -1)))
@@ -137,6 +139,7 @@ export class QuotaLanes {
   static readonly namesLanes = namesLanes
   static readonly reportsSpend = reportsSpend
   static readonly declaredLanes = declaredLanes
+  static readonly laneName = laneName
   static readonly covers = covers
   static readonly routeOf = routeOf
   static readonly holdingOf = holdingOf

@@ -54,3 +54,17 @@ export const spendingIsForAPerson = (account: string | undefined, switches: Spen
         ),
   )
 }
+
+/** Whether threads may use a lane is a person's step, off as well as on: an agent asks for it, it never flips the switch. */
+export const vibeLaneIsForAPerson = (account: string, change: { readonly runVibe?: boolean | undefined }): Effect.Effect<Verdict> => {
+  if (change.runVibe === undefined) return Effect.succeed(Verdict.allow)
+  const flag = change.runVibe ? '--run-vibe' : '--no-run-vibe'
+
+  return Effect.map(Effect.all([callerIsPerson, callerRootedAtOwner]), ([person, owner]) =>
+    person && owner
+      ? Verdict.allow
+      : Verdict.deny(
+          `only the owner may turn an account's Vibe turns on or off, in person: ask them to run \`notre accounts update ${named(account)} ${flag}\`. Anything else in this call works without that switch`,
+        ),
+  )
+}

@@ -530,10 +530,96 @@ describe('AI accounts panel', () => {
         .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
         .subscription(listRead(1), listed(key({ spendCredit: false })))
         .resolve(LoadSettings, settings)
-        .expect(Locator.attr('data-tab-panel', 'settings'))
-        .toHaveText(/Nothing is billed to this key. Its budgets are still read./)
+        .expect(Locator.attr('id', 'credit-mistral-key'))
+        .toHaveAttribute('aria-checked', 'false')
         .click(Locator.attr('id', 'credit-mistral-key'))
         .expectExact(WriteAccount.make({ write: { _tag: 'SpendCredit', account: 'mistral-key', enabled: true } }))
+        .resolve(WriteAccount, PanelMessage.Failed({ message: 'the store is locked' }))
+    }),
+  )
+
+  const mistral = (over: Partial<AccountView['account']> = {}): AccountView => ({
+    ...view('mistral-key', { kind: 'api', displayName: 'Mistral', provider: 'mistral', secret: 'secret:MISTRAL_KEY', profileDir: null, ...over }),
+    quota: {
+      account: 'mistral-key',
+      state: 'known',
+      extraUsage: null,
+      checkedAt: readAt,
+      exhausted: false,
+      exhaustedUntil: null,
+      remainingPercent: 0,
+      reason: null,
+      limitedRoutes: ['mistral/*'],
+      windows: [
+        { id: 'api-credit', label: 'API credit', kind: 'monthly', usedPercent: 100, resetsAt: readAt + 90 * hour, windowMinutes: null, gates: ['mistral/*'] },
+        { id: 'vibe-studio', label: 'Vibe & Studio', kind: 'monthly', usedPercent: 40, resetsAt: readAt + 90 * hour, windowMinutes: null, gates: ['vibe'] },
+      ],
+    },
+  })
+  const listOf = (account: AccountView) => PanelMessage.Loaded({ accounts: [account], now: readAt, focus: '' })
+  const card = (lane: string) => Locator.attr('data-account-lane', lane)
+  const laneSwitch = (lane: string) => Locator.attr('data-account-enable', `mistral-key:${lane}`)
+
+  it.effect('scene: a Mistral account on one card names the lane threads are kept off', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.subscription(listRead(0), listOf(mistral({ spendCredit: true, runVibe: false, cards: 'one' })))
+        .expect(Locator.attr('data-account-row', 'mistral-key'))
+        .toHaveText(/Vibe & Studio off/)
+        .expect(Locator.attr('data-account-lane'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a Mistral account on two cards shows each lane its own quota and switch, and is still one account', () =>
+    Effect.gen(function* () {
+      const s = yield* fresh()
+      s.subscription(listRead(0), listOf(mistral({ spendCredit: false, runVibe: true, cards: 'two' })))
+        .expect(Locator.attr('data-accounts-count', ''))
+        .toHaveText('1')
+        .expect(Locator.inside(card('mistral/*'), Locator.attr('data-account-window', 'api-credit')))
+        .toExist()
+        .expect(Locator.inside(card('mistral/*'), Locator.attr('data-account-window', 'vibe-studio')))
+        .toBeAbsent()
+        .expect(Locator.inside(card('mistral/*'), Locator.attr('data-window-unreported')))
+        .toBeAbsent()
+        .expect(Locator.inside(card('mistral/*'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('Off')
+        .expect(Locator.inside(card('vibe'), Locator.attr('data-account-window', 'vibe-studio')))
+        .toExist()
+        .expect(Locator.inside(card('vibe'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('')
+        .click(laneSwitch('vibe'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'RunVibe', account: 'mistral-key', enabled: false } }))
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
+        .subscription(listRead(1), listOf(mistral({ spendCredit: false, runVibe: false, cards: 'two' })))
+        .expect(Locator.inside(card('vibe'), Locator.attr('data-part', 'account-state')))
+        .toHaveText('Off')
+        .click(laneSwitch('mistral/*'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'SpendCredit', account: 'mistral-key', enabled: true } }))
+        .resolve(WriteAccount, PanelMessage.Failed({ message: 'the store is locked' }))
+    }),
+  )
+
+  it.effect('scene: the account settings switch Vibe for threads and the two cards', () =>
+    Effect.gen(function* () {
+      const settings = PanelMessage.LoadedSettings({ settings: settingsOf('mistral-key', { kind: 'api' }) })
+      const s = yield* fresh()
+      s.subscription(listRead(0), listOf(mistral()))
+        .click(Locator.attr('data-account-open', 'mistral-key'))
+        .resolve(LoadSettings, settings)
+        .click(Locator.attr('data-tab', 'settings'))
+        .expect(Locator.attr('data-settings-section', 'Mistral quotas'))
+        .toHaveText(/Spend API credit.*Run Vibe in threads.*Off stops every Vibe sign-in.*Show as two cards.*It stays one account with one key/)
+        .click(Locator.attr('id', 'vibe-mistral-key'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'RunVibe', account: 'mistral-key', enabled: false } }))
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
+        .subscription(listRead(1), listOf(mistral({ runVibe: false })))
+        .resolve(LoadSettings, settings)
+        .expect(Locator.attr('id', 'vibe-mistral-key'))
+        .toHaveAttribute('aria-checked', 'false')
+        .click(Locator.attr('id', 'cards-mistral-key'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'Cards', account: 'mistral-key', cards: 'two' } }))
         .resolve(WriteAccount, PanelMessage.Failed({ message: 'the store is locked' }))
     }),
   )

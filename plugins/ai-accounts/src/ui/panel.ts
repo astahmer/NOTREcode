@@ -456,6 +456,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     ToggledReset: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Reset', account, enabled } })),
     ToggledExtraUsage: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'ExtraUsage', account, enabled } })),
     ToggledSpendCredit: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'SpendCredit', account, enabled } })),
+    ToggledRunVibe: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'RunVibe', account, enabled } })),
+    ToggledCards: ($, { account, cards }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Cards', account, cards } })),
     PickedMode: ($, { value }) => $.run(ChangeSettings.make({ change: { account: accountOf($.model.selected), inherit: value === 'inherit' } })),
     PickedDefaultEffort: ($, { value }) =>
       $.run(ChangeSettings.make({ change: { account: accountOf($.model.selected), defaultEffort: value === 'auto' ? null : value } })),
@@ -570,6 +572,8 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             now: model.now,
             onOpen: account => PanelMessage.Selected({ target: `account:${account}` }),
             onToggle: (account, enabled) => PanelMessage.ToggledShown({ account, enabled }),
+            onLane: (account, lane, enabled) =>
+              lane === 'vibe' ? PanelMessage.ToggledRunVibe({ account, enabled }) : PanelMessage.ToggledSpendCredit({ account, enabled }),
             onMenu: (account, at) => PanelMessage.OpenedMenu({ target: `account:${account}`, x: at.x, y: at.y }),
             onPlace: (account, before) => PanelMessage.DroppedAccount({ account, before }),
             onSignIn: PanelMessage.PressedSignIn(),

@@ -444,6 +444,19 @@ enrolled) and then refuses `transport`, so nothing leaves the machine and the ap
     Off, that key pays for neither `mistral/*` models nor a Vibe turn. `mistral/*` models are API-only: no subscription
     pays for them.
 
+    **Vibe has its own switch, on by default** (the same Settings tab › **Run Vibe in threads**):
+
+    ```sh
+    notre accounts update mistral-api --no-run-vibe       # no thread starts a Vibe turn; the allowance is still read
+    notre accounts update mistral-api --run-vibe
+    notre accounts update mistral-api --cards two         # one card per quota in the accounts list; `one` is the default
+    ```
+
+    Off, every Vibe turn is refused at once with the switch that stopped it: on any Vibe sign-in, with a named account,
+    and never moved to API credit. Nothing records which Vibe sign-in spends which key's allowance, so one switched-off
+    key stops them all; to stop one of several, leave Vibe on and use `notre accounts disable <login>`. Only the owner,
+    in person, switches it either way. Two cards are still one account with one key, and each card's switch is its quota's.
+
 11. **The provisioning policy is data and denies by default.** The credential policy is a Schema-checked table, one row per provider and credential kind with the reason in the user’s words; a pair it does not name is refused, never defaulted to a copy, and a new provider arrives with a refusal until someone writes the row. Rows for subscription CLIs say `relay`: their terms forbid copying the login, and golden rule 7 keeps notrecode from ever reading it.
 12. **Fleet logins: one grant per machine, never a copied rotating login.** Ranked designs: a long-lived token minted
     per machine with the CLI's own command (Claude `setup-token`), sealed to that machine's drop key; a device-code

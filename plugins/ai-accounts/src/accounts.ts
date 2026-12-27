@@ -14,6 +14,7 @@ import {
   AccountKind,
   AccountNotFound,
   AccountId,
+  type AccountCards,
   type AccountsAddInput,
   type AccountView,
   type AuthStatus,
@@ -1083,6 +1084,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     readonly clearMaximum?: boolean
     readonly allowExtraUsage?: boolean
     readonly spendCredit?: boolean
+    readonly runVibe?: boolean
+    readonly cards?: AccountCards
     readonly models?: ReadonlyArray<string> | null
     readonly labels?: ReadonlyArray<string>
   }) {
@@ -1090,6 +1093,11 @@ export const makeAccounts = (deps: AccountsDeps) => {
     if (input.spendCredit !== undefined && !MistralCredit.bills(stored.account))
       return yield* new InvalidAccount({
         message: `account ${stored.account.id} spends no Mistral API credit; only a Mistral API-key account has that switch`,
+        hint: `Use accounts.disable to stop routing to ${stored.account.id}.`,
+      })
+    if ((input.runVibe !== undefined || input.cards !== undefined) && !MistralCredit.bills(stored.account))
+      return yield* new InvalidAccount({
+        message: `account ${stored.account.id} has one quota; only a Mistral API-key account has a Vibe lane and an API credit lane`,
         hint: `Use accounts.disable to stop routing to ${stored.account.id}.`,
       })
     let models = stored.account.models ?? null
@@ -1129,7 +1137,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
       if (input.maximumPercent === undefined) delete maximums[input.maximumWindow]
       else maximums[input.maximumWindow] = input.maximumPercent
     }
-    const { maximums: _maximums, models: _models, spendCredit: _spendCredit, ...rest } = stored.account
+    const runVibe = input.runVibe ?? !MistralCredit.vibeIsOff(stored.account)
+    const cards = input.cards ?? stored.account.cards ?? 'one'
+    const { maximums: _maximums, models: _models, spendCredit: _spendCredit, runVibe: _runVibe, cards: _cards, ...rest } = stored.account
     const next: Account = {
       ...rest,
       ...(input.useFullyBeforeAnnouncedReset === undefined ? {} : { useFullyBeforeAnnouncedReset: input.useFullyBeforeAnnouncedReset }),
@@ -1138,7 +1148,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
       labels: input.labels === undefined ? stored.account.labels : [...new Set(input.labels)],
       ...(models === null ? {} : { models }),
-      ...(MistralCredit.bills(stored.account) ? { spendCredit } : {}),
+      ...(MistralCredit.bills(stored.account) ? { spendCredit, runVibe, cards } : {}),
     }
     yield* deps.store.update(next.id, {
       useFullyBeforeAnnouncedReset: input.useFullyBeforeAnnouncedReset,
@@ -1147,6 +1157,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
       displayName: next.displayName,
       allowExtraUsage: next.allowExtraUsage,
       spendCredit,
+      runVibe,
+      cards,
       models,
       labels: next.labels,
     })
@@ -1949,6 +1961,9 @@ export const makeAccounts = (deps: AccountsDeps) => {
       return accounts.find(stored => pinned.has(stored.account.id))?.account.id ?? null
     })
 
+  /** Why no Vibe turn may start (`MistralCredit.vibeRefusal`), from the accounts as stored now. */
+  const vibeRefusal = Effect.map(deps.store.list({ kind: 'api' }), stored => MistralCredit.vibeRefusal(stored.map(entry => entry.account)))
+
   const councilLabel = 'council'
 
   /**
@@ -1963,6 +1978,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const host = input.host ?? localHost
     const exclude = new Set(input.exclude ?? [])
     const all = yield* deps.store.list({ ...(input.kind === undefined ? {} : { kind: input.kind }), host })
+    const vibeOff = input.kind === undefined || input.kind === 'vibe' ? yield* vibeRefusal : null
     /** What a call for this select asks one account to serve: its own provider's lane, or the kind its CLI runs as. */
     const routeOf = (account: Account) => QuotaLanes.routeOf({ kind: account.kind, provider: account.provider, model: input.model })
     const skipped: Array<Skipped> = []
@@ -1983,6 +1999,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       }
       if (exclude.has(account.id)) tried.push(account.id)
       else if (!account.enabled) skipped.push({ account: account.id, reason: 'disabled; enable it with accounts.enable' })
+      else if (vibeOff !== null && account.kind === 'vibe') skipped.push({ account: account.id, reason: `${vibeOff.reason}; ${vibeOff.hint}` })
       else if (MistralCredit.isOff(account)) skipped.push({ account: account.id, reason: `API credit is off; ${MistralCredit.offHint(account)}` })
       else considered.push(stored)
     }
@@ -2203,6 +2220,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     readNow,
     planCheck,
     login,
+    vibeRefusal,
     select,
     next,
     environmentOf,

@@ -135,6 +135,25 @@ const section = (h: H, title: string, ...body: View.Children<PanelMessage>) =>
     .attr('data-settings-section', title)
     .children(h.h4.class(styles.sectionTitle).children(title), ...body)
 
+/** One of several switches in a box: its words on the left, its track on the box's right edge, its help line under both. */
+const switchRow = (
+  h: H,
+  input: {
+    readonly id: string
+    readonly label: string
+    readonly help: string
+    readonly checked: boolean
+    readonly disabled: boolean
+    readonly onToggle: PanelMessage
+  },
+) =>
+  h.div
+    .attr('data-setting-row', input.id)
+    .children(
+      h.div.class(styles.row).children(h.label.attr('for', input.id).children(input.label), AccountParts.switchControl(h, { ...input, showLabel: false })),
+      h.p.class(styles.note).children(input.help),
+    )
+
 const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) => [
   h.dt.class(styles.factName).children(name),
   h.dd.class(styles.factValue).children(value),
@@ -291,22 +310,31 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
       MistralCredit.bills(account) &&
         section(
           h,
-          'API credit',
-          AccountParts.switchControl(h, {
+          'Mistral quotas',
+          switchRow(h, {
             id: `credit-${account.id}`,
             label: 'Spend API credit',
+            help: 'When on, a Vibe turn spends it only once the Vibe CLI subscription is used up.',
             checked: !MistralCredit.isOff(account),
-            showLabel: true,
             disabled: model.busy,
             onToggle: PanelMessage.ToggledSpendCredit({ account: account.id, enabled: MistralCredit.isOff(account) }),
           }),
-          h.p
-            .class(styles.note)
-            .children(
-              MistralCredit.isOff(account)
-                ? 'Nothing is billed to this key. Its budgets are still read.'
-                : 'Mistral models spend it. Vibe turns spend it only once the Vibe CLI subscription is used up.',
-            ),
+          switchRow(h, {
+            id: `vibe-${account.id}`,
+            label: 'Run Vibe in threads',
+            help: 'Off stops every Vibe sign-in.',
+            checked: !MistralCredit.vibeIsOff(account),
+            disabled: model.busy,
+            onToggle: PanelMessage.ToggledRunVibe({ account: account.id, enabled: MistralCredit.vibeIsOff(account) }),
+          }),
+          switchRow(h, {
+            id: `cards-${account.id}`,
+            label: 'Show as two cards',
+            help: 'It stays one account with one key.',
+            checked: account.cards === 'two',
+            disabled: model.busy,
+            onToggle: PanelMessage.ToggledCards({ account: account.id, cards: account.cards === 'two' ? 'one' : 'two' }),
+          }),
         ),
       account.kind === 'codex' &&
         AccountParts.switchControl(h, {

@@ -282,6 +282,11 @@ const cliUnserved = Effect.fnUntraced(function* (model: string, kind: AccountKin
       message: verdict.value.message.replace(/\.$/u, ''),
       hint: `Pick a model that list allows, or add this one to it (\`notre config set ai-accounts.cli.${kind}.only\`).`,
     }
+  const vibeOff =
+    kind === 'vibe'
+      ? MistralCredit.vibeRefusal((yield* kernel.invoke(accountsList, { kind: 'api' }).pipe(Effect.orElseSucceed(() => []))).map(view => view.account))
+      : null
+  if (vibeOff !== null) return { provider, message: `${vibeOff.reason}, so no account can run ${model}`, hint: vibeOff.hint }
   const rows = yield* cliAccountsFor(kind)
   const [off] = rows
   if (off === undefined || rows.some(view => view.account.enabled)) return null

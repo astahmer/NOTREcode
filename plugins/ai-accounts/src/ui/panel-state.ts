@@ -14,6 +14,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Match, Option, Schema, Stream } from 'effect'
 import {
+  AccountCards,
   AccountKind,
   accountsAdopt,
   accountsDisable,
@@ -233,6 +234,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ToggledReset: { account: Schema.String, enabled: Schema.Boolean },
   ToggledExtraUsage: { account: Schema.String, enabled: Schema.Boolean },
   ToggledSpendCredit: { account: Schema.String, enabled: Schema.Boolean },
+  ToggledRunVibe: { account: Schema.String, enabled: Schema.Boolean },
+  ToggledCards: { account: Schema.String, cards: AccountCards },
   PickedMode: { value: Schema.String },
   PickedDefaultEffort: { value: Schema.String },
   PickedEffort: { model: Schema.String, value: Schema.String },
@@ -547,6 +550,8 @@ const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Reset', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('ExtraUsage', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('SpendCredit', { account: Schema.String, enabled: Schema.Boolean }),
+  Schema.TaggedStruct('RunVibe', { account: Schema.String, enabled: Schema.Boolean }),
+  Schema.TaggedStruct('Cards', { account: Schema.String, cards: AccountCards }),
   Schema.TaggedStruct('Move', { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) }),
   Schema.TaggedStruct('Place', { account: Schema.String, before: Schema.NullOr(Schema.String) }),
   Schema.TaggedStruct('Check', { account: Schema.String }),
@@ -598,6 +603,12 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
               client.invoke(accountsUpdate, { account: write.account, spendCredit: write.enabled }),
               write.enabled ? 'API credit is on.' : 'API credit is off: nothing is billed to this key.',
             ),
+          RunVibe: write =>
+            Effect.as(
+              client.invoke(accountsUpdate, { account: write.account, runVibe: write.enabled }),
+              write.enabled ? 'Vibe is on.' : 'Vibe is off: no thread starts a Vibe turn.',
+            ),
+          Cards: write => Effect.as(client.invoke(accountsUpdate, { account: write.account, cards: write.cards }), ''),
           Move: write => Effect.as(client.invoke(accountsMove, { account: write.account, direction: write.direction }), ''),
           Place: write => Effect.as(client.invoke(accountsMove, { account: write.account, before: write.before }), ''),
           Check: write => {

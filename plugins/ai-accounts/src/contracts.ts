@@ -41,6 +41,9 @@ export const accountAnnouncement = defineOperation({
   error: Schema.Never,
 })
 
+export const AccountCards = Schema.Literals(['one', 'two'])
+export type AccountCards = typeof AccountCards.Type
+
 export const Account = Schema.Struct({
   id: AccountId,
   kind: AccountKind,
@@ -74,6 +77,10 @@ export const Account = Schema.Struct({
    * whose subscription is spent, and its budgets are still read. Only explicit consent allows spending.
    */
   spendCredit: Schema.optionalKey(Schema.Boolean),
+  /** A Mistral API-key account's other lane, its Vibe & Studio allowance: `false` lets no thread start a Vibe turn. */
+  runVibe: Schema.optionalKey(Schema.Boolean),
+  /** A Mistral API-key account in the accounts list: both lanes on one card, or a card for each. Still one account. */
+  cards: Schema.optionalKey(AccountCards),
   /** The identity this account must be signed in as (an email, an organization or a provider login); a login reporting another identity fails. */
   expectedIdentity: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(320))),
   createdAt: Millis,

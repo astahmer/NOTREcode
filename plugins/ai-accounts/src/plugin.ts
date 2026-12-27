@@ -116,7 +116,7 @@ import { Logins } from './detect.ts'
 import { drivers } from './drivers.ts'
 import { accountQuotaSource } from './quota-source.ts'
 import { quotaResetLabel } from './quota-reset-label.ts'
-import { spendingIsForAPerson } from './spending-guard.ts'
+import { spendingIsForAPerson, vibeLaneIsForAPerson } from './spending-guard.ts'
 import { PlanGuard } from './plan-guard.ts'
 import { strictAccount, strictQuota } from './strict-quota.ts'
 import { rankBy } from './strategies.ts'
@@ -1128,6 +1128,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
        */
       const roomAt = (kind: CliKind, input: typeof agentExternalRoom.input.Type) =>
         Effect.gen(function* () {
+          // No reset brings a switched-off lane back: the lease refuses it at once instead.
+          if (kind === 'vibe' && (yield* accounts.vibeRefusal) !== null) return { waitsUntil: null, proven: false }
           const required = input.requiredAccount === undefined ? undefined : yield* accountIdNow(input.requiredAccount)
           const listed = yield* Effect.forEach(yield* strictHosts(kind), host => accounts.list({ kind, host }))
           const now = yield* Clock.currentTimeMillis
@@ -1140,6 +1142,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
       /** `agent.external.account`: one named account, an agent's own set, or any usable account of the kind. */
       const leaseAccount = (agent: string, kind: CliKind, input: LeaseInput) =>
         Effect.gen(function* () {
+          // Before any other rule: the CLI's own login, a named account, a spent plan's API key and a strict wait all end here.
+          const vibeOff = kind === 'vibe' ? yield* accounts.vibeRefusal : null
+          if (vibeOff !== null)
+            return yield* new ExternalAccountUnavailable({ agent, message: `no Vibe turn can start: ${vibeOff.reason}`, hint: vibeOff.hint })
           const set = input.accounts
           if (input.requiredAccount === undefined)
             return yield* set === undefined ? leaseOne(agent, kind, input, undefined) : leaseFromSet(agent, kind, input, set)
@@ -2012,6 +2018,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             )
           },
         }),
+        contribute(accountsUpdate).admit({ name: 'vibe-lane-person-only', guard: input => vibeLaneIsForAPerson(input.account, input) }),
         contribute(accountsUpdate).impl({ name: 'sqlite', run: input => accounts.update(input) }),
         contribute(accountsMove).impl({ name: 'sqlite', run: input => accounts.move(input) }),
         contribute(accountsRecovery).impl({ name: 'sqlite', run: input => accounts.recovery(input) }),

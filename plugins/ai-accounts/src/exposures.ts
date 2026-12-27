@@ -154,7 +154,9 @@ export const entries: ReadonlyArray<Exposure> = [
     cli: { positional: ['account'] },
     render: {
       _tag: 'Text',
-      lines: ['updated {id}\t{displayName}\textra usage {allowExtraUsage|yes:on}{allowExtraUsage|no:off}{spendCredit|map:false=\tAPI credit off,*=}'],
+      lines: [
+        'updated {id}\t{displayName}\textra usage {allowExtraUsage|yes:on}{allowExtraUsage|no:off}{spendCredit|map:false=\tAPI credit off,*=}{runVibe|map:false=\tVibe off,*=}',
+      ],
     },
   },
 
