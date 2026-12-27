@@ -11,6 +11,16 @@ import { AttachTerminal, OpenTerminal, RestartSupervisor, TerminalMessage, Termi
  * them as they are. Closing the panel ends the shell: `terminal-panel.system.test.ts` proves it on the real app.
  */
 describe('the terminal panel', () => {
+  it.effect('gives a setup terminal an accessible Back control', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(TerminalNoDeps, {})
+      s.resolve(OpenTerminal, TerminalMessage.Opened({ name: 'terminal:here:setup', thread: '', pin: null, command: true }))
+        .expectMount(AttachTerminal({ name: 'terminal:here:setup', run: 0 }))
+        .expect(Locator.attr('aria-label', 'Back'))
+        .toExist()
+    }),
+  )
+
   it.effect('pins its new shell in the panel params on the first open', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TerminalNoDeps, {})

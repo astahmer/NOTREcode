@@ -1,17 +1,19 @@
 import { assert, describe, it } from '@effect/vitest'
-import { fill, openSession, openThreads, paletteRow, platform, press, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
+import { openSession, openThreads, paletteRow, platform, seeAttached, seeGone, seeText, seeVisible, type Viewport } from '@notrecode/web-testing'
 import type { Page } from '@playwright/test'
 import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
 import { site, standIn } from './harness.ts'
 
 /**
  * Browser use as its owner meets it, on the running app at a desk and on a phone: turned on from its page in Discover, the
- * set-up that says what is missing and ticks what is done, the first site typed into its setting, then the card of the
- * thread: the question, Stop while the agent works, and the way back after a stop. The `browse` command is a stand-in
- * (`fixtures/fake-browse.mjs`), so no Chrome and no extension take part.
+ * set-up that says what is missing and ticks what is done, then an agent at work without a question. The card of the thread
+ * asks about an address of the owner's own network, stops the agent, and is the way back. Last, with “Ask me first” on, the
+ * questions before a page and a button. The `browse` command is a stand-in (`fixtures/fake-browse.mjs`), so no Chrome and
+ * no extension take part.
  *
  * The card is pressed on the real page, so this also proves that the page is the one place whose answer counts.
- * `NOTRECODE_SCREENSHOTS=1` writes `plugins/browser-use/artifacts/{set-up,ready,question,acting,button,elsewhere,pay,stopped}-{desktop,phone}.webp`.
+ * `NOTRECODE_SCREENSHOTS=1` writes
+ * `plugins/browser-use/artifacts/{set-up,pair,ready,acting,own-network,stopped,question,button,elsewhere,pay}-{desktop,phone}.webp`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -104,7 +106,7 @@ describe('web: Browser use', () => {
               yield* seeVisible(page, step('browse', 'current'), 20_000)
               yield* seeText(page, step('browse', 'current'), 'npm install -g @opencode/browse@0.5.2')
               // What a later step takes waits for its turn, and a phone meets the set-up before the pictures.
-              yield* seeGone(page, `${step('sites', 'todo')} button`)
+              yield* seeGone(page, `${step('extension', 'todo')} button`)
               yield* seeAttached(page, viewport.touch === true ? '#discover-steps ~ #discover-shots' : '#discover-shots ~ #discover-steps')
               yield* seeFits(page)
               yield* showSteps(page)
@@ -115,27 +117,22 @@ describe('web: Browser use', () => {
           yield* fs.symlink(browse.command, path.join(bin, 'browse'))
           yield* click(first, '[data-part="setup-check"]')
           yield* seeVisible(first, step('extension', 'current'), 20_000)
-          yield* browse.now({ connected: true })
-          yield* openPlugin(first)
-          yield* seeVisible(first, step('sites', 'current'), 20_000)
-
-          // The site is typed into the plugin's own setting, reached from the step.
-          // By keyboard: Shift+Tab from the step's last button reaches it, and Enter opens it.
-          const setting = `${step('sites', 'current')} button[data-setting="browser-use.sites"]`
-          yield* seeVisible(first, setting)
-          yield* Effect.promise(() => first.locator(`${step('sites', 'current')} [data-part="setup-check"]`).focus())
-          yield* Effect.promise(() => first.keyboard.press('Shift+Tab'))
-          yield* seeAttached(first, `${setting}:focus`)
-          yield* Effect.promise(() => first.keyboard.press('Enter'))
-          const sites = 'li[data-key="browser-use.sites"]'
-          yield* seeVisible(first, sites, 30_000)
-          yield* fill(first, `${sites} input`, site)
-          yield* press(first, `${sites} input`, 'Enter')
-          yield* seeVisible(first, `${sites} [data-setting-token="${site}"]`, 20_000)
+          // The last step says what an agent can do from then on.
+          yield* seeText(first, step('extension', 'current'), 'buy, send or delete in your name without asking')
           yield* onBoth((page, viewport) =>
             Effect.gen(function* () {
               yield* openPlugin(page)
-              yield* seeVisible(page, step('sites', 'done'), 20_000)
+              yield* seeVisible(page, step('extension', 'current'), 20_000)
+              yield* seeFits(page)
+              yield* showSteps(page)
+              yield* shoot(page, viewport, 'pair')
+            }),
+          )
+          yield* browse.now({ connected: true })
+          yield* onBoth((page, viewport) =>
+            Effect.gen(function* () {
+              yield* openPlugin(page)
+              yield* seeVisible(page, step('extension', 'done'), 20_000)
               // Nothing is left to do, so the pictures come first again, on a phone too.
               yield* seeAttached(page, '#discover-shots ~ #discover-steps')
               yield* showSteps(page)
@@ -146,7 +143,55 @@ describe('web: Browser use', () => {
           const { id: thread } = yield* Schema.decodeUnknownEffect(Created)(yield* invoke('threads.create', { title: 'Find my last order' }))
           yield* invoke('messages.send', { thread, parts: [{ _tag: 'Text', text: 'When does my last order arrive?' }] })
           yield* onBoth(page => load(page, `?thread=${encodeURIComponent(thread)}`))
-          const opening = yield* Effect.forkChild(invoke('chrome.open', { threadId: thread, url: `${site}/orders` }), { startImmediately: true })
+          const openAt = (url: string) => invoke('chrome.open', { threadId: thread, url })
+          const opened = Effect.map(browse.ran, calls =>
+            calls.filter(call => call.name === 'tabs' && call.input['action'] === 'new').map(call => call.input['url']),
+          )
+          const clicked = Effect.map(browse.ran, calls => calls.filter(call => call.name === 'click').map(call => call.input['ref']))
+
+          // As it comes: a page opens and a button is pressed, and nobody was asked.
+          yield* openAt(`${site}/orders`)
+          yield* invoke('chrome.click', { threadId: thread, ref: 'e1' })
+          assert.deepStrictEqual([yield* opened, yield* clicked], [[`${site}/orders`], ['e1']])
+          yield* onBoth((page, viewport) =>
+            Effect.gen(function* () {
+              yield* seeText(page, card, 'The agent is using your Chrome on shop.example')
+              yield* seeVisible(page, button('Stop using Chrome'))
+              yield* seeGone(page, button('Yes, allow'))
+              yield* seeFits(page)
+              yield* shoot(page, viewport, 'acting')
+            }),
+          )
+
+          // An address of the owner's own network is the one thing still asked about.
+          const router = yield* Effect.forkChild(Effect.exit(openAt('http://192.168.1.1/admin')), { startImmediately: true })
+          yield* onBoth((page, viewport) =>
+            Effect.gen(function* () {
+              yield* seeVisible(page, button('Yes, allow'), 30_000)
+              yield* seeText(page, card, 'Let the agent open 192.168.1.1, on this computer or your own network?')
+              yield* seeFits(page)
+              yield* shoot(page, viewport, 'own-network')
+            }),
+          )
+          yield* click(first, button('No'))
+          assert.strictEqual((yield* Fiber.join(router))._tag, 'Failure')
+          yield* onBoth(page => seeGone(page, button('Yes, allow')))
+
+          yield* click(first, button('Stop using Chrome'))
+          yield* onBoth((page, viewport) =>
+            Effect.gen(function* () {
+              yield* seeVisible(page, button('Let it use Chrome again'), 20_000)
+              yield* seeText(page, card, 'You stopped it.')
+              yield* shoot(page, viewport, 'stopped')
+            }),
+          )
+          assert.strictEqual((yield* Effect.exit(openAt(site)))._tag, 'Failure', 'a stop holds')
+          yield* click(first, button('Let it use Chrome again'))
+          yield* onBoth(page => seeGone(page, card))
+
+          // Switched on by who wants it: a question before the first page, and before each button.
+          yield* invoke('config.set', { key: 'browser-use.askFirst', value: true })
+          const opening = yield* Effect.forkChild(openAt(`${site}/orders`), { startImmediately: true })
           yield* onBoth((page, viewport) =>
             Effect.gen(function* () {
               yield* seeVisible(page, button('Yes, allow'), 30_000)
@@ -158,24 +203,11 @@ describe('web: Browser use', () => {
               yield* shoot(page, viewport, 'question')
             }),
           )
-          const opened = Effect.map(browse.ran, calls =>
-            calls.filter(call => call.name === 'tabs' && call.input['action'] === 'new').map(call => call.input['url']),
-          )
-          assert.deepStrictEqual(yield* opened, [], 'nothing opens before the yes')
+          assert.lengthOf(yield* opened, 1, 'nothing opens before the yes')
           yield* click(first, button('Yes, allow'))
           yield* Fiber.join(opening)
-          assert.deepStrictEqual(yield* opened, [`${site}/orders`])
-
-          yield* onBoth((page, viewport) =>
-            Effect.gen(function* () {
-              yield* seeGone(page, button('Yes, allow'))
-              yield* seeText(page, card, 'The agent is using your Chrome on shop.example')
-              yield* seeVisible(page, button('Stop using Chrome'))
-              yield* shoot(page, viewport, 'acting')
-            }),
-          )
+          assert.lengthOf(yield* opened, 2)
           // The question before a button: its words, the site, and what the yes covers. One that pays says so.
-          const clicked = Effect.map(browse.ran, calls => calls.filter(call => call.name === 'click').map(call => call.input['ref']))
           const asks = [
             { ref: 'e1', name: 'button', says: ['Press the button “Show the delivery date” on shop.example?', 'Yes covers this one press only.'], reply: 'No' },
             {
@@ -227,20 +259,10 @@ describe('web: Browser use', () => {
             assert.strictEqual((yield* Fiber.join(pressing))._tag, reply !== 'No' ? 'Success' : 'Failure')
             yield* onBoth(page => seeGone(page, button('Yes, press once')))
           }
-          assert.deepStrictEqual(yield* clicked, ['e2'], 'only the button that got a yes is pressed')
-          yield* click(first, button('Stop using Chrome'))
-          yield* onBoth((page, viewport) =>
-            Effect.gen(function* () {
-              yield* seeVisible(page, button('Let it ask again'), 20_000)
-              yield* seeText(page, card, 'You stopped it.')
-              yield* shoot(page, viewport, 'stopped')
-            }),
-          )
-          yield* click(first, button('Let it ask again'))
-          yield* onBoth(page => seeGone(page, card))
+          assert.deepStrictEqual(yield* clicked, ['e1', 'e2'], 'only the button that got a yes is pressed')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
-      // Justified: one dev server and Chromium, then twelve page loads and sixteen pictures on two widths.
+      // Justified: one dev server and Chromium, then fourteen page loads and twenty pictures on two widths.
       180_000,
     )
   })

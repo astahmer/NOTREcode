@@ -30,11 +30,12 @@ export const goneOf = (said: string): Gone | undefined => {
   return { byPerson: false, why }
 }
 
+/** While nothing of Browse runs (right after its install, or with Chrome closed) it prints `relay.running: false` alone. */
 const BrowseStatus = Schema.fromJsonString(
   Schema.Struct({
-    connected: Schema.Boolean,
-    relay: Schema.NullOr(Schema.Struct({ version: Schema.optionalKey(Schema.String) })),
-    extension: Schema.NullOr(Schema.Struct({ version: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+    connected: Schema.optionalKey(Schema.Boolean),
+    relay: Schema.NullOr(Schema.Struct({ running: Schema.optionalKey(Schema.Boolean), version: Schema.optionalKey(Schema.String) })),
+    extension: Schema.optionalKey(Schema.NullOr(Schema.Struct({ version: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
   }),
 )
 
@@ -96,8 +97,10 @@ export const makeBrowse = (options: { readonly command: string; readonly spawner
 
     // Chrome updates the extension by itself, so its version is shown and not pinned; Browse refuses one it cannot speak with.
     const found = { installed: true, connected: false, extension: status.extension?.version ?? null }
-    if (status.relay?.version !== browseVersion) return { next: 'Another version of Browse still runs in the background. Run `browse restart`.', ...found }
-    if (!status.connected)
+    const stopped = status.relay?.running === false
+    if (!stopped && status.relay?.version !== browseVersion)
+      return { next: 'Another version of Browse still runs in the background. Run `browse restart`.', ...found }
+    if (stopped || status.connected !== true)
       return {
         next: 'Chrome is not connected. Open Chrome (install it first when this computer has none), then run `browse install --agent none` and follow its two steps: add the extension, and pair it.',
         ...found,

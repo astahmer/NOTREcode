@@ -5,30 +5,27 @@ import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { agent, human } from '@notrecode/kernel-test/invocation'
 import { Effect, Fiber, type FileSystem, type Path, Result, Schema, type Scope, Stream } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { browseTools, goneOf } from '../src/browse.ts'
 import { ChromeRefused, BrowserUse } from '../src/contracts.ts'
-import { agentOf, chrome, owner, site, standIn } from './harness.ts'
+import { agentOf, chrome as freely, database, owner, refusal, site, standIn } from './harness.ts'
 
 /**
  * What an agent may do in the owner's own Chrome, against a stand-in `browse` command that answers what the real one
- * printed: nothing without a listed site and a yes, nothing that sends without another yes, nothing on a page with a
- * password or card field, and nothing at all after the owner stopped it, whoever asks.
+ * printed, for an owner who switched on both “Only listed sites” and “Ask me first”: nothing without a listed site and a
+ * yes, nothing that sends without another yes, nothing on a page with a password or card field, and nothing at all after
+ * the owner stopped it, whoever asks. What holds without those settings is in `free-use.test.ts`.
  */
+const chrome = (options: Parameters<typeof freely>[0] = {}) => freely({ sites: [site], onlyListedSites: true, askFirst: true, ...options })
+
 const t1 = { threadId: 't1' }
 const byAgent = withInvocation(agentOf('t1'))
 
 const test = (
   title: string,
-  body: () => Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>,
-) => it.effect(title, () => body().pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
-
-/** The code of a refusal by the plugin, or the kernel's own name for one by a guard. */
-const refusal = <A, E extends { readonly _tag: string }>(act: Effect.Effect<A, E>) =>
-  Effect.map(Effect.result(act), result => {
-    if (Result.isSuccess(result)) return 'done'
-    return Schema.is(ChromeRefused)(result.failure) ? result.failure.code : result.failure._tag
-  })
+  body: () => Effect.Effect<void, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | SqlClient.SqlClient | Scope.Scope>,
+) => it.effect(title, () => body().pipe(Effect.scoped, Effect.provide(database), Effect.provide(NodeServices.layer)))
 
 /** What the agent reads of a refusal: why, and what to do next. */
 const words = <A, E extends { readonly _tag: string }>(act: Effect.Effect<A, E>) =>
@@ -77,7 +74,7 @@ describe('opening a page in the owner’s Chrome', () => {
       const [first] = yield* ran
       assert.strictEqual(first?.name, 'tabs')
       assert.deepInclude(first?.input, { action: 'new', url: `${site}/cart`, allowedOrigins: [site] })
-      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example' })
+      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example', note: '' })
     }))
 
   test('tells a card that starts to follow at once, so it never keeps what it read before a question', () =>
@@ -220,22 +217,24 @@ describe('a stop by the owner', () => {
       assert.isTrue(Result.isSuccess(yield* asked(open, 'yes')), 'the agent may ask again')
     }))
 
-  test('is forgotten by a restart, after which every page still needs the owner’s yes', () =>
+  test('is kept over a restart, until they lift it', () =>
     Effect.gen(function* () {
       const browse = yield* standIn()
-      const before = yield* opened({ browse })
-      yield* before.kernel.invoke(BrowserUse.stop, t1).pipe(withInvocation(owner))
-      assert.strictEqual(yield* refusal(before.open), 'stopped')
-
-      const { kernel, question, answer, session } = yield* chrome({ browse })
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { kernel, open } = yield* opened({ browse })
+          yield* kernel.invoke(BrowserUse.stop, t1).pipe(withInvocation(owner))
+          assert.strictEqual(yield* refusal(open), 'stopped')
+        }),
+      )
       const ranBefore = yield* browse.ran
-      assert.deepStrictEqual(yield* session, { _tag: 'None' })
-      assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.read, t1).pipe(byAgent)), 'no-session')
-      const running = yield* Effect.forkChild(refusal(kernel.invoke(BrowserUse.open, { ...t1, url: site }).pipe(byAgent)), { startImmediately: true })
-      yield* question
-      assert.deepStrictEqual(yield* browse.ran, ranBefore, 'no page opens before the yes')
-      yield* answer('yes')
-      assert.strictEqual(yield* Fiber.join(running), 'done')
+      const { kernel, session, asked } = yield* chrome({ browse })
+      const open = kernel.invoke(BrowserUse.open, { ...t1, url: site }).pipe(byAgent)
+      assert.deepStrictEqual(yield* session, { _tag: 'Ended', reason: 'you stopped it' })
+      assert.strictEqual(yield* refusal(open), 'stopped')
+      assert.deepStrictEqual(yield* browse.ran, ranBefore, 'Browse was not asked')
+      yield* kernel.invoke(BrowserUse.goOn, t1).pipe(withInvocation(owner))
+      assert.isTrue(Result.isSuccess(yield* asked(open, 'yes')))
     }))
 
   /** Every way something that is not the owner on the page reaches an operation, as the callers themselves are built. */
@@ -343,10 +342,10 @@ describe('an action on the page', () => {
       const { kernel, now, session } = yield* opened({ sites: [site, 'https://help.example'] })
       yield* now({ url: 'https://help.example/returns' })
       yield* kernel.invoke(BrowserUse.click, { ...t1, ref: 'e1' }).pipe(byAgent)
-      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'help.example' })
+      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'help.example', note: '' })
       yield* now({ url: 'chrome-error://chromewebdata/' })
       yield* kernel.invoke(BrowserUse.read, t1).pipe(byAgent)
-      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: '' })
+      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: '', note: '' })
     }))
 
   test('goes on with the numbers of one reading, action after action', () =>
@@ -421,7 +420,7 @@ describe('an action on the page', () => {
       const last = yield* words(act)
       assert.include(last, 'keeps changing by itself')
       assert.include(last, 'chrome.handOver')
-      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example' }, 'nobody is asked')
+      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example', note: '' }, 'nobody is asked')
       assert.notInclude(
         (yield* ran).map(call => call.name),
         'click',
@@ -441,7 +440,7 @@ describe('an action on the page', () => {
       assert.strictEqual(yield* Fiber.join(running), 'no-answer')
       const late = kernel.invoke(BrowserUse.answer, { ...t1, id, answer: 'yes' }).pipe(withInvocation(owner))
       assert.strictEqual(yield* refusal(late), 'no-answer', 'a late yes presses nothing')
-      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example' })
+      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example', note: '' })
       assert.notInclude(
         (yield* ran).map(call => call.name),
         'click',
@@ -505,7 +504,7 @@ describe('an action on the page', () => {
     Effect.gen(function* () {
       const { kernel, now, ran } = yield* opened()
       assert.strictEqual(yield* refusal(kernel.invoke(BrowserUse.fill, { ...t1, ref: 'e4', value: '4242' }).pipe(byAgent)), 'private-field', 'by its label')
-      for (const page of [{ privateField: true }, { privateField: false, waitFails: 'The page is paused.' }]) {
+      for (const page of [{ privateFields: 1 }, { privateFields: 0, waitFails: 'The page is paused.' }]) {
         yield* now(page)
         const codes = [
           refusal(kernel.invoke(BrowserUse.fill, { ...t1, ref: 'e3', value: 'x' }).pipe(byAgent)),
@@ -525,7 +524,7 @@ describe('an action on the page', () => {
       const { kernel, now, session } = yield* opened()
       const handOver = kernel.invoke(BrowserUse.handOver, { ...t1, reason: 'Sign in.' }).pipe(byAgent)
       yield* handOver
-      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example' })
+      assert.deepStrictEqual(yield* session, { _tag: 'Acting', site: 'shop.example', note: '' })
       yield* now({ handoff: 'timeout' })
       assert.strictEqual(yield* refusal(handOver), 'no-answer')
       yield* now({ handoff: 'cancelled' })

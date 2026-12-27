@@ -3,8 +3,8 @@
   "features": [
     {
       "id": "own-chrome",
-      "title": "Agents use your own Chrome on the sites you list",
-      "summary": "An agent opens a page of a listed site in a tab of its own, with your sign-ins, through the OpenCode Browse command and extension. It reads the page as an outline and clicks, types, chooses and scrolls with named actions; no operation runs code in the page. An empty list allows nothing. Turn on Browser use in Settings, Plugins, and follow its set-up; `notre chrome status` names the next step.",
+      "title": "Agents use your own Chrome",
+      "summary": "An agent opens any website in a tab of its own, with your sign-ins, through the OpenCode Browse command and extension. It reads the page as an outline and clicks, types, chooses and scrolls with named actions, without asking each time; it can then also buy, send or delete in your name. Files, pages of Chrome and NOTREcode's own page stay closed, an address of your own network asks once per thread, and passwords, codes and card numbers are yours to type. With Only listed sites on, agents use the sites you list and no other. Turn on Browser use in Settings, Plugins, and follow its set-up; `notre chrome status` names the next step.",
       "surfaces": ["agent", "mcp", "web"],
       "operations": [
         "chrome.status",
@@ -19,12 +19,32 @@
         "chrome.back",
         "chrome.picture"
       ],
-      "settings": ["browser-use.sites", "browser-use.command"],
+      "settings": ["browser-use.sites", "browser-use.onlyListedSites", "browser-use.command"],
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/browser-use/test/sessions.test.ts",
-          "test": "is refused while no site is listed, and on a site that is not"
+          "file": "plugins/browser-use/test/free-use.test.ts",
+          "test": "opens any website and uses its buttons without a question"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/browser-use/test/free-use.test.ts",
+          "test": "a file, a page of Chrome or of an extension, by its address or after a click"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/browser-use/test/free-use.test.ts",
+          "test": "NOTREcode’s own page, and a page Browse cannot tell from it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/browser-use/test/free-use.test.ts",
+          "test": "is asked about once for a thread, and a yes holds for that address alone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/browser-use/test/free-use.test.ts",
+          "test": "uses only the listed sites once the owner switches that on, and none while the list is empty"
         },
         {
           "kind": "unit",
@@ -45,25 +65,44 @@
           "kind": "screenshot",
           "desktop": "plugins/browser-use/artifacts/set-up-desktop.webp",
           "phone": "plugins/browser-use/artifacts/set-up-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/browser-use/artifacts/own-network-desktop.webp",
+          "phone": "plugins/browser-use/artifacts/own-network-phone.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/browser-use/artifacts/acting-desktop.webp",
+          "phone": "plugins/browser-use/artifacts/acting-phone.webp"
         }
       ],
       "evidence": {
         "web": {
-          "scenes": ["browser-use-acting"],
-          "screenshots": ["plugins/browser-use/artifacts/set-up-desktop.webp", "plugins/browser-use/artifacts/set-up-phone.webp"],
+          "scenes": ["browser-use-acting", "browser-use-own-network"],
+          "screenshots": [
+            "plugins/browser-use/artifacts/set-up-desktop.webp",
+            "plugins/browser-use/artifacts/set-up-phone.webp",
+            "plugins/browser-use/artifacts/pair-desktop.webp",
+            "plugins/browser-use/artifacts/pair-phone.webp",
+            "plugins/browser-use/artifacts/acting-desktop.webp",
+            "plugins/browser-use/artifacts/acting-phone.webp",
+            "plugins/browser-use/artifacts/own-network-desktop.webp",
+            "plugins/browser-use/artifacts/own-network-phone.webp"
+          ],
           "recordings": []
         }
       }
     },
     {
       "id": "asked-first",
-      "title": "You are asked before the first page and before each button",
-      "summary": "A card above the message box of the thread shows the button's words and the site, and waits two minutes for your yes, which covers that one press; no answer is a no. On a page with a password, code or card field the agent cannot act and hands you the tab. Meanwhile the thread stands under Needs you, with its count and an inbox row. A yes counts only while the page is unchanged; a page that keeps changing ends in a refusal, not in more questions. What looks like paying or sending is marked, as a best effort, and asks first as a link or a choice in a list too; other links and choices go through without a question.",
+      "title": "Switch on Ask me first, and agents ask before a page and each button",
+      "summary": "Off by default. A card above the message box of the thread shows the button's words and the site, and waits two minutes for your yes, which covers that one press; no answer is a no. On a page with a password, code or card field the agent cannot act and hands you the tab. Meanwhile the thread stands under Needs you, with its count and an inbox row. A yes counts only while the page is unchanged; a page that keeps changing ends in a refusal, not in more questions. What looks like paying or sending is marked, as a best effort, and asks first as a link or a choice in a list too; other links and choices go through without a question.",
       "surfaces": ["web"],
       "operations": ["chrome.session", "chrome.answer", "chrome.handOver"],
       "evidence": {
         "web": {
-          "scenes": ["browser-use-first-question", "browser-use-button-phone", "browser-use-acting", "browser-use-handed-over"],
+          "scenes": ["browser-use-first-question", "browser-use-button-phone", "browser-use-handed-over"],
           "screenshots": [
             "plugins/browser-use/artifacts/question-desktop.webp",
             "plugins/browser-use/artifacts/question-phone.webp",
@@ -106,12 +145,13 @@
           "desktop": "plugins/browser-use/artifacts/question-desktop.webp",
           "phone": "plugins/browser-use/artifacts/question-phone.webp"
         }
-      ]
+      ],
+      "settings": ["browser-use.askFirst"]
     },
     {
       "id": "lasting-stop",
       "title": "One press stops the agent until you say go on",
-      "summary": "Cancel in Chrome's bar, closing the tab, or Stop using Chrome on the card closes your Chrome to that thread. Only you lift it, with Let it ask again on the card: no agent, automation, plan step, MCP client or command line can.",
+      "summary": "Cancel in Chrome's bar, closing the tab, or Stop using Chrome on the card closes your Chrome to that thread and to the threads its agents made, over a restart too. Only you lift it, with Let it use Chrome again on the card: no agent, automation, plan step, MCP client or command line can.",
       "surfaces": ["web"],
       "operations": ["chrome.stop", "chrome.goOn"],
       "proof": [
@@ -124,6 +164,16 @@
           "kind": "unit",
           "file": "plugins/browser-use/test/sessions.test.ts",
           "test": "lasts when they press Cancel in Chrome between two actions"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/browser-use/test/free-use.test.ts",
+          "test": "holds without any setting on: no page opens until they lift it, also after a restart"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/browser-use/test/free-use.test.ts",
+          "test": "holds for the threads its agent makes, and for no thread beside it"
         },
         {
           "kind": "unit",

@@ -240,7 +240,7 @@ const contentOf = Def.fragment((h, model: Model) => {
       title: 'The agent can no longer use your Chrome',
       detail: `${session.reason.slice(0, 1).toUpperCase()}${session.reason.slice(1)}.`,
       actions: [
-        { label: 'Let it ask again', onPress: pressed({ _tag: 'GoOn' }) },
+        { label: 'Let it use Chrome again', onPress: pressed({ _tag: 'GoOn' }) },
         { label: 'Dismiss', onPress: SessionCardMessage.Dismissed() },
       ],
     })
@@ -248,7 +248,7 @@ const contentOf = Def.fragment((h, model: Model) => {
     look: 'live',
     busy,
     title: `The agent is using your Chrome${session.site === '' ? '' : ` on ${session.site}`}`,
-    detail: 'In a tab of its own.',
+    detail: `In a tab of its own.${session.note === '' ? '' : ` ${session.note}`}`,
     actions: [stopIt],
   })
 })

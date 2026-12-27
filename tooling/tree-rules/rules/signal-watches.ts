@@ -20,6 +20,8 @@ const marks: ReadonlyMap<string, Sends> = new Map(
     keepAwakeWatch: 'state',
     messagesWatch: 'state',
     notreuiClosedWatch: 'state',
+    // terminal.follow replays the exit of a command that has already ended.
+    onboardingRunEnd: 'state',
     participantsWatch: 'state',
     plansWatch: 'state',
     presenceChanged: 'state',

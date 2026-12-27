@@ -1,3 +1,4 @@
+import { callerIsPerson } from '@notrecode/kernel/invocation'
 import { ConfigStore, PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import { Host, resolveNetworkWrapper } from '@notrecode/host'
 import type { ConformanceReport } from '@notrecode/conformance/report'
@@ -16,7 +17,7 @@ import {
 import { Verdict } from '@notrecode/kernel/contribution'
 import { uiContributions } from '@notrecode/runtime-contracts/ui-contribution'
 import { PersonSettings } from '@notrecode/runtime/person-settings'
-import { Clock, Config, Context, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
+import { Clock, Config, Context, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {
   type ConfigIssue,
@@ -48,12 +49,16 @@ import {
   type SharingSet,
   type SharingStatus,
   SharingStopRefused,
+  packageManagersQuery,
+  SetupManager,
   SharingWords,
+  terminalFollowId,
+  terminalOpenId,
 } from './contracts.ts'
 import { Anatomy } from './anatomy.ts'
 import { Grants } from './grants.ts'
 import { Marketplace } from './marketplace.ts'
-import { CheckingOnboarding, harnessSteps, Onboarding } from './onboarding.ts'
+import { CheckingOnboarding, harnessSteps, Onboarding, RunFacts, type RunContext } from './onboarding.ts'
 import { makePacks, withRollback } from './pack-engine.ts'
 import { makePresets } from './preset-engine.ts'
 import { Sources } from './sources.ts'
@@ -521,30 +526,92 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     skipped: Schema.Array(Schema.String),
     decided: Schema.optionalKey(Schema.Array(Schema.String)),
     place: Schema.optionalKey(Schema.NullOr(SetupPlace)),
+    /** The package manager whose command the person last ran from a setup step, so every card opens on it. */
+    packageManager: Schema.optionalKey(SetupManager),
   })
   interface OnboardingStateValue {
     readonly skipped: ReadonlySet<string>
     readonly decided: ReadonlySet<string>
     readonly place: typeof SetupPlace.Type | null
+    readonly packageManager: SetupManager | null
   }
   const onboardingState = Effect.map(Store.readJsonObject(onboardingFile), (read): OnboardingStateValue =>
     Option.match(Option.flatMap(read, Schema.decodeUnknownOption(OnboardingState)), {
-      onNone: () => ({ skipped: new Set<string>(), decided: new Set<string>(), place: null }),
-      onSome: state => ({ skipped: new Set(state.skipped), decided: new Set(state.decided ?? []), place: state.place ?? null }),
+      onNone: () => ({ skipped: new Set<string>(), decided: new Set<string>(), place: null, packageManager: null }),
+      onSome: state => ({
+        skipped: new Set(state.skipped),
+        decided: new Set(state.decided ?? []),
+        place: state.place ?? null,
+        packageManager: state.packageManager ?? null,
+      }),
     }),
   )
   /** The onboarding state of the call in progress, so its checks (the recommended plugins) do not read the file again. */
   const OnboardingNow = Context.Reference<OnboardingStateValue | undefined>('plugin-manager/OnboardingNow', { defaultValue: () => undefined })
   const onboardingShared = Effect.flatMap(OnboardingNow, shared => (shared === undefined ? onboardingState : Effect.succeed(shared)))
   const writeOnboardingState = (state: OnboardingStateValue) =>
-    Store.writeJson(onboardingFile, { skipped: [...state.skipped].toSorted(), decided: [...state.decided].toSorted(), place: state.place })
+    Store.writeJson(onboardingFile, {
+      skipped: [...state.skipped].toSorted(),
+      decided: [...state.decided].toSorted(),
+      place: state.place,
+      ...(state.packageManager === null ? {} : { packageManager: state.packageManager }),
+    })
 
   /** One plugin's steps, with the collect and the onboarding state its caller read once for the whole call. */
-  const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>, state: OnboardingStateValue) =>
+  const evaluate = (collected: Collected, plugin: string, steps: ReadonlyArray<OnboardingStep>, state: OnboardingStateValue, facts: RunContext) =>
     Effect.forEach(steps, step => Onboarding.evaluateStep(plugin, step, collected.registered, state.skipped), { concurrency: 'unbounded' }).pipe(
       Effect.provideService(CollectedNow, collected),
       Effect.provideService(OnboardingNow, state),
+      Effect.provideService(RunFacts, facts),
     )
+
+  /**
+   * What every card's Run reads on this machine: the package managers that can install a tool here, which one wrote each
+   * executable a step installs, the manager the person chose last, and whether a terminal is loaded at all. Read once per
+   * report, and only when a step names a package; a host without the toolchain plugin keeps today's line, npm.
+   */
+  const runFactsFor = (
+    steps: ReadonlyArray<OnboardingStep>,
+    state: OnboardingStateValue,
+    registered: ReadonlySet<string>,
+  ): Effect.Effect<RunContext, never, Kernel> =>
+    Effect.gen(function* () {
+      const terminal = registered.has(terminalOpenId)
+      const plain = {
+        managers: [{ id: 'npm' as const, binDir: null, onPath: true }],
+        installedBy: new Map<string, SetupManager | null>(),
+        chosen: state.packageManager,
+        terminal,
+      }
+      if (!steps.some(step => step.package !== undefined) || !registered.has(packageManagersQuery)) return plain
+      const bins = [...new Set(steps.flatMap(step => (step.package?.bin === undefined ? [] : [step.package.bin])))]
+      const kernel = yield* Kernel
+      const answer = yield* Effect.result(kernel.invokeEncoded(packageManagersQuery, { bins }))
+      const read = answer._tag === 'Failure' ? Option.none() : Schema.decodeUnknownOption(PackageManagersAnswer)(answer.success)
+      if (Option.isNone(read)) return plain
+
+      return {
+        managers: read.value.managers.filter(manager => manager.version !== null),
+        installedBy: new Map(Object.entries(read.value.installedBy)),
+        chosen: state.packageManager,
+        terminal,
+      }
+    })
+
+  /** What `terminal.open` answers, as far as this page needs it: the terminal's name. */
+  const TerminalStarted = Schema.Struct({ name: Schema.String })
+
+  /** The one event of `terminal.follow` a run waits for. */
+  const TerminalEnded = Schema.TaggedStruct('Ended', { exitCode: Schema.NullOr(Schema.Int) })
+
+  /** What `toolchain.packageManagers` answers, decoded here: the two plugins speak over the kernel, not by import. */
+  const PackageManagersAnswer = Schema.Struct({
+    managers: Schema.Array(
+      Schema.Struct({ id: SetupManager, version: Schema.NullOr(Schema.String), binDir: Schema.NullOr(Schema.String), onPath: Schema.Boolean }),
+    ),
+    installedBy: Schema.Record(Schema.String, Schema.NullOr(SetupManager)),
+    skipped: Schema.Boolean,
+  })
 
   const configSchemaOf = (known: Known) =>
     Effect.gen(function* () {
@@ -627,7 +694,10 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         ...(fallback === null ? [] : [`${fallback.reason}. ${fallback.hint}`]),
       ]
       const wanted = checked === 'all' ? stepsOf(known) : stepsOf(known).filter(step => step.optional !== true)
-      const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, wanted, state) : []
+      const steps =
+        status === 'enabled' && !(yield* CheckingOnboarding)
+          ? yield* evaluate(collected, known.id, wanted, state, yield* runFactsFor(wanted, state, collected.registered))
+          : []
       const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
 
       const summary: PluginSummary = {
@@ -1813,7 +1883,11 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       const result = yield* applyContent([{ id, entry, ready: staged.ready }], installEdits([{ id }], enable))
       const kept = result.kept.get(id) ?? []
       const after = yield* collect
-      const onboarding = enable ? yield* evaluate(after, id, staged.manifest.onboarding ?? [], yield* onboardingState) : []
+      const installedSteps = staged.manifest.onboarding ?? []
+      const installedState = yield* onboardingState
+      const onboarding = enable
+        ? yield* evaluate(after, id, installedSteps, installedState, yield* runFactsFor(installedSteps, installedState, after.registered))
+        : []
 
       // A reinstall whose grant moved says so: the receipt otherwise reads the same as a first install.
       const regrant =
@@ -2043,8 +2117,13 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
           : groups.filter(group => group.plugin === input.plugin)
       const checked = input.required === true ? selected.map(group => ({ ...group, steps: group.steps.filter(step => step.optional !== true) })) : selected
       const state = yield* onboardingShared
+      const facts = yield* runFactsFor(
+        checked.flatMap(group => group.steps),
+        state,
+        collected.registered,
+      )
       const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
-        (yield* Effect.forEach(checked, group => evaluate(collected, group.plugin, group.steps, state), { concurrency: 4 })).flat(),
+        (yield* Effect.forEach(checked, group => evaluate(collected, group.plugin, group.steps, state, facts), { concurrency: 4 })).flat(),
       )
 
       const place = input.plugin === undefined ? state.place : null
@@ -2068,6 +2147,106 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
 
       return { plugin: input.plugin, id: input.id, skipped }
     })
+
+  /**
+   * Presses Run on one setup step: starts its command as the own process of a new terminal that belongs to no thread, where
+   * the person sees it and can answer what it asks (Browse's own install waits for a key press). The command is read here, from the loaded
+   * manifest at that step, never from the caller; the manager the person picked is remembered, so the next card opens on
+   * it. A person at this installation presses it: an agent, a guest or a remote caller is refused by the exposure, and
+   * the operation itself refuses one that reaches it another way.
+   */
+  const runStep = (input: { readonly plugin: string; readonly step: string; readonly manager?: SetupManager | undefined }) =>
+    Effect.gen(function* () {
+      if (!(yield* callerIsPerson))
+        return yield* Store.failed(
+          'only a person at this installation may run a setup step',
+          'Press Run on the step’s card yourself, or copy the command it prints into your own terminal.',
+        )
+      const report = yield* onboarding({ plugin: input.plugin })
+      const step = report.steps.find(each => each.plugin === input.plugin && each.id === input.step)
+      if (step === undefined)
+        return yield* Store.failed(
+          `there is no setup step ${input.plugin}/${input.step}`,
+          'List the steps with `notre setup --json` (or onboarding.status) and pass a plugin and id from it.',
+        )
+      if (step.status === 'done')
+        return yield* Store.failed(
+          `${input.plugin}/${input.step} is already done`,
+          'Nothing is left to run there: the card names the next step, or says there is nothing left to do.',
+        )
+      const run = step.run
+      if (run === undefined)
+        return yield* Store.failed(
+          `${input.plugin}/${input.step} prints no command`,
+          'Do that step by hand, then press Check again: the card says what it needs.',
+        )
+      if (run.blocked !== undefined)
+        return yield* Store.failed(
+          `${input.plugin}/${input.step} cannot run here. ${run.blocked}`,
+          'Copy the command and run it in your own terminal, then press Check again.',
+        )
+      const picked = input.manager ?? run.manager
+      const offered = picked === null ? undefined : run.managers.find(each => each.id === picked)
+      if (run.managers.length > 0 && offered === undefined)
+        return yield* Store.failed(
+          `${input.manager ?? 'that manager'} cannot install ${input.plugin}/${input.step} on this computer`,
+          run.managers.length === 0 ? 'No package manager here can install it.' : `Pick one the card offers: ${run.managers.map(each => each.id).join(', ')}.`,
+        )
+      // Installed here, yet this server's PATH does not reach its programs: the install would land where nothing finds it.
+      if (offered !== undefined && !offered.usable)
+        return yield* Store.failed(
+          `${offered.id} is installed, yet its programs are not on this server’s PATH (${offered.binDir ?? 'it named no folder'})`,
+          'Start notrecode from a shell whose PATH has that folder, or pick another manager on the card, then press Run again.',
+        )
+      const command = offered?.command ?? step.command
+      if (command === null || command === undefined)
+        return yield* Store.failed(
+          `${input.plugin}/${input.step} has no command this computer can run`,
+          'Copy the command from the card, or do the step by hand, then press Check again.',
+        )
+      const current = yield* onboardingState
+      if (offered !== undefined && offered.id !== current.packageManager) yield* writeOnboardingState({ ...current, packageManager: offered.id })
+      const kernel = yield* Kernel
+      // A key of its own per press: a second try never writes over what the first one printed.
+      const key = `setup-${(yield* Clock.currentTimeMillis).toString(36)}`
+      const started = yield* kernel.invokeEncoded(terminalOpenId, { key, command, size: { cols: 80, rows: 24 } })
+      const read = Schema.decodeUnknownOption(TerminalStarted)(started)
+      if (Option.isNone(read))
+        return yield* Store.failed('the terminal started the command yet answered no terminal', 'Open a terminal yourself and paste the command from the card.')
+
+      return { name: read.value.name, key, command }
+    })
+
+  /**
+   * The other half of Run: waits until the terminal ends, which is when the command does, since it is the terminal's own
+   * process. Exit code 0 looks at the step's own check; any other code, or none, is a run that did not work.
+   */
+  const runEnd = (input: { readonly plugin: string; readonly step: string; readonly name: string }) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        if (!(yield* callerIsPerson))
+          return yield* Store.failed(
+            'only a person at this installation may follow a setup step',
+            'Open the step’s terminal yourself, or press Check again on the card once the command ends.',
+          )
+        const kernel = yield* Kernel
+        const passed = Effect.map(onboarding({ plugin: input.plugin }), report =>
+          report.steps.some(step => step.plugin === input.plugin && step.id === input.step && step.status === 'done'),
+        )
+
+        return kernel.streamEncoded(terminalFollowId, { name: input.name }).pipe(
+          Stream.map(event => Schema.decodeUnknownOption(TerminalEnded)(event)),
+          Stream.filter(Option.isSome),
+          Stream.take(1),
+          Stream.mapError(error =>
+            Store.failed(`the terminal could not be followed: ${error.message}`, 'Look at the terminal; press Check again once the command is done.'),
+          ),
+          Stream.mapEffect(({ value: { exitCode } }) =>
+            exitCode === 0 ? Effect.map(passed, done => ({ done, exitCode })) : Effect.succeed({ done: false, exitCode }),
+          ),
+        )
+      }),
+    )
 
   /** Where the person is in setup; an empty screen means finished, which forgets the place. */
   const placeSetup = (input: { readonly screen: string }) =>
@@ -2244,6 +2423,8 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
     presetsInstallPreview: presets.installPreview,
     presetsInstall: presets.install,
     onboarding,
+    runStep,
+    runEnd,
     skipStep,
     placeSetup,
     decided,

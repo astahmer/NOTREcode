@@ -103,6 +103,48 @@ export const Lockfile = Schema.Struct({
 })
 export type Lockfile = typeof Lockfile.Type
 
+/**
+ * How `onboarding.run` reaches the terminal plugin, by id, without this package holding its contract: `terminal.open`
+ * runs the command as a terminal's own process.
+ */
+export const terminalOpenId = 'terminal.open'
+
+/** Its subscription, whose `Ended` event says the command is over and with which exit code. */
+export const terminalFollowId = 'terminal.follow'
+
+/** The toolchain plugin's query for the package managers a setup step can install with, called by id (its contract is its own). */
+export const packageManagersQuery = 'toolchain.packageManagers'
+
+/** The managers whose command a step with a package can be installed with, in the order its card offers them. */
+export const SetupManager = Schema.Literals(['npm', 'pnpm', 'bun'])
+export type SetupManager = typeof SetupManager.Type
+
+/**
+ * What a step's card needs to offer Run: the command, the managers this computer has, and which one it shows. Absent:
+ * the step has no command at all (a person does it by hand).
+ */
+export const OnboardingRun = Schema.Struct({
+  /**
+   * The managers this computer has and whose programs this server can find, each with the command it builds, in tab
+   * order; empty for a step that names no package (it prints its own command, and Run presses that one).
+   */
+  managers: Schema.Array(
+    Schema.Struct({
+      id: SetupManager,
+      command: Schema.String,
+      /** This server's `PATH` reaches the folder this manager installs into: Run is offered for it, and not otherwise. */
+      usable: Schema.Boolean,
+      /** Where its global programs land, as it printed it; null when it printed none. */
+      binDir: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** The manager whose command the card shows; null for a step that names no package, or when none here can install it. */
+  manager: Schema.NullOr(SetupManager),
+  /** Why Run is not offered here, in one sentence; absent when pressing Run runs the command. */
+  blocked: Schema.optionalKey(Schema.String),
+})
+export type OnboardingRun = typeof OnboardingRun.Type
+
 export const OnboardingStepStatus = Schema.Struct({
   plugin: Schema.String,
   id: Schema.String,
@@ -114,6 +156,8 @@ export const OnboardingStepStatus = Schema.Struct({
   unattended: Schema.Literals(['run', 'leave']),
   hint: Schema.String,
   command: Schema.NullOr(Schema.String),
+  /** What Run offers for that command: its managers, the one shown and why it cannot run here. Absent: no command. */
+  run: Schema.optionalKey(OnboardingRun),
   /** What to know about the command, said after it while the step is left to do. */
   note: Schema.optionalKey(Schema.String),
   /**
@@ -1423,6 +1467,65 @@ export const onboardingStatus = defineOperation({
   error: PluginManagerError,
 })
 
+/**
+ * Runs one setup step's command where the person can watch it: in a terminal that belongs to no thread, opened by the
+ * terminal plugin (`terminal.open`) as its own process, so the page shows it and the person can type in it (Browse's own install asks
+ * for a key press). The command is looked up here, in the loaded manifest, never sent by the page.
+ */
+export const onboardingRun = defineOperation({
+  id: 'onboarding.run',
+  kind: 'mutation',
+  exposure: ['admin'],
+  description:
+    'Runs one setup step’s command in a terminal the person can see and type in, once they press Run on its card: `plugin` and `step` name the step, `manager` the package manager whose command (its own when the step names no package), and the command is read from the loaded manifest at that step, never from the caller. Refuses a step that is done, unknown, still to be filled in, or whose command this computer cannot install. Answers the terminal it started, which the page opens. A person at this installation runs it: agents, guests and remote callers are refused. Runs only when the user asked.',
+  input: Schema.Struct({
+    plugin: Schema.NonEmptyString.annotate({ description: 'The plugin whose step runs, as `onboarding.status` names it.' }),
+    step: Schema.NonEmptyString.annotate({ description: 'The step id within that plugin.' }),
+    manager: Schema.optionalKey(
+      SetupManager.annotate({
+        description:
+          'The package manager whose command to run, as the step’s card offers it; default the one the card shows, which is the person’s last choice.',
+      }),
+    ),
+  }),
+  output: Schema.Struct({
+    /** The terminal’s process name (`terminal:<thread or here>:<key>`), as `terminal.follow` and the panel take it. */
+    name: Schema.String,
+    /** What the panel opened on it pins: a terminal outside any thread opens with `thread: ''`. */
+    key: Schema.String,
+    /** The command that runs, so the caller can say which one ran. */
+    command: Schema.String,
+  }),
+  error: PluginManagerError,
+})
+
+/**
+ * What happens after Run: the command is its terminal's own process, so when that ends the command is over, and its exit
+ * code says how. This answers once: 0 looks at the step's own check, anything else is a failure. Nothing here counts time.
+ */
+export const OnboardingRunEnd = Schema.Struct({
+  /** It exited with 0 and the step's own check passes now. */
+  done: Schema.Boolean,
+  /** The command's exit code; null when it was stopped (a signal, or its terminal was closed). */
+  exitCode: Schema.NullOr(Schema.Int),
+})
+
+export const onboardingRunEnd = defineOperation({
+  id: 'onboarding.runEnd',
+  onGenerationChange: 'restart',
+  kind: 'subscription',
+  exposure: ['admin'],
+  description:
+    'Follows the terminal `onboarding.run` started for one setup step and answers once when its command ends: its exit code (null: it was stopped), and whether it succeeded and that step’s check passes now. The command is the terminal’s own process, so its end is the terminal’s; nothing is guessed from a clock or from what it printed. Owner only. Reads only.',
+  input: Schema.Struct({
+    plugin: Schema.NonEmptyString,
+    step: Schema.NonEmptyString,
+    name: Schema.NonEmptyString.annotate({ description: 'The terminal `onboarding.run` answered.' }),
+  }),
+  output: OnboardingRunEnd,
+  error: PluginManagerError,
+})
+
 export const onboardingSkip = defineOperation({
   id: 'onboarding.skip',
   kind: 'mutation',
@@ -1944,6 +2047,8 @@ export const operations = [
   presetsInstallPreview,
   presetsInstall,
   onboardingStatus,
+  onboardingRun,
+  onboardingRunEnd,
   onboardingSkip,
   onboardingPlace,
   onboardingExplainRepo,

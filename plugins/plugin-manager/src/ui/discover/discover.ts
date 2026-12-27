@@ -9,6 +9,9 @@ import {
   OnboardingStepStatus,
   PluginAnatomy,
   PluginImpact,
+  type SetupManager,
+  onboardingRun,
+  onboardingRunEnd,
   onboardingStatus,
   pluginsAnatomy,
   pluginsAsset,
@@ -101,6 +104,16 @@ export const DiscoverMessage = UiSchema.TaggedEnum({
   LoadedSteps: { steps: Schema.Array(OnboardingStepStatus) },
   /** The reader did a step elsewhere, in a terminal or in Settings: look at the steps again. */
   StepsChecked: {},
+  /** Run pressed on a step's card: its command, in the manager the card shows (null for one that prints its own). */
+  TerminalPressed: {},
+  SetupRan: { plugin: Schema.String, step: Schema.String, manager: Schema.NullOr(Schema.String) },
+  /** The terminal now runs that command: the card says Running…, and opens the shell on it. */
+  SetupRunning: { plugin: Schema.String, step: Schema.String, name: Schema.String, key: Schema.String, line: Schema.String },
+  /** The command ended: whether the step's own check passes now, read from the manifest again. */
+  SetupEnded: { plugin: Schema.String, step: Schema.String, done: Schema.Boolean, exitCode: Schema.NullOr(Schema.Int) },
+  SetupRunFailed: { message: Schema.String },
+  /** A manager's tab on a step's card: its command is the one the card shows until Run remembers it. */
+  SetupManagerPicked: { plugin: Schema.String, step: Schema.String, manager: Schema.String },
   /** `onboarding.status` refused: the steps' own failure, which leaves the catalog standing. */
   StepsFailed: { message: Schema.String },
   Searched: { query: Schema.String },
@@ -254,6 +267,64 @@ export class LoadSteps extends Command.Service<LoadSteps>()('discover/LoadSteps'
             onSuccess: report => DiscoverMessage.LoadedSteps({ steps: report.steps }),
             onFailure: error => DiscoverMessage.StepsFailed({ message: describeError(error) }),
           }),
+        )
+    }),
+  )
+}
+
+/** The manager a card's tab names, when it names one this build knows; anything else falls back to the card's own. */
+const managerOf = (manager: string | null): SetupManager | null => (manager === 'npm' || manager === 'pnpm' || manager === 'bun' ? manager : null)
+
+/**
+ * Run on a step's card: the server runs that step's command in a terminal of its own, which the card then opens, so the
+ * person watches it happen and can answer what it asks. The page sends the step and the manager, never the command.
+ */
+export class RunSetup extends Command.Service<RunSetup>()('discover/RunSetup', {
+  args: { plugin: Schema.String, step: Schema.String, manager: Schema.NullOr(Schema.String) },
+  success: DiscoverMessage,
+  mode: 'queue',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ plugin, step, manager }) => {
+        const picked = managerOf(manager)
+
+        return client.invoke(onboardingRun, picked === null ? { plugin, step } : { plugin, step, manager: picked }).pipe(
+          Effect.match({
+            onSuccess: ran => DiscoverMessage.SetupRunning({ plugin, step, name: ran.name, key: ran.key, line: ran.command }),
+            onFailure: error => DiscoverMessage.SetupRunFailed({ message: describeError(error) }),
+          }),
+        )
+      }
+    }),
+  )
+}
+
+/**
+ * Waits for the command that terminal runs to end, never on a clock: the answer has its exit code and whether the step's
+ * check passes then, so the card moves on, or says that it failed, was stopped, or left the step to do.
+ */
+export class AwaitSetupEnd extends Command.Service<AwaitSetupEnd>()('discover/AwaitSetupEnd', {
+  args: { plugin: Schema.String, step: Schema.String, name: Schema.String },
+  success: DiscoverMessage,
+  mode: 'queue',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ plugin, step, name }) =>
+        client.stream(onboardingRunEnd, { plugin, step, name }).pipe(
+          Stream.runHead,
+          Effect.map(
+            Option.match({
+              onNone: () => DiscoverMessage.SetupEnded({ plugin, step, done: false, exitCode: null }),
+              onSome: end => DiscoverMessage.SetupEnded({ plugin, step, ...end }),
+            }),
+          ),
+          Effect.catch(error => Effect.succeed(DiscoverMessage.SetupRunFailed({ message: describeError(error) }))),
         )
     }),
   )
@@ -506,6 +577,15 @@ const DiscoverModel = Schema.Struct({
   stepsLoaded: Schema.Boolean,
   stepsChecking: Schema.Boolean,
   stepsError: Schema.String,
+  /** `<plugin>/<step>` whose command runs now (its button says Running…). */
+  terminal: Schema.NullOr(Schema.Struct({ key: Schema.String, line: Schema.String })),
+  running: Schema.NullOr(Schema.String),
+  /** The step whose last command ended without doing it, and that command's exit code (null: it was stopped). */
+  ended: Schema.NullOr(Schema.Struct({ key: Schema.String, exitCode: Schema.NullOr(Schema.Int) })),
+  /** The manager a person picked on a step's card, by `<plugin>/<step>`; Run remembers it for the next card. */
+  managers: Schema.Record(Schema.String, Schema.String),
+  /** Run's own refusal, kept beside the steps instead of replacing them. */
+  runError: Schema.String,
   /** This panel's search and filters: two Discover panels keep their own. */
   query: Schema.String,
   /** The filter column's boxes, per facet: none picked shows everything, several inside one facet are ORed (Steam). */
@@ -928,7 +1008,8 @@ const styles = {
   keyFeatures: css.class({
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))',
-    gap: 1,
+    rowGap: 1,
+    columnGap: 6,
     margin: 0,
     paddingInlineStart: '20px',
     color: 'fg',
@@ -1893,7 +1974,7 @@ const addsView = (h: Html.H<DiscoverMessage>, anatomy: PluginAnatomy) => {
 }
 
 /** The steps' answer: still being read, the read's own refusal, or this plugin's steps. */
-const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingStepStatus>, model: DiscoverModel) => {
+const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingStepStatus>, model: DiscoverModel, from: string | null) => {
   if (model.stepsError !== '') return h.p.attrs({ id: 'discover-steps', role: 'alert' }).class(panelClasses.note).children(model.stepsError)
   if (!model.stepsLoaded) return h.p.attrs({ id: 'discover-steps', role: 'status' }).class(panelClasses.note).children('Reading setup steps…')
   if (steps.length === 0) return null
@@ -1902,10 +1983,18 @@ const stepsView = (h: Html.H<DiscoverMessage>, steps: ReadonlyArray<OnboardingSt
     .class(panelClasses.section)
     .children(
       h.h3.class(panelClasses.sectionTitle).children('Setup'),
+      model.runError !== '' && h.p.attrs({ role: 'alert' }).class(panelClasses.note).attr('data-part', 'setup-run-error').children(model.runError),
       DiscoverSteps.list(h, steps, {
         openSetting: key => DiscoverMessage.SetUpPressed({ key }),
         check: DiscoverMessage.StepsChecked(),
         checking: model.stepsChecking,
+        run: (plugin, id, manager) => DiscoverMessage.SetupRan({ plugin, step: id, manager }),
+        pick: (plugin, id, manager) => DiscoverMessage.SetupManagerPicked({ plugin, step: id, manager }),
+        terminal: DiscoverMessage.TerminalPressed(),
+        running: model.running,
+        ended: model.ended,
+        picks: model.managers,
+        from,
       }),
     )
 }
@@ -1976,7 +2065,7 @@ const detailView = (h: Html.H<DiscoverMessage>, entry: MarketEntry, model: Disco
   const goesWith = impact === null ? [] : [...impact.turnsOff, ...impact.degrades]
   const files = stripShots(entry, model.shots)
   const steps = DiscoverSteps.of(model.steps, entry.id)
-  const setup = stepsView(h, steps, model)
+  const setup = stepsView(h, steps, model, entry.kind === 'builtin' ? null : entry.name)
   // Placed, not only drawn there: a screen reader and the Tab key meet the parts in the order the eye does.
   const setupFirst = onPhone() && steps.some(step => step.status === 'todo')
   return h.section
@@ -2197,6 +2286,11 @@ export const DiscoverNoDeps = DiscoverDef.make({
       stepsLoaded: false,
       stepsChecking: false,
       stepsError: '',
+      terminal: null,
+      running: null,
+      ended: null,
+      managers: {},
+      runError: '',
       // The search, the layout, the open plugin and the filter boxes come from this panel's URL state, read a Command later
       // (`discoverUrl.load`).
       query: '',
@@ -2252,6 +2346,19 @@ export const DiscoverNoDeps = DiscoverDef.make({
     Refreshed: $ => $.run(LoadCatalog.make({ refresh: true })),
     LoadedSteps: ($, { steps }) => $.evolve({ steps, stepsLoaded: true, stepsChecking: false, stepsError: '' }),
     StepsChecked: $ => ($.model.stepsChecking ? $ : $.evolve({ stepsChecking: true }).run(LoadSteps.make())),
+    // Running from the press itself: a second press while the server answers must not start a second terminal.
+    SetupRan: ($, { plugin, step, manager }) =>
+      $.evolve({ ended: null, runError: '', running: `${plugin}/${step}` }).run(RunSetup.make({ plugin, step, manager })),
+    // Beside the card, never over it: the reader sees both the command's questions and what the step says at its end.
+    TerminalPressed: $ => ($.model.terminal === null ? $ : $.emit(setupTerminal($.model.terminal))),
+    SetupRunning: ($, { plugin, step, name, key, line }) =>
+      $.evolve({ terminal: { key, line }, running: `${plugin}/${step}` })
+        .emit(setupTerminal({ key, line }))
+        .run(AwaitSetupEnd.make({ plugin, step, name })),
+    SetupEnded: ($, { plugin, step, done, exitCode }) =>
+      $.evolve({ running: null, ended: done ? null : { key: `${plugin}/${step}`, exitCode } }).run(LoadSteps.make()),
+    SetupRunFailed: ($, { message }) => $.evolve({ running: null, runError: message }),
+    SetupManagerPicked: ($, { plugin, step, manager }) => $.evolve({ managers: { ...$.model.managers, [`${plugin}/${step}`]: manager } }),
     StepsFailed: ($, { message }) => $.evolve({ stepsLoaded: true, stepsChecking: false, stepsError: message }),
     // The search is a link's to share: each keystroke refines the entry it is on.
     Searched: ($, { query }) => withThumbs($.evolve({ query }).run(discoverUrl.save({ q: query }))),
@@ -2401,6 +2508,8 @@ const Discover = DiscoverNoDeps.pipe(
     [
       LoadCatalog.layer,
       LoadSteps.layer,
+      RunSetup.layer,
+      AwaitSetupEnd.layer,
       LoadAnatomy.layer,
       LoadImpact.layer,
       LoadShot.layer,
@@ -2417,3 +2526,6 @@ const Discover = DiscoverNoDeps.pipe(
 )
 
 export default { component: Discover, events: IslandEvents } satisfies IslandModule
+
+const setupTerminal = ({ key, line }: { key: string; line: string }) =>
+  IslandEvents.OpenPanel({ kind: 'terminal', params: { thread: '', key, line, command: 'once' }, besideSameKind: true })

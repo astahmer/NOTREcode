@@ -35,7 +35,7 @@ export const terminalOpen = defineOperation({
   id: 'terminal.open',
   kind: 'mutation',
   exposure: ['admin'],
-  description: `Opens a login shell on a terminal of \`size\` in the thread's workspace (or \`cwd\`), owned by the processes supervisor so it survives page reloads and server restarts. Owner only. ${mutates}`,
+  description: `Opens a login shell on a terminal of \`size\` in the thread's workspace (or \`cwd\`), owned by the processes supervisor so it survives page reloads and server restarts. With \`command\`, that shell runs the command and nothing else: the terminal ends when the command does, with its exit code. Owner only. ${mutates}`,
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).annotate({
       description: 'The thread the terminal belongs to: it starts in that thread’s workspace and lists under it.',
@@ -45,6 +45,9 @@ export const terminalOpen = defineOperation({
       description: 'Names this terminal within its thread (a panel passes its own id): opening the same key again returns the running shell.',
     }),
     size: TerminalSize,
+    command: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536))).annotate({
+      description: 'Run this instead of an interactive shell, as the terminal’s own process: `terminal.follow` says when it ended and with which exit code.',
+    }),
   }),
   output: Terminal,
   error: TerminalError,

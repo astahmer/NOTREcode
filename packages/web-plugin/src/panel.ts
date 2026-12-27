@@ -586,7 +586,7 @@ export class PanelParts {
           .class(panelClasses.heading)
           .children(
             h.div
-              .class(options.leadingPhoneOnly === true ? panelClasses.titleRowLed : panelClasses.titleRow)
+              .class(options.leading !== undefined && options.leading.length > 0 ? panelClasses.titleRowLed : panelClasses.titleRow)
               .children(
                 !(options.leading === undefined || options.leading.length === 0) &&
                   h.span.class(options.leadingPhoneOnly === true ? panelClasses.leadingPhone : panelClasses.leading).children(options.leading),

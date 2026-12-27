@@ -2,7 +2,7 @@ import { callerIsPerson } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
 import { Context, Effect, Option, Schema } from 'effect'
-import type { OnboardingStepStatus } from './contracts.ts'
+import type { OnboardingRun, OnboardingStepStatus, SetupManager } from './contracts.ts'
 
 /** The setting a first-run step records the user's choice in: done once a config file sets it, even to the default. */
 const chosen = (key: string) => ({ operation: 'config.get', input: { key }, path: 'settings.0.modified', anyOf: [true] })
@@ -293,12 +293,112 @@ const derivedCommands: ReadonlyMap<string, (prompts: ReadonlyMap<string, Resolve
 ])
 
 /**
- * The command a step prints, or null: the one its manifest declares, or the one `derivedCommands` builds from the
- * answers its prompts resolved. A step with nothing to name prints no command rather than a template.
+ * What a step's Run needs from the machine, read once for a whole report: the package managers that can install a tool
+ * here, which manager installed which executable, the manager the person chose last, and whether a terminal is loaded.
  */
-const commandOf = (plugin: string, step: OnboardingStep, action: ResolvedAction | null): string | null => {
+export interface RunContext {
+  readonly managers: ReadonlyArray<{ readonly id: SetupManager; readonly binDir: string | null; readonly onPath: boolean }>
+  /** The manager that installed each executable this setup would use, by executable name; absent when nothing says. */
+  readonly installedBy: ReadonlyMap<string, SetupManager | null>
+  /** The manager the person picked last (`onboarding.json`), or null when they never picked one. */
+  readonly chosen: SetupManager | null
+  /** `terminal.open` is loaded, so a command can run where the person sees it. */
+  readonly terminal: boolean
+}
+
+/** The run facts of the report being built, so a step's card and its command are read from one place. */
+export const RunFacts = Context.Reference<RunContext | undefined>('notrecode/plugin-manager/RunFacts', { defaultValue: () => undefined })
+
+/** The one line each manager installs a pinned package with: the version never floats. */
+const installCommand = (manager: SetupManager, pkg: { readonly name: string; readonly version: string }): string =>
+  manager === 'npm'
+    ? `npm install -g ${pkg.name}@${pkg.version}`
+    : manager === 'pnpm'
+      ? `pnpm add -g ${pkg.name}@${pkg.version}`
+      : `bun add -g ${pkg.name}@${pkg.version}`
+
+/** The managers this computer has, in tab order: each gets a tab, and one whose programs this server cannot find says so. */
+const offered = (run: RunContext) => run.managers
+
+/** The ones a command can be typed for: installed here, and whose global folder this server's `PATH` reaches. */
+const usable = (run: RunContext) => run.managers.filter(manager => manager.onPath)
+
+/**
+ * Why no manager here can install a tool, in one sentence naming the next step: nothing installed (Node.js brings npm),
+ * or an install whose folder this server does not read.
+ */
+const noManager = (run: RunContext): string => {
+  const [first] = run.managers
+  if (first === undefined) return 'This computer has none of npm, pnpm or bun: install Node.js from nodejs.org first (it brings npm), then check again.'
+  return `${first.id} is installed, yet its programs are not on this server’s PATH (${first.binDir ?? 'it named no folder'}): start notrecode from a shell that has it, then check again.`
+}
+
+/** What a command Run cannot press here says instead: a terminal is off, or a part of the command is still a hole. */
+const noTerminal = 'The terminal plugin is off, so this command cannot run here: copy it and run it in your own terminal.'
+
+/** A part of a command still to fill in, as `notre plugins enable <id>` writes one. */
+const hasGap = /<[^<> ]+>/u
+
+/**
+ * The manager whose command the card shows: the person's last choice when it is still offered, else the one that
+ * installed this step's tool, else npm, else the first one offered. Null when the step names no package, or none is here.
+ */
+const chosenManager = (step: OnboardingStep, run: RunContext | undefined): SetupManager | null => {
+  if (run === undefined) return 'npm'
+  // A manager whose programs this server cannot find is shown only when it is the only one here: Run stays out of reach.
+  const able = usable(run)
+  const [firstAble] = able
+  const [first] = offered(run)
+  const fallback = firstAble?.id ?? first?.id ?? null
+  if (fallback === null) return null
+  const picked = run.chosen !== null && able.some(manager => manager.id === run.chosen) ? run.chosen : null
+  if (picked !== null) return picked
+  const bin = step.package?.bin
+  const installer = bin === undefined ? null : (run.installedBy.get(bin) ?? null)
+  if (installer !== null && able.some(manager => manager.id === installer)) return installer
+  return able.some(manager => manager.id === 'npm') ? 'npm' : fallback
+}
+
+/**
+ * What Run offers for one step: its managers with their commands and the one shown, or why nothing can run here. Absent
+ * for a step with no command and no package, which a person does by hand.
+ */
+const runOf = (step: OnboardingStep, run: RunContext): OnboardingRun | undefined => {
+  const pkg = step.package
+  if (pkg !== undefined) {
+    const here = offered(run)
+    const blocked = !run.terminal ? noTerminal : usable(run).length === 0 ? noManager(run) : undefined
+    return {
+      managers: here.map(manager => ({
+        id: manager.id,
+        command: installCommand(manager.id, pkg),
+        usable: manager.onPath,
+        binDir: manager.binDir,
+      })),
+      manager: chosenManager(step, run),
+      ...(blocked === undefined ? {} : { blocked }),
+    }
+  }
+  if (step.command === undefined) return undefined
+  // A hole in the command is the first thing to say: Run could never type it, terminal or not.
+  const blocked = hasGap.test(step.command)
+    ? 'This command has a part to fill in: copy it, and put your own values where the pointed brackets are.'
+    : run.terminal
+      ? undefined
+      : noTerminal
+  return { managers: [], manager: null, ...(blocked === undefined ? {} : { blocked }) }
+}
+
+/**
+ * The command a step prints, or null: the one `derivedCommands` builds from the answers its prompts resolved, else the one
+ * the step's package asks each manager for (npm's when nothing here says otherwise), else the one its manifest declares. A
+ * step with nothing to name prints no command rather than a template.
+ */
+const commandOf = (plugin: string, step: OnboardingStep, action: ResolvedAction | null, run: RunContext | undefined): string | null => {
   const build = derivedCommands.get(stepKey(plugin, step.id))
-  return build === undefined ? (step.command ?? null) : build(promptsByKey(action))
+  if (build !== undefined) return build(promptsByKey(action))
+  if (step.package !== undefined) return installCommand(chosenManager(step, run) ?? 'npm', step.package)
+  return step.command ?? null
 }
 
 /**
@@ -341,10 +441,11 @@ const evaluateStep = Effect.fn('evaluate step')(function* (
     optional: step.optional ?? false,
     unattended: step.unattended ?? 'run',
   }
+  const facts = yield* RunFacts
   if (!registered.has(step.check.operation))
     return {
       ...base,
-      command: commandOf(plugin, step, null),
+      command: commandOf(plugin, step, null, facts),
       action: null,
       status: 'unavailable',
       hint: `${step.check.operation} is not loaded: enable the plugin that serves it (notre plugins list), then check again.`,
@@ -378,7 +479,7 @@ const evaluateStep = Effect.fn('evaluate step')(function* (
   if (done)
     return {
       ...base,
-      command: commandOf(plugin, step, null),
+      command: commandOf(plugin, step, null, facts),
       action: null,
       status: 'done',
       hint: doneHint(
@@ -390,9 +491,11 @@ const evaluateStep = Effect.fn('evaluate step')(function* (
   const action = yield* actionOf(step)
 
   const status = skipped.has(stepKey(plugin, step.id)) ? 'skipped' : 'todo'
+  const run = facts === undefined ? undefined : runOf(step, facts)
   const reported: OnboardingStepStatus = {
     ...base,
-    command: commandOf(plugin, step, action),
+    command: commandOf(plugin, step, action, facts),
+    ...(run === undefined ? {} : { run }),
     action,
     status,
     hint: step.hint,

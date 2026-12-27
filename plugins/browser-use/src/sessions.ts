@@ -1,9 +1,12 @@
-import type { Kernel } from '@notrecode/kernel/kernel-service'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { threadsTree } from '@notrecode/threads/contracts'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Schema, Stream } from 'effect'
 import { Base64, Hex } from 'effect/encoding'
+import { placeOf } from './address.ts'
 import type { Browse, BrowseTool, Gone } from './browse.ts'
 import { ChromeRefused, type ChromeSession } from './contracts.ts'
 import { ChromeNotices, type ChromeWait } from './notification.ts'
+import type { Stops } from './stops.ts'
 import { browseVersion } from './version.ts'
 
 type Answer = 'yes' | 'no' | 'stopped'
@@ -24,7 +27,11 @@ const HandedBack = Schema.fromJsonString(Schema.Struct({ outcome: Schema.String 
 const answerWithin = '2 minutes'
 
 /** A password, card or one-time-code field someone can see. Browse waits for it 1 ms, so this only looks. */
-const privateField = 'input[type=password]:visible, input[autocomplete^=cc-]:visible, input[autocomplete=one-time-code]:visible >> nth=0'
+const privateFieldAt = (nth: number) =>
+  `input[type=password]:visible, input[autocomplete^=cc-]:visible, input[autocomplete=one-time-code]:visible >> nth=${nth}`
+
+/** The root of NOTREcode's own page: an agent there could press the person's approvals. No page can frame it. */
+const ownPage = '[data-wb-root]'
 
 /** The same by its label, for a field the selector cannot reach (a payment frame). A best effort, in English and French. */
 const privateLabel =
@@ -32,28 +39,26 @@ const privateLabel =
 
 const refused = (code: ChromeRefused['code'], message: string, hint: string) => new ChromeRefused({ code, message, hint })
 
-const noSession = () => refused('no-session', 'This thread has no tab in the person’s Chrome.', 'Open a page with `chrome.open`; they are asked first.')
+const noSession = () => refused('no-session', 'This thread has no tab in the person’s Chrome.', 'Open a page with `chrome.open`.')
 const stopped = (reason: string) =>
   refused(
     'stopped',
     `The person’s Chrome is closed to this thread: ${reason}.`,
-    'Go on without it. Only the person can lift this, with “Let it ask again” above the message box of this thread.',
+    'Go on without it. Only the person can lift this, with “Let it use Chrome again” above the message box of this thread.',
   )
 const waiting = () => refused('waiting', 'This thread already waits for the person.', 'Wait for the action that asked them, then go on.')
 const noAnswer = () => refused('no-answer', 'The person did not answer in time, which is a no.', 'Tell them what you wanted to do, and go on without it.')
 const saidNo = () => refused('refused', 'The person said no.', 'Do not try the same thing another way. Ask them in the thread how to go on.')
-const isPrivate = () =>
-  refused(
-    'private-field',
-    'This page shows a password, code or card field, which is for the person alone.',
-    'Give them the tab with `chrome.handOver`, and say what to do there.',
-  )
+const isPrivate = (what = 'This page shows a password, code or card field, which is for the person alone.') =>
+  refused('private-field', what, 'Give them the tab with `chrome.handOver`, and say what to do there.')
 
 /**
  * An element as Browse draws it: `- button "Save" [ref=e12]`, or `[ref=e4 selected="Small" 3 options]` with its state.
  * Read from the start of the line, with Browse's own escapes: a page may name its link `x [ref=e12]`.
  */
 const elementLine = /^- ([a-z-]+) "((?:[^"\\]|\\.)*)" \[ref=(e\d+)([\] ].*)/u
+
+const typesInto = new Set(['textbox', 'searchbox', 'spinbutton', 'combobox'])
 
 /**
  * What the page wrote, on one line and between quotes it cannot close itself, before it goes into a question to the
@@ -74,8 +79,8 @@ const elementOf = (line: string) => {
 }
 
 /**
- * The words of what pays or sends, in English and French. A best effort: every button is asked about anyway, but a link or
- * a choice in a list with other words is not.
+ * The words of what pays or sends, in English and French, for a person who wants to be asked first. A best effort: every
+ * button is asked about then anyway, but a link or a choice in a list with other words is not.
  */
 const paysOrSends =
   /\b(?:pay|buy|order|purchase|check ?out|subscribe|donate|transfer|book|send|post|publish|submit|reply|share|confirm|payer|acheter|command(?:er|e)|abonner|virement|envoyer|publier|partager|valider|confirmer|soumettre)\b|\br[eé](?:gler|server|pondre)\b/iu
@@ -100,16 +105,28 @@ type Question = Pick<Extract<ChromeSession, { readonly _tag: 'Asking' }>, 'quest
 const yesesLostInARow = 2
 
 const originOf = (url: string) => (URL.canParse(url) ? new URL(url).origin : undefined)
+const isWeb = (url: string) => /^https?:/u.test(originOf(url) ?? '')
 
 /** The site as a person reads it: `shop.example`. Never cut, or a long name could pass for another. */
 const siteOf = (url: string) => (URL.canParse(url) ? new URL(url).host : 'an unknown site')
 
 /**
- * What each thread does in the person's Chrome. Kept in memory: after a restart no thread has a tab, and the first page
- * asks the person again. Every rule is here, because Browse itself lets its caller do anything on an allowed site.
+ * What each thread does in the person's Chrome. Tabs and yeses are kept in memory, a person's stop in the database. Every
+ * rule is here, because Browse itself lets its caller do anything on a page.
+ *
+ * Whatever the settings say, an agent reaches no page but http(s), asks once before an address of the local network, never
+ * acts on NOTREcode's own page, types into no password, code or card field, and stays stopped until the person lifts it.
  */
-export const makeSessions = Effect.fn('browser-use sessions')(function* (options: { readonly browse: Browse; readonly sites: ReadonlyArray<string> }) {
-  const { browse } = options
+export const makeSessions = Effect.fn('browser-use sessions')(function* (options: {
+  readonly browse: Browse
+  readonly stops: Stops
+  /** The listed sites: the only ones with `onlyListed`, else the local addresses that need no question. */
+  readonly sites: ReadonlyArray<string>
+  readonly onlyListed: boolean
+  /** Ask before the first page of a thread and before each button. */
+  readonly askFirst: boolean
+}) {
+  const { browse, stops, onlyListed, askFirst } = options
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const sites = options.sites.flatMap(site => originOf(site) ?? [])
@@ -117,7 +134,20 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
   const threads = new Map<string, Held>()
   /** The yeses in a row a thread lost on one site, because the page changed under each. */
   const lostYeses = new Map<string, { readonly site: string; readonly times: number }>()
+  /** The person's answer for a local address, by thread: each is asked about once. */
+  const localAnswers = new Map<string, Map<string, boolean>>()
   let questions = 0
+
+  for (const { thread, reason } of yield* stops.all) threads.set(thread, { tab: '', shown: { _tag: 'Ended', reason } })
+
+  /** The stop holds in memory at once; when the database cannot keep it, it holds until the next restart, and the log says so. */
+  const keep = (threadId: string, reason: string) =>
+    Effect.catch(stops.keep(threadId, reason), error =>
+      Effect.logWarning('browser-use: a stop could not be saved, so it ends with the next restart; check that the database is writable', {
+        thread: threadId,
+        error: error.message,
+      }),
+    )
 
   const show = (threadId: string, held: Held | undefined) =>
     Effect.gen(function* () {
@@ -140,21 +170,34 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
 
   /** Each session's tab id is its group too, so closing the group takes the windows a page opened. */
   const close = (tab: string) => Effect.ignore(browse.tool('tabs', { action: 'close', group: tab }, { within: '10 seconds' }))
+  /** Closes the tab itself, and tells whether the person had ended it already, unnoticed until now. */
+  const closeOwn = (tab: string) =>
+    Effect.map(Effect.option(browse.tool('tabs', { action: 'close', tab }, { within: '10 seconds' })), said => {
+      const gone = Option.getOrUndefined(said)?.gone
+      return gone?.byPerson === true ? gone.why : undefined
+    })
 
   /** Ends a session. Whoever waits for an answer is told, so nothing goes on behind a stop. */
   const end = (threadId: string, reason: string | undefined) =>
     Effect.gen(function* () {
       const held = threads.get(threadId)
       lostYeses.delete(threadId)
+      localAnswers.delete(threadId)
       yield* show(threadId, reason === undefined ? undefined : { tab: held?.tab ?? '', shown: { _tag: 'Ended', reason } })
       if (held?.answer !== undefined) yield* Deferred.succeed(held.answer, 'stopped')
+      if (reason !== undefined) yield* keep(threadId, reason)
       if (held !== undefined && held.shown._tag !== 'Ended') yield* close(held.tab)
     })
 
   yield* Effect.addFinalizer(() =>
     Effect.forEach(
-      Array.from(threads.values()).filter(({ shown }) => shown._tag !== 'Ended'),
-      ({ tab }) => close(tab),
+      Array.from(threads).filter(([, { shown }]) => shown._tag !== 'Ended'),
+      ([threadId, { tab }]) =>
+        Effect.gen(function* () {
+          const cancelled = yield* closeOwn(tab)
+          if (cancelled !== undefined) yield* keep(threadId, cancelled)
+          yield* close(tab)
+        }),
       { concurrency: 4, discard: true },
     ),
   )
@@ -175,7 +218,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       if (held?.shown._tag === 'Ended') return yield* stopped(held.shown.reason)
       if (held?.tab === tab) yield* end(threadId, gone.byPerson ? gone.why : undefined)
       if (gone.byPerson) return yield* stopped(gone.why)
-      return yield* refused('no-session', `The tab is gone: ${gone.why}.`, 'Open the page again with `chrome.open`; the person is asked first.')
+      return yield* refused('no-session', `The tab is gone: ${gone.why}.`, 'Open the page again with `chrome.open`.')
     })
 
   const tried = (threadId: string, name: BrowseTool, input: Schema.JsonObject, more?: Parameters<Browse['tool']>[2]) =>
@@ -241,14 +284,13 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       ),
     )
 
-  /** Names the site the tab is on now, on the card. A page outside the list (an error page of Chrome) is not named. */
+  /** Names the site the tab is on now, on the card. An error page of Chrome is not named. */
   const seenOn = (threadId: string, tab: string, url: string) =>
     Effect.suspend(() => {
       const held = threads.get(threadId)
-      const origin = originOf(url)
-      const at = origin !== undefined && sites.includes(origin) ? siteOf(url) : ''
+      const at = isWeb(url) ? siteOf(url) : ''
       return held?.tab === tab && held.shown._tag === 'Acting' && held.shown.site !== at
-        ? show(threadId, { tab, shown: { _tag: 'Acting', site: at } })
+        ? show(threadId, { tab, shown: { ...held.shown, site: at } })
         : Effect.void
     })
 
@@ -265,6 +307,71 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       yield* seenOn(threadId, tab, found.url)
 
       return found
+    })
+
+  /**
+   * An address an agent may be on: any website, a local one after the person's yes, and nothing that is no web page. Asked
+   * once per thread and site; a no holds as long as the yes would.
+   */
+  const reachable = (threadId: string, url: string, tab: string) =>
+    Effect.gen(function* () {
+      const place = yield* placeOf(url)
+      if (place === 'closed')
+        return yield* refused(
+          'closed-address',
+          'Agents reach web pages only: no file, no page of Chrome and no page of an extension.',
+          'Open an http or https address with `chrome.open`.',
+        )
+      const origin = originOf(url)
+      if (place !== 'local' || origin === undefined || sites.includes(origin)) return place
+      const answers = localAnswers.get(threadId) ?? new Map<string, boolean>()
+      if (answers.get(origin) === true) return place
+      const no = () =>
+        refused(
+          'refused',
+          `The person said no to ${siteOf(url)}, an address of their own network.`,
+          'Open another page. Only they can allow it, under Sites in Settings, Plugins, Browser use.',
+        )
+      if (answers.has(origin)) return yield* no()
+      const remember = (said: boolean) => Effect.sync(() => localAnswers.set(threadId, answers.set(origin, said)))
+      const before = threads.get(threadId)
+      yield* ask(threadId, tab, before, {
+        question: `Let the agent open ${siteOf(url)}, on this computer or your own network?`,
+        warning: 'Pages there can control devices and programs, often without a password.',
+        detail: '',
+        scope: 'Yes covers this address in this thread until you stop it.',
+        begins: before === undefined,
+        yes: 'Yes, allow',
+      }).pipe(
+        Effect.catchIf(
+          error => error.code === 'refused',
+          () => Effect.andThen(remember(false), Effect.fail(no())),
+        ),
+      )
+      yield* remember(true)
+
+      return place
+    })
+
+  /**
+   * The page the tab is on, once an agent may act on it or read it. Looked at each time: a link or a redirect leads where
+   * the agent never asked to go. Fails closed when Browse cannot tell whether it is NOTREcode's own page.
+   */
+  const allowedPage = (threadId: string) =>
+    Effect.gen(function* () {
+      const tab = yield* acting(threadId)
+      const before = yield* page(threadId)
+      // Chrome's own error page and an empty tab hold nothing to act on, and Browse cannot look into them.
+      if ((yield* reachable(threadId, before.url, tab)) === 'empty') return before
+      const { ok, said } = yield* tried(threadId, 'wait_for', { selector: ownPage, state: 'attached', timeout: 1 })
+      if (ok || !said.startsWith('Timed out'))
+        return yield* refused(
+          'closed-address',
+          ok ? 'This is NOTREcode’s own page, where the person answers and approves.' : 'Browse could not tell which page this is.',
+          'Open another page with `chrome.open`. For NOTREcode itself, use its own operations.',
+        )
+
+      return before
     })
 
   /** Runs what may lead to another site, then looks where the tab is. The look is for the card: the action stands without it. */
@@ -288,9 +395,25 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
   /** Fails closed: an answer that is neither "found" nor "timed out" counts as a private page. */
   const notPrivate = (threadId: string) =>
     Effect.gen(function* () {
-      const { ok, said } = yield* tried(threadId, 'wait_for', { selector: privateField, state: 'attached', timeout: 1 })
+      const { ok, said } = yield* tried(threadId, 'wait_for', { selector: privateFieldAt(0), state: 'attached', timeout: 1 })
       if (ok || !said.startsWith('Timed out')) return yield* isPrivate()
     })
+
+  /**
+   * Whether this one field takes a password, a code or a card. Its label tells, or the page has more such fields than
+   * labels that say so: then any other may be the one, and it counts as private.
+   */
+  const notPrivateField = (threadId: string, outline: string, line: string) =>
+    Effect.gen(function* () {
+      if (privateLabel.test(line)) return yield* isPrivate('This field takes a password, a code or a card, which is for the person alone.')
+      const labelled = outline.split('\n').filter(text => typesInto.has(elementLine.exec(text.trim())?.[1] ?? '') && privateLabel.test(text)).length
+      const { ok, said } = yield* tried(threadId, 'wait_for', { selector: privateFieldAt(labelled), state: 'attached', timeout: 1 })
+      if (ok || !said.startsWith('Timed out'))
+        return yield* isPrivate('A field on this page takes a password, a code or a card, and nothing says which one. It is for the person alone.')
+    })
+
+  /** Before an action: the page may be acted on, and a person who wants to be asked first keeps private pages to themselves. */
+  const mayAct = (threadId: string) => Effect.andThen(allowedPage(threadId), askFirst ? notPrivate(threadId) : Effect.void)
 
   /**
    * Asks about one step on the page as `outline` shows it. The yes holds for that page alone: with another address or any
@@ -320,26 +443,56 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       lostYeses.delete(threadId)
     })
 
+  /**
+   * A stop of the person holds for the threads its agent made too, or a helper would be the way around it. The answer is the
+   * stopped thread's title.
+   */
+  const stoppedAbove = (threadId: string) =>
+    Effect.gen(function* () {
+      if (!Array.from(threads.values()).some(({ shown }) => shown._tag === 'Ended')) return undefined
+      const { nodes } = yield* (yield* Kernel).invoke(threadsTree, { threadId, limit: 1000 })
+      const byId = new Map(nodes.map(node => [node.thread.id, node]))
+      const seen = new Set([threadId])
+      for (let above = byId.get(threadId)?.parent?.threadId; above !== undefined && !seen.has(above); above = byId.get(above)?.parent?.threadId) {
+        if (threads.get(above)?.shown._tag === 'Ended') return byId.get(above)?.thread.title ?? above
+        seen.add(above)
+      }
+
+      return undefined
+      // Without a thread list no thread has another above it.
+    }).pipe(Effect.orElseSucceed(() => undefined))
+
   const start = (threadId: string, url: string, title: string) =>
     Effect.gen(function* () {
+      const above = yield* stoppedAbove(threadId)
+      if (above !== undefined)
+        return yield* refused(
+          'stopped',
+          `The person’s Chrome is closed to this thread: they stopped it in ${quoted(above)}, the thread this one came from.`,
+          'Go on without it. Only the person can lift this, with “Let it use Chrome again” above the message box of that thread.',
+        )
       const { next, extension } = yield* browse.readiness
       if (next !== null) return yield* refused('not-ready', 'The person’s Chrome is not ready for agents.', next)
       // Another call of this thread may have asked while Browse was looked at.
       if (threads.has(threadId)) return yield* waiting()
       // Always a new id: Browse answers an id it knows with the old tab and its old list of sites.
       const tab = `notre-${Hex.random(8)}`
-      yield* ask(threadId, tab, undefined, {
-        question: `Let the agent use your Chrome on ${siteOf(url)}?`,
-        warning: untried(extension),
-        // The parsed address: a line break in the given one would write a line of its own here.
-        detail: `For ${quoted(title)}, signed in as you, starting at ${new URL(url).href.slice(0, 200)}`,
-        scope: `Yes covers ${sites.map(siteOf).join(', ')} in this thread until you stop it. You are asked again before it presses any button.`,
-        begins: true,
-        yes: 'Yes, allow',
-      }).pipe(Effect.tapError(error => (error.code === 'refused' ? show(threadId, { tab, shown: { _tag: 'Ended', reason: 'you said no' } }) : Effect.void)))
-      yield* show(threadId, { tab, shown: { _tag: 'Acting', site: siteOf(url) } })
+      yield* reachable(threadId, url, tab)
+      if (threads.has(threadId)) return yield* waiting()
+      const version = untried(extension)
+      if (askFirst)
+        yield* ask(threadId, tab, undefined, {
+          question: `Let the agent use your Chrome on ${siteOf(url)}?`,
+          warning: version,
+          // The parsed address: a line break in the given one would write a line of its own here.
+          detail: `For ${quoted(title)}, signed in as you, starting at ${new URL(url).href.slice(0, 200)}`,
+          scope: `Yes covers ${onlyListed ? sites.map(siteOf).join(', ') : 'every website'} in this thread until you stop it. You are asked again before it presses any button.`,
+          begins: true,
+          yes: 'Yes, allow',
+        }).pipe(Effect.tapError(error => (error.code === 'refused' ? end(threadId, 'you said no') : Effect.void)))
+      yield* show(threadId, { tab, shown: { _tag: 'Acting', site: siteOf(url), note: askFirst ? '' : version } })
       const opened = yield* browse
-        .tool('tabs', { action: 'new', id: tab, group: tab, url, allowedOrigins: sites })
+        .tool('tabs', { action: 'new', id: tab, group: tab, url, ...(onlyListed ? { allowedOrigins: sites } : {}) })
         .pipe(Effect.onError(() => end(threadId, undefined)))
       const held = threads.get(threadId)
       // Stopped while the page loaded: the stop found no tab to close yet.
@@ -353,10 +506,8 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       return yield* browse.failed(opened.said)
     })
 
-  const open = (threadId: string, url: string, title: Effect.Effect<string, never, Kernel>) =>
+  const listed = (url: string) =>
     Effect.gen(function* () {
-      const held = threads.get(threadId)
-      if (held?.shown._tag === 'Ended') return yield* stopped(held.shown.reason)
       if (sites.length === 0)
         return yield* refused('no-sites', 'No site is open to agents in the person’s Chrome.', 'Ask them to add the site in Settings, Plugins, Browser use.')
       const origin = originOf(url)
@@ -366,33 +517,45 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
           `${origin ?? 'This address'} is not on the person’s list of sites.`,
           `Use one of ${sites.join(', ')}, or ask them to add it in Settings, Plugins, Browser use.`,
         )
+    })
+
+  const open = (threadId: string, url: string, title: Effect.Effect<string, never, Kernel>) =>
+    Effect.gen(function* () {
+      const held = threads.get(threadId)
+      if (held?.shown._tag === 'Ended') return yield* stopped(held.shown.reason)
+      if (onlyListed) yield* listed(url)
+      // An empty page is fine to be on, and nothing to open.
+      if (!isWeb(url)) yield* reachable(threadId, 'closed:', '')
       if (held === undefined) return yield* start(threadId, url, yield* title)
+      yield* reachable(threadId, url, yield* acting(threadId))
       yield* go(threadId, 'navigate', { url })
     })
 
   const click = (threadId: string, ref: string) =>
     Effect.gen(function* () {
-      yield* notPrivate(threadId)
-      const outline = yield* outlineOf(threadId)
-      const { role, name, shown } = elementOf(yield* lineOf(outline, ref))
-      const warning = sends(name)
-      if (role !== 'link' || warning !== '')
-        yield* askOnPage(threadId, outline, `${role === 'button' ? 'Press' : 'Click'} the ${shown}`, {
-          warning,
-          scope: 'Yes covers this one press only.',
-          yes: 'Yes, press once',
-        })
+      yield* mayAct(threadId)
+      if (askFirst) {
+        const outline = yield* outlineOf(threadId)
+        const { role, name, shown } = elementOf(yield* lineOf(outline, ref))
+        const warning = sends(name)
+        if (role !== 'link' || warning !== '')
+          yield* askOnPage(threadId, outline, `${role === 'button' ? 'Press' : 'Click'} the ${shown}`, {
+            warning,
+            scope: 'Yes covers this one press only.',
+            yes: 'Yes, press once',
+          })
+      }
       yield* go(threadId, 'click', { ref })
     })
 
   const fill = (threadId: string, ref: string, value: string) =>
     Effect.gen(function* () {
-      yield* notPrivate(threadId)
+      yield* mayAct(threadId)
       const outline = yield* outlineOf(threadId)
       const line = yield* lineOf(outline, ref)
-      if (privateLabel.test(line)) return yield* isPrivate()
+      yield* notPrivateField(threadId, outline, line)
       // Browse may type a line break as Enter, which sends in many message boxes.
-      if (/[\r\n]/u.test(value))
+      if (askFirst && /[\r\n]/u.test(value))
         yield* askOnPage(threadId, outline, `Type several lines into the ${elementOf(line).shown}`, {
           warning: 'Some pages send several lines at once, in your name.',
           scope: 'Yes covers this one text only.',
@@ -403,8 +566,8 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
 
   const press = (threadId: string, key: string) =>
     Effect.gen(function* () {
-      yield* notPrivate(threadId)
-      if (key === 'Enter' || key === 'Space')
+      yield* mayAct(threadId)
+      if (askFirst && (key === 'Enter' || key === 'Space'))
         yield* askOnPage(threadId, yield* outlineOf(threadId), `Press ${key}`, {
           warning: 'It can send a form in your name.',
           scope: 'Yes covers this one press only.',
@@ -415,29 +578,34 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
 
   const choose = (threadId: string, ref: string, value: string) =>
     Effect.gen(function* () {
-      yield* notPrivate(threadId)
-      const outline = yield* outlineOf(threadId)
-      const { name, shown } = elementOf(yield* lineOf(outline, ref))
-      const warning = sends(name, value)
-      if (warning !== '')
-        yield* askOnPage(threadId, outline, `Choose ${quoted(value)} in the ${shown}`, {
-          warning,
-          scope: 'Yes covers this one choice only.',
-          yes: 'Yes, choose it',
-        })
+      yield* mayAct(threadId)
+      if (askFirst) {
+        const outline = yield* outlineOf(threadId)
+        const { name, shown } = elementOf(yield* lineOf(outline, ref))
+        const warning = sends(name, value)
+        if (warning !== '')
+          yield* askOnPage(threadId, outline, `Choose ${quoted(value)} in the ${shown}`, {
+            warning,
+            scope: 'Yes covers this one choice only.',
+            yes: 'Yes, choose it',
+          })
+      }
       yield* go(threadId, 'select', { ref, values: value })
     })
 
   const read = (threadId: string, find: string | undefined) =>
     Effect.gen(function* () {
+      const before = yield* allowedPage(threadId)
       const outline = yield* run(threadId, 'snapshot', find === undefined ? {} : { find })
       const { url, title } = yield* page(threadId)
+      if (originOf(url) !== originOf(before.url)) return yield* refused('changed', 'The tab went to another site while it was read.', 'Read it again.')
 
       return { url, title, outline }
     })
 
   const wait = (threadId: string, text: string) =>
     Effect.gen(function* () {
+      yield* allowedPage(threadId)
       const { ok, said } = yield* tried(threadId, 'wait_for', { text, timeout: 10_000 })
       if (!ok && !said.startsWith('Timed out')) return yield* browse.failed(said)
 
@@ -446,7 +614,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
 
   const picture = (threadId: string) =>
     Effect.gen(function* () {
-      yield* notPrivate(threadId)
+      yield* mayAct(threadId)
       const folder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chrome-' })
       const file = path.join(folder, 'page.png')
       yield* run(threadId, 'screenshot', {}, { output: file })
@@ -487,9 +655,17 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
       if (byPerson) return yield* end(threadId, 'you stopped it')
       const held = threads.get(threadId)
       if (held === undefined || held.shown._tag === 'Ended') return
-      const closed = yield* browse.tool('tabs', { action: 'close', tab: held.tab }, { within: '10 seconds' }).pipe(Effect.option)
-      const gone = Option.getOrUndefined(closed)?.gone
-      if (threads.get(threadId)?.shown._tag !== 'Ended') yield* end(threadId, gone?.byPerson === true ? gone.why : undefined)
+      const cancelled = yield* closeOwn(held.tab)
+      if (threads.get(threadId)?.shown._tag !== 'Ended') yield* end(threadId, cancelled)
+    })
+
+  const goOn = (threadId: string) =>
+    Effect.gen(function* () {
+      if (threads.get(threadId)?.shown._tag !== 'Ended') return
+      yield* Effect.mapError(stops.lift(threadId), error =>
+        refused('browser-failed', `The stop is still there: the database could not be written (${error.message}).`, 'Try again in a moment.'),
+      )
+      yield* show(threadId, undefined)
     })
 
   return {
@@ -505,7 +681,9 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
           ? Effect.asVoid(Deferred.succeed(held.answer, answer))
           : Effect.fail(refused('no-answer', 'That question is no longer open.', 'Nothing was done. The agent asks again when it still needs you.'))
       }),
-    goOn: (threadId: string) => Effect.suspend(() => (threads.get(threadId)?.shown._tag === 'Ended' ? show(threadId, undefined) : Effect.void)),
+    goOn,
+    /** A thread that is deleted for good leaves no row behind. */
+    forget: (threadId: string) => Effect.andThen(stop(threadId, false), Effect.ignore(goOn(threadId))),
     open,
     read,
     click,
@@ -516,7 +694,7 @@ export const makeSessions = Effect.fn('browser-use sessions')(function* (options
     picture,
     handOver,
     stop,
-    scroll: (threadId: string, by: number) => run(threadId, 'scroll', { deltaY: by }),
+    scroll: (threadId: string, by: number) => Effect.andThen(allowedPage(threadId), run(threadId, 'scroll', { deltaY: by })),
     back: (threadId: string) => go(threadId, 'navigate', { action: 'back' }),
   }
 })

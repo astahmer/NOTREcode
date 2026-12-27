@@ -71,6 +71,10 @@ export const writeFixture = (options: {
   readonly manifest?: Readonly<Record<string, Schema.Json>>
   /** The module's extra source: a `configSchema` export, more operations; it is appended to the generated plugin. */
   readonly source?: string
+  /** Constants `source` declares as operations, by identifier: each joins `operations`. */
+  readonly operations?: ReadonlyArray<string>
+  /** Contributions the generated `setup` adds too, one `contribute(…)` expression each. */
+  readonly setup?: ReadonlyArray<string>
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -84,7 +88,7 @@ export const writeFixture = (options: {
           id: options.id,
           version,
           entry: 'src/plugin.ts',
-          capabilities: { operations: [`${options.id}.ping`] },
+          capabilities: { operations: [`${options.id}.ping`, ...(options.operations ?? []).map(name => `${options.id}.${name}`)] },
           ...options.manifest,
         },
         null,
@@ -97,15 +101,15 @@ export const writeFixture = (options: {
       `import { contribute } from '@notrecode/kernel/contribution'
       import { defineOperation } from '@notrecode/kernel/operation'
       import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema } from 'effect'
+import { Effect, FileSystem, Schema } from 'effect'
 ${options.source ?? ''}
 const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', description: 'Answers its plugin id.', input: Schema.Struct({}), output: Schema.String })
 
 export default definePlugin({
   id: '${options.id}',
   version: '${version}',
-  operations: [ping],
-  setup: Effect.succeed([contribute(ping).impl({ name: 'id', run: () => Effect.succeed('${options.id}') })]),
+  operations: [ping${(options.operations ?? []).map(name => `, ${name}`).join('')}],
+  setup: Effect.succeed([contribute(ping).impl({ name: 'id', run: () => Effect.succeed('${options.id}') })${(options.setup ?? []).map(line => `, ${line}`).join('')}]),
 })
 `,
     )

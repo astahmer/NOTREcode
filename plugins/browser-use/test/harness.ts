@@ -1,11 +1,15 @@
+import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent, human } from '@notrecode/kernel-test/invocation'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { personOnlyPlugin } from '@notrecode/runtime-contracts/person-only'
-import { Effect, Fiber, FileSystem, Path, Queue, Schema, Stream } from 'effect'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { Effect, Fiber, FileSystem, Path, Queue, Result, Schema, Stream } from 'effect'
 import { browseVersion } from '../src/version.ts'
-import { type ChromeSession, BrowserUse } from '../src/contracts.ts'
+import { type ChromeSession, ChromeRefused, BrowserUse } from '../src/contracts.ts'
 import { browserUsePlugin } from '../src/plugin.ts'
 
 export const site = 'https://shop.example'
@@ -14,17 +18,38 @@ export const site = 'https://shop.example'
 export const owner: Invocation = human('owner', { channel: 'web' })
 export const agentOf = (thread: string): Invocation => agent('agent:default', { scope: { thread }, onBehalfOf: owner.participant })
 
+/** What the agent gets for an action: the code of a refusal by the plugin, or the kernel's own name for one by a guard. */
+export const refusal = <A, E extends { readonly _tag: string }>(act: Effect.Effect<A, E>) =>
+  Effect.map(Effect.result(act), result => {
+    if (Result.isSuccess(result)) return 'done'
+    return Schema.is(ChromeRefused)(result.failure) ? result.failure.code : result.failure._tag
+  })
+
+/** The registry of tools a server has, empty: what the thread and run plugins need to boot. */
+export const exposureBase = definePlugin({
+  id: 'exposure-base',
+  version: '1.0.0',
+  operations: [toolsExposed],
+  setup: Effect.succeed([contribute(toolsExposed).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+/** The database the plugin keeps stops in, new for each test. */
+export const database = temporaryDatabase('browser-use.db')
+
 const Page = Schema.Struct({
   version: Schema.String,
-  relay: Schema.String,
+  /** The version of Browse that runs in the background; null: none runs, as right after its install. */
+  relay: Schema.NullOr(Schema.String),
   extension: Schema.NullOr(Schema.String),
   connected: Schema.Boolean,
   tab: Schema.NullOr(Schema.String),
   url: Schema.String,
   title: Schema.String,
   outline: Schema.Array(Schema.String),
-  /** Whether the page shows a password, code or card field, and what Browse says when it cannot tell. */
-  privateField: Schema.Boolean,
+  /** Whether it is NOTREcode's own page, as far as Browse can tell. */
+  ownPage: Schema.Literals(['yes', 'no', 'unknown']),
+  /** How many password, code or card fields the page shows, and what Browse says when it cannot tell. */
+  privateFields: Schema.Int,
   waitFails: Schema.optionalKey(Schema.String),
   /** Why the tab is gone, in Browse's words, for the next call; or for the one of `tool` that runs. */
   gone: Schema.NullOr(Schema.String),
@@ -50,7 +75,8 @@ const firstPage: Page = {
     '- textbox "Card number" [ref=e4]',
     '- combobox "Size" [ref=e5 selected="S" 3 options]',
   ],
-  privateField: false,
+  ownPage: 'no',
+  privateFields: 0,
   gone: null,
   during: null,
   handoff: 'continued',
@@ -121,17 +147,21 @@ export const sidesOf = Effect.fn('test sides')(function* (kernel: KernelShape, t
   return { kernel, session, question, answer, asked }
 })
 
-/** That command, the plugin that runs it, and the owner's side of what an agent asks. */
+/** That command, the plugin that runs it with the settings a person starts with, and the owner's side of what an agent asks. */
 export const chrome = Effect.fn('test chrome')(function* (
   options: {
     readonly sites?: ReadonlyArray<string>
+    /** What a person may switch on: only the listed sites, and a question before the first page and each button. */
+    readonly onlyListedSites?: boolean
+    readonly askFirst?: boolean
     readonly page?: Partial<Page>
     /** A command another plugin already ran: what NOTREcode finds after a restart. */
     readonly browse?: Effect.Success<ReturnType<typeof standIn>>
   } = {},
 ) {
   const { command, now, ran } = options.browse ?? (yield* standIn(options.page))
-  const kernel = yield* makeKernel([personOnlyPlugin, browserUsePlugin({ sites: options.sites ?? [site], command })])
+  const { sites = [], onlyListedSites = false, askFirst = false } = options
+  const kernel = yield* makeKernel([personOnlyPlugin, browserUsePlugin({ sites, onlyListedSites, askFirst, command })])
 
   return { ...(yield* sidesOf(kernel)), now, ran }
 })

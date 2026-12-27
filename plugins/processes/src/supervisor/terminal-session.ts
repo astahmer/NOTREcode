@@ -31,7 +31,7 @@ export const runTerminalSession = (session: TerminalSession) =>
       const fs = yield* FileSystem.FileSystem
       const log = yield* fs.open(session.log, { flag: 'a' })
       const output = yield* Queue.unbounded<string, Cause.Done>()
-      const exited = yield* Deferred.make<number>()
+      const exited = yield* Deferred.make<number | null>()
       const pty = yield* Effect.acquireRelease(
         spawnPty({
           command: session.command,

@@ -1,8 +1,8 @@
 import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { checkoutAbove } from '@notrecode/kernel/checkout'
-import { Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError, type Scope } from 'effect'
+import { Config, Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError, type Scope } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
-import type { ToolchainRequirements } from './contracts.ts'
+import { type SetupManager, setupManagers, type ToolchainRequirements } from './contracts.ts'
 
 /** The `tools` row of `notre doctor`, in the shape of the doctor's `DoctorFinding`, which the doctor appends as it is. */
 export interface ToolsFinding {
@@ -253,12 +253,13 @@ const scratchDirectory: Effect.Effect<Option.Option<string>, never, Scope.Scope>
   )
 })
 
-const probe = (spawner: ProcessSpawner, requirement: ToolRequirement, cwd: Option.Option<string>): Effect.Effect<ToolRow> => {
-  const attempt = Effect.scoped(
+/** What one run of an executable printed, its exit code included; `none` when it did not answer within `probeTimeout`. */
+const printed = (spawner: ProcessSpawner, executable: string, args: ReadonlyArray<string>, cwd: Option.Option<string>) =>
+  Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
-        // Never a shell: the executable and its one argument go through as they are, from a directory that pins nothing.
-        ChildProcess.make(requirement.tool, requirement.versionArgs ?? defaultVersionArgs, {
+        // Never a shell: the executable and its arguments go through as they are, from a directory that pins nothing.
+        ChildProcess.make(executable, args, {
           stdin: 'ignore',
           forceKillAfter: '1 second',
           cwd: Option.getOrUndefined(cwd),
@@ -272,6 +273,9 @@ const probe = (spawner: ProcessSpawner, requirement: ToolRequirement, cwd: Optio
       return { exitCode: Number(exitCode), stdout }
     }),
   ).pipe(Effect.timeoutOption(probeTimeout))
+
+const probe = (spawner: ProcessSpawner, requirement: ToolRequirement, cwd: Option.Option<string>): Effect.Effect<ToolRow> => {
+  const attempt = printed(spawner, requirement.tool, requirement.versionArgs ?? defaultVersionArgs, cwd)
   return Effect.map(Effect.result(attempt), (outcome): ToolRow => {
     if (outcome._tag === 'Failure') return { ...requirement, state: isNotFound(outcome.failure) ? 'missing' : 'unreadable', version: null }
     const printed = outcome.success
@@ -290,6 +294,51 @@ const runsFromCheckout = Effect.gen(function* () {
   const checkout = yield* checkoutAbove(start.value).pipe(Effect.provideService(FileSystem.FileSystem, fs.value), Effect.provideService(Path.Path, path.value))
 
   return Option.isSome(checkout)
+})
+
+/** What each manager prints its global program folder with: npm names the prefix, whose `bin` holds the programs. */
+const globalBinArgs = {
+  npm: ['prefix', '-g'],
+  pnpm: ['bin', '-g'],
+  bun: ['pm', 'bin', '-g'],
+} as const satisfies Record<SetupManager, ReadonlyArray<string>>
+
+/** One of those managers on this host: its version, the folder its programs land in, and whether a shell would find them. */
+export interface PackageManagerRow {
+  readonly id: SetupManager
+  /** What it printed for `--version`; null when it printed none, which offers no command. */
+  readonly version: string | null
+  /** The folder a global install puts its program in, as the manager printed it; null when it printed none. */
+  readonly binDir: string | null
+  /** This server's `PATH` reaches that folder, so a program installed there is found without restarting anything. */
+  readonly onPath: boolean
+}
+
+/** The last line a manager printed that is not blank: `npm prefix -g` and `pnpm bin -g` answer one path. */
+const saidPath = (output: string): string | undefined =>
+  output
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '')
+    .at(-1)
+
+const withoutTrailingSlash = (directory: string) => (directory.length > 1 ? directory.replace(/\/+$/u, '') : directory)
+
+/**
+ * This process's `PATH` entries, resolved the way a shell resolves them: what a program installed into one of them is
+ * found by, and what the setup card holds a package manager to before it offers its command.
+ */
+const pathDirectories: Effect.Effect<ReadonlySet<string>> = Effect.gen(function* () {
+  const path = yield* Effect.serviceOption(Path.Path)
+  const value = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
+  const separator = Option.match(path, { onNone: () => ':', onSome: resolved => (resolved.sep === '\\' ? ';' : ':') })
+
+  return new Set(
+    value
+      .split(separator)
+      .filter(entry => entry !== '')
+      .map(entry => withoutTrailingSlash(Option.match(path, { onNone: () => entry, onSome: resolved => resolved.resolve(entry) }))),
+  )
 })
 
 /**
@@ -396,6 +445,72 @@ export class Toolchain {
       Effect.gen(function* () {
         const cwd = yield* scratchDirectory
         return yield* Effect.forEach(deps.requirements, requirement => probe(deps.spawner, requirement, cwd), { concurrency: 4 })
+      }),
+    )
+
+  /**
+   * Each setup package manager this host has, in `setupManagers` order, with the folder its global programs land in and
+   * whether this server's `PATH` reaches it. A manager that is absent is left out; one whose programs this server cannot
+   * find is kept, marked `onPath: false`, so a card can say why it offers no command instead of hiding the reason.
+   */
+  static readonly packageManagers = (deps: {
+    readonly spawner: ProcessSpawner
+    /** The executables a card installs: each answers which manager put it there, so a re-run offers that one first. */
+    readonly bins?: ReadonlyArray<string> | undefined
+  }): Effect.Effect<
+    {
+      readonly managers: ReadonlyArray<PackageManagerRow>
+      readonly installedBy: Readonly<Record<string, SetupManager | null>>
+    },
+    never,
+    FileSystem.FileSystem
+  > =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const cwd = yield* scratchDirectory
+        const found = yield* Effect.forEach(
+          setupManagers,
+          tool =>
+            Effect.map(
+              probe(deps.spawner, { tool, minimum: '0.0.0', required: false, why: 'a package manager a setup step may install with', upgrade: '' }, cwd),
+              row => ({ id: tool, row }),
+            ),
+          { concurrency: 3 },
+        )
+        const directories = yield* pathDirectories
+
+        const managers = yield* Effect.forEach(
+          found.filter(({ row }) => row.state === 'installed'),
+          ({ id, row }) =>
+            Effect.gen(function* () {
+              const answered = yield* printed(deps.spawner, id, globalBinArgs[id], cwd).pipe(Effect.orElseSucceed(() => Option.none()))
+              const said = Option.flatMap(answered, out => (out.exitCode === 0 ? Option.fromUndefinedOr(saidPath(out.stdout)) : Option.none<string>()))
+              const binDir = Option.getOrNull(Option.map(said, directory => (id === 'npm' ? `${withoutTrailingSlash(directory)}/bin` : directory)))
+
+              return {
+                id,
+                version: row.version,
+                binDir,
+                // A manager that named no folder is not offered: nothing says where its programs land.
+                onPath: binDir !== null && directories.has(withoutTrailingSlash(binDir)),
+              } satisfies PackageManagerRow
+            }),
+          { concurrency: 3 },
+        )
+        const fs = yield* FileSystem.FileSystem
+        // Whose global folder holds each executable an install would write: the first manager that has it there.
+        const installedBy: Record<string, SetupManager | null> = {}
+        for (const bin of deps.bins ?? []) {
+          installedBy[bin] = yield* Effect.forEach(managers, manager =>
+            manager.binDir === null
+              ? Effect.succeed(null)
+              : Effect.map(fs.exists(`${withoutTrailingSlash(manager.binDir)}/${bin}`).pipe(Effect.orElseSucceed(() => false)), there =>
+                  there ? manager.id : null,
+                ),
+          ).pipe(Effect.map(found => found.find(id => id !== null) ?? null))
+        }
+
+        return { managers, installedBy }
       }),
     )
 

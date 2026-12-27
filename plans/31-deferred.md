@@ -1343,7 +1343,6 @@ Source: [research/chat-file-delivery-2026-12-24.md](../research/chat-file-delive
 | A pull request opens in the code viewer from its row                                     | DEFERRED  | The viewer needs a thread whose workspace has the repository; the row opens GitHub until then                                                                                                                      | 2026-12-26 |
 | The Review button nearer to its title on a wide Pull requests page                       | DEFERRED  | Both seats of the last council round gave the wide picture 7 for it; the phone page came first                                                                                                                     | 2026-12-26 |
 | Control of desktop apps by agents (ask ^6qb1q7vx)                                        | DEFERRED  | The owner's Chrome comes first (`browser-use`); then a contract, with a yes per app and a lasting stop, before anything touches a desktop                                                                          | 2026-12-26 |
-| Browser use: a stop that lasts over a restart of NOTREcode                               | DEFERRED  | The stop is kept in memory; after a restart an agent may ask again, and opens nothing without a new yes                                                                                                            | 2026-12-26 |
 
 ## A text wrapped at a fixed width (2026-12-26)
 
