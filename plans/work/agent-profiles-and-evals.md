@@ -1,11 +1,3 @@
----
-work: plan
-id: agprfev7
-workstream: rcjhw814
-short: AgentProfiles
-audience: internal
----
-
 > Status (2026-12-05): **Validated by the notrecode lead; steps 1–5 built** (presets with call rules, role templates, the
 > evals plugin with task files, weighted scorers, a budgeted judge, history and the Evals panel). Owner round 17 item 11.
 > Resume here: repeats for variance (§12, open items), then the role's brief reaching a CLI-backed agent (§8).
@@ -174,16 +166,6 @@ overhead, at a `cache_read` share of at least 70 % and under 1.5× the cost per 
 promise, no subagents or checkpoints in its scope; (4) the subscription-terms question is recorded **unknown** — neither
 seat found a clause that separates the two modes, and the real exposure (leasing one subscription across people) exists
 in agent mode already. `PREFERRED` needs a vendor-supported model-only mode or a PoC that passes the kill test.
-
-### Other lists a person puts in order (looked through 2026-12-27)
-
-Already on the shared row drag, or moved to it in the same line: the message queue, an agent's models, the title
-models, the phone's Quick actions. The Status bar items popover takes it in its own line. Left for later:
-
-- [ ] Drag the accounts of a model's "Paid by" list into order: its rows are drawn in the accounts' own order with a rank number beside each, so the list has to be drawn in the chosen order first; starts when that list is next changed ^payrank7
-- [ ] Drag the account chips of the status bar into order, next to their Move left and Move right: the chips sit side by side and the shared drag only knows rows under each other; starts when it learns a horizontal list ^acctchp4
-- [ ] Lists that drag with a mouse but not with a finger (ordered lists in Settings, AI accounts, the integration queue, Workstreams, the context column, the rail's organize view, the backlog board, project bubbles): they use the browser's own drag, which touch screens do not start; each moves to the shared row drag when it is next changed, unless its rows can also be dropped outside the list ^htmdrag5
-- [ ] Scroll a long list while a row is held at its edge: on a phone a row cannot reach the far end of a list longer than the screen by drag, only by its menu or the keyboard; comes with the account cards of the usage popover, whose thread adds it to `row-drag.ts` for every list ^edgescr6
 
 ## 8. Deferred from the first evals slice
 
