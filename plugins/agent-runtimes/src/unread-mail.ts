@@ -15,6 +15,18 @@ export const unreadMailSkipsDefault: ReadonlyArray<string> = ['vibe']
  * on a runtime that is started by name only. Mail that starts nothing stays unread, and the thread's next turn reads it.
  */
 export class UnreadMail {
+  /** A quiet post belongs in the next prompt, but cannot request that prompt itself. */
+  static readonly wakes = (message: Message) =>
+    !message.parts.some(
+      part =>
+        part._tag === 'Extension' &&
+        part.kind === 'agent-mail' &&
+        typeof part.data === 'object' &&
+        part.data !== null &&
+        'wake' in part.data &&
+        part.data.wake === false,
+    )
+
   static readonly isMail = (message: Pick<Message, 'author'>) => message.author.id.startsWith('mail:')
 
   /**

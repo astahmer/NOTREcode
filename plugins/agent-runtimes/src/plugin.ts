@@ -1459,7 +1459,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
               ? messages.findLast(message => message.at <= settled.at)
               : messages.findLast(message => message.author.id === `agent:${definition.id}`)
           const unread = ExternalThreadHistory.pending(messages, { after: turn.through, through: last?.seq ?? 0, agent: definition.id })
-          if (pending === null || unread.length === 0) return
+          if (pending === null || !unread.some(UnreadMail.wakes)) return
           if (settled.state === 'cancelled' && (yield* waitsForRoom(turn.threadId))) return
           yield* startReading(unread, { threadId: turn.threadId, agent: definition.id, ...profileOf(Option.some(turn)) })
         }).pipe(Effect.catchCause(() => resumeLatest(settled.turn.threadId)))
@@ -1528,6 +1528,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           // A goal round left out counts again once its goal is live, which moves nothing on the thread: such a thread is read each time.
           if (through === null) return yield* messages.length === read.length ? nothingUnread : settled
           const unread = ExternalThreadHistory.pending(messages, { after, through, agent: definition.id })
+          if (!unread.some(UnreadMail.wakes)) return yield* settled
           const mailOnly = unread.every(UnreadMail.isMail)
           const old =
             latest.endedAt !== undefined &&

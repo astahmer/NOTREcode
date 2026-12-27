@@ -369,8 +369,13 @@ describe('unread input on a thread set to a model of another runtime', () => {
 })
 
 /** An agent's mail in the thread, as `agents.send` posts it. */
-const mail = (threadId: string, text: string) =>
-  say(threadId, text).pipe(
+const mail = (threadId: string, text: string, quiet: boolean) =>
+  Effect.flatMap(Effect.service(Kernel), kernel =>
+    kernel.invoke(messagesSend, {
+      thread: threadId,
+      parts: [{ _tag: 'Text', text }, { _tag: 'Extension', kind: 'agent-mail', data: { wake: !quiet } }],
+    }),
+  ).pipe(
     withInvocation({
       participant: { id: 'mail:thread-sender', kind: 'automation', onBehalfOf: localParticipant },
       scope: { thread: threadId },
@@ -382,6 +387,7 @@ const mail = (threadId: string, text: string) =>
 const mailAtServerStart = (
   turns: { readonly moved: number; readonly same: number },
   runtimeOptions: { readonly unreadMailMaxAgeMs?: number; readonly unreadMailSkips?: ReadonlyArray<string> } = {},
+  quiet = false,
 ) =>
   Effect.gen(function* () {
     const routes = new Map<string, string>()
@@ -396,7 +402,7 @@ const mailAtServerStart = (
           const same = yield* threadWith('first task')
           for (const threadId of [moved, same]) yield* kernel.invoke(agentRun, { threadId, agent: 'claude-code', wait: true })
           routes.set(moved, codexModel)
-          for (const threadId of [moved, same]) yield* mail(threadId, 'Ack, landed')
+          for (const threadId of [moved, same]) yield* mail(threadId, 'Ack, landed', quiet)
           yield* pass
           const runsOf = (threadId: string) => kernel.invoke(runsList, { threadId, limit: 10 })
 
@@ -408,6 +414,8 @@ const mailAtServerStart = (
   })
 
 describe("another agent's unread mail when the server starts", () => {
+  live('leaves quiet mail for the next requested turn on either route', () => mailAtServerStart({ moved: 1, same: 1 }, {}, true), spawns(2))
+
   live(
     'starts no turn once it is old, on the runtime of the thread or on another, and stays in the thread',
     () =>

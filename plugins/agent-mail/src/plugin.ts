@@ -575,7 +575,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
                 thread: input.threadId,
                 parts: [
                   { _tag: 'Text', text },
-                  { _tag: 'Extension', kind: 'agent-mail', data: { mailId: input.mail.id, from: input.from.id, replyTo: input.mail.replyTo } },
+                  { _tag: 'Extension', kind: 'agent-mail', data: { mailId: input.mail.id, from: input.from.id, replyTo: input.mail.replyTo, wake: input.wake } },
                 ],
               })
               .pipe(as, Effect.mapError(failure('messages.send', 'Check that the recipient thread exists and is not archived.')))
