@@ -12,7 +12,8 @@ import type { SteerStatus, SteerWait } from '@notrecode/threads/timeline'
 import { openThread, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '@notrecode/threads/web/thread-view-part'
 import type { Uploading } from '@notrecode/threads/web/uploading'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/ui/message-queue.ts'
+import { DragRows } from '@notrecode/web-plugin/row-drag'
+import { Queue, queueDrag, QueueEvents, QueueMessage } from '../src/ui/message-queue.ts'
 
 /**
  * DSH's stack above the composer card (owner round 5): the queue (the Working row is
@@ -54,7 +55,7 @@ const loadedQueue = (busy: boolean, paused: 'stopped' | 'failed' | null = null) 
     assert.deepStrictEqual(s.subscriptions, [Subscription.keyOf('queue', ['t1', 'v1']), Subscription.keyOf('waited', '')])
     s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
       .emitted(read('q1', 'q2', 'q3'))
-      .expectMount(DragQueued({}))
+      .expectMount(queueDrag)
     return s
   })
 
@@ -91,7 +92,7 @@ const sendingQueue = (input: {
           ? read(...(input.messages ?? three).map(message => message.id))
           : readSending(0, ...(input.messages ?? three).map(message => message.id)),
       )
-      .expectMount(DragQueued({}))
+      .expectMount(queueDrag)
 
     return s
   })
@@ -137,7 +138,7 @@ describe('the queue in the composer stack', () => {
       going
         .subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
         .emitted(read('q1', 'q2', 'q3'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       going.expect(sendAll).toHaveText('Sending…')
       going.expect(sendAll).toHaveAttribute('disabled', '')
       going.expect(Locator.attr('data-taking', 'sending')).toHaveCount(3)
@@ -153,7 +154,7 @@ describe('the queue in the composer stack', () => {
       const s = yield* HtmlScene.make(Queue, { panel: 'p1', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held: null }))
         .emitted(readSending(3, 'q1', 'q2', 'q3'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       s.expect(sendAll).toHaveCount(1)
       s.expect(act('q1', 'steer')).toHaveCount(1)
       s.click(Locator.attr('data-part', 'queue-header')).expect(sendAll).toHaveCount(1)
@@ -175,7 +176,7 @@ describe('the queue in the composer stack', () => {
       })
       s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
         .emitted(read('q1', 'q2', 'q3'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       s.expect(Locator.attr('data-taking', 'sending')).toHaveCount(1)
       s.expect(row('q1')).toHaveAttribute('data-taking', 'sending')
       s.click(Locator.attr('data-queue-action', 'send-all')).emitted(QueueEvents.SendAll({}))
@@ -199,7 +200,7 @@ describe('the queue in the composer stack', () => {
       s.expect(header).toHaveAttribute('aria-expanded', 'false')
       s.expect(Locator.attr('data-queued')).toHaveCount(0)
       s.expect(pause).toBeAbsent()
-      s.click(header).expectMount(DragQueued({}))
+      s.click(header).expectMount(queueDrag)
       s.expect(header).toHaveAttribute('aria-expanded', 'true')
       s.expect(Locator.attr('data-queued')).toHaveCount(3)
       s.expect(first).toBeAbsent()
@@ -236,16 +237,16 @@ describe('the queue in the composer stack', () => {
       otherTab
         .subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
         .emitted(read('q1', 'q2', 'q3'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       otherTab.expect(header).toHaveAttribute('aria-expanded', 'true')
       const newTab = yield* HtmlScene.make(Queue, { panel: 'p3', threadId: 't1', version: 'v1', busy: true, paused: null, pending: [], ...unsent })
       // A tab that never pressed it starts from the thread's last press.
       newTab
         .subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
         .emitted(read('q1', 'q2', 'q3'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       newTab.expect(header).toHaveAttribute('aria-expanded', 'true')
-      again.click(header).expectMount(DragQueued({}))
+      again.click(header).expectMount(queueDrag)
       again.expect(Locator.attr('data-queued')).toHaveCount(1)
     }),
   )
@@ -273,15 +274,28 @@ describe('the queue in the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* loadedQueue(true)
       // The handle's pointer reports where the row would land: the line shows above the first row.
-      s.mounted(DragQueued, { _tag: 'Over', id: 'q3', index: 0 })
+      s.mounted(DragRows, { _tag: 'Over', id: 'q3', index: 0 })
       s.expect(row('q3')).toHaveAttribute('data-dragging', 'true')
       s.expect(row('q1')).toHaveAttribute('data-drop', 'before')
-      s.mounted(DragQueued, { _tag: 'Drop', id: 'q3', index: 0 }).emitted(QueueEvents.Change({ id: 'q3', change: { _tag: 'Move', index: 0 } }))
+      s.mounted(DragRows, { _tag: 'Drop', id: 'q3', index: 0 }).emitted(QueueEvents.Change({ id: 'q3', change: { _tag: 'Move', index: 0 } }))
       s.expect(list).toHaveText(/third.*first.*second/u)
       s.expect(row('q3')).toHaveAttribute('data-dragging', 'false')
       // A drop where it started, or a cancelled touch, moves nothing.
-      s.mounted(DragQueued, { _tag: 'Over', id: 'q1', index: 1 }).mounted(DragQueued, { _tag: 'Cancel' })
+      s.mounted(DragRows, { _tag: 'Over', id: 'q1', index: 1 }).mounted(DragRows, { _tag: 'Cancel' })
       s.expect(row('q1')).toHaveAttribute('data-dragging', 'false')
+    }),
+  )
+
+  it.effect('a drag to the bottom draws the line under the last row', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedQueue(true)
+      // The landing counts the rows without the dragged one: dragging q1 past q3 lands it at 2, under q3.
+      s.mounted(DragRows, { _tag: 'Over', id: 'q1', index: 2 })
+      s.expect(row('q3')).toHaveAttribute('data-drop', 'after')
+      s.expect(row('q2')).toHaveAttribute('data-drop', '')
+      s.mounted(DragRows, { _tag: 'Over', id: 'q1', index: 1 })
+      s.expect(row('q2')).toHaveAttribute('data-drop', 'after')
+      s.expect(row('q3')).toHaveAttribute('data-drop', '')
     }),
   )
 
@@ -404,7 +418,7 @@ describe('the queue in the composer stack', () => {
             QueueMessage.Loaded({ messages: three, paused: false, held: { runId: 'run-1', reason, limit, continuesAt: null, sendWaitsUntil: null } }),
           )
             .emitted(read('q1', 'q2', 'q3'))
-            .expectMount(DragQueued({}))
+            .expectMount(queueDrag)
 
           return s
         })
@@ -449,7 +463,7 @@ describe('the queue in the composer stack', () => {
           const held = { runId: 'quota-resume-1-run', reason: 'the usage limit is reached', limit: true, continuesAt, sendWaitsUntil }
           s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: three, paused: false, held }))
             .emitted(read('q1', 'q2', 'q3'))
-            .expectMount(DragQueued({}))
+            .expectMount(queueDrag)
 
           return s
         })
@@ -488,7 +502,7 @@ describe('the queue in the composer stack', () => {
       const held = { ...queued('q1', 'look at this'), heldBy: 'run-1' }
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [held, queued('q2', 'second')], paused: false, held: null }))
         .emitted(readSending(0, 'q1', 'q2'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       s.expect(act('q1', 'stop-and-send')).toHaveText('Stop and send')
       s.expect(act('q2', 'stop-and-send')).toBeAbsent()
       s.click(act('q1', 'stop-and-send')).emitted(QueueEvents.Change({ id: 'q1', change: { _tag: 'StopAndSend', runId: 'run-1' } }))
@@ -497,7 +511,7 @@ describe('the queue in the composer stack', () => {
       idle
         .subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [held], paused: false, held: null }))
         .emitted(readSending(0, 'q1'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       idle.expect(act('q1', 'stop-and-send')).toBeAbsent()
     }),
   )
@@ -512,7 +526,7 @@ describe('the queue in the composer stack', () => {
         QueueMessage.Loaded({ messages: [failed, uncertain, queued('q3', 'third')], paused: false, held: null }),
       )
         .emitted(readSending(1, 'q1', 'q2', 'q3'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       s.expect(Locator.inside(row('q1'), Locator.attr('data-state', 'failed'))).toHaveText('the turn could not start')
       s.expect(Locator.inside(row('q2'), Locator.attr('data-state', 'uncertain'))).toHaveText('Maybe sent')
       // A waiting row says nothing about itself and offers neither action.
@@ -530,7 +544,7 @@ describe('the queue in the composer stack', () => {
       const waiting = { ...queued('q1', 'first'), error: 'The server is restarting and starts no new turn', retryAt: 5_000, posted: true }
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [waiting, queued('q2', 'second')], paused: false, held: null }))
         .emitted(read('q1', 'q2'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       const said = Locator.inside(row('q1'), Locator.attr('data-state', 'queued'))
       s.expect(said).toHaveText('Tries again by itself')
       s.expect(said).toHaveAttribute('data-tip', 'The server is restarting and starts no new turn')
@@ -559,7 +573,7 @@ describe('the queue in the composer stack', () => {
       }
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [carrying, queued('q2', 'plain')], paused: false, held: null }))
         .emitted(read('q1', 'q2'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       // Owner 2026-12-14: the bordered "6 images · 1 annotation" pill read badly; dshfiles draws muted icon and count glyphs.
       s.expect(Locator.inside(row('q1'), Locator.attr('data-queue-carries'))).toHaveText('214')
       s.expect(Locator.inside(row('q1'), Locator.attr('data-queue-carries'))).toHaveAttribute('data-tip', '2 images · 1 file · 4 annotations')
@@ -582,7 +596,7 @@ describe('the queue in the composer stack', () => {
       const carrying = { ...queued('q1', 'compare @Image1 with @Image2 and @Image9'), attachments: [picture(1), picture(2)] }
       s.subscription(Subscription.keyOf('queue', ['t1', 'v1']), QueueMessage.Loaded({ messages: [carrying], paused: false, held: null }))
         .emitted(read('q1'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       s.expect(Locator.inside(row('q1'), Locator.attr('data-image-reference'))).toHaveCount(2)
       s.expect(row('q1')).toHaveText(/compare @Image1 with @Image2 and @Image9/u)
       s.click(Locator.inside(row('q1'), Locator.attr('data-image-reference', '@Image2'))).emitted(
@@ -610,7 +624,7 @@ describe('the queue in the composer stack', () => {
       const key = Subscription.keyOf('queue', ['t1', 'v1'])
       s.subscription(key, QueueMessage.Loaded({ messages: three, paused: false, held: null }))
         .emitted(read('q1', 'q2', 'q3'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveText('Queue3 queued')
       s.click(Locator.attr('data-queue-action', 'pause')).emitted(QueueEvents.Pause({ paused: true }))
       s.subscription(key, QueueMessage.Loaded({ messages: three, paused: true, held: null }))
@@ -652,11 +666,11 @@ describe('the queue in the composer stack', () => {
   it.effect('a press whose files are still going up says how far they are, however long that takes', () =>
     Effect.gen(function* () {
       const s = yield* drawn([entry('sending', { uploading: { done: 1, total: 4 } })])
-      s.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
+      s.expectMount(queueDrag).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
       s.expect(Locator.attr('data-queue-pending', 'sending')).toHaveText(/Uploading 2 of 4…/u)
       s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/1 queued.*Uploading 2 of 4…/u)
       const cut = yield* drawn([entry('sending', { uploading: { done: 1, total: 4, offline: true } })])
-      cut.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
+      cut.expectMount(queueDrag).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
       cut.expect(Locator.attr('data-queue-pending', 'sending')).toHaveText(/Waiting for the connection…/u)
     }),
   )
@@ -670,7 +684,7 @@ describe('the queue in the composer stack', () => {
         [entry('sending', { kept: false }), 'Keep this page open'],
       ] as const) {
         const s = yield* drawn([sent])
-        s.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
+        s.expectMount(queueDrag).subscription(Subscription.keyOf('waited', 'q1'), QueueMessage.Waited({ ids: ['q1'] }))
         s.expect(Locator.attr('data-queue-pending', 'sending')).toHaveText(new RegExp(words, 'u'))
         s.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/1 queued.*Not sent yet/u)
       }
@@ -689,7 +703,7 @@ describe('the queue in the composer stack', () => {
       const pending = ThreadViewPart.ownQueuing(third.model).map(({ id, text, state, uploading, kept, lost }) => ({ id, text, state, uploading, kept, lost }))
       const ids = pending.map(each => each.id)
       const s = yield* drawn(pending)
-      s.expectMount(DragQueued({})).subscription(Subscription.keyOf('waited', ids.join(' ')), QueueMessage.Waited({ ids }))
+      s.expectMount(queueDrag).subscription(Subscription.keyOf('waited', ids.join(' ')), QueueMessage.Waited({ ids }))
       for (const label of ['Queued 1 of 2 (Not sent yet, saved on this device): second', 'Queued 2 of 2 (Not sent yet, saved on this device): third'])
         s.expect(Locator.attr('aria-label', label)).toHaveCount(1)
       s.expect(Locator.attr('data-queue-action', 'send-unconfirmed')).toBeAbsent()
@@ -707,7 +721,7 @@ describe('the queue in the composer stack', () => {
   it.effect('an unconfirmed message has Send again on its row and on the folded line, and Delete', () =>
     Effect.gen(function* () {
       const s = yield* drawn([entry('unconfirmed')])
-      s.expectMount(DragQueued({}))
+      s.expectMount(queueDrag)
         .expect(Locator.attr('data-part', 'queue-header'))
         .toHaveText(/Not confirmed/u)
       s.click(Locator.attr('data-queue-action', 'send-unconfirmed')).emitted(QueueEvents.SendAgain({ id: 'q1' }))
@@ -721,7 +735,7 @@ describe('the queue in the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* drawn([entry('unconfirmed')])
       const sendAll = Locator.attr('data-queue-action', 'send-all')
-      s.expectMount(DragQueued({}))
+      s.expectMount(queueDrag)
       s.subscription(
         Subscription.keyOf('queue', ['t1', 'v1']),
         QueueMessage.Loaded({ messages: [queued('q2', 'second'), queued('q3', 'third')], paused: false, held: null }),
@@ -756,7 +770,7 @@ describe('the queue in the composer stack', () => {
         ...unsent,
       })
       pressed
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
         .expect(pending)
         .toHaveText(/check the subagents.*Sending…/u)
       pressed.expect(Locator.attr('data-part', 'queue-header')).toHaveText(/1 queued/u)
@@ -775,7 +789,7 @@ describe('the queue in the composer stack', () => {
         pending: [entry('queued')],
         ...unsent,
       })
-      answered.expectMount(DragQueued({})).expect(pending).toHaveCount(1)
+      answered.expectMount(queueDrag).expect(pending).toHaveCount(1)
       answered.expect(Locator.inside(pending, Locator.attr('data-queue-action'))).toBeAbsent()
       answered
         .subscription(
@@ -799,7 +813,7 @@ describe('the queue in the composer stack', () => {
       const mine = { ...queued('q2', 'from me'), sender: { id: 'local', kind: 'human' as const } }
       s.subscription(key, QueueMessage.Loaded({ messages: [theirs, mine], paused: false, held: null }))
         .emitted(read('q1', 'q2'))
-        .expectMount(DragQueued({}))
+        .expectMount(queueDrag)
       s.expect(writer).toBeAbsent()
       s.subscription(key, QueueMessage.Named({ writers: { 'guest:inv_t:1': 'Bea' } }))
       s.expect(Locator.inside(row('q1'), writer)).toHaveText('Bea')

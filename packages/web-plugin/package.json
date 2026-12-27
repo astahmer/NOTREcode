@@ -139,6 +139,7 @@
     "./reach-edge": "./src/reach-edge.ts",
     "./board-lane": "./src/board-lane.ts",
     "./drag-preview": "./src/drag-preview.ts",
+    "./row-drag": "./src/row-drag.ts",
     "./grip": "./src/grip.ts",
     "./theme-decoration": "./src/theme-decoration.ts",
     "./theme-scene": "./src/theme-scene.ts",
