@@ -26,8 +26,8 @@ import { clickOn, door, isTouchTarget, makeProject, openOnPhone, openThreadId } 
  * The sizes and places of what a thread with work to land draws, whose content is checked in the test process
  * (`turn-land`, `thread-row-purge`, `dock-r33` and `context-column`): only a real browser lays them out. A width shows the
  * thread's context column or its one-line strip, never both, and a fact's label sits on its value's baseline, its icon
- * level with its words, also on a phone where the line of a fact that opens something is 44 px high; the
- * card's main verb's icon has the ink of its button. A card's
+ * level with its words, also on a phone where the line of a fact that opens something is 44 px high; the facts of a card
+ * are evenly spaced, and its main verb's icon has the ink of its button. A card's
  * places menu opens in the top layer, every row whole and on top: the card and the column clipped its left half while it
  * hung off the chevron in place. The Landing card is the one whose action still has places. On a phone the turn's Land and
  * the purge question are 44 px targets inside the screen. The other views' boxes are in `answer-boxes`, so two workers can
@@ -153,6 +153,25 @@ const assertIconsLevel = (page: Page, selector: string, where: string) =>
     )
   })
 
+/** From the middle of one fact's words to the middle of the next one's, in CSS pixels. */
+const factSteps = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.evaluate(query => {
+      const middles = [...document.querySelectorAll(`${query} [data-context-fact-value] > span:last-child`)].map(words => {
+        const box = words.getBoundingClientRect()
+        return box.top + box.height / 2
+      })
+      return middles.slice(1).map((middle, index) => middle - (middles[index] ?? 0))
+    }, selector),
+  )
+
+const assertEvenSteps = (page: Page, selector: string, where: string) =>
+  Effect.gen(function* () {
+    const steps = yield* factSteps(page, selector)
+    assert.isAtLeast(steps.length, 2, `${where}: the Changes card draws three facts or more`)
+    assert.isAtMost(Math.max(...steps) - Math.min(...steps), 1, `${where}: the facts are evenly spaced, px apart: ${steps.join(', ')}`)
+  })
+
 /** The main verb beside the title is its icon alone: at rest, under the mouse, focused and in both themes it has the button's own ink, in its middle. */
 const assertMainVerbInk = (page: Page, selector: string, where: string) =>
   Effect.gen(function* () {
@@ -215,6 +234,8 @@ describe('web: the boxes of a thread with work to land', () => {
           )
           yield* fs.writeFileString(path.join(workspace.path, 'app.ts'), 'export const ready = true\n')
           yield* jj({ args: ['describe', '-m', 'feat: the app is ready'], cwd: workspace.path })
+          // Named, the card draws a fact of words alone (Branch) above two that open something.
+          yield* jj({ args: ['bookmark', 'create', 'app-ready', '-r', '@'], cwd: workspace.path })
           yield* jj({ args: ['new'], cwd: workspace.path })
           yield* fs.writeFileString(path.join(workspace.path, 'notes.md'), '# Notes\n')
           yield* fill(page, '#message-draft', 'Ship it')
@@ -229,6 +250,7 @@ describe('web: the boxes of a thread with work to land', () => {
           assert.isAbove(gaps.length, 0, 'the Changes card draws its facts')
           for (const gap of gaps) assert.isBelow(Math.abs(gap), 0.05, 'a fact’s label sits on its value’s baseline')
           yield* assertIconsLevel(page, changes, 'desktop')
+          yield* assertEvenSteps(page, changes, 'desktop')
           yield* assertMainVerbInk(page, changes, 'desktop')
           assert.isFalse(yield* visible(page, `${contextOf('context-strip')} button`), 'no strip beside the column')
 
@@ -261,6 +283,7 @@ describe('web: the boxes of a thread with work to land', () => {
             state: 'visible',
           })
           yield* assertIconsLevel(small, sheetChanges, 'phone')
+          yield* assertEvenSteps(small, sheetChanges, 'phone')
           yield* assertMainVerbInk(small, sheetChanges, 'phone')
           yield* clickOn(small, '[data-part="context-sheet-close"]')
 

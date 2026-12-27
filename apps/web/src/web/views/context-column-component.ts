@@ -624,12 +624,14 @@ const styles = {
     display: 'grid',
     gridTemplateColumns: '72px minmax(0, 1fr) auto',
     alignItems: 'center',
+    // The words sit in the middle of the line whatever its height, so a card's facts are evenly spaced.
+    alignContent: 'center',
     gap: 1,
     minHeight: '28px',
     paddingInline: 1,
     fontSize: 'sm',
-    // Only a fact with something to press is a touch target; words alone keep the line's height.
-    phone: { '&:has(button)': { minHeight: '44px' } },
+    // A card with a fact to press gives each of its facts a touch target's height; words alone keep the line's height.
+    phone: { '[data-part]:has(> [data-context-fact] button) > &': { minHeight: '44px' } },
     // Above rows led by a verb, the labels take the verbs' column, so every value starts on one edge.
     '&[data-lead]': { gridTemplateColumns: '60px minmax(0, 1fr) auto' },
   }),
