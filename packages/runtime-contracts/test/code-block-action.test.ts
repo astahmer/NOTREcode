@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { slotCatalog } from '../src/ui.ts'
+import { slotCatalog } from '../src/slot-catalog.ts'
 import { UiContribution } from '../src/ui-contribution.ts'
 
 /**

@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import * as AgentPlan from '@notrecode/agent-plan/ui-metadata'
 import * as AiAccounts from '@notrecode/ai-accounts/ui-metadata'
 import * as Processes from '@notrecode/processes/ui-metadata'
+import { slotCatalog } from '@notrecode/runtime-contracts/slot-catalog'
 import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
-import { slotCatalog } from '@notrecode/runtime-contracts/ui'
 import * as Workspace from '@notrecode/workspace/ui-metadata'
 
 /**

@@ -1,4 +1,4 @@
-import { slotCatalog, type SlotCatalogEntry } from '@notrecode/runtime-contracts/ui'
+import { slotCatalog, type SlotCatalogEntry } from '@notrecode/runtime-contracts/slot-catalog'
 
 /**
  * The page's regions as Settings › General › Page regions shows them (r85 forms round): one entry per arrangeable region,

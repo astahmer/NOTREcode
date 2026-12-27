@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { slotCatalog } from '@notrecode/runtime-contracts/ui'
+import { slotCatalog } from '@notrecode/runtime-contracts/slot-catalog'
 import { Effect, FileSystem, Path } from 'effect'
 import { ShellRegions } from '../src/web/shell/regions.ts'
 import { shellSlots } from '../src/web/shell/shell-layout.ts'

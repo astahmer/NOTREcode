@@ -167,7 +167,7 @@ export default definePlugin({
    those params in `narrowedBy`: opened from the rail or the palette it shows everything again. An Effect UI island keeps its model in the page, so it starts fresh after a reload — keep what
    must outlive the page in the kernel (an operation of your plugin), not in the model.
 2. **A slot item** goes into a named place the shell draws. Every slot, with the params its items receive as
-   `IslandParams` and where it draws, is listed in `slotCatalog` (`packages/runtime-contracts/src/ui.ts`): the ones
+   `IslandParams` and where it draws, is listed in `slotCatalog` (`packages/runtime-contracts/src/slot-catalog.ts`): the ones
    plugins fill most are `statusbar.items`, `thread.header.lead` / `thread.header.actions`, `thread.composer.dock`,
    `timeline.card:<tool>`, `timeline.tool.meta` and `shell.rail-foot`. Order items with `before` / `after` / `rank`;
    `replace` stands in for another item of the slot. An item that draws nothing for some params says when it draws

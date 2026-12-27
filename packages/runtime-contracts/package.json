@@ -84,6 +84,7 @@
     "./settled": "./src/settled.ts",
     "./shared-server": "./src/shared-server.ts",
     "./team-join": "./src/team-join.ts",
+    "./slot-catalog": "./src/slot-catalog.ts",
     "./slot-when": "./src/slot-when.ts",
     "./status-items": "./src/status-items.ts",
     "./text": "./src/text.ts",

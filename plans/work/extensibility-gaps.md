@@ -12,7 +12,7 @@ the rest.
 
 | # | Claim (seat) | Verdict | Evidence |
 | - | ------------ | ------- | -------- |
-| 1 | Operations with phases, `explain` and a slot catalog of ~40 named slots plus open families (Opus, Flash) | ✓ | `packages/kernel/src/plan.ts`; `packages/runtime-contracts/src/ui.ts:37-110` (38 named entries; `<area>.<part>`, `timeline.card:<type>`, `markdown.code:<language>` families :13-21) |
+| 1 | Operations with phases, `explain` and a slot catalog of ~40 named slots plus open families (Opus, Flash) | ✓ | `packages/kernel/src/plan.ts`; `packages/runtime-contracts/src/slot-catalog.ts` (38 named entries; `<area>.<part>`, `timeline.card:<type>`, `markdown.code:<language>` families :13-21) |
 | 2 | Web shell regions are not slots; nothing can replace or reorder core regions (Opus) | ✗ for the web | `apps/web/src/web/shell/regions.ts:18-24`: every shell region is a slot whose own content is one core item, so a plugin replaces (`replace`) or reorders (`before`/`after`) it; `shell.*` entries in `slotCatalog` (`ui.ts:38-47`). VISION 1.30 lags the code (edited by this review) |
 | 3 | The shell decides where regions render (Sol) | ✓ | region placement is fixed in `apps/web/src/web/shell/shell-view.ts` / `shell-layout.ts`; a plugin fills a region, it cannot add or move one |
 | 4 | TUI regions are not slots; pane geometry is hard-coded (all) | ✓ | `apps/tui/src/app/layout.ts:9-16` (`PanePolicy.resolve`, fixed starter and composer rows); screens come from `apps/tui/src/app/screens.gen.ts` |
