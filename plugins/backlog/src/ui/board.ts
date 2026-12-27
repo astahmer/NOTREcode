@@ -5,6 +5,7 @@ import { Html, HtmlCommand, HtmlFiles } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { boardLane } from '@notrecode/web-plugin/board-lane'
 import { askPerson } from '@notrecode/web-plugin/ask-person'
 import { composerDrafted, PluginComposer } from '@notrecode/web-plugin/composer'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -842,98 +843,16 @@ const styles = {
     phone: { height: '36px' },
   }),
   body: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
-  /** The board's lane: columns side by side, each as tall as its cards; the lane scrolls sideways. */
-  lane: css.class({
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 1,
-    flex: '1 1 auto',
-    minWidth: 0,
-    paddingBlock: 1.5,
-    paddingInline: 2,
-    overflowX: 'auto',
-    overflowY: 'hidden',
-    scrollSnapType: 'x proximity',
-    // A column snaps to the padding's edge, not the lane's: without it the snap scrolls the gutter away.
-    scrollPaddingInline: '16px',
-    phone: { paddingInline: 1, scrollPaddingInline: '8px', scrollSnapType: 'x mandatory' },
-    paneNarrow: { paddingInline: 1, scrollPaddingInline: '8px' },
-  }),
-  column: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    flex: '0 0 296px',
-    maxHeight: '100%',
-    minHeight: 0,
-    scrollSnapAlign: 'start',
-    borderRadius: 'lg',
-    phone: { flexBasis: '86%' },
-    paneNarrow: { flexBasis: '86%' },
-    '&[data-drop="true"]': { backgroundColor: 'bg-hover' },
-  }),
-  /** A folded column: a 40 px strip with its chevron, glyph, count and name read downwards. */
-  folded: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 1,
-    flex: '0 0 40px',
-    paddingBlock: 0.5,
-    borderRadius: 'lg',
-    backgroundColor: 'bg-sidebar',
-    phone: { flexBasis: '48px' },
-  }),
-  foldedName: css.class({ writingMode: 'vertical-rl', color: 'fg-muted', fontSize: 'sm', whiteSpace: 'nowrap' }),
-  columnHead: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 0.75,
-    minHeight: '36px',
-    paddingInline: 0.5,
-    phone: { minHeight: '44px' },
-  }),
-  columnName: css.class({
-    margin: 0,
-    minWidth: 0,
-    color: 'fg',
-    fontSize: 'md',
-    fontWeight: 'medium',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  }),
-  count: css.class({ color: 'fg-subtle', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  cards: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.75,
-    minHeight: 0,
-    margin: 0,
-    padding: 0.25,
-    paddingBottom: 1,
-    listStyle: 'none',
-    overflowY: 'auto',
-  }),
-  /** An empty column's one quiet line: it is where a drop lands and where a new item is added. */
-  emptyColumn: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 0.75,
-    width: '100%',
-    minHeight: '40px',
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'dashed',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { color: 'fg-muted', borderColor: 'border-strong' },
-    phone: { minHeight: '44px' },
-  }),
+  /** The lane and its columns are the kit's (`@notrecode/web-plugin/board-lane`): the thread list's board draws the same. */
+  lane: boardLane.lane,
+  column: boardLane.column,
+  folded: boardLane.folded,
+  foldedName: boardLane.foldedName,
+  columnHead: boardLane.columnHead,
+  columnName: boardLane.columnName,
+  count: boardLane.count,
+  cards: boardLane.cards,
+  emptyColumn: boardLane.emptyColumn,
   relativeSlot: css.class({ position: 'relative' }),
   /**
    * The picks bar and its Start sheet as one column anchored to the dock's top edge, the bar at the bottom: the sheet
@@ -2306,7 +2225,7 @@ const column = (board: Board, group: Group) => {
       .attr('id', `backlog-column-${group.key}`)
       .dropTarget({ accepts: [dragType], dropEffect: 'move' })
       .on('drop', () => BacklogMessage.DroppedOn({ group: group.key, before: '' }))
-      .attr('data-drop', String(model.dragging.length > 0))
+      .attrs(boardLane.attributes({ carried: model.dragging.length > 0 ? 'accepts' : 'idle', computed: false }))
       .attr('aria-label', `${group.title}, ${group.items.length} items`)
   if (group.collapsed)
     return drop(styles.folded).children(
@@ -2351,7 +2270,7 @@ const listSection = (board: Board, group: Group) => {
     .class(styles.section)
     .dropTarget({ accepts: [dragType], dropEffect: 'move' })
     .on('drop', () => BacklogMessage.DroppedOn({ group: group.key, before: '' }))
-    .attr('data-drop', String(model.dragging.length > 0))
+    .attrs(boardLane.attributes({ carried: model.dragging.length > 0 ? 'accepts' : 'idle', computed: false }))
     .attr('aria-label', `${group.title}, ${group.items.length} items`)
     .children(
       h.div

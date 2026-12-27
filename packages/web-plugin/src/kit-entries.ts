@@ -1,4 +1,5 @@
 import { askCardKit } from './ask-card.kit.ts'
+import { boardLaneKit } from './board-lane.kit.ts'
 import { buttonKit } from './button-classes.kit.ts'
 import { cardTabsKit } from './card-tabs.kit.ts'
 import { checkboxKit } from './checkbox.kit.ts'
@@ -79,6 +80,7 @@ export const kitEntries: ReadonlyArray<KitEntry> = [
   panelKit,
   designKit,
   gripKit,
+  boardLaneKit,
   dragPreviewKit,
   dialogChromeKit,
   drawerKit,

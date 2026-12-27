@@ -22,6 +22,16 @@ const shapes: ReadonlyArray<KitShape> = [
     signature: [/height: '20px'/u, /paddingInline: 0\.5\b/u, /borderWidth: 0\b/u],
   },
   {
+    name: 'board lane',
+    use: "boardLane.lane from '@notrecode/web-plugin/board-lane'",
+    signature: [/scrollSnapType: 'x proximity'/u, /scrollPaddingInline: '16px'/u],
+  },
+  {
+    name: 'board column',
+    use: "boardLane.column from '@notrecode/web-plugin/board-lane'",
+    signature: [/scrollSnapAlign: 'start'/u, /maxHeight: '100%'/u],
+  },
+  {
     name: 'panel empty state',
     use: "PanelParts.empty from '@notrecode/web-plugin/panel'",
     key: /\bempty(State)?\s*:\s*$/u,
