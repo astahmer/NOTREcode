@@ -13,7 +13,7 @@ import { activity, awaitApproval, awaitEvent, RunScope, StepRecords, WaitRequest
 import { OnlyReads } from '@notrecode/runtime-contracts/only-reads'
 import type { AccountChoice } from '@notrecode/runtime-contracts/account-choice'
 import { type Finish, type ModelMessage, ModelError, type ModelRequest, routeAttemptSink } from '@notrecode/models/contracts'
-import { CommandHandoff, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { CommandHandoff, CommandNotice, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
 import { ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
 import { modelsLimits } from '@notrecode/models'
@@ -530,6 +530,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     // An `own`-memory preset reads its role's notes; anything else keeps the shared digest it always had.
     const memoryRole = input.preset?.memory === 'own' ? input.preset.id : undefined
     const reader: TurnReader | undefined = input.readsAfter === undefined ? undefined : { user, readsAfter: input.readsAfter, selfId: agent.participantId }
+    const commandNotices: string[] = []
     const promptOptions = {
       threadId: input.threadId,
       reader,
@@ -649,7 +650,12 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const drift = assembled.prompt.drift
         // A change to the frozen system prompt's live pieces (an instruction file edited, memory saved or cleared, the
         // agent's brief changed) rides as an appended reminder: the cached prefix keeps its bytes.
-        const injections: Array<ContextInjection> = []
+        const injections: Array<ContextInjection> = commandNotices.splice(0).map((text, index) => ({
+          kind: 'notification',
+          key: `command-${runId}-${step}-${index}`,
+          text,
+          source: 'agent-loop/command',
+        }))
         if (drift?.agent !== undefined) injections.push({ kind: 'instructions', key: 'agent', text: drift.agent, source: 'agent-loop/instructions' })
         for (const document of drift?.instructions ?? [])
           injections.push({
@@ -873,6 +879,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         )
         return yield* runTool(call, as, agent, mode).pipe(
           Effect.provideService(MessageWaiting, makesWay),
+          Effect.provideService(CommandNotice, text => {
+            commandNotices.push(text)
+          }),
           Effect.ensuring(deps.steering.disarm({ threadId: input.threadId, cut: waiting })),
         )
       })

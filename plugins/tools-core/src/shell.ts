@@ -5,10 +5,26 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
 import { callingAgent } from '@notrecode/runtime-contracts/calling-agent'
 import { CommandText } from '@notrecode/runtime-contracts/command-text'
-import { CommandHandoff, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { CommandHandoff, CommandNotice, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { OutputSoFar } from '@notrecode/runtime-contracts/output-so-far'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
-import { Clock, Config, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Semaphore, Stream } from 'effect'
+import {
+  Clock,
+  Config,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Option,
+  type PlatformError,
+  Record,
+  type Scope,
+  Semaphore,
+  Stream,
+} from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   CommandLimitReached,
@@ -29,6 +45,8 @@ import { publishShellOsc } from './notification.ts'
 import { withoutContextVariables } from './context-env.ts'
 import { claimSpawnSlot, releaseSpawnSlot } from './spawn-guard.ts'
 import type { Resolver } from './workspace.ts'
+import { repositoryHolder } from './repository-wait.ts'
+import type { ToolsConfig } from './builtin.ts'
 import { WrittenCommand } from './written-command.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -133,6 +151,9 @@ const notifyTerminal = (input: { readonly command: string; readonly execution: s
 }
 
 interface Job {
+  pid?: number
+  warning?: string
+  readonly warnAfter: number
   readonly id: string
   /** As its caller wrote it, without what the harness puts around it to run it (`WrittenCommand`). */
   readonly command: string
@@ -278,6 +299,7 @@ interface Outcome {
 }
 
 export interface ShellOptions {
+  readonly warningMs?: ToolsConfig['shellWarningMs']
   /** Base environment before secrets are removed. */
   readonly environment: Record.ReadonlyRecord<string, string | undefined>
   /** `true` runs `/bin/sh -c`; a path names another POSIX shell. */
@@ -289,6 +311,15 @@ export interface ShellOptions {
    * milliseconds; 0 never moves one. Default 30 s, as for Claude Code (`agent-runtimes.claudeDetachAfterMs`).
    */
   readonly detachAfterMs?: number | undefined
+}
+
+const warningDelay = (command: string, limits: ShellOptions['warningMs']) => {
+  const words = command.trim().split(/\s+/u)
+  if (words[0]?.split('/').at(-1) === 'jj') {
+    if (words[1] === 'status' || words[1] === 'st') return limits?.jjStatus ?? 10_000
+    if (words[1] === 'workspace' && words[2] === 'add') return limits?.workspaceCreation ?? 60_000
+  }
+  return limits?.general ?? 60_000
 }
 
 const defaultDetachAfterMs = 30_000
@@ -309,6 +340,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
   /** The commands arrive wrapped by the sandbox. */
   readonly sandboxed: boolean
 }) {
+  const fs = yield* FileSystem.FileSystem
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const registry = yield* ShellJobs
   const { resolve, limits } = options
@@ -332,6 +364,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
     readonly stdout: Tail
     readonly stderr: Tail
     readonly timeoutMs: number | undefined
+    readonly job?: Job
     readonly spawned?: Deferred.Deferred<void>
   }) =>
     Effect.gen(function* () {
@@ -357,6 +390,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
             const handle = yield* spawner.spawn(
               ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: endGrace }),
             )
+            if (params.job) params.job.pid = handle.pid
             if (params.spawned !== undefined) yield* Deferred.succeed(params.spawned, undefined)
             const notify = notifyTerminal({ command: params.command, execution })
             const drain = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, tail: Tail) => {
@@ -438,6 +472,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
       const invocation = yield* CurrentInvocation
       const job: Job = {
         id: registry.nextId(),
+        warnAfter: warningDelay(command, options.shell?.warningMs),
         command,
         thread: invocation.scope.thread ?? null,
         startedBy: (yield* callingAgent) ?? invocation.participant.id,
@@ -464,6 +499,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         stdout: params.stdout,
         stderr: params.stderr,
         timeoutMs: params.timeoutMs,
+        job,
         spawned,
       }).pipe(
         Effect.matchEffect({
@@ -491,10 +527,31 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
       return { job, spawned, failure: () => failure }
     })
 
+  const watch = Effect.fnUntraced(function* (job: Job, foreground: boolean) {
+    const elapsed = (yield* Clock.currentTimeMillis) - job.startedAt
+    if (elapsed < job.warnAfter) yield* Effect.sleep(job.warnAfter - elapsed)
+    if (job.status !== 'running') return
+    const seconds = Math.floor(((yield* Clock.currentTimeMillis) - job.startedAt) / 1000)
+    const holder = job.pid !== undefined && /^(?:\S+\/)?jj\s/u.test(job.command) ? yield* repositoryHolder(fs, job.pid) : undefined
+    if (job.status !== 'running') return
+    job.warning = holder === undefined ? 'Taking longer than usual' : 'Taking longer than usual · waiting for the repository lock'
+    const action = foreground
+      ? 'No background slot is free. The command stays in the foreground. Leave it running or stop the call.'
+      : 'Read output with shell.output, stop with shell.kill or leave it running.'
+    const notify = yield* CommandNotice
+    notify(`${job.id} (${CommandText.name(job.command)}) · ${seconds}s · ${job.warning}${holder === undefined ? '' : ` (PID ${holder})`}. ${action}`)
+  })
+
+  const observeJob = Effect.fnUntraced(function* (job: Job, foreground: boolean) {
+    if ((yield* Clock.currentTimeMillis) - job.startedAt >= job.warnAfter) return yield* watch(job, foreground)
+    yield* Effect.raceFirst(Deferred.await(job.done), watch(job, foreground)).pipe(Effect.forkIn(registry.scope))
+  })
+
   /** Keeps a job for shell.output and shell.kill, and tells the thread of the agent that started it when it ends. */
   const keepJob = (start: { readonly job: Job }) =>
     Effect.gen(function* () {
       registry.jobs.set(start.job.id, start.job)
+      yield* observeJob(start.job, false)
       const { participant } = yield* CurrentInvocation
       if (participant.kind === 'agent' && start.job.thread !== null) yield* Effect.forkIn(announceEnd(start.job), registry.scope)
     })
@@ -507,7 +564,8 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
    */
   const detachOf = Effect.fnUntraced(function* (input: typeof shellRun.input.Type) {
     const invocation = yield* CurrentInvocation
-    const after = options.shell?.detachAfterMs ?? defaultDetachAfterMs
+    const configured = options.shell?.detachAfterMs ?? defaultDetachAfterMs
+    const after = Math.min(configured, warningDelay(WrittenCommand.of(input.command, { sandboxed: options.sandboxed }), options.shell?.warningMs))
     const inTurn = invocation.participant.kind === 'agent' && invocation.scope.thread !== undefined
     if (!inTurn || after === 0 || input.onTimeout === 'kill' || (yield* AwaitedResult)) return undefined
     const own = timeoutOf(input.timeoutMs, undefined)
@@ -525,7 +583,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
         const keepOnTimeout = (input.onTimeout ?? (options.shell?.timedOutToBackground === true ? 'background' : 'kill')) === 'background'
         const detach = yield* detachOf(input)
         if (input.background !== true && !keepOnTimeout && detach === undefined) {
-          const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, limits.shellTimeoutMs) }).pipe(
+          const outcome = yield* run({ command: input.command, cwd, ...tails, timeoutMs: timeoutOf(input.timeoutMs, undefined) }).pipe(
             Effect.onInterrupt(() => leaveOutput(tails)),
           )
           return { _tag: 'Completed', ...outcome, ...output(tails) } as const
@@ -568,7 +626,7 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
           // A command whose own timeout comes first is ended by it, so only a message moves it.
           const waited = detach?.afterMs === null && !keepOnTimeout ? Effect.never : Effect.sleep(waitMs)
           if (yield* settle(Effect.raceFirst(waited, Effect.raceFirst(immediate, makesWay)))) return yield* completed
-          const capacity = yield* registry.lock.withPermit(
+          const keep = registry.lock.withPermit(
             Effect.gen(function* () {
               const running = runningJobs()
               if (running >= limits.shellMaxBackgroundJobs) return { kept: false as const, running }
@@ -577,20 +635,20 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
               return { kept: true as const, running }
             }),
           )
+          let capacity = yield* keep
+          if (!capacity.kept && !requested) {
+            start.job.stderr.push(new TextEncoder().encode('\nNo background slot is free. Staying in the foreground.\n'))
+            yield* observeJob(start.job, true)
+            // A message sent now still moves it, if a slot is free by then.
+            if (yield* settle(immediate)) return yield* completed
+            capacity = yield* keep
+          }
           if (!capacity.kept) {
-            if (requested) {
-              yield* stop
-              start.job.stderr.push(
-                new TextEncoder().encode(`\nCould not move to the background. The command was stopped. ${jobLimitError(capacity.running).hint}\n`),
-              )
-              return { _tag: 'Completed', status: start.job.status, exitCode: start.job.exitCode, ...output(tails) } as const
-            }
-            // No room for one more job: a command moved early stays in the foreground for the rest of its timeout.
-            const leftMs = timeoutMs - ((yield* Clock.currentTimeMillis) - start.job.startedAt)
-            if (leftMs > 0 && (yield* settle(Effect.sleep(leftMs)))) return yield* completed
             yield* stop
-            start.job.stderr.push(new TextEncoder().encode(`\n${jobLimitError(capacity.running).hint}\n`))
-            return { _tag: 'Completed', status: 'timedOut', exitCode: null, ...output(tails) } as const
+            start.job.stderr.push(
+              new TextEncoder().encode(`\nCould not move to the background. The command was stopped. ${jobLimitError(capacity.running).hint}\n`),
+            )
+            return { _tag: 'Completed', status: start.job.status, exitCode: start.job.exitCode, ...output(tails) } as const
           }
           return { _tag: 'Backgrounded', jobId: start.job.id, status: start.job.status, exitCode: start.job.exitCode, ...output(tails) } as const
         }
@@ -681,7 +739,13 @@ export const shellContributions = Effect.fn('shell contributions')(function* (op
   })
 
   const running = (matches: (job: Job) => boolean) => Array.from(registry.jobs.values()).filter(job => job.status === 'running' && matches(job))
-  const named = (job: Job) => ({ jobId: job.id, name: CommandText.name(job.command), startedAt: job.startedAt, startedBy: job.startedBy })
+  const named = (job: Job) => ({
+    ...(job.status === 'running' && job.warning !== undefined ? { warning: job.warning } : {}),
+    jobId: job.id,
+    name: CommandText.name(job.command),
+    startedAt: job.startedAt,
+    startedBy: job.startedBy,
+  })
 
   const threadJobs = contribute(shellThreadJobs).impl({
     name: 'thread-jobs',

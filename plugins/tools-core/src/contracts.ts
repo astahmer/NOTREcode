@@ -633,6 +633,7 @@ export const shellKill = defineOperation({
 
 /** A background job as a list names it: its command on one line. */
 const NamedJob = Schema.Struct({
+  warning: Schema.optionalKey(Schema.String),
   jobId: Schema.String,
   name: Schema.String,
   startedAt: Schema.Number,

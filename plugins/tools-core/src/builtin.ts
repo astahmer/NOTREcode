@@ -18,6 +18,13 @@ export const ToolsConfig = Schema.Struct({
     description:
       'A foreground `shell.run` past its timeout keeps running as a background job instead of being killed, returning its job id and output so far (read it with shell.output, stop it with shell.kill). A call can choose either with `onTimeout`. Default false.',
   }),
+  shellWarningMs: Schema.optionalKey(
+    Schema.Struct({
+      general: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+      jjStatus: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+      workspaceCreation: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    }),
+  ).annotate({ description: 'Warn once after this many milliseconds without stopping the command. General 60000, jj status 10000, jj workspace add 60000.' }),
   shellDetachAfterMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description:
       'How long a foreground `shell.run` of an agent holds its turn, in milliseconds. Past it the command goes on as a background job, the agent continues with the job id and the output so far, and the end is posted to the thread. A person’s message moves it after 2 seconds. A command you run yourself, one called with `onTimeout: "kill"` and one whose own `timeoutMs` is shorter stay in the foreground. 0 never moves one. Default 30000.',

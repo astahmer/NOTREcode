@@ -10,3 +10,6 @@ export const MessageWaiting = Context.Reference<Effect.Effect<void>>('notrecode/
 export const CommandHandoff = Context.Reference<((stop: Effect.Effect<void>) => Effect.Effect<void>) | undefined>('notrecode/CommandHandoff', {
   defaultValue: () => undefined,
 })
+
+/** One turn's next model step can read a notice. No queue or wake when the turn is gone. */
+export const CommandNotice = Context.Reference<(text: string) => void>('notrecode/CommandNotice', { defaultValue: () => () => undefined })

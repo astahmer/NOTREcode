@@ -4,9 +4,9 @@ import { CurrentInvocation, type Participant, withInvocation } from '@notrecode/
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { AwaitedResult } from '@notrecode/runtime-contracts/awaited-result'
-import { MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
+import { CommandHandoff, CommandNotice, MessageWaiting } from '@notrecode/runtime-contracts/message-waiting'
 import { Deferred, Effect, Fiber, Queue, Schedule, Schema } from 'effect'
-import { fsWrite, shellKill, shellOutput, shellRun } from '../src/contracts.ts'
+import { fsWrite, shellKill, shellOutput, shellRun, shellThreadJobs } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /** The queue of a thread as the shell calls it: by id, with the input `agent.queue.add` takes. */
@@ -49,6 +49,121 @@ const untilTold = 'until [ -e go ]; do /bin/sleep 0.05; done; echo merged'
 const spawning = 20_000
 
 describe("a long command of an agent's turn", () => {
+  it.live(
+    'a full background pool leaves the new command alive in the foreground',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, root } = yield* workspace({
+          tools: { limits: { shellMaxBackgroundJobs: 1, shellTimeoutMs: 30 }, shell: { detachAfterMs: 10, warningMs: { general: 50 } } },
+        })
+        yield* kernel.invoke(shellRun, { command: untilTold, background: true })
+        const notices = yield* Queue.unbounded<string>()
+        const pending = yield* kernel.invoke(shellRun, { command: untilTold }).pipe(
+          withInvocation(agentIn('t1', root)),
+          Effect.provideService(CommandNotice, text => {
+            Queue.offerUnsafe(notices, text)
+          }),
+          Effect.forkChild,
+        )
+        assert.include(yield* Queue.take(notices), 'foreground')
+        yield* kernel.invoke(fsWrite, { path: 'go', content: '' })
+        assert.deepInclude(yield* Fiber.join(pending), { _tag: 'Completed', exitCode: 0 })
+      }),
+    spawning,
+  )
+
+  it.live(
+    'a message sent now still moves a command that stayed in the foreground, once a slot is free',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, root } = yield* workspace({
+          tools: { limits: { shellMaxBackgroundJobs: 1 }, shell: { detachAfterMs: 10, warningMs: { general: 50 } } },
+        })
+        const other = yield* kernel.invoke(shellRun, { command: '/bin/sleep 30', background: true })
+        if (other._tag !== 'Started') return assert.fail(other._tag)
+        const notices = yield* Queue.unbounded<string>()
+        const now = yield* Deferred.make<void>()
+        const pending = yield* kernel.invoke(shellRun, { command: untilTold }).pipe(
+          withInvocation(agentIn('t1', root)),
+          Effect.provideService(CommandHandoff, () => Deferred.await(now)),
+          Effect.provideService(CommandNotice, text => {
+            Queue.offerUnsafe(notices, text)
+          }),
+          Effect.forkChild,
+        )
+        assert.include(yield* Queue.take(notices), 'foreground')
+        yield* kernel.invoke(shellKill, { jobId: other.jobId })
+        yield* Deferred.succeed(now, undefined)
+        assert.deepInclude(yield* Fiber.join(pending), { _tag: 'Backgrounded', status: 'running' })
+        yield* kernel.invoke(fsWrite, { path: 'go', content: '' })
+      }),
+    spawning,
+  )
+
+  it.live.skipIf(globalThis.process.platform !== 'linux')(
+    'a locked jj status keeps the same process until the disposable workspace is unlocked',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, root } = yield* workspace({ tools: { shell: { detachAfterMs: 5000, warningMs: { jjStatus: 500 } } } })
+        const init = yield* kernel.invoke(shellRun, { command: 'jj git init . && mkfifo release' })
+        assert.deepInclude(init, { exitCode: 0 })
+        const notices: string[] = []
+        const holder = yield* kernel.invoke(shellRun, {
+          background: true,
+          command: `python3 -c 'import fcntl, os
+f=open(".jj/working_copy/working_copy.lock","w")
+fcntl.flock(f,fcntl.LOCK_EX)
+fcntl.lockf(f,fcntl.LOCK_EX)
+open("ready","w").write(str(os.getpid()))
+open("release").read()'`,
+        })
+        assert.strictEqual(holder._tag, 'Started')
+        yield* kernel.invoke(shellRun, { command: 'until [ -e ready ]; do /bin/sleep 0.05; done', timeoutMs: 3000 })
+        const moved = yield* kernel.invoke(shellRun, { command: 'jj status' }).pipe(
+          withInvocation(agentIn('t1', root)),
+          Effect.provideService(CommandNotice, text => {
+            notices.push(text)
+          }),
+        )
+        if (moved._tag !== 'Backgrounded') return assert.fail(JSON.stringify(moved))
+        assert.strictEqual(moved.status, 'running')
+        const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
+        assert.strictEqual(jobs.own[0]?.warning, 'Taking longer than usual · waiting for the repository lock')
+        const pid = yield* kernel.invoke(shellRun, { command: 'cat ready' })
+        if (pid._tag !== 'Completed') return assert.fail('missing holder')
+        assert.include(notices[0] ?? '', `PID ${pid.stdout}`)
+        const release = yield* kernel.invoke(shellRun, { command: 'echo done > release' })
+        assert.deepInclude(release, { exitCode: 0 })
+        const finished = yield* kernel.invoke(shellOutput, { jobId: moved.jobId, wait: true })
+        assert.deepInclude(finished, { status: 'exited', exitCode: 0 })
+      }),
+    spawning,
+  )
+
+  it.live(
+    'warns once while a command keeps running and never queues a wake for the warning',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, root } = yield* workspace({ tools: { shell: { detachAfterMs: 5000, warningMs: { general: 20 } } } })
+        const notices: string[] = []
+        const moved = yield* kernel.invoke(shellRun, { command: untilTold }).pipe(
+          withInvocation(agentIn('t1', root)),
+          Effect.provideService(CommandNotice, text => {
+            notices.push(text)
+          }),
+        )
+        assert.strictEqual(moved._tag, 'Backgrounded')
+        const jobs = yield* kernel.invoke(shellThreadJobs, { threadId: 't1' })
+        assert.strictEqual(jobs.own[0]?.warning, 'Taking longer than usual')
+        assert.lengthOf(notices, 1)
+        assert.include(notices[0] ?? '', 'shell.output')
+        yield* kernel.invoke(fsWrite, { path: 'go', content: '' })
+        if (moved._tag === 'Backgrounded') assert.strictEqual((yield* kernel.invoke(shellOutput, { jobId: moved.jobId, wait: true })).exitCode, 0)
+        assert.lengthOf(notices, 1)
+      }),
+    spawning,
+  )
+
   it.live(
     'goes on as a background job, and its end is posted once to the thread that started it',
     () =>

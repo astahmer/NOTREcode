@@ -232,6 +232,12 @@ meant to, the coverage line under §4 says which slice closes which row.
 
 ## A long command does not hold a turn: what is left (2026-12-23)
 
+2026-12-27 · byzyrw7v, 52ad26eh, 1bjrwr2y. The warning times in `tools.shellWarningMs` are first guesses
+from a few samples. Allow 10 s for `jj status` (0.3 s free, up to 9.2 s held in [open work](open-work-2026-12-07.md)),
+60 s for `jj workspace add` (up to 33.7 s in the [workspace benchmark](../../verification/bench/workspace-lock/README.md))
+and 60 s otherwise. A warning never ends the command. A full job pool leaves it in the foreground. Only name
+a lock holder when the OS identifies both the blocked process and the matching lock.
+
 Owner, 2026-12-23: "should we move long running blocking commands to background jobs after a while?" Claude Code's part is
 decided in [09-decisions.md](../09-decisions.md); how others do it is in
 [the research note](../../research/long-commands-2026-12-23.md).
