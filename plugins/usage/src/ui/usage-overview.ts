@@ -3,7 +3,7 @@ import { css } from '@notrecode/design/css'
 import { panelClasses } from '@notrecode/web-plugin/panel'
 import { Link } from '@notrecode/web-plugin/link'
 import { tabStrip } from '@notrecode/web-plugin/tab-strip'
-import type { QuotaReading, UsageDashboard, UsageTotals } from '../usage-contracts.ts'
+import type { QuotaReading, SubscriptionEstimates, UsageDashboard, UsageTotals } from '../usage-contracts.ts'
 import { UsageCharts } from './usage-charts.ts'
 import { UsageFormat } from './usage-format.ts'
 import { type QuotaHistory, type UsageCacheGroup, UsageMessage, type UsageModel, type UsageMsg, type UsageShareBy, UsageUrl } from './usage-model.ts'
@@ -41,6 +41,37 @@ const styles = {
   }),
   scroll: css.class({ overflowX: 'auto', minWidth: 0 }),
   table: css.class({ width: '100%', borderCollapse: 'collapse', fontSize: 'sm' }),
+  estimate: css.class({
+    display: 'grid',
+    alignItems: 'center',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    gap: 1.5,
+    paddingBlock: 1.25,
+    fontVariantNumeric: 'tabular-nums',
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    '&[data-meter]': {
+      gridTemplateColumns: 'minmax(0, 13rem) minmax(0, 1fr) minmax(5rem, auto)',
+      phone: { gridTemplateColumns: 'minmax(0, 1fr) auto' },
+      paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr) auto' },
+    },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    touch: {
+      '&:focus::after': { content: 'attr(data-tip)', gridColumn: '1 / -1', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' },
+    },
+  }),
+  account: css.class({ display: 'flex', gap: 0.75, alignItems: 'center', fontWeight: 'medium', minWidth: 0 }),
+  estimateAction: css.class({ '&[data-usage-plan-prices]': { color: 'accent', fontSize: 'sm', whiteSpace: 'nowrap' } }),
+  meter: css.class({
+    position: 'relative',
+    display: 'grid',
+    minWidth: 0,
+    phone: { gridColumn: '1 / -1', gridRow: '2' },
+    paneNarrow: { gridColumn: '1 / -1', gridRow: '2' },
+  }),
+  tick: css.class({ display: 'inline-block', width: '2px', height: '16px', backgroundColor: 'fg' }),
+  reference: css.class({ position: 'absolute', top: '-4px' }),
+  legend: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 'xs' }),
+  fill: css.class({ display: 'block', height: '100%', backgroundColor: 'accent', borderRadius: 'sm', '&[data-below]': { opacity: 0.45 } }),
   th: css.class({
     paddingBlock: 0.75,
     paddingInline: 1,
@@ -711,6 +742,100 @@ const topThreadsCard = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usage
           ),
   )
 
+// A full track is always three plans. Even 10× fills only this row and keeps its actual number.
+const fullTrack = 3
+const scale = `The tick marks 1× the plan. A full bar is ${fullTrack}×. Higher values keep their number without stretching the scale.`
+
+const subscriptionRow = (h: Html.H<UsageMsg>, model: UsageModel, row: SubscriptionEstimates['rows'][number], prices: string) => {
+  const { plan, planMicros, apiMicros, timesPlan, unpricedModels, account } = row
+  const name = model.accountNames.find(entry => entry.id === account)?.name ?? account
+  const rate = plan?.currency === 'USD' ? 1 : plan?.usdPerUnit
+  const action = plan === null ? 'Add plan price' : rate === undefined ? `Add ${plan.currency} rate` : null
+  const missing = unpricedModels.length
+  const api = apiMicros === null ? 'API price unknown' : `${missing ? '≥ ' : ''}${UsageFormat.money(apiMicros)} API`
+  const amounts = [api]
+  if (plan !== null && planMicros !== null) amounts.push(`${UsageFormat.priceIn(planMicros / 1_000_000, plan.currency)} plan`)
+  if (missing) amounts.push(`${missing} model${missing === 1 ? '' : 's'} unpriced`)
+  const detail = amounts.join(' · ')
+  const multiple = timesPlan === null ? '?' : `${missing ? '≥' : ''}${timesPlan.toFixed(1)}×`
+  const facts: string[] = []
+  if (plan !== null) {
+    facts.push(`${UsageFormat.priceIn(plan.amount, plan.currency)} a month.`)
+    if (plan.currency !== 'USD' && rate !== undefined) facts.push(`1 ${plan.currency} = ${UsageFormat.priceIn(rate, 'USD')}.`)
+  }
+  if (apiMicros !== null && planMicros !== null && rate !== undefined) {
+    const difference = apiMicros - Math.round(planMicros * rate)
+    const dollars = UsageFormat.money(Math.abs(difference))
+    if (missing)
+      facts.push(
+        difference >= 0 ? `API cost is at least ${dollars} above the plan.` : `Known API costs are ${dollars} below the plan. The full difference is unknown.`,
+      )
+    else facts.push(difference === 0 ? 'API and plan costs match.' : `API cost is ${dollars} ${difference > 0 ? 'above' : 'below'} the plan.`)
+  }
+  if (missing) facts.push(`No API price for ${unpricedModels.join(', ')}.`)
+  facts.push(prices)
+  if (timesPlan !== null) facts.push(scale)
+  const tip = facts.join(' ')
+  return h.div
+    .key(account)
+    .attr('role', 'group')
+    .attr('tabindex', '0')
+    .attr('data-part', 'usage-subscription')
+    .attr('data-account', account)
+    .attr('data-meter', timesPlan === null ? undefined : '')
+    .attr('data-tip', tip)
+    .attr('aria-label', `${name}. ${detail}. ${action ?? (timesPlan === null ? 'Comparison unknown' : multiple + ' the plan')}. ${tip}`)
+    .class(styles.estimate)
+    .children(
+      h.div
+        .class(styles.tile)
+        .children(
+          h.span
+            .class(styles.account)
+            .children(
+              UsageParts.markOf(h, 'account', name) ?? UsageParts.markOf(h, 'account', account),
+              h.span.class(UsageParts.partStyles.nameText).children(name),
+            ),
+          h.span.class(styles.causeMeaning).children(detail),
+        ),
+      timesPlan !== null &&
+        h.span
+          .class(styles.meter)
+          .attr('aria-hidden', 'true')
+          .children(
+            h.span.class(UsageCharts.track).children(
+              h.span
+                .class(styles.fill)
+                .attr('data-below', timesPlan < 1 ? '' : undefined)
+                .style({ width: `${Math.min(timesPlan / fullTrack, 1) * 100}%` }),
+            ),
+            h.span.class(styles.tick, styles.reference).style({ left: `${100 / fullTrack}%` }),
+          ),
+      action === null
+        ? h.span.class(styles.tileValue, UsageParts.partStyles.number).children(multiple)
+        : h.button
+            .attr('type', 'button')
+            .attr('data-usage-plan-prices', '')
+            .class(UsageParts.partStyles.link, styles.estimateAction)
+            .on('click', UsageMessage.ClickedPlanPrices())
+            .children(action),
+    )
+}
+
+const subscriptionsCard = (h: Html.H<UsageMsg>, model: UsageModel, { pricedAt, rows }: SubscriptionEstimates, dates: string) => {
+  const prices = pricedAt === null ? 'No public API price was read yet.' : `API prices from ${UsageFormat.utcDay(pricedAt)}.`
+  return UsageParts.card(
+    h,
+    {
+      id: 'usage-subscriptions',
+      title: 'Subscription estimates',
+      note: `API cost vs. plan cost · ${dates}`,
+      control: rows.some(row => row.timesPlan !== null) ? h.span.class(styles.legend).children(h.span.class(styles.tick), '1× plan') : null,
+    },
+    h.div.children(rows.map(row => subscriptionRow(h, model, row, prices))),
+  )
+}
+
 export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: UsageDashboard) => {
   const [tokensCard, cacheCard, requestsCard, latencyCard] = chartsCards(h, model, dashboard)
   return h.div
@@ -718,6 +843,7 @@ export const overview = (h: Html.H<UsageMsg>, model: UsageModel, dashboard: Usag
     .class(styles.root)
     .children(
       totalsCard(h, model, dashboard),
+      dashboard.subscriptions !== undefined && subscriptionsCard(h, model, dashboard.subscriptions, UsageFormat.windowLabel(dashboard.from, dashboard.to)),
       overTimeCard(h, model, dashboard),
       model.history !== null && model.history.readings !== null && quotaCard(h, dashboard, model.history),
       whereCard(h, model, dashboard),

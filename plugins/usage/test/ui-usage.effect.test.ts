@@ -395,6 +395,88 @@ describe('Usage overview over the real store', () => {
 })
 
 describe('Usage requests over the real store', () => {
+  it.effect('a subscription with no plan price offers to enter it in its own row', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const loaded = yield* dashboardOf(yield* realKernel)
+      const row = { account: 'plan-a', apiMicros: 2_400_000, unpricedModels: [], plan: null, planMicros: null, timesPlan: null }
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadDashboard, {
+          ...loaded,
+          dashboard: { ...loaded.dashboard, totals: { ...loaded.dashboard.totals, requests: 1 }, subscriptions: { pricedAt: 0, rows: [row] } },
+        })
+        .expect(Locator.attr('data-account', 'plan-a'))
+        .toHaveText('plan-a$2.40 APIAdd plan price')
+        .click(HtmlLocator.role('button', { name: 'Add plan price' }))
+        .emitted(UsageEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'usage.subscriptions' } }))
+    }).pipe(Effect.provide(store)),
+  )
+
+  it.effect('a model with no price is named beside the sum, and a plan in euros asks for its rate', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/')
+      const loaded = yield* dashboardOf(yield* realKernel)
+      const partial = {
+        account: 'plan-b',
+        apiMicros: 2_600_000,
+        unpricedModels: ['gpt-5.1-codex'],
+        plan: { amount: 18, currency: 'EUR', usdPerUnit: 1 },
+        planMicros: 1_000_000,
+        timesPlan: 2.6,
+      }
+      const noRate = {
+        account: 'plan-c',
+        apiMicros: 2_600_000,
+        unpricedModels: [],
+        plan: { amount: 18, currency: 'EUR' },
+        planMicros: 1_000_000,
+        timesPlan: null,
+      }
+      const s = yield* HtmlScene.make(UsageNoDeps, {})
+      s.resolve(ReadInstance, UsageMessage.Placed({ scope: '' }))
+        .resolve(usageUrl.reading, Effect.runSync(usageUrl.read))
+        .resolve(LoadDashboard, {
+          ...loaded,
+          dashboard: {
+            ...loaded.dashboard,
+            totals: { ...loaded.dashboard.totals, requests: 1 },
+            subscriptions: {
+              pricedAt: 0,
+              rows: [
+                partial,
+                noRate,
+                { ...partial, account: 'low', apiMicros: 400_000, unpricedModels: [], timesPlan: 0.4 },
+                { ...partial, account: 'high', apiMicros: 12_000_000, unpricedModels: [], timesPlan: 12 },
+                { ...partial, account: 'unknown', apiMicros: null, timesPlan: null },
+              ],
+            },
+          },
+        })
+        .expect(Locator.attr('data-account', 'plan-b'))
+        .toHaveAttribute('data-tip', /at least \$1\.60 above the plan.*No API price for gpt-5\.1-codex/u)
+        .expect(Locator.attr('data-account', 'plan-b'))
+        .toHaveText('plan-b≥ $2.60 API · €1.00 plan · 1 model unpriced≥2.6×')
+        .expect(Locator.attr('data-account', 'low'))
+        .toHaveAttribute('aria-label', /\$0\.60 below the plan/u)
+        .expect(Locator.attr('data-account', 'low'))
+        .toHaveText('low$0.40 API · €1.00 plan0.4×')
+        .expect(Locator.attr('data-account', 'high'))
+        .toHaveAttribute('data-tip', /\$11\.00 above the plan.*full bar is 3×/u)
+        .expect(Locator.attr('data-account', 'high'))
+        .toHaveText('high$12.00 API · €1.00 plan12.0×')
+        .expect(Locator.attr('data-account', 'unknown'))
+        .toHaveAttribute('aria-label', /Comparison unknown.*No API price for gpt-5\.1-codex/u)
+        .expect(Locator.attr('data-account', 'unknown'))
+        .toHaveText('unknownAPI price unknown · €1.00 plan · 1 model unpriced?')
+        .expect(Locator.attr('data-account', 'plan-c'))
+        .toHaveText('plan-c$2.60 API · €1.00 planAdd EUR rate')
+        .click(HtmlLocator.role('button', { name: 'Add EUR rate' }))
+        .emitted(UsageEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'usage.subscriptions' } }))
+    }).pipe(Effect.provide(store)),
+  )
+
   it.effect('Quota with no AI account offers the AI accounts panel', () =>
     Effect.gen(function* () {
       globalThis.history.replaceState(null, '', '/?p.usage.tab=quota')

@@ -3,6 +3,30 @@
 Usage attribution as the `usage` built-in entry and the thread meter: every model call records its tokens and cost against
 the thread, agent, participant and account that made it.
 
+## Subscription estimates
+
+Usage → Overview shows, per subscription account, what its calls in the chosen dates would have cost at public API
+prices, next to what the plan cost for the same dates. You enter the plan's price per month, its currency and, for a
+currency other than US dollars, how many dollars one unit of it is worth in Settings (`usage.subscriptions`, by account
+id); nothing is looked up. The month is prorated to the dates (365 / 12 days), so 7 days of a plan stand against 7 days
+of use. `usage.dashboard` answers the same rows under `subscriptions`, for the CLI, tools and the web alike.
+
+The tick marks the cost of the plan for those dates. A full bar means three times that cost. A higher multiple
+still shows its number, so even 10× leaves the other bars on the same scale. Hover, focus or tap an account to see
+the dollar difference, monthly price, any exchange rate and the date of the API prices.
+
+The estimates use the model catalog
+(`models.catalog.cost`): cache reads at the cached price, cache writes at 1.25 times the input price, without
+long-context surcharges, discounts or tool fees. The row marks partial estimates with ≥ and names the unpriced
+models in its details. When no model has a price, the comparison reads `?` instead of counting those calls as free. A call recorded twice counts twice, so a
+figure is never exact. Accounts are never added up, and a plan in another currency needs its rate to be compared with
+the API prices.
+
+The design follows [ccusage](https://ccusage.com/guide/cost-modes) for recalculation from tokens,
+[Cursor](https://cursor.com/docs/account/pricing) for separating included usage from charges,
+[Claude](https://support.claude.com/en/articles/9797557-usage-limit-best-practices) for showing the account’s usage window
+and [OpenAI](https://help.openai.com/en/articles/20001072-exporting-monthly-usage-details-from-the-api-usage-dashboard) for date filtering.
+
 ## What it provides
 
 | Export                                                  | Kind                        | What                                                                                                                                                                                                                                                                                                                  |

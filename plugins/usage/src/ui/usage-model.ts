@@ -405,6 +405,8 @@ export const UsageMessage = UiSchema.TaggedEnum({
   ClickedStartThread: {},
   /** Quota's empty state: the AI accounts panel adds the account whose limits this tab shows. */
   ClickedOpenAccounts: {},
+  /** Subscription estimates: Settings opens on the plan prices the person enters. */
+  ClickedPlanPrices: {},
   LoadedDashboard: {
     key: Schema.String,
     dashboard: UsageDashboard,

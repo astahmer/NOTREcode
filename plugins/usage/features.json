@@ -4,7 +4,7 @@
     {
       "id": "usage",
       "title": "What the agents cost, and who spent it",
-      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, what caused the cache misses, requests and failures, latency percentiles, top threads), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
+      "summary": "usage.record stores every model call's tokens, cache reads and micro-dollars against the participant, thread, account and project from the caller's scope (the thread's own project when the caller names none), with measured false when a provider only estimated; usage.report groups by participant, thread, model, provider, account or project, over a time range (from inclusive, to exclusive), filters on any of those, counts the estimated calls and refuses negative or fractional counts at the boundary. Observe \u203a Usage (panel and Settings section, after dshfiles' Usage page) draws usage.dashboard's overview (totals against the previous period, usage over time, where it went, the distribution table, a daily calendar, tokens, cache hit, what caused the cache misses, requests and failures, latency percentiles, top threads, and per subscription an estimate of its use at public API prices next to the plan price you enter, with the rate you enter for another currency), usage.requests' log, each account's quota and the traced operations, with range, grain, group and purpose in the URL. Budgets read the same records.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": [
         "usage.record",
@@ -22,7 +22,7 @@
         "usage.correctCopies",
         "usage.threadRoutes"
       ],
-      "settings": ["usage.config"],
+      "settings": ["usage.config", "usage.subscriptions"],
       "proof": [
         {
           "kind": "unit",
@@ -33,6 +33,16 @@
           "kind": "unit",
           "file": "plugins/usage/test/usage.test.ts",
           "test": "report groups by participant, thread or model, filters, and counts estimated calls"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/usage-dashboard.test.ts",
+          "test": "prices each subscription apart: a month is prorated, a model with no price is named beside the sum, and another currency needs its rate"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/usage/test/ui-usage.effect.test.ts",
+          "test": "a subscription with no plan price offers to enter it in its own row"
         },
         {
           "kind": "unit",

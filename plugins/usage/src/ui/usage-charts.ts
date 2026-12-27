@@ -522,6 +522,7 @@ const calendar = <M>(h: Html.H<M>, options: { readonly id: string; readonly week
 
 /** The Usage page’s charts and their series tones. */
 export class UsageCharts {
+  static readonly track = mapStyles.track
   static readonly toneOf = toneOf
   static readonly otherTone = otherTone
   static readonly barChart = barChart

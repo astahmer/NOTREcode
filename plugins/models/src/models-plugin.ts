@@ -26,6 +26,7 @@ import {
   type ModelRoute,
   ModelRouteAudit,
   modelsAccount,
+  modelsCatalogCost,
   modelsCatalogRefresh,
   modelsInvoke,
   modelsLimits,
@@ -37,6 +38,7 @@ import {
   type RouteAttempt,
 } from './contracts.ts'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
+import { costMicros } from './price.ts'
 import { planRoutes } from './routes.ts'
 import { modelsPayers, modelsRoutes, type RouteAttemptPlan } from './routes-contracts.ts'
 import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
@@ -274,6 +276,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       modelsRecommend,
       modelsReadiness,
       modelsLimits,
+      modelsCatalogCost,
       modelsCatalogRefresh,
       modelsProviders,
       modelsRouteGet,
@@ -694,6 +697,19 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               const { contextCap } = yield* invoke(resolveModelDefaults, { model: input.model }).pipe(Effect.orDie)
 
               return contextCap === null ? row : { contextWindow: contextCap, maxOutputTokens: row?.maxOutputTokens ?? null }
+            }),
+        }),
+        contribute(modelsCatalogCost).impl({
+          name: 'catalog',
+          strength: 'default',
+          run: ({ calls }) =>
+            Effect.map(catalogRows, rows => {
+              const priced = calls.map(call => ({ call, row: ModelCatalog.pricedRowOf(rows, call) }))
+              const dates = priced.flatMap(({ row }) => row?.pricedAt ?? [])
+              return {
+                costs: priced.map(({ call, row }) => (row?.price == null ? null : costMicros({ ...call, reasoningTokens: 0 }, row.price))),
+                pricedAt: dates.length === 0 ? null : Math.min(...dates),
+              }
             }),
         }),
         contribute(modelsCatalogRefresh).impl({

@@ -16,16 +16,16 @@ import {
   type Viewport,
   writeScreenshotReported,
 } from '@notrecode/web-testing'
-import { liveTimeout } from '@notrecode/web-testing/live'
+import { inBrowser, liveTimeout } from '@notrecode/web-testing/live'
 import { openLiveSession } from './fixtures/live-app.ts'
 
 /**
  * Observe › Usage after dshfiles' Usage page (owner round 28, `plugins/usage/README.md`): Overview,
  * Requests, Quota and Tools over a month of realistic calls. The calls are rows of the session's own database, written
- * next to the running server in the shape `usage.record` writes (six models, two accounts, three projects, four
- * purposes, failures with their reason, timing), against threads and accounts made through their operations; the page
- * reads them through the real `usage.dashboard` and `usage.requests`. `NOTRECODE_SCREENSHOTS=1` writes the pictures under
- * `plugins/usage/artifacts/usage-panel/`.
+ * next to the running server in the shape `usage.record` writes (seven models the model catalog prices, three accounts,
+ * three projects, four purposes, failures with their reason, timing), against threads and accounts made through their
+ * operations; the page reads them through the real `usage.dashboard` and `usage.requests`. `NOTRECODE_SCREENSHOTS=1`
+ * writes the pictures under `plugins/usage/artifacts/usage-panel/`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -35,16 +35,24 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const Created = Schema.Struct({ id: Schema.String, createdAt: Schema.Number })
 
+/** `models.catalog.cost`'s answer, as far as the fixture reads it. */
+const Costs = Schema.Struct({ costs: Schema.Array(Schema.NullOr(Schema.Int)) })
+
+/** `usage.dashboard`'s subscription rows, as far as this test reads them. */
+const Estimates = Schema.Struct({
+  subscriptions: Schema.optionalKey(Schema.Struct({ rows: Schema.Array(Schema.Struct({ account: Schema.String, apiMicros: Schema.NullOr(Schema.Int) })) })),
+})
+
 const day = 86_400_000
 
 const models = [
-  { provider: 'anthropic', model: 'anthropic/claude-opus-4.5', account: 'claude-work', input: 3_000_000, output: 15_000_000, weight: 5 },
-  { provider: 'anthropic', model: 'anthropic/claude-sonnet-4.5', account: 'claude-work', input: 1_000_000, output: 5_000_000, weight: 4 },
-  { provider: 'openai', model: 'openai/gpt-5.1-codex', account: 'codex-team', input: 1_250_000, output: 10_000_000, weight: 4 },
-  { provider: 'deepseek', model: 'deepseek/deepseek-v3.2', account: null, input: 280_000, output: 420_000, weight: 2 },
-  { provider: 'mistral', model: 'mistral/devstral-2', account: null, input: 400_000, output: 2_000_000, weight: 1 },
-  { provider: 'opencode-go', model: 'opencode-go/glm-4.6', account: null, input: 600_000, output: 2_200_000, weight: 1 },
-  { provider: 'openrouter', model: 'openrouter/kimi-k2', account: null, input: 500_000, output: 2_000_000, weight: 1 },
+  { provider: 'anthropic', model: 'anthropic/claude-opus-4.5', account: 'claude-work', weight: 5 },
+  { provider: 'anthropic', model: 'anthropic/claude-sonnet-4.6', account: 'claude-work', weight: 4 },
+  { provider: 'openai', model: 'openai/gpt-5.6', account: 'codex-team', weight: 4 },
+  { provider: 'mistral', model: 'mistral/mistral-large-4', account: 'vibe-seat', weight: 1 },
+  { provider: 'deepseek', model: 'deepseek/deepseek-v4-pro', account: null, weight: 2 },
+  { provider: 'opencode-go', model: 'opencode-go/minimax-m4', account: null, weight: 1 },
+  { provider: 'openrouter', model: 'openrouter/moonshotai/kimi-k2.6', account: null, weight: 1 },
 ] as const
 
 const projects = ['/home/me/dev/notrecode', '/home/me/dev/dshfiles', '/home/me/dev/site'] as const
@@ -91,7 +99,6 @@ const monthOf = (threads: ReadonlyArray<{ readonly id: string; readonly project:
       const cached = failed ? 0 : Math.round(input * (0.35 + next() * 0.55))
       const written = failed ? 0 : Math.round((input - cached) * next() * 0.4)
       const output = failed ? 0 : Math.round(400 + next() * 6_000)
-      const cost = Math.round(((input - cached) * model.input + cached * model.input * 0.1 + output * model.output) / 1_000_000)
       const ttft = failed ? null : Math.round(350 + next() * 2_400)
       const duration = Math.round((ttft ?? 200) + next() * 24_000)
       rows.push([
@@ -105,7 +112,8 @@ const monthOf = (threads: ReadonlyArray<{ readonly id: string; readonly project:
         output,
         cached,
         written,
-        cost,
+        // Priced by the catalog below, so a call's cost is what `models.catalog.cost` gives its tokens.
+        0,
         1,
         purpose,
         failed ? 'failed' : aborted ? 'aborted' : 'succeeded',
@@ -119,6 +127,46 @@ const monthOf = (threads: ReadonlyArray<{ readonly id: string; readonly project:
   }
   return rows
 }
+
+/**
+ * Every call's cost as the model catalog gives it. A fixture with rates of its own would contradict one of the page's
+ * two figures; the calls and the subscription estimate must count the same dollars.
+ */
+const priceRows = (options: {
+  readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json>
+  readonly rows: ReadonlyArray<ReadonlyArray<string | number | null>>
+}) =>
+  Effect.gen(function* () {
+    const priced = yield* options.invoke('models.catalog.cost', {
+      calls: options.rows.map(row => ({
+        provider: String(row[0]),
+        model: String(row[1]),
+        inputTokens: Number(row[6]),
+        cachedTokens: Number(row[8]),
+        cacheWriteTokens: Number(row[9]),
+        outputTokens: Number(row[7]),
+      })),
+    })
+    const { costs } = Schema.decodeUnknownSync(Costs)(priced)
+
+    return options.rows.map((row, index) => [...row.slice(0, 10), costs[index] ?? 0, ...row.slice(11)])
+  })
+
+/** What the recorded calls of each account cost: what the page's totals add up, per account. */
+const recordedCosts = (home: string) =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path
+    const filename = path.join(home, 'data', 'notrecode.sqlite')
+    const rows = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        return yield* sql<{ readonly account: string; readonly micros: number }>`SELECT account, SUM(cost_micros) AS micros
+          FROM usage_entries WHERE account IS NOT NULL GROUP BY account`
+      }).pipe(Effect.provide(SqlitePlatform.open({ filename }))),
+    )
+
+    return new Map(rows.map(row => [row.account, row.micros]))
+  })
 
 /** Writes the month into the session's database, beside the server that migrated it. */
 const seedMonth = (options: { readonly home: string; readonly rows: ReadonlyArray<ReadonlyArray<string | number | null>> }) =>
@@ -223,8 +271,19 @@ describe('web: Observe › Usage', () => {
             threads.push({ id: created.id, project: projects[index % projects.length] ?? projects[0] })
             now = created.createdAt
           }
+          yield* invoke('plugins.configure', {
+            id: 'usage',
+            config: {
+              subscriptions: {
+                'claude-work': { amount: 25, currency: 'USD' },
+                'codex-team': { amount: 82, currency: 'EUR', usdPerUnit: 1.08 },
+              },
+            },
+          })
           yield* invoke('accounts.add', { id: 'claude-work', kind: 'claude', displayName: 'Claude Work' })
           yield* invoke('accounts.add', { id: 'codex-team', kind: 'codex' })
+          // A subscription nobody entered a plan price for: its row offers to, beside what its calls would have cost.
+          yield* invoke('accounts.add', { id: 'vibe-seat', kind: 'vibe' })
           const resets = now + 3 * 3_600_000
           // The gateway's own reading: no page may write it, so the CLI does.
           yield* notreCli(home, [
@@ -245,8 +304,17 @@ describe('web: Observe › Usage', () => {
             'accounts.observeRateLimits',
             JSON.stringify({ account: 'codex-team', windows: [{ id: 'five_hour', usedPercent: 91, resetsAt: resets, status: 'allowed' }] }),
           ])
-          const rows = monthOf(threads, now)
+          const rows = yield* priceRows({ invoke, rows: monthOf(threads, now) })
           yield* seedMonth({ home, rows })
+          // The card's figures are the recorded ones: per account they agree to the cent, so neither contradicts Totals.
+          const estimates = Schema.decodeUnknownSync(Estimates)(yield* invoke('usage.dashboard', { from: 0, to: now + day }))
+          const recorded = yield* recordedCosts(home)
+          for (const row of estimates.subscriptions?.rows ?? [])
+            assert.strictEqual(
+              Math.round((row.apiMicros ?? -1) / 10_000),
+              Math.round((recorded.get(row.account) ?? -1) / 10_000),
+              `${row.account}'s API price is what its own calls recorded`,
+            )
           yield* Effect.promise(() => setup.close())
 
           for (const viewport of viewports) {
@@ -267,6 +335,32 @@ describe('web: Observe › Usage', () => {
             yield* seeCount(page, '[data-ui-region="shell.overlays"] [role="presentation"][data-open]', 0)
             if (viewport.width >= 768) yield* widen(page)
             yield* seeText(page, '#usage-table', 'claude-opus-4.5')
+            yield* seeText(page, '#usage-subscriptions', 'Add plan price')
+            const card = page.locator('#usage-subscriptions')
+            const work = card.locator('[data-account="claude-work"]')
+            const team = card.locator('[data-account="codex-team"]')
+            yield* Effect.promise(async () => {
+              assert.include((await work.getAttribute('aria-label')) ?? '', '$25.00 a month')
+              assert.include((await work.getAttribute('aria-label')) ?? '', 'above the plan')
+              assert.include((await team.getAttribute('aria-label')) ?? '', '1 EUR = $1.08')
+              assert.include((await team.getAttribute('aria-label')) ?? '', 'below the plan')
+              assert.include((await team.getAttribute('data-tip')) ?? '', 'A full bar is 3×')
+              // The in-process page has no layout, media queries or native focus-visible.
+              if (!inBrowser) return
+              assert.isTrue(await card.evaluate(node => node.scrollWidth <= node.clientWidth))
+              if (viewport.touch) {
+                const enter = card.locator('[data-usage-plan-prices]')
+                assert.isAtLeast((await enter.boundingBox())?.height ?? 0, 44)
+                await work.tap()
+                assert.include(await work.evaluate(node => getComputedStyle(node, '::after').content), 'above the plan')
+              } else {
+                await work.focus()
+                await page.keyboard.press('Tab')
+                assert.isTrue(await team.evaluate(node => document.activeElement === node))
+                await page.locator('[data-shell-tip]:popover-open').filter({ hasText: '1 EUR = $1.08' }).waitFor({ timeout: 5000 })
+                await page.keyboard.press('Escape')
+              }
+            })
             yield* seeText(page, '#usage-top-threads', 'Port the usage page')
             yield* seeText(page, '#usage-cache-misses-table', 'Cache expired')
             yield* Effect.promise(() => usagePage(page).getByRole('button', { name: 'More numbers' }).click())

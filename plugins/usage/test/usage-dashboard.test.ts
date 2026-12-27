@@ -1,22 +1,34 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
+import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
+import { defineOperation } from '@notrecode/kernel/operation'
+import { definePlugin } from '@notrecode/kernel/plugin'
 import { agent } from '@notrecode/kernel-test/invocation'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { usageDashboard, usageRequests } from '../src/usage-contracts.ts'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { memoryUsageStore, UsageStore } from '../src/usage-store.ts'
 import { sqlUsageStore } from '../src/usage-store-sql.ts'
 import { UsageDashboards } from '../src/usage-dashboard.ts'
-import { usagePlugin } from '../src/usage-plugin.ts'
+import { makeUsagePlugin, usagePlugin } from '../src/usage-plugin.ts'
 
 /**
  * `usage.dashboard` (the Usage overview, after dshfiles' Usage page): one read answers every chart, on both stores, from
  * calls recorded through `usage.record` at the clock times the test sets. No fixture stands in for a figure.
  */
+
+/** `models.catalog.cost` as the models plugin declares it, as far as the dashboard uses it. */
+const catalogCost = defineOperation({
+  id: 'models.catalog.cost',
+  kind: 'query',
+  description: 'Prices token counts.',
+  input: Schema.Struct({ calls: Schema.Array(Schema.Struct({ model: Schema.String, inputTokens: Schema.Int, outputTokens: Schema.Int })) }),
+  output: Schema.Struct({ costs: Schema.Array(Schema.NullOr(Schema.Int)), pricedAt: Schema.NullOr(Schema.Int) }),
+})
 
 const day = 86_400_000
 const hour = 3_600_000
@@ -49,6 +61,84 @@ const recordAt = (kernel: KernelShape, at: number, input: Partial<UsageRecordInp
   })
 
 describe.each(stores)('usage.dashboard on the %s store', (_, store) => {
+  it.effect('prices each subscription apart: a month is prorated, a model with no price is named beside the sum, and another currency needs its rate', () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = []
+      // Stands for the models plugin, which depends on this one: 1 micro-dollar a token, no price for `unknown`.
+      const prices = definePlugin({
+        id: 'prices',
+        version: '1.0.0',
+        operations: [catalogCost],
+        setup: Effect.succeed([
+          contribute(catalogCost).impl({
+            name: 'prices',
+            run: ({ calls }) =>
+              Effect.sync(() => {
+                asked.push(...calls.map(each => each.model))
+                return { costs: calls.map(each => (each.model === 'unknown' ? null : each.inputTokens + each.outputTokens)), pricedAt: 5 * day }
+              }),
+          }),
+        ]),
+      })
+      const monthMs = (365 / 12) * day
+      /** What a month's price comes to for one day: 365 / 12 days a month, as the dashboard prorates it. */
+      const perDay = (amount: number) => Math.round((amount * 1_000_000 * day) / monthMs)
+      const kernel = yield* makeKernel([
+        prices,
+        makeUsagePlugin({
+          subscriptions: {
+            alpha: { amount: 7, currency: 'EUR' },
+            beta: { amount: 12, currency: 'USD' },
+            gamma: { amount: 36.5, currency: 'USD' },
+            delta: { amount: 10, currency: 'EUR', usdPerUnit: 1.1 },
+          },
+        }),
+      ])
+      const from = 10 * day
+      yield* recordAt(kernel, from - hour, { account: 'alpha' })
+      yield* recordAt(kernel, from, { account: 'alpha', costMicros: 0 })
+      yield* recordAt(kernel, from, { account: 'beta' })
+      yield* recordAt(kernel, from, { account: 'beta', model: 'unknown' })
+      yield* recordAt(kernel, from, { account: 'gamma', inputTokens: 2_400_000 - 10 })
+      // A failed call that used nothing costs nothing, so its unknown model hides no total.
+      yield* recordAt(kernel, from, { account: 'gamma', model: 'unknown', inputTokens: 0, outputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0 })
+      yield* recordAt(kernel, from, { account: 'delta' })
+      yield* recordAt(kernel, from, { account: 'direct', model: 'not-a-subscription' })
+
+      const { subscriptions } = yield* kernel.invoke(usageDashboard, { from, to: from + day })
+      assert.strictEqual(subscriptions?.pricedAt, 5 * day)
+      const row = (account: string) => subscriptions?.rows.find(each => each.account === account)
+      assert.lengthOf(subscriptions?.rows ?? [], 4)
+      // A plan in euros without a rate keeps its API price and has nothing to compare it with.
+      assert.deepInclude(row('alpha'), { apiMicros: 110, plan: { amount: 7, currency: 'EUR' }, timesPlan: null })
+      // One model has no price: what is known is summed, and the model is named rather than the whole row turned unknown.
+      assert.deepInclude(row('beta'), { apiMicros: 110, unpricedModels: ['unknown'], timesPlan: 110 / perDay(12) })
+      // $36.50 a month is $1.20 a day; the day's calls came to $2.40.
+      assert.deepInclude(row('gamma'), { apiMicros: 2_400_000, unpricedModels: [], planMicros: 1_200_000, timesPlan: 2 })
+      // 10 euros a month at $1.10 a euro: the ratio divides by the dollars the plan costs, not by its euros.
+      assert.strictEqual(row('delta')?.timesPlan, 110 / Math.round(perDay(10) * 1.1))
+      assert.notInclude(asked, 'not-a-subscription')
+
+      const one = yield* kernel.invoke(usageDashboard, { from, to: from + day, account: 'gamma' })
+      assert.deepStrictEqual(
+        one.subscriptions?.rows.map(each => each.account),
+        ['gamma'],
+      )
+    }).pipe(Effect.provide(store())),
+  )
+
+  it.effect('without the models plugin a used subscription costs an unknown amount, and no subscription draws no estimate', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeUsagePlugin({ subscriptions: { alpha: { amount: 7, currency: 'USD' } } })])
+      yield* recordAt(kernel, 10 * day, { account: 'alpha' })
+      const { subscriptions } = yield* kernel.invoke(usageDashboard, { from: 10 * day, to: 11 * day })
+      assert.strictEqual(subscriptions?.pricedAt, null)
+      assert.strictEqual(subscriptions?.rows[0]?.apiMicros, null)
+      const none = yield* (yield* makeKernel([usagePlugin])).invoke(usageDashboard, { from: 10 * day, to: 11 * day })
+      assert.isUndefined(none.subscriptions)
+    }).pipe(Effect.provide(store())),
+  )
+
   it.effect('splits the cache misses by cause, and counts a call that named none as unclassified', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([usagePlugin])

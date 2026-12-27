@@ -2,10 +2,11 @@ import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
+import { SubscriptionPrice } from '../src/settings.ts'
 import { memoryUsageStore, UsageStore } from '../src/usage-store.ts'
 import { sqlUsageStore } from '../src/usage-store-sql.ts'
 import { usagePlugin } from '../src/usage-plugin.ts'
@@ -331,5 +332,18 @@ describe('Claude Code turns filed under the alias they were started with', () =>
         ['claude-opus-5-5', 'opus'],
       )
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ':memory:' }))),
+  )
+})
+
+describe('usage.subscriptions prices', () => {
+  const decode = Schema.decodeUnknownOption(SubscriptionPrice)
+  it.effect('take a plan without a rate, one with it, and refuse a rate of 0', () =>
+    Effect.sync(() => {
+      assert.isTrue(Option.isSome(decode({ amount: 25, currency: 'USD' })))
+      assert.isTrue(Option.isSome(decode({ amount: 18, currency: 'EUR', usdPerUnit: 1.08 })))
+      // A rate of nothing cannot divide: the setting is refused, so no row divides by it.
+      assert.isTrue(Option.isNone(decode({ amount: 18, currency: 'EUR', usdPerUnit: 0 })))
+      assert.isTrue(Option.isNone(decode({ amount: 18, currency: 'eur', usdPerUnit: 1.08 })))
+    }),
   )
 })

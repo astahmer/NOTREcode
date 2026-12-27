@@ -47,6 +47,20 @@ export const entries: ReadonlyArray<Exposure> = [
           status:
             '{totals.requests} request(s) · {totals.costMicros|dollars}; the previous window: {previous.requests} request(s) · {previous.costMicros|dollars}',
         },
+        {
+          when: '{subscriptions.rows|count|unless:0}',
+          lines: [
+            '',
+            'Subscription estimates, at the public API prices of {subscriptions.pricedAt|time|default:?}',
+            {
+              each: 'subscriptions.rows',
+              lines: [
+                '{account}\tAPI {apiMicros|dollars|default:?}\tplan {plan.currency|default:?} {plan.amount|default:?} a month\t{timesPlan|fixed:1|default:?} times the plan for this window',
+                { each: 'unpricedModels', lines: ['  without {.}'] },
+              ],
+            },
+          ],
+        },
       ],
     },
   },

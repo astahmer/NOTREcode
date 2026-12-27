@@ -2,12 +2,14 @@ import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { SqlClient } from 'effect/sql'
 import { anthropicProvider } from '../src/anthropic.ts'
 import { ModelCatalog } from '../src/catalog.ts'
-import { modelsCatalogRefresh, modelsLimits, modelsList } from '../src/contracts.ts'
+import { modelsCatalogCost, modelsCatalogRefresh, modelsLimits, modelsList } from '../src/contracts.ts'
+import { entries } from '../src/exposures.ts'
 import { opencodeGoProvider } from '../src/opencode-go.ts'
 import { scriptedModels } from '../src/scripted.ts'
 import { modelsKernel } from './harness.ts'
@@ -74,6 +76,34 @@ describe('the bundled snapshot', () => {
         contextWindow: 200_000,
         maxOutputTokens: 64_000,
       })
+    }),
+  )
+})
+
+describe('models.catalog.cost', () => {
+  it.effect('prices cached tokens as cached, finds the maker behind a CLI name, and answers null for a model with no price', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([scriptedModels({ turns: [] })])
+      const tokens = { inputTokens: 1_000_000, cachedTokens: 600_000, cacheWriteTokens: 200_000, outputTokens: 100_000 }
+      const { costs, pricedAt } = yield* kernel.invoke(modelsCatalogCost, {
+        calls: [
+          { provider: 'anthropic', model: 'anthropic/claude-opus-4-5', ...tokens },
+          { provider: 'claude-code', model: 'claude-opus-4.5[1m]', ...tokens },
+          { provider: 'codex', model: 'codex/gpt-5.6', ...tokens },
+          { provider: 'someone', model: 'no-such-model', ...tokens },
+        ],
+      })
+      // Opus 4.5: 200k uncached at $5, 600k read at $0.50, 200k written at $6.25, 100k out at $25 a million.
+      // GPT-5.6: the same input prices, and $30 a million out.
+      assert.deepStrictEqual(costs, [5_050_000, 5_050_000, 5_550_000, null])
+      assert.isNotNull(pricedAt)
+      const spec = entries.flatMap(entry => (entry._tag === 'Tool' && entry.operation === 'models.catalog.cost' ? [entry.render] : []))[0]
+      const screen = spec === undefined ? null : renderOutput({ spec, output: { costs, pricedAt: 0 }, now: 0 })
+      assert.deepStrictEqual(
+        screen?.lines.map(line => line.text),
+        ['$5.05', '$5.05', '$5.55', '?', 'estimate at the public API prices of 1970-01-01T00:00:00.000Z'],
+      )
+      assert.deepStrictEqual(yield* kernel.invoke(modelsCatalogCost, { calls: [{ provider: 'x', model: 'y', ...tokens }] }), { costs: [null], pricedAt: null })
     }),
   )
 })

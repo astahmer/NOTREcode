@@ -140,6 +140,7 @@
     "messages.list",
     "messages.send",
     "messages.watch",
+    "models.catalog.cost",
     "models.limits",
     "models.readiness",
     "models.recommend",

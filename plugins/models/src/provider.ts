@@ -1,4 +1,5 @@
 import { Efforts, type ReasoningEffort } from '@notrecode/runtime-contracts/reasoning-effort'
+import { costMicros } from './price.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -296,23 +297,6 @@ const usageOf = (usage: Response.Usage, estimate: { readonly input: number; read
       reasoningTokens: output.reasoning ?? 0,
     },
   }
-}
-
-/** Anthropic prices a 5-minute cache write at 1.25× base input; a provider that prices it differently sets the field. */
-const cacheWritePrice = (price: Price) => price.cacheWritePerMillion ?? Math.round(price.inputPerMillion * 1.25)
-
-/** A cache read costs the cached price; a cache write costs its own, above the uncached price. */
-const costMicros = (usage: TokenUsage, price: Price | undefined): number => {
-  if (price === undefined) return 0
-  const uncached = Math.max(0, usage.inputTokens - usage.cachedTokens - usage.cacheWriteTokens)
-  const cachedPrice = price.cachedInputPerMillion ?? price.inputPerMillion
-  return Math.round(
-    (uncached * price.inputPerMillion +
-      usage.cachedTokens * cachedPrice +
-      usage.cacheWriteTokens * cacheWritePrice(price) +
-      usage.outputTokens * price.outputPerMillion) /
-      1_000_000,
-  )
 }
 
 const decodeJson = Schema.decodeUnknownEffect(Schema.Json)

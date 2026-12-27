@@ -36,6 +36,7 @@ export const usageBuiltin = {
         'usage',
         entries,
         makeUsagePlugin({
+          subscriptions: config.subscriptions,
           archiveOlderThanDays: config.archive?.olderThanDays,
           archiveDaily: config.archive?.daily,
           archiveRefill: config.archive?.refill,

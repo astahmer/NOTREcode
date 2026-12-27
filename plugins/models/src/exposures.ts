@@ -29,6 +29,18 @@ export const entries: ReadonlyArray<Exposure> = [
 
   { _tag: 'Tool', operation: 'models.limits' },
 
+  {
+    _tag: 'Tool',
+    operation: 'models.catalog.cost',
+    render: {
+      _tag: 'Text',
+      lines: [
+        { each: 'costs', lines: ['{.|dollars|default:?}'], empty: 'nothing to price' },
+        { status: 'estimate at the public API prices of {pricedAt|time|default:?}' },
+      ],
+    },
+  },
+
   { _tag: 'Tool', operation: 'models.catalog.refresh' },
 
   {

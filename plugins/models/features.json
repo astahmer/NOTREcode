@@ -38,9 +38,9 @@
     {
       "id": "catalog",
       "title": "What a model costs, how much it holds, and which one to pick",
-      "summary": "models.list shows every known model with its provider, availability, price, vision support and context window; models.limits answers one id; models.recommend names the cheapest usable model for a setup, with the reason. An OpenAI-compatible provider lists its server's own GET /models chat models after a read (models.list { read: true }, which the composer's picker asks for once it has shown the kept lists), and the list kept in its source otherwise. The web composer's picker lists each model once under its provider, picks the paying account from chips that show what is left, and keeps the picked model, account and effort on the thread (Use for new threads makes it what threads with no pick start on); configured prices override the provider default, and the catalog fills what a provider leaves out.",
+      "summary": "models.list shows every known model with its provider, availability, price, vision support and context window; models.limits answers one id; models.catalog.cost prices token counts at the catalog's public API prices, null for a model with none; models.recommend names the cheapest usable model for a setup, with the reason. An OpenAI-compatible provider lists its server's own GET /models chat models after a read (models.list { read: true }, which the composer's picker asks for once it has shown the kept lists), and the list kept in its source otherwise. The web composer's picker lists each model once under its provider, picks the paying account from chips that show what is left, and keeps the picked model, account and effort on the thread (Use for new threads makes it what threads with no pick start on); configured prices override the provider default, and the catalog fills what a provider leaves out.",
       "surfaces": ["web", "cli", "agent"],
-      "operations": ["models.list", "models.limits", "models.recommend", "models.defaults.resolve"],
+      "operations": ["models.list", "models.limits", "models.recommend", "models.catalog.cost", "models.defaults.resolve"],
       "settings": ["models.prices", "models.catalog", "models.defaults"],
       "proof": [
         {
@@ -52,6 +52,11 @@
           "kind": "unit",
           "file": "plugins/models/test/catalog.test.ts",
           "test": "models.limits answers for a model the snapshot knows and null for one it does not"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/models/test/catalog.test.ts",
+          "test": "prices cached tokens as cached, finds the maker behind a CLI name, and answers null for a model with no price"
         },
         {
           "kind": "unit",

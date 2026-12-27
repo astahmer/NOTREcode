@@ -20,6 +20,10 @@ const money = (micros: number): string => {
   return `$${value.toFixed(4)}`
 }
 
+/** `$25.00`, `€18.00`: an amount in the currency its plan is paid in, never converted. */
+const priceIn = (amount: number, currency: string): string =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
+
 /** `11B`, `2.1B`, `799M`, `157K`, `48`. */
 const tokens = (count: number): string => compact.format(count)
 
@@ -110,6 +114,7 @@ const niceMax = (largest: number): number => {
 /** How the Usage page writes its numbers, dates and axis tops. */
 export class UsageFormat {
   static readonly money = money
+  static readonly priceIn = priceIn
   static readonly tokens = tokens
   static readonly count = count
   static readonly duration = duration

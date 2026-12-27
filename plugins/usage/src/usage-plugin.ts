@@ -33,6 +33,8 @@ import { archiveUsage, planUsageArchive, prunableUsageSegments, pruneArchivedUsa
 import { decodeQuotaHistory, quotaRises } from './usage-quota-rises.ts'
 import { UsageCheck } from './usage-check.ts'
 import { UsageCorrect } from './usage-correct.ts'
+import type { UsageSettings } from './settings.ts'
+import { subscriptionEstimates } from './subscription-value.ts'
 import { UsageDashboards } from './usage-dashboard.ts'
 import { UsageHours } from './usage-hours.ts'
 import { UsageRefill } from './usage-refill.ts'
@@ -183,6 +185,8 @@ const threadTiming = (sums: UsageTimingSums, turns: TurnTimes | null): ThreadTim
 
 /** What the `usage` built-in's settings hand the plugin. */
 export interface UsagePluginOptions {
+  /** What each subscription costs per month, by account id. */
+  readonly subscriptions?: UsageSettings['subscriptions']
   /** `usage.archive`'s window when the call names none. Default {@link defaultArchiveOlderThanDays}. */
   readonly archiveOlderThanDays?: number | undefined
   /** Archive and prune once a day, starting a minute after boot. Default true. */
@@ -406,7 +410,18 @@ export const makeUsagePlugin = (options: UsagePluginOptions = {}) =>
             const rows = yield* store.dashboard(plan)
             yield* Effect.annotateCurrentSpan({ 'usage.threads': rows.threads.length })
 
-            return UsageDashboards.fold(plan, rows)
+            const dashboard = UsageDashboards.fold(plan, rows)
+            const kernel = yield* Kernel
+            const subscriptions = yield* subscriptionEstimates({
+              kernel,
+              mixes: rows.mixes,
+              from: plan.from,
+              to: plan.to,
+              account: query.account,
+              prices: options.subscriptions ?? {},
+            })
+
+            return subscriptions === undefined ? dashboard : { ...dashboard, subscriptions }
           }),
         }),
         contribute(usageThread).impl({

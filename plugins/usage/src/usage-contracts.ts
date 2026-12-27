@@ -1,6 +1,7 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { CacheMisses, UsageEntry, UsageOutcome, UsagePurpose, usageRecord, usageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
 import { Schema } from 'effect'
+import { SubscriptionPrice } from './settings.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
@@ -221,7 +222,37 @@ export const UsageBucket = Schema.Struct({
 })
 export type UsageBucket = typeof UsageBucket.Type
 
+/** What subscriptions are worth: estimates, one row per account. Rows are never summed, as plans and currencies differ. */
+export const SubscriptionEstimates = Schema.Struct({
+  /** When the oldest API price used was read (epoch milliseconds); null when no call was priced. */
+  pricedAt: Schema.NullOr(Schema.Int),
+  rows: Schema.Array(
+    Schema.Struct({
+      account: Schema.String,
+      /**
+       * The window's tokens at public API prices, in micro-dollars. Null when every model used has no known price; the
+       * models that have none are still named in `unpricedModels`, so a partial sum never reads as the whole.
+       */
+      apiMicros: Schema.NullOr(Count),
+      /** The models used that have no known price. */
+      unpricedModels: Schema.Array(Schema.String),
+      /** The price per month the person entered, with the rate they may have entered for another currency; null when they entered none. */
+      plan: Schema.NullOr(SubscriptionPrice),
+      /** That price for the window's length, in millionths of its own currency. */
+      planMicros: Schema.NullOr(Count),
+      /**
+       * `apiMicros` over the plan's price for the window in US dollars (its own currency times the entered rate): from 1
+       * the plan pays for itself. Null when either is unknown, or the plan costs nothing.
+       */
+      timesPlan: Schema.NullOr(Schema.Number),
+    }),
+  ),
+})
+export type SubscriptionEstimates = typeof SubscriptionEstimates.Type
+
 export const UsageDashboard = Schema.Struct({
+  /** Per subscription account, what its calls in the window would have cost by the token. Absent without a subscription. */
+  subscriptions: Schema.optionalKey(SubscriptionEstimates),
   from: Count,
   to: Count,
   /** The previous window of the same length, which the deltas compare against: `[previousFrom, from)`. */
@@ -265,7 +296,7 @@ export const usageDashboard = defineOperation({
   kind: 'query',
   exposure: ['default'],
   description:
-    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, what caused the cache misses, requests and failures, time-to-first-token and duration percentiles, and the costliest threads. Read-only.',
+    'Everything the Usage overview draws for one window, in one read: totals against the previous window of the same length, usage over time split by model, provider, account, project or purpose, the distribution table, where the cost went, a daily calendar, the token split with cache reads and writes, what caused the cache misses, requests and failures, time-to-first-token and duration percentiles, the costliest threads, and per subscription account an estimate of what its calls would have cost at public API prices next to the plan price the person entered. Read-only.',
   input: UsageDashboardQuery,
   output: UsageDashboard,
   error: UsageStoreError,

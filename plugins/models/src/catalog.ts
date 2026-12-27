@@ -10,6 +10,8 @@ export interface CatalogRow {
   readonly id: string
   readonly limits: ModelLimits
   readonly price: Price | null
+  /** When the price was read from its source (epoch milliseconds). */
+  readonly pricedAt?: number
 }
 
 const ModelsDevDocument = Schema.Record(Schema.String, Schema.Json)
@@ -85,6 +87,9 @@ export type SnapshotRow = readonly [
   cachedInputPerMillion: number | null,
 ]
 
+/** The day {@link publishedRows} were read. */
+const publishedAt = Date.UTC(2026, 10, 30)
+
 /**
  * Rows for the models this package's own catalogs offer and models.dev does not carry: the legacy ids an upstream keeps
  * serving while its pricing page has moved on. They live here and not in `catalog-snapshot.ts`, because
@@ -109,7 +114,7 @@ const publishedRows: ReadonlyArray<SnapshotRow> = [
 ]
 
 /** The bundled rows as a catalog. The generator writes all three prices or none. */
-const rowsOfSnapshot = (rows: ReadonlyArray<SnapshotRow>): ReadonlyMap<string, CatalogRow> =>
+const rowsOfSnapshot = (rows: ReadonlyArray<SnapshotRow>, pricedAt: number): ReadonlyMap<string, CatalogRow> =>
   new Map(
     rows.map(([id, contextWindow, maxOutputTokens, inputPerMillion, outputPerMillion, cachedInputPerMillion]) => [
       id,
@@ -122,9 +127,24 @@ const rowsOfSnapshot = (rows: ReadonlyArray<SnapshotRow>): ReadonlyMap<string, C
             : cachedInputPerMillion === null
               ? { inputPerMillion, outputPerMillion }
               : { inputPerMillion, outputPerMillion, cachedInputPerMillion },
+        pricedAt,
       },
     ]),
   )
+
+/**
+ * The public price of the model a call ran on. An official CLI records its own name as the provider (`codex/gpt-5.6`),
+ * so the model's maker is tried after the recorded name. A name no list carries has no price.
+ */
+const pricedRowOf = (rows: ReadonlyMap<string, CatalogRow>, call: { readonly provider: string; readonly model: string }) => {
+  // Claude Code marks the 1M context window in the name.
+  const model = call.model.replace(/\[1m\]$/, '')
+  const bare = model.slice(model.lastIndexOf('/') + 1)
+  // Some routers write 4.5 where Anthropic writes 4-5.
+  const maker = bare.startsWith('claude-') ? `anthropic/${bare.replaceAll('.', '-')}` : /^(gpt-|o\d)/.test(bare) ? `openai/${bare}` : model
+  // A dated release (`-20250929`) costs what its model costs.
+  return [model, `${call.provider}/${model}`, maker, maker.replace(/-\d{8}$/, '')].map(id => rows.get(id)).find(row => row !== undefined && row.price !== null)
+}
 
 interface StoredRow {
   readonly id: string
@@ -133,6 +153,7 @@ interface StoredRow {
   readonly input_pm: number | null
   readonly output_pm: number | null
   readonly cached_pm: number | null
+  readonly fetched_at: number
 }
 
 const StoredRow = Schema.Struct({
@@ -142,6 +163,7 @@ const StoredRow = Schema.Struct({
   input_pm: Schema.NullOr(Schema.Number),
   output_pm: Schema.NullOr(Schema.Number),
   cached_pm: Schema.NullOr(Schema.Number),
+  fetched_at: Schema.Number,
 })
 
 const createTable = (sql: SqlClient.SqlClient) =>
@@ -161,7 +183,7 @@ const createTable = (sql: SqlClient.SqlClient) =>
  */
 const storedRows = Effect.fn('stored rows')(function* (sql: SqlClient.SqlClient) {
   yield* createTable(sql)
-  const rows = yield* sql<StoredRow>`SELECT id, context_window, max_output, input_pm, output_pm, cached_pm FROM models_catalog`
+  const rows = yield* sql<StoredRow>`SELECT id, context_window, max_output, input_pm, output_pm, cached_pm, fetched_at FROM models_catalog`
 
   const catalog = new Map<string, CatalogRow>()
   for (const raw of rows) {
@@ -178,6 +200,7 @@ const storedRows = Effect.fn('stored rows')(function* (sql: SqlClient.SqlClient)
           : row.value.cached_pm === null
             ? { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm }
             : { inputPerMillion: row.value.input_pm, outputPerMillion: row.value.output_pm, cachedInputPerMillion: row.value.cached_pm },
+      pricedAt: row.value.fetched_at,
     })
   }
   return catalog
@@ -221,9 +244,9 @@ const corruptStoreHint = 'Check that the database under NOTRECODE_HOME is writab
 const create = Effect.fn('models create')(function* (options: CatalogOptions) {
   const load = yield* Effect.cached(
     Effect.gen(function* () {
-      const generated = (yield* Effect.promise(() => import('./catalog-snapshot.ts'))).catalogSnapshot.rows
+      const generated = (yield* Effect.promise(() => import('./catalog-snapshot.ts'))).catalogSnapshot
       // A published row fills a model models.dev misses; a snapshot row for the same id wins over it.
-      const snapshot = rowsOfSnapshot([...publishedRows, ...generated])
+      const snapshot = new Map([...rowsOfSnapshot(publishedRows, publishedAt), ...rowsOfSnapshot(generated.rows, generated.fetchedAt)])
       if (Option.isNone(options.sql)) return snapshot
       const stored = yield* storedRows(options.sql.value)
 
@@ -299,5 +322,6 @@ export class ModelCatalog {
   static readonly defaultUrl = 'https://models.dev/api.json'
   static readonly fromModelsDev = fromModelsDev
   static readonly rowsOfSnapshot = rowsOfSnapshot
+  static readonly pricedRowOf = pricedRowOf
   static readonly make = create
 }
