@@ -373,6 +373,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 30. ◐ An account order that uses plan quota before it is lost: `expires-first` starts new work on the account that loses the most percent per hour before its week or month resets or its sign-in ends, keeps a warm thread where it is, and leaves a nearly spent account for last. Off by default. missing: it compares percentages, not plan sizes, and it orders the accounts of one provider only.
 
 31. ✓ In AI accounts I can set how much of one account’s session, weekly or monthly allowance to use. When it reaches that maximum, work continues on another allowed account. Work already running can go slightly past it.
+32. ✓ An agent's models and the title models, tried in order, are put in order by dragging a row by its grip, with a mouse or a finger, as well as by keyboard and from the row's menu; what each row says about its model follows the new order at once, and Escape puts the row back. missing: none.
 
 ## 10. Interfaces
 

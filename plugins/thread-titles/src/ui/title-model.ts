@@ -1,5 +1,5 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { AccountView } from '@notrecode/ai-accounts/contracts'
 import { PickerPick, pickerPickOf, routeOfPickerPick } from '@notrecode/models/picker-contracts'
@@ -16,6 +16,8 @@ import { ModelPicker } from '@notrecode/models/ui/picker'
 import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { RowDrag, RowDrags } from '@notrecode/web-plugin/row-drag'
+import { transient } from '@notrecode/web-plugin/transient'
 import { Effect, Option, Schema } from 'effect'
 import { TitleModelRoute, TitleRoutes } from '../config.ts'
 
@@ -56,6 +58,8 @@ export const TitleModelMessage = UiSchema.TaggedEnum({
   Picked: { index: Schema.Number, pick: PickerPick },
   ToggledRow: { index: Schema.Number },
   Moved: { index: Schema.Number, delta: Schema.Number },
+  /** The rows' drag: where the carried row would land, that it was dropped there, or that it was cancelled. */
+  Dragged: { drag: RowDrag },
   Toggled: { index: Schema.Number },
   Removed: { index: Schema.Number },
   TypedQuery: { value: Schema.String },
@@ -140,10 +144,35 @@ const TitleModelModel = Schema.Struct({
   accounts: Schema.NullOr(PayerList),
   models: ModelOffers,
   open: Schema.NullOr(Schema.Number),
+  /** The row a drag carries and the place it hovers, in the list without it; `null` while none runs. */
+  drag: transient(Schema.NullOr(Schema.Struct({ from: Schema.Int, over: Schema.Int }))),
   query: Schema.String,
   menu: Schema.Boolean,
 })
 type TitleModelModel = typeof TitleModelModel.Type
+
+/** The field's own name in the page: its id, or the setting's key when the form left the id out. */
+const controlOf = (params: TitleModelParams) => (params.id === '' ? params.setting : params.id)
+
+/** The id of a row's own button: one per field, so two of them on a page never share a focus target. */
+const rowIdOf = (params: TitleModelParams, index: number) => `title-model-row-${controlOf(params)}-${String(index)}`
+
+/** Whether the row at `from` may take the place `to`: inside the list, and another place than its own. */
+const canMove = (routes: ReadonlyArray<TitleModelRoute>, from: number, to: number) =>
+  from >= 0 && from < routes.length && to >= 0 && to < routes.length && from !== to
+
+/**
+ * The field with the row at `from` put at `to`, the row that was open following its own model, or `null` when that is no
+ * place the row may take: a drop and a row's own Move up/down both land here.
+ */
+const reordered = (model: TitleModelModel, from: number, to: number) => {
+  const params = model.params
+  if (params === null || !canMove(params.routes, from, to)) return null
+  return {
+    params: { ...params, routes: RowDrags.placed(params.routes, from, to) },
+    open: model.open === null ? null : RowDrags.follows(model.open, from, to),
+  }
+}
 
 const TitleModelDef = Html.component({
   name: 'TitleModelControl',
@@ -154,7 +183,7 @@ const TitleModelDef = Html.component({
 
 export const TitleModelControlNoDeps = TitleModelDef.make({
   init: $ =>
-    $.set({ params: null, accounts: null, models: [], open: null, query: '', menu: false }).run(
+    $.set({ params: null, accounts: null, models: [], open: null, drag: null, query: '', menu: false }).run(
       LoadTitleModelParams.make({}),
       LoadTitleAccounts.make({}),
       LoadTitleModels.make({}),
@@ -179,15 +208,25 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
       return $.evolve({ params: { ...params, routes } }).emit(IslandEvents.SettingChanged({ value: routes }))
     },
     ToggledRow: ($, { index }) => $.evolve({ open: $.model.open === index ? null : index, menu: false }),
+    // A row moved keeps the focus on itself: the rows are keyed by place, so the focus goes where it landed.
     Moved: ($, { index, delta }) => {
-      const params = $.model.params
-      if (params === null) return $.evolve({})
       const to = index + delta
-      const here = params.routes[index]
-      const there = params.routes[to]
-      if (here === undefined || there === undefined) return $.evolve({})
-      const routes = params.routes.map((each, at) => (at === index ? there : at === to ? here : each))
-      return $.evolve({ params: { ...params, routes }, open: to }).emit(IslandEvents.SettingChanged({ value: routes }))
+      const next = reordered($.model, index, to)
+      if (next === null) return $
+      const ref = Html.ref(rowIdOf(next.params, to), 'button')
+
+      return $.set({ ...$.model, ...next, drag: null })
+        .run(HtmlCommand.Focus.make({ ref }).pipe(Command.asNoop))
+        .emit(IslandEvents.SettingChanged({ value: next.params.routes }))
+    },
+    Dragged: ($, { drag }) => {
+      if (drag._tag === 'Over') return $.evolve({ drag: { from: Number(drag.id), over: drag.index } })
+      if (drag._tag === 'Cancel') return $.evolve({ drag: null })
+      const next = reordered($.model, Number(drag.id), drag.index)
+      // A place the carried row may not take, or the one it already had, writes nothing: the line never showed there.
+      if (next === null) return $.evolve({ drag: null })
+
+      return $.set({ ...$.model, ...next, drag: null }).emit(IslandEvents.SettingChanged({ value: next.params.routes }))
     },
     Toggled: ($, { index }) => {
       const params = $.model.params
@@ -211,7 +250,7 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
     const routes = params.routes
     const named = (account: string | null) => (account === null ? 'Any account' : (model.accounts?.find(each => each.id === account)?.name ?? account))
     const missing = routes.filter(route => route.account !== null && model.accounts !== null && !model.accounts.some(each => each.id === route.account))
-    const control = params.id === '' ? params.setting : params.id
+    const control = controlOf(params)
     const rows: ReadonlyArray<FallbackRowView> = routes.map(route => ({
       model: route.model,
       enabled: route.enabled !== false,
@@ -267,6 +306,14 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
               rows,
               open: model.open,
               onToggleRow: index => TitleModelMessage.ToggledRow({ index }),
+              // A row's grip drags it into another place, and Alt with an arrow key moves it from the keyboard.
+              order: {
+                grip: 'data-title-model-grip',
+                drag: model.drag,
+                canMove: (from, to) => canMove(routes, from, to),
+                onDrag: drag => TitleModelMessage.Dragged({ drag }),
+                onStep: (index, delta) => TitleModelMessage.Moved({ index, delta }),
+              },
               panel: index => {
                 const route = routes[index]
                 if (route === undefined) return []
@@ -303,6 +350,7 @@ export const TitleModelControlNoDeps = TitleModelDef.make({
                 ]
               },
               panelId: index => `title-model-panel-${control}-${String(index)}`,
+              rowRef: index => rowIdOf(params, index),
               mark: modelMark,
               chevron: chevronDown,
             }),

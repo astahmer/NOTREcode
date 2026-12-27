@@ -30,6 +30,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Link } from '@notrecode/web-plugin/link'
 import { PanelParts } from '@notrecode/web-plugin/panel'
+import { RowDrag, RowDrags } from '@notrecode/web-plugin/row-drag'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl, switchTrack } from '@notrecode/web-plugin/switch'
 import { Clock, Effect, Layer, Schema, Stream, type Types } from 'effect'
@@ -410,7 +411,10 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   AddedRoute: { model: Schema.String, account: Schema.String },
   ChangedRouteModel: { index: Schema.Number, model: Schema.String, account: Schema.String },
   TypedRouteQuery: { value: Schema.String },
-  MovedRoute: { index: Schema.Number, delta: Schema.Number },
+  /** A move one place up or down: its Up and Down buttons, or Alt with the arrow keys on the row's own button. */
+  MovedRoute: { index: Schema.Number, delta: Schema.Number, by: Schema.Literals(['button', 'row']) },
+  /** The models list's drag: where the row carried would land, that it was dropped there, or that it was cancelled. */
+  DraggedRoute: { drag: RowDrag },
   ToggledRoute: { index: Schema.Number },
   RemovedRoute: { index: Schema.Number },
   EditedRouteAccount: { index: Schema.Number, edit: AccountEdit, account: Schema.String },
@@ -800,6 +804,8 @@ const AgentsModel = Schema.Struct({
   plan: Schema.NullOr(RoutePlan),
   /** The model whose row is open on its controls: one at a time, by its place in the list. */
   openRoute: Schema.NullOr(Schema.Number),
+  /** A row being dragged: the place it comes from and the one it hovers, both in the list without it. */
+  drag: transient(Schema.NullOr(Schema.Struct({ from: Schema.Int, over: Schema.Int }))),
   /** A save was refused by the form: every problem shows under its field. */
   revealed: Schema.Boolean,
   /** A save in flight: a view swap interrupts its Command, so a swapped instance starts idle. */
@@ -832,6 +838,7 @@ const openEditor = (model: AgentsModel, target: { readonly handle: string; reado
     draft,
     base: draft,
     openRoute: null,
+    drag: null,
     tab: 'settings',
     usage: null,
     events: null,
@@ -1015,6 +1022,7 @@ const styles = {
     borderColor: 'border',
     borderRadius: 'md',
   }),
+  // The fields start under the model's name: the first column is the head's number and mark, and a grip's room beside them.
   modelPanel: css.class({
     display: 'grid',
     gridTemplateColumns: '48px minmax(0, 1fr)',
@@ -1024,6 +1032,7 @@ const styles = {
     paddingBottom: 1.5,
     paddingRight: 1,
     '& > *': { gridColumn: '2' },
+    '&[data-grips="true"]': { gridTemplateColumns: '68px minmax(0, 1fr)', phone: { gridTemplateColumns: '18px minmax(0, 1fr)' } },
     phone: { gridTemplateColumns: '18px minmax(0, 1fr)' },
   }),
   modelField: css.class({ display: 'grid', gridTemplateColumns: '72px minmax(0, 1fr)', alignItems: 'center', columnGap: 1, color: 'fg-muted', fontSize: 'sm' }),
@@ -1039,6 +1048,8 @@ const styles = {
     margin: 0,
     fontSize: 'md',
     '&[data-agent-plan="order"]': { color: 'fg-muted', fontSize: 'sm' },
+    // Why a drag cannot land where it hovers reads as quietly as the order line, and in its place.
+    '&[data-agent-plan="refused"]': { color: 'fg-muted', fontSize: 'sm' },
   }),
   routeAccount: css.class({ minWidth: 0 }),
   routeHarness: css.class({ minWidth: 0, color: 'fg' }),
@@ -1854,6 +1865,14 @@ const stateOf = (model: AgentsModel, index: number): { readonly state: 'off' | '
 const modelsSay = AgentsDef.fragment((h, model: AgentsModel) => {
   const plan = model.plan
   const none = model.draft.routes.length === 0
+  // A drag over a place the row may not take says which CLI would lead there, instead of what the list otherwise says.
+  const drag = model.drag
+  const refusing = drag === null || drag.over === drag.from ? '' : leadsOn(model.draft.routes, drag.from, drag.over)
+  if (refusing !== '')
+    return h.p
+      .attr('data-agent-plan', 'refused')
+      .class(styles.modelsSay)
+      .children(`Only a fallback can run in ${harnessName(model, refusing)}.`)
   if (!none && (plan === null || plan.attempts.length > 0 || plan.skipped.length === 0)) {
     if (model.draft.routes.length === 1) return null
     return h.p.attr('data-agent-plan', 'order').class(styles.modelsSay).children('Tried in order, top to bottom.')
@@ -1924,7 +1943,7 @@ const rowRef = (index: number) => Html.ref(`agent-route-row-${String(index)}`, '
 const modelPanel = AgentsDef.fragment((h, model: AgentsModel, route: Route, index: number) => {
   const routes = model.draft.routes
   const accounts = model.accounts.filter(account => account.provider === providerOf(route.model))
-  const pinned = [leadsOn(routes, index, -1), leadsOn(routes, index, 1)].find(harness => harness !== '')
+  const pinned = [leadsOn(routes, index, index - 1), leadsOn(routes, index, index + 1)].find(harness => harness !== '')
   const action = (attr: string, label: string, message: AgentsMessage) =>
     h.button
       .attr('type', 'button')
@@ -1939,13 +1958,14 @@ const modelPanel = AgentsDef.fragment((h, model: AgentsModel, route: Route, inde
       .attr('type', 'button')
       .attr(`data-route-${direction}`, String(index))
       .attr('aria-label', `Move ${direction}: ${shortModel(route.model)}`)
-      .attr('disabled', canMove(routes, index, delta) ? undefined : '')
+      .attr('disabled', canMove(routes, index, index + delta) ? undefined : '')
       .class(buttonClasses.secondarySm)
-      .on('click', AgentsMessage.MovedRoute({ index, delta }))
+      .on('click', AgentsMessage.MovedRoute({ index, delta, by: 'button' }))
       .children(chromeIcon(h, direction), label)
   return h.div
     .attr('id', `agent-model-panel-${String(index)}`)
     .attr('data-route-panel', String(index))
+    .attr('data-grips', routes.length > 1 ? 'true' : undefined)
     .class(styles.modelPanel)
     .children(
       h.div.class(styles.modelField).children(
@@ -2032,11 +2052,19 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
           },
           rowRef: index => `agent-route-row-${String(index)}`,
           panelId: index => `agent-model-panel-${String(index)}`,
+          // A row's grip drags it into another place a CLI's fallback may take, and Alt with an arrow key moves it too.
+          order: {
+            grip: 'data-route-grip',
+            drag: model.drag,
+            canMove: (from, to) => canMove(routes, from, to),
+            onDrag: drag => AgentsMessage.DraggedRoute({ drag }),
+            onStep: (index, delta) => AgentsMessage.MovedRoute({ index, delta, by: 'row' }),
+          },
           mark: modelMark,
           chevron: () => chromeIcon(h, 'down'),
         }),
     add,
-  )
+  ).key('agent-models-row')
 })
 
 const kindOfCli = new Map<string, string>(Object.entries(defaultAgents))
@@ -2586,22 +2614,50 @@ const listPane = AgentsDef.fragment((h, model: AgentsModel) => {
     .children(...model.agents.map(agent => listRow(h, model, agent)), harnessesRow(h, model))
 })
 
-/** The harness of the row a move of `index` by `delta` would put first, or `''`: only a fallback names its own. */
-const leadsOn = (routes: ReadonlyArray<Route>, index: number, delta: number) =>
-  Math.min(index, index + delta) === 0 ? (routes[Math.max(index, index + delta)]?.harness ?? '') : ''
+/** The harness of the row that a move from `from` to `to` would put first, or `''`: only a fallback names its own. */
+const leadsOn = (routes: ReadonlyArray<Route>, from: number, to: number) => {
+  if (from < 0 || from >= routes.length || to < 0 || to >= routes.length) return ''
+  const first = RowDrags.placed(routes, from, to)[0]
+  return first === undefined || first === routes[0] ? '' : first.harness
+}
 
-/** Whether the route at `index` has a place to go: inside the list, and never a CLI's own model in front. */
-const canMove = (routes: ReadonlyArray<Route>, index: number, delta: number) =>
-  index + delta >= 0 && index + delta < routes.length && leadsOn(routes, index, delta) === ''
+/** Whether the route at `from` has the place `to`: inside the list, another one, and never a CLI's own model in front. */
+const canMove = (routes: ReadonlyArray<Route>, from: number, to: number) =>
+  from >= 0 && from < routes.length && to >= 0 && to < routes.length && from !== to && leadsOn(routes, from, to) === ''
 
-/** The routes with the one at `index` moved by `delta`; the one that becomes first runs, so it is switched on. */
-const moved = (routes: ReadonlyArray<Route>, index: number, delta: number): ReadonlyArray<Route> => {
-  const target = index + delta
-  const route = routes[index]
-  if (route === undefined || !canMove(routes, index, delta)) return routes
-  const rest = routes.filter((_, at) => at !== index)
-  const next = [...rest.slice(0, target), route, ...rest.slice(target)]
-  return next.map((entry, at) => (at === 0 ? { ...entry, enabled: true } : entry))
+/** The routes with the one at `from` at `to`; the one that becomes first runs, so it is switched on. */
+const moved = (routes: ReadonlyArray<Route>, from: number, to: number): ReadonlyArray<Route> => {
+  if (!canMove(routes, from, to)) return routes
+  return RowDrags.placed(routes, from, to).map((route, at) => (at === 0 ? { ...route, enabled: true } : route))
+}
+
+/**
+ * The model with the route at `from` at `to`, or `null` when it has no such place: the draft's list, the row that was
+ * open, and the plan drawn now — a plan numbers only the routes it is given, so each entry follows its own row — until
+ * the new plan is read.
+ */
+const reordered = (model: AgentsModel, from: number, to: number): AgentsModel | null => {
+  const routes = model.draft.routes
+  if (!canMove(routes, from, to)) return null
+  const next = moved(routes, from, to)
+  const planned = routes.flatMap((route, index) => (route.enabled ? [index] : []))
+  const nowPlanned = next.flatMap((route, index) => (route.enabled ? [index] : []))
+  // An entry the new list has no place for is dropped: the plan was read for routes this order no longer makes.
+  const placeOf = (at: number) => {
+    const draft = planned[at]
+    return draft === undefined ? -1 : nowPlanned.indexOf(RowDrags.follows(draft, from, to))
+  }
+  const again = <A extends { readonly route: number }>(entry: A): ReadonlyArray<A> => {
+    const route = placeOf(entry.route)
+    return route === -1 ? [] : [{ ...entry, route }]
+  }
+  const plan = model.plan
+  return {
+    ...edit(model, { routes: next }),
+    drag: null,
+    openRoute: model.openRoute === null ? null : RowDrags.follows(model.openRoute, from, to),
+    plan: plan === null ? null : { attempts: plan.attempts.flatMap(again).sort((a, b) => a.route - b.route), skipped: plan.skipped.flatMap(again) },
+  }
 }
 
 /**
@@ -2660,6 +2716,7 @@ export const AgentsNoDeps = AgentsDef.make({
       routeQuery: '',
       plan: null,
       openRoute: null,
+      drag: null,
       revealed: false,
       busy: false,
       notice: '',
@@ -2727,13 +2784,21 @@ export const AgentsNoDeps = AgentsDef.make({
       return $.set(next).run(...replan(next))
     },
     TypedRouteQuery: ($, { value }) => $.evolve({ routeQuery: value }),
-    MovedRoute: ($, { index, delta }) => {
-      const routes = moved($.model.draft.routes, index, delta)
-      if (routes === $.model.draft.routes) return $
-      const next = { ...edit($.model, { routes }), openRoute: $.model.openRoute === index ? index + delta : null }
-      // The keys stay on the button just pressed, on the row that moved; at the end of the list they go to the row itself.
-      const ref = canMove(routes, index + delta, delta) ? moveRef(delta < 0 ? 'up' : 'down', index + delta) : rowRef(index + delta)
+    MovedRoute: ($, { index, delta, by }) => {
+      const to = index + delta
+      const next = reordered($.model, index, to)
+      if (next === null) return $
+      // The keys stay on the button just pressed, on the row that moved; at the end of the list, and after the row's own
+      // arrow keys, they go to the row itself.
+      const ref = by === 'row' || !canMove(next.draft.routes, to, to + delta) ? rowRef(to) : moveRef(delta < 0 ? 'up' : 'down', to)
       return $.set(next).run(HtmlCommand.Focus.make({ ref }).pipe(Command.asNoop), ...replan(next))
+    },
+    DraggedRoute: ($, { drag }) => {
+      if (drag._tag === 'Over') return $.evolve({ drag: { from: Number(drag.id), over: drag.index } })
+      if (drag._tag === 'Cancel') return $.evolve({ drag: null })
+      const next = reordered($.model, Number(drag.id), drag.index)
+      // A place the carried row cannot take changes nothing and asks nothing: the line never showed there.
+      return next === null ? $.evolve({ drag: null }) : $.set(next).run(...replan(next))
     },
     ToggledRoute: ($, { index }) => {
       const next = edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, enabled: !route.enabled } : route)) })

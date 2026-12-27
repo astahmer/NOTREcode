@@ -6,9 +6,10 @@ import type { DropEdge } from './drag-preview.ts'
 /**
  * A list's rows dragged into another order, shared by every list that has them (the message queue's handle first): pointer
  * events, so a mouse, a pen and a finger drag alike. `DragRows` mounts the drag on the list and reports a `RowDrag` as it
- * goes; `RowDrags` says where a landing falls (`edge`, the line `dragPreviewRow` draws) and the order a drop makes
- * (`placed`), so two lists cannot disagree about either. A list names the attributes that mark its own rows and their
- * grips: a queue, a picker and a table each write their own, and nothing here knows their words.
+ * goes; `RowDrags` says where a landing falls (`edge`, the line `dragPreviewRow` draws), the order a drop makes
+ * (`placed`) and where a row stands after it (`follows`), so two lists cannot disagree about any of them. A list names
+ * the attributes that mark its own rows and their grips: a queue, a picker and a table each write their own, and nothing
+ * here knows their words.
  */
 
 /** A drag in progress, from a grip's pointer: the row it carries and where it would land. */
@@ -123,7 +124,14 @@ const edge = (input: { readonly from: number; readonly over: number; readonly ro
   return input.over < input.from ? 'before' : 'after'
 }
 
-export const RowDrags = { watch, placed, edge }
+/** Where the row at `index` stands once the row at `from` is taken out and put back at `to`. */
+const follows = (index: number, from: number, to: number) => {
+  if (index === from) return to
+  const rest = index > from ? index - 1 : index
+  return rest >= to ? rest + 1 : rest
+}
+
+export const RowDrags = { watch, placed, follows, edge }
 
 /**
  * The drag of the list it mounts on: `row` and `grip` are the attributes that mark a row (its id is the value) and the
