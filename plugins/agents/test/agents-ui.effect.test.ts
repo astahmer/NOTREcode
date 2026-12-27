@@ -5,6 +5,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import type { AgentInfo } from '@notrecode/agent-loop/contracts'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { DragRows } from '@notrecode/web-plugin/row-drag'
 import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import {
@@ -107,6 +108,41 @@ const modelRow = (index: number) => Locator.attr('data-route-toggle', String(ind
 const field = (name: string) => Locator.attr('data-agent-field', name)
 const rowButton = (handle: string) => Locator.inside(Locator.attr('data-agent-row', handle), Locator.attr('aria-current'))
 
+/** Three models in one list, all switched on: the order the keys and a drag change. */
+const three = agent('three', {
+  name: 'Three models',
+  model: 'scripted/default',
+  fallbacks: [{ model: 'scripted/fast' }, { model: 'deepseek/flash', account: 'ds-work' }],
+})
+/** The same list where the second model runs in Codex: a route only a fallback may run cannot lead. */
+const leased = agent('leased', {
+  name: 'Fallbacks in a CLI',
+  model: 'scripted/default',
+  fallbacks: [
+    { model: 'scripted/fast', harness: 'codex' },
+    { model: 'deepseek/flash', account: 'ds-work' },
+  ],
+})
+/** The same list with its middle model switched off: the plan numbers only the routes it is given. */
+const resting = agent('resting', {
+  name: 'One switched off',
+  model: 'scripted/default',
+  fallbacks: [
+    { model: 'scripted/fast', enabled: false },
+    { model: 'deepseek/flash', account: 'ds-work' },
+  ],
+})
+const withModels = AgentsMessage.Loaded({ ...loaded, agents: [...agents, three, leased, resting] })
+/** What opening one of those agents asks: its switched-on routes, as `models.routes` reads them. */
+const threePlan = PlanRoutes.make({
+  routes: [{ model: 'scripted/default' }, { model: 'scripted/fast' }, { model: 'deepseek/flash', account: 'ds-work' }],
+})
+/** The list's drag, as the view mounts it: a row is `data-agent-route`, its grip `data-route-grip`. */
+const listDrag = DragRows({ row: 'data-agent-route', grip: 'data-route-grip' })
+const route = (index: number) => Locator.attr('data-agent-route', String(index))
+const routeState = (index: number) => Locator.attr('data-route-state', String(index))
+const idleUsage = (handle: string) => AgentsMessage.UsageLoaded({ handle, usage: { total: 0, lastUsedAt: null, threads: [] } })
+
 describe('the Agents panel', () => {
   // Owner 2026-12-11: a change saved in one place shows everywhere at once. An account turned off or a preset hidden
   // elsewhere left this directory on what it read when it opened.
@@ -132,7 +168,7 @@ describe('the Agents panel', () => {
         IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.harnesses' } }),
       )
       s.expect(Locator.attr('data-agent-line', 'reviewer')).toHaveText('scripted/default · high · Names what breaks.')
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -154,6 +190,7 @@ describe('the Agents panel', () => {
       s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
         .resolve(LoadDirectory, loaded)
         .resolve(LoadUsage, usage)
+      s.expectMount(listDrag)
       s.expect(Locator.attr('data-agents-notice')).toHaveText('Saved. Threads started from now on run with it.')
     }),
   )
@@ -197,7 +234,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -250,6 +287,246 @@ describe('the Agents panel', () => {
       s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
         .resolve(LoadDirectory, loaded)
         .resolve(LoadUsage, usage)
+      // The save reads the directory back, and the editor draws the models again: acknowledge the drag it runs.
+      s.expectMount(listDrag)
+    }),
+  )
+
+  // Owner 2026-12-27: the models read "Tried in order, top to bottom", so a person puts them in that order by dragging a
+  // row. A mouse, a pen and a finger drag the same handle; the rows say where the carried one lands, and the plan they
+  // show follows at once, before the new one is read.
+  it.effect('a model is dragged to another place: the row carried fades, the line shows the place it lands on, and the drop moves it once', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      s.click(rowButton('three')).expectMount(listDrag)
+      s.expectExact(LoadUsage.make({ handle: 'three' }), threePlan)
+        .resolve(LoadUsage, idleUsage('three'))
+        .resolve(PlanRoutes, unplanned)
+      // Carried over the first place: the row fades, the line shows above row 0, nothing is asked and nothing moved.
+      s.mounted(DragRows, { _tag: 'Over', id: '2', index: 0 })
+      s.expect(route(2)).toHaveAttribute('data-dragging', '')
+      s.expect(route(0)).toHaveAttribute('data-drop-edge', 'before')
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      s.expectNone()
+      // The drop draws the new order at once and asks the plan once for it.
+      s.mounted(DragRows, { _tag: 'Drop', id: '2', index: 0 })
+        .expectExact(
+          PlanRoutes.make({
+            routes: [{ model: 'deepseek/flash', account: 'ds-work' }, { model: 'scripted/default' }, { model: 'scripted/fast' }],
+          }),
+        )
+        .resolve(PlanRoutes, unplanned)
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'deepseek/flash')
+      s.expect(route(0)).toHaveAttribute('data-route-enabled', 'true')
+      s.expect(route(1)).toHaveAttribute('data-route-model', 'scripted/default')
+      s.expect(route(2)).toHaveAttribute('data-dragging', false)
+      s.expect(route(0)).toHaveAttribute('data-drop-edge', false)
+    }),
+  )
+
+  it.effect('the rows say where they land at once: the plan a drop makes shows before it is read again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      s.click(rowButton('three')).expectMount(listDrag)
+      // The first model is out of credit until a time; the two after it are the calls it would make.
+      s.expectExact(LoadUsage.make({ handle: 'three' }), threePlan)
+        .resolve(LoadUsage, idleUsage('three'))
+        .resolve(
+          PlanRoutes,
+          AgentsMessage.RoutesPlanned({
+            plan: {
+              attempts: [
+                { model: 'scripted/fast', account: null, route: 1, left: 64 },
+                { model: 'deepseek/flash', account: 'ds-work', route: 2, left: null },
+              ],
+              skipped: [{ model: 'scripted/default', account: 'ds-work', route: 0, reason: 'spent', until: 1_000_000 + 3_600_000 }],
+            },
+          }),
+        )
+      s.expect(routeState(0)).toHaveText(/^Limit reached until/u)
+      s.expect(routeState(1)).toHaveText('Runs next')
+      // Dropped at the top, the models that follow take the plan with them, before any answer.
+      s.mounted(DragRows, { _tag: 'Drop', id: '2', index: 0 }).expectExact(
+        PlanRoutes.make({
+          routes: [{ model: 'deepseek/flash', account: 'ds-work' }, { model: 'scripted/default' }, { model: 'scripted/fast' }],
+        }),
+      )
+      s.expect(routeState(0)).toHaveText('Runs next')
+      s.expect(routeState(1)).toHaveText(/^Limit reached until/u)
+      s.expect(routeState(2)).toHaveText('Ready')
+      s.resolve(PlanRoutes, unplanned)
+
+      // The same with a switched-off model in the list: the plan numbers only the routes it is given, and the rows follow.
+      const off = yield* HtmlScene.make(AgentsNoDeps, {})
+      off.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      off.click(rowButton('resting')).expectMount(listDrag)
+      off
+        .expectExact(
+          LoadUsage.make({ handle: 'resting' }),
+          PlanRoutes.make({ routes: [{ model: 'scripted/default' }, { model: 'deepseek/flash', account: 'ds-work' }] }),
+        )
+        .resolve(LoadUsage, idleUsage('resting'))
+        .resolve(
+          PlanRoutes,
+          AgentsMessage.RoutesPlanned({
+            plan: {
+              attempts: [{ model: 'deepseek/flash', account: 'ds-work', route: 1, left: null }],
+              skipped: [{ model: 'scripted/default', account: 'ds-work', route: 0, reason: 'spent', until: 1_000_000 + 3_600_000 }],
+            },
+          }),
+        )
+      // Its third model runs at once now: the rows follow the new order and the new plan, before the read answers.
+      off
+        .mounted(DragRows, { _tag: 'Drop', id: '2', index: 0 })
+        .expectExact(PlanRoutes.make({ routes: [{ model: 'deepseek/flash', account: 'ds-work' }, { model: 'scripted/default' }] }))
+      off.expect(routeState(0)).toHaveText('Runs next')
+      off.expect(routeState(1)).toHaveText(/^Limit reached until/u)
+      off.expect(routeState(2)).toHaveText('Off')
+      off.resolve(PlanRoutes, unplanned)
+    }),
+  )
+
+  it.effect('Escape, or a drop where the row already is, keeps the order and asks nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      s.click(rowButton('three')).expectMount(listDrag)
+      s.expectExact(LoadUsage.make({ handle: 'three' }), threePlan)
+        .resolve(LoadUsage, idleUsage('three'))
+        .resolve(PlanRoutes, unplanned)
+      s.mounted(DragRows, { _tag: 'Over', id: '2', index: 0 })
+      s.expect(route(2)).toHaveAttribute('data-dragging', '')
+      s.mounted(DragRows, { _tag: 'Cancel' })
+      s.expect(route(2)).toHaveAttribute('data-dragging', false)
+      s.expect(route(0)).toHaveAttribute('data-drop-edge', false)
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      // Nothing was edited, so the form still has nothing to save and no Command waits.
+      s.expect(Locator.attr('data-agent-save-bar')).toBeAbsent()
+      s.expectNone()
+      // A drop where the row already is changes nothing either.
+      s.mounted(DragRows, { _tag: 'Over', id: '1', index: 1 })
+      s.expect(route(0)).toHaveAttribute('data-drop-edge', false)
+      s.expect(route(1)).toHaveAttribute('data-drop-edge', false)
+      s.expect(route(2)).toHaveAttribute('data-drop-edge', false)
+      s.mounted(DragRows, { _tag: 'Drop', id: '1', index: 1 })
+      s.expect(route(1)).toHaveAttribute('data-route-model', 'scripted/fast')
+      s.expect(Locator.attr('data-agent-save-bar')).toBeAbsent()
+      s.expectNone()
+    }),
+  )
+
+  it.effect('a model that runs in a CLI of its own cannot lead: no line goes on the place, the list names that CLI, and the drop changes nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      s.click(rowButton('leased')).expectMount(listDrag)
+      s.expectExact(LoadUsage.make({ handle: 'leased' }), threePlan)
+        .resolve(LoadUsage, idleUsage('leased'))
+        .resolve(PlanRoutes, unplanned)
+      // Row 1 runs in Codex: at the top it would lead, which only a fallback may not do.
+      s.mounted(DragRows, { _tag: 'Over', id: '1', index: 0 })
+      s.expect(route(0)).toHaveAttribute('data-drop-edge', false)
+      s.expect(Locator.attr('data-agent-plan', 'refused')).toHaveText('Only a fallback can run in Codex.')
+      s.mounted(DragRows, { _tag: 'Drop', id: '1', index: 0 })
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      s.expect(route(1)).toHaveAttribute('data-route-model', 'scripted/fast')
+      s.expectNone()
+      // The first row dropped below that one puts it first: refused the same way.
+      s.mounted(DragRows, { _tag: 'Over', id: '0', index: 1 })
+      s.expect(route(1)).toHaveAttribute('data-drop-edge', false)
+      s.expect(Locator.attr('data-agent-plan', 'refused')).toHaveText('Only a fallback can run in Codex.')
+      s.mounted(DragRows, { _tag: 'Drop', id: '0', index: 1 })
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      s.expect(route(1)).toHaveAttribute('data-route-model', 'scripted/fast')
+      s.expectNone()
+    }),
+  )
+
+  it.effect('an open row stays open on its own model when another row is dropped above it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      s.click(rowButton('three')).expectMount(listDrag)
+      s.expectExact(LoadUsage.make({ handle: 'three' }), threePlan)
+        .resolve(LoadUsage, idleUsage('three'))
+        .resolve(PlanRoutes, unplanned)
+      s.click(modelRow(2))
+      s.expect(Locator.attr('data-route-panel', '2')).toExist()
+      s.mounted(DragRows, { _tag: 'Over', id: '0', index: 2 })
+      s.mounted(DragRows, { _tag: 'Drop', id: '0', index: 2 })
+        .expectExact(
+          PlanRoutes.make({
+            routes: [{ model: 'scripted/fast' }, { model: 'deepseek/flash', account: 'ds-work' }, { model: 'scripted/default' }],
+          }),
+        )
+        .resolve(PlanRoutes, unplanned)
+      // The row that was third is second now, and its controls came with it.
+      s.expect(route(1)).toHaveAttribute('data-route-model', 'deepseek/flash')
+      s.expect(route(1)).toHaveAttribute('data-open', 'true')
+      s.expect(Locator.attr('data-route-panel', '1')).toExist()
+      s.expect(Locator.attr('data-route-panel', '2')).toBeAbsent()
+    }),
+  )
+
+  it.effect('Alt+↓ on a row’s button moves it and focuses it where it landed; Alt+↑ on the first row does nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      s.click(rowButton('three')).expectMount(listDrag)
+      s.expectExact(LoadUsage.make({ handle: 'three' }), threePlan)
+        .resolve(LoadUsage, idleUsage('three'))
+        .resolve(PlanRoutes, unplanned)
+      s.expect(modelRow(0)).toHaveAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown')
+      s.keydown(modelRow(0), 'ArrowUp', { alt: true }).expectIgnored()
+      s.keydown(modelRow(0), 'ArrowDown', { alt: true })
+        .expectDefaultPrevented()
+        .expectExact(
+          HtmlCommand.Focus,
+          PlanRoutes.make({ routes: [{ model: 'scripted/fast' }, { model: 'scripted/default' }, { model: 'deepseek/flash', account: 'ds-work' }] }),
+        )
+        .resolve(HtmlCommand.Focus, { found: true })
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/fast')
+      s.expect(route(1)).toHaveAttribute('data-route-model', 'scripted/default')
+      s.resolve(PlanRoutes, unplanned)
+    }),
+  )
+
+  it.effect('a drag in one panel leaves the other one alone', () =>
+    Effect.gen(function* () {
+      const one = yield* HtmlScene.make(AgentsNoDeps, {})
+      const two = yield* HtmlScene.make(AgentsNoDeps, {})
+      one.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      two.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, withModels)
+      one.click(rowButton('three')).expectMount(listDrag)
+      one
+        .expectExact(LoadUsage.make({ handle: 'three' }), threePlan)
+        .resolve(LoadUsage, idleUsage('three'))
+        .resolve(PlanRoutes, unplanned)
+      two.click(rowButton('three')).expectMount(listDrag)
+      two
+        .expectExact(LoadUsage.make({ handle: 'three' }), threePlan)
+        .resolve(LoadUsage, idleUsage('three'))
+        .resolve(PlanRoutes, unplanned)
+      one.mounted(DragRows, { _tag: 'Over', id: '2', index: 0 })
+      one.expect(route(2)).toHaveAttribute('data-dragging', '')
+      two.expect(route(2)).toHaveAttribute('data-dragging', false)
+      two.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      two.expect(route(2)).toHaveAttribute('data-route-model', 'deepseek/flash')
+    }),
+  )
+
+  it.effect('an agent with one model has no grip: there is nothing to reorder', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      s.click(rowButton('default'))
+      s.expectExact(LoadUsage.make({ handle: 'default' }), reviewerPlan)
+        .resolve(LoadUsage, idleUsage('default'))
+        .resolve(PlanRoutes, unplanned)
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      s.expect(Locator.attr('data-route-grip')).toBeAbsent()
     }),
   )
 
@@ -257,7 +534,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -282,7 +559,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -413,7 +690,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -431,6 +708,8 @@ describe('the Agents panel', () => {
       s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
         .resolve(LoadDirectory, loaded)
         .resolve(LoadUsage, usage)
+      // The save reads the directory back, and the editor draws the models again: acknowledge the drag it runs.
+      s.expectMount(listDrag)
     }),
   )
 
@@ -438,7 +717,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       const skip = (account: string, reason: string, until: number | null = null) => ({ model: 'deepseek/flash', account, route: 0, reason, until })
       const planned = (skipped: ReadonlyArray<ReturnType<typeof skip>>) => AgentsMessage.RoutesPlanned({ plan: { attempts: [], skipped } })
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
@@ -469,7 +748,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, AgentsMessage.RoutesPlanned({ plan: { attempts: [], skipped: [] } }))
@@ -504,6 +783,8 @@ describe('the Agents panel', () => {
       s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
         .resolve(LoadDirectory, loaded)
         .resolve(LoadUsage, usage)
+      // The save reads the directory back, and the editor draws the models again: acknowledge the drag it runs.
+      s.expectMount(listDrag)
       assert.deepStrictEqual(AgentsForm.saveInputOf({ ...base, routes }, false).fallbacks, [{ model: 'codex/fast', harness: 'codex' }])
     }),
   )
@@ -512,7 +793,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -541,6 +822,8 @@ describe('the Agents panel', () => {
       s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
         .resolve(LoadDirectory, loaded)
         .resolve(LoadUsage, usage)
+      // The save reads the directory back, and the editor draws the models again: acknowledge the drag it runs.
+      s.expectMount(listDrag)
     }),
   )
 
@@ -548,7 +831,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -562,7 +845,7 @@ describe('the Agents panel', () => {
       const two = yield* HtmlScene.make(AgentsNoDeps, {})
       one.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
       two.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      one.click(rowButton('reviewer'))
+      one.click(rowButton('reviewer')).expectMount(listDrag)
       one
         .expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
@@ -578,7 +861,7 @@ describe('the Agents panel', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
-      s.click(rowButton('reviewer'))
+      s.click(rowButton('reviewer')).expectMount(listDrag)
       s.expectExact(LoadUsage.make({ handle: 'reviewer' }), reviewerPlan)
         .resolve(LoadUsage, usage)
         .resolve(PlanRoutes, unplanned)
@@ -640,7 +923,7 @@ describe('the Agents panel', () => {
   it.effect('threads or history that could not be read say why on their tab, and Retry waits again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
-      s.resolve(LoadDirectory, loaded).click(rowButton('reviewer')).resolve(PlanRoutes, unplanned)
+      s.resolve(LoadDirectory, loaded).click(rowButton('reviewer')).expectMount(listDrag).resolve(PlanRoutes, unplanned)
       const handle = 'reviewer'
       s.resolve(LoadUsage, AgentsMessage.UsageFailed({ handle, message: 'boom' }))
       s.click(Locator.attr('data-agent-tab', 'threads'))

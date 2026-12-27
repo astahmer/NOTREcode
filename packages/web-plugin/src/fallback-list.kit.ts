@@ -41,6 +41,12 @@ export const fallbackListKit: KitEntry = {
     { name: 'mark', type: '(h, model) => Children', description: 'The model’s mark; `modelMark` for the provider brands.' },
     { name: 'chevron', type: '(h) => Children', description: 'The row’s chevron; `chevronDown` for the usual one.' },
     { name: 'rowRef', type: '(index) => string', description: 'An optional ref, so the host can put the focus back after a move.' },
+    {
+      name: 'order',
+      type: '{ grip, drag, canMove, onDrag, onStep }',
+      description:
+        'The rows put in order by hand: the grip’s attribute, the row carried and the place it hovers, the places it may take, and the messages a drag and Alt with an arrow key send.',
+    },
   ],
   usage:
     'FallbackList(h, { rows, open, attributes, onToggleRow: index => Message.Toggled({ index }), panel: index => panelFor(index), mark: modelMark, chevron: chevronDown })',
@@ -56,6 +62,29 @@ export const fallbackListKit: KitEntry = {
           open: null,
           attributes,
           onToggleRow: index => act(`Toggled row ${index}`),
+          mark: modelMark,
+          chevron: chevronDown,
+        }),
+    },
+    {
+      id: 'ordered',
+      label: 'Rows a person puts in order',
+      states: ['default'],
+      code: 'FallbackList(h, { rows, open: null, attributes, onToggleRow, order: { grip, drag: { from: 0, over: 1 }, canMove, onDrag, onStep }, mark: modelMark, chevron: chevronDown })',
+      render: (h, act) =>
+        FallbackList(h, {
+          rows,
+          open: null,
+          attributes,
+          onToggleRow: index => act(`Toggled row ${index}`),
+          order: {
+            grip: 'data-kit-fallback-grip',
+            // The first row carried over the second one: faded where it was, the line under the row it would land after.
+            drag: { from: 0, over: 1 },
+            canMove: (from, to) => from !== to,
+            onDrag: drag => act(`Dragged a row ${drag._tag}`),
+            onStep: (index, delta) => act(`Moved row ${index} by ${delta}`),
+          },
           mark: modelMark,
           chevron: chevronDown,
         }),

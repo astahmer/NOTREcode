@@ -38,6 +38,7 @@ const watching = (list: HTMLElement) =>
     )
     // The list watches for presses once the forked stream has started.
     yield* Effect.yieldNow
+
     return heard
   })
 
@@ -135,5 +136,24 @@ describe('where a row lands', () => {
     assert.deepStrictEqual(lines(2, 0), ['before', undefined, undefined])
     // A row that would land where it already is shows no line at all.
     assert.deepStrictEqual(lines(1, 1), [undefined, undefined, undefined])
+  })
+})
+
+describe('where a row stands after a drop', () => {
+  it('moves the carried row to the landing and the rows between it by one place', () => {
+    // `follows(index, from, to)`: the place the row at `index` takes once `from` landed on `to`.
+    assert.strictEqual(RowDrags.follows(0, 0, 2), 2, 'the row carried is where it landed')
+    assert.strictEqual(RowDrags.follows(1, 0, 2), 0, 'the row it passed moves up one')
+    assert.strictEqual(RowDrags.follows(2, 0, 2), 1)
+    assert.strictEqual(RowDrags.follows(0, 2, 0), 1, 'a drop above moves the rows it passed down one')
+    assert.strictEqual(RowDrags.follows(1, 2, 0), 2)
+    assert.strictEqual(RowDrags.follows(2, 2, 0), 0)
+  })
+
+  it('leaves a row where it is when the drop does not pass it, or lands where it stood', () => {
+    assert.strictEqual(RowDrags.follows(0, 0, 0), 0, 'a row dropped where it stood')
+    assert.strictEqual(RowDrags.follows(1, 0, 1), 0, 'dropped just below it, the row above takes its place')
+    assert.strictEqual(RowDrags.follows(2, 0, 1), 2, 'a row the drop does not reach keeps its place')
+    assert.strictEqual(RowDrags.follows(0, 2, 1), 0, 'a drop just above the row that stood first')
   })
 })

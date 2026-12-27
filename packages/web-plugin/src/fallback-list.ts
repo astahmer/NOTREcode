@@ -1,21 +1,25 @@
-import type { View } from '@effect/ui'
+import { Mount, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes, truncate } from '@notrecode/web-plugin/design'
+import { dragPreviewRow } from '@notrecode/web-plugin/drag-preview'
 import { chromeMasks } from '@notrecode/web-plugin/agent-glyphs'
+import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { DragRows, RowDrag, RowDrags, rowGrip } from '@notrecode/web-plugin/row-drag'
 import { statusDot } from '@notrecode/web-plugin/status-dot'
 
 /**
  * A model list with fallbacks, drawn once for every host that needs one: the agent editor's Models (Apple's preferred
  * networks, Requesty's fallback policy) and the title model setting. The first row runs, the next ones take over when the
  * one before cannot; a row reads as a number, a mark, its name, what holds it back now and who pays, and opening it shows
- * what changes it. Every message is the host's: the list is handed the message each gesture sends, and the open row's
- * fields are the host's own, so a host keeps its own controls (the agent editor's account chip and runtime, the title
- * setting's picker) instead of a copy of them.
+ * what changes it. A host that hands the list an `order` gets a grip on each row and the keys that move one: the rows are
+ * then put in order by hand, and the list says where the row carried would land. Every message is the host's: the list is
+ * handed the message each gesture sends, and the open row's fields are the host's own, so a host keeps its own controls
+ * (the agent editor's account chip and runtime, the title setting's picker) instead of a copy of them.
  */
 
 /** One model under the account that pays for it, as the add menu offers it; `value` is `account|model`. */
@@ -78,6 +82,14 @@ const styles = {
     borderBottomColor: 'border',
     '&[data-open="true"]': { backgroundColor: 'bg-hover' },
   }),
+  /** A row's line: its grip, when the host puts the rows in order, then the button that opens it. The hover covers both. */
+  line: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    _hover: { backgroundColor: 'bg-hover' },
+    // A phone's grip is wider than a pointer's, so the line keeps its mark's room beside the name.
+    '&[data-grips="true"]': { phone: { paddingLeft: 0.75 } },
+  }),
   head: css.class({
     display: 'grid',
     gridTemplateColumns: '16px 16px minmax(0, 1fr) auto 16px',
@@ -85,6 +97,8 @@ const styles = {
     columnGap: 1.25,
     rowGap: 0.25,
     boxSizing: 'border-box',
+    flex: '1',
+    minWidth: 0,
     width: '100%',
     paddingBlock: 1,
     paddingInline: 0.5,
@@ -95,7 +109,6 @@ const styles = {
     fontSize: 'md',
     textAlign: 'start',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outline: '2px solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { paddingBlock: 1.5, paddingInline: 0 },
     '&[data-off="true"]': { color: 'fg-muted' },
@@ -217,14 +230,33 @@ export interface FallbackListInput<M, R = never> {
   readonly panelId?: (index: number) => string
   readonly mark: (h: Html.H<M>, model: string) => View.Content<M, R> | null
   readonly chevron: (h: Html.H<M>) => View.Content<M, R>
+  /** The rows put in order by hand; left out, the list has no grip and no keys for it. */
+  readonly order?: {
+    /** The attribute that marks a row's grip. */
+    readonly grip: string
+    /** The row carried and the place it hovers, or `null`; the host's own state. */
+    readonly drag: { readonly from: number; readonly over: number } | null
+    /** Whether the row at `from` may take the place `to`. */
+    readonly canMove: (from: number, to: number) => boolean
+    readonly onDrag: (drag: RowDrag) => M
+    /** Alt with an arrow key on a row's own button. */
+    readonly onStep: (index: number, delta: number) => M
+  }
 }
 
 /**
  * The models in order, one row each: the number, the mark, the name, what holds it back now, who pays and a chevron;
- * opening a row shows the host's fields under it.
+ * opening a row shows the host's fields under it. A host that asks for an order gets a grip before each row, the row it
+ * carries faded, the line where it would land, and Alt with an arrow key to move it from the keyboard.
  */
-export const FallbackList = <M, R = never>(h: Html.H<M>, input: FallbackListInput<M, R>): View.Content<M, R> =>
-  h.ol
+export const FallbackList = <M, R = never>(h: Html.H<M>, input: FallbackListInput<M, R>): View.Content<M, R> => {
+  const order = input.order
+  // One row has no order to change: no grip, no keys, and the line was never needed.
+  const stepping = order === undefined || input.rows.length < 2 ? null : order
+  const drag = stepping?.drag ?? null
+  const list = h.ol
+    // Keyed: a save redraws the rows it re-read, and the list keeps its element, its drag and the focus in it.
+    .key('fallback-list')
     .attr('aria-labelledby', input.label)
     .attr(input.attributes.list, '')
     .class(styles.list)
@@ -232,6 +264,7 @@ export const FallbackList = <M, R = never>(h: Html.H<M>, input: FallbackListInpu
       ...input.rows.map((row, index) => {
         const open = input.open === index
         const panelId = input.panelId?.(index)
+        const carried = drag !== null && drag.from === index
         const button = h.button
           .attr('type', 'button')
           .attr('aria-expanded', String(open))
@@ -240,7 +273,23 @@ export const FallbackList = <M, R = never>(h: Html.H<M>, input: FallbackListInpu
           .attr('data-off', String(!row.enabled))
           .class(styles.head)
           .on('click', input.onToggleRow(index))
-        const head = (input.rowRef === undefined ? button : button.ref(Html.ref(input.rowRef(index), 'button'))).children(
+        const clicked = input.rowRef === undefined ? button : button.ref(Html.ref(input.rowRef(index), 'button'))
+        // The row's own arrow keys: a keyboard moves a model without opening it, and a place it may not take is left alone.
+        const keys =
+          stepping === null
+            ? clicked
+            : clicked.attr('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown').on(
+                'keydown',
+                ({ key, alt }) => {
+                  if (!alt) return undefined
+                  if (key === 'ArrowUp') return stepping.canMove(index, index - 1) ? stepping.onStep(index, -1) : undefined
+                  if (key === 'ArrowDown') return stepping.canMove(index, index + 1) ? stepping.onStep(index, 1) : undefined
+
+                  return undefined
+                },
+                { preventDefault: true },
+              )
+        const head = keys.children(
           h.span.class(styles.order).children(String(index + 1)),
           h.span.class(styles.mark).children(input.mark(h, row.model)),
           h.span.class(styles.name).attr(input.attributes.name, String(index)).attr('data-tip', row.model).children(shortModel(row.model)),
@@ -268,11 +317,37 @@ export const FallbackList = <M, R = never>(h: Html.H<M>, input: FallbackListInpu
             .attr(input.attributes.model, row.model)
             .attr(input.attributes.enabled, String(row.enabled))
             .attr('data-open', String(open))
-            .class(styles.row)
-            .children(head, open && input.panel !== undefined ? input.panel(index) : [])
+            .attr('data-dragging', carried ? '' : undefined)
+            // The line shows only where the row could land: a host may refuse a place its own rules keep free.
+            .attr(
+              'data-drop-edge',
+              drag === null || !stepping?.canMove(drag.from, drag.over) ? undefined : RowDrags.edge({ from: drag.from, over: drag.over, row: index }),
+            )
+            .class(stepping === null ? styles.row : classes(styles.row, dragPreviewRow))
+            .children(
+              h.div
+                .class(styles.line)
+                .attr('data-grips', stepping === null ? undefined : 'true')
+                .children(
+                  stepping === null
+                    ? []
+                    : h.span
+                        .class(rowGrip)
+                        .attr(stepping.grip, String(index))
+                        .attr('data-tip', 'Drag to reorder')
+                        .attr('aria-hidden', 'true')
+                        .children(h.span.class(gripGlyph)),
+                  head,
+                ),
+              open && input.panel !== undefined ? input.panel(index) : [],
+            )
         )
       }),
     )
+
+  // The drag of the rows themselves: a press on a grip, a move, a drop or an Escape.
+  return stepping === null ? list : list.onMount(DragRows({ row: input.attributes.row, grip: stepping.grip }).pipe(Mount.map(drag => stepping.onDrag(drag))))
+}
 
 /** The small down chevron a row shows, and a field-shaped trigger after the model it shows. */
 export const chevronDown = <M>(h: Html.H<M>): View.Content<M> => h.span.attr('aria-hidden', 'true').class(chromeMasks.down)

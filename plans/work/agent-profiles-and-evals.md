@@ -149,6 +149,7 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | `models.routes` expands routes into one call per (model, account), each pair once, from `models.payers` (ai-accounts ranks by quota and skips signed-out, spent and turned-off accounts); a spent or signed-out account moves the chain on and is not asked again in that call. | DECIDED (2026-12-07) |
 | An agent's fallback may name the CLI `harness` that runs it. At a turn's start `models.routes` plans its API and CLI routes as one list and the first call with room decides; a CLI's accounts are planned by the same rules as API keys. The thread keeps its agent, so its next turn looks at every route again, and its model line names the account taken and why the earlier ones were skipped. A route a person or a call named stays exact. | DECIDED (owner asks h9f7052q and sfp94rvk, 2026-12-24) |
 | The models of an agent are shown as a list to read, not a form: a row has the model, who pays, and the CLI only when it is not NOTREcode; its state is a word; a click opens one row in place, with every action in it. Only a fallback names its own CLI, so one that runs in a CLI cannot move to the first place, and its row says so. Sources and the two rejected drawings: [research](../../research/ordered-fallback-list-2026-12-24.md). | DECIDED (owner ask 7cr8f3wa, 2026-12-24) |
+| An agent's models are put in order by dragging a row's grip, with a pointer or a finger, next to the row's Move up and Move down and Alt+↑/↓. The drag is the shared one of `@notrecode/web-plugin` (`row-drag.ts`), which the message queue uses too; the shared model list (`fallback-list.ts`) draws it, so the title model setting has it as well. Only the grip starts a drag, so a finger on the rest of the row scrolls. A drop is one change of the draft, stored by the form's Save like every other field; Escape puts the row back. A place that would put a fallback with its own CLI first is refused while the row is over it, with the reason. | DECIDED (owner, 2026-12-27: "its a shame that there is no drag&drop here to re order") |
 | No compact string grammar (`a>b`, `a\|b>*`) for account choices: shell quoting and id delimiters; the CLI takes the JSON the Schema generates. | REJECTED (council 2026-12-07) |
 | Skill evals: a `skill-bench` plugin on top of `evals.run` (no second runner) with lint, lift over no skill, trigger accuracy, a blind pairwise A-versus-B judged in both orders, an Elo leaderboard and an Arena panel; tasks hand-written or drafted from the skill as files a person reviews (§14). | DECIDED (owner, 2026-12-19) |
 | A `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
@@ -165,6 +166,16 @@ overhead, at a `cache_read` share of at least 70 % and under 1.5× the cost per 
 promise, no subagents or checkpoints in its scope; (4) the subscription-terms question is recorded **unknown** — neither
 seat found a clause that separates the two modes, and the real exposure (leasing one subscription across people) exists
 in agent mode already. `PREFERRED` needs a vendor-supported model-only mode or a PoC that passes the kill test.
+
+### Other lists a person puts in order (looked through 2026-12-27)
+
+Already on the shared row drag, or moved to it in the same line: the message queue, an agent's models, the title
+models, the phone's Quick actions. The Status bar items popover takes it in its own line. Left for later:
+
+- [ ] Drag the accounts of a model's "Paid by" list into order: its rows are drawn in the accounts' own order with a rank number beside each, so the list has to be drawn in the chosen order first; starts when that list is next changed ^payrank7
+- [ ] Drag the account chips of the status bar into order, next to their Move left and Move right: the chips sit side by side and the shared drag only knows rows under each other; starts when it learns a horizontal list ^acctchp4
+- [ ] Lists that drag with a mouse but not with a finger (ordered lists in Settings, AI accounts, the integration queue, Workstreams, the context column, the rail's organize view, the backlog board, project bubbles): they use the browser's own drag, which touch screens do not start; each moves to the shared row drag when it is next changed, unless its rows can also be dropped outside the list ^htmdrag5
+- [ ] Scroll a long list while a row is held at its edge: on a phone a row cannot reach the far end of a list longer than the screen by drag, only by its menu or the keyboard; comes with the account cards of the usage popover, whose thread adds it to `row-drag.ts` for every list ^edgescr6
 
 ## 8. Deferred from the first evals slice
 
