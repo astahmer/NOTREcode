@@ -491,31 +491,5 @@ export const modelsCatalogRefresh = defineOperation({
   error: CatalogRefreshFailed,
 })
 
-export const modelsCatalogCost = defineOperation({
-  id: 'models.catalog.cost',
-  kind: 'query',
-  exposure: ['default'],
-  description:
-    'An estimate of what token counts cost at public API prices, in micro-dollars; null without a known price.',
-  input: Schema.Struct({
-    calls: Schema.Array(
-      Schema.Struct({
-        provider: Schema.String,
-        model: Schema.String,
-        inputTokens: Count,
-        cachedTokens: Count,
-        cacheWriteTokens: Count,
-        outputTokens: Count,
-      }),
-    ).annotate({ description: 'One per model; inputTokens includes cached and written ones.' }),
-  }),
-  output: Schema.Struct({
-    /** One cost per entry, in the order asked. */
-    costs: Schema.Array(Schema.NullOr(Count)),
-    /** When the oldest price used was read (epoch milliseconds); null when none was. */
-    pricedAt: Schema.NullOr(Schema.Int),
-  }),
-})
-
 /** The model operations a CLI may call, in one list: what `notre ops list` shows for this plugin. */
 export const operations = [modelsList, modelsListRender, modelsInvoke] as const

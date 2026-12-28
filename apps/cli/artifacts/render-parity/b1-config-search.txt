@@ -214,5 +214,5 @@ runs.hungCallMinutes                      (plugin default)       default
 server.restartReadyMs                     120000                 default
   How long `notre serve` waits for the next server of a takeover before it
   reports that the old one keeps serving, in milliseconds.
-61 settings found
+62 settings found
 
