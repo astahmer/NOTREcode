@@ -4,7 +4,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesList, messagesSend, threadsCreate, threadsFork } from '@notrecode/threads/contracts'
-import { Effect, Ref, type Scope } from 'effect'
+import { Deferred, Effect, Fiber, Ref, type Scope } from 'effect'
 import { agentContext, agentRun, agentTools } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
@@ -58,6 +58,72 @@ live('agent.context reads only the messages that landed since its last read of t
         const seen = JSON.stringify(report.messages)
         assert.include(seen, 'message 0')
         assert.include(seen, 'message 40')
+      }),
+    )
+  }),
+)
+
+/** Holds the next `messages.list` call on the armed thread until `release`, and says on `reached` that it waits. */
+const heldRead = (armed: Ref.Ref<string | undefined>, reached: Deferred.Deferred<void>, release: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'fixture-held-read',
+    version: '1.0.0',
+    setup: Effect.succeed([
+      contribute(messagesList).around({
+        name: 'held-read',
+        band: 'innermost',
+        wrap: next => input =>
+          Effect.gen(function* () {
+            if (input.thread === (yield* Ref.get(armed))) {
+              yield* Ref.set(armed, undefined)
+              yield* Deferred.succeed(reached, undefined)
+              yield* Deferred.await(release)
+            }
+
+            return yield* next(input)
+          }),
+      }),
+    ]),
+  })
+
+// Seen live on 2026-12-28: a restart resumed 16 turns at once, and a thread's second read came back with its last messages only.
+live('a thread read again while many others are read keeps its older messages', () =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    const armed = yield* Ref.make<string | undefined>(undefined)
+    const reached = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    yield* session(
+      { home: dirs.home, workspace: dirs.workspace, agentLoop: { defaultModel: 'scripted/default' }, turns: [], plugins: [heldRead(armed, reached, release)] },
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const started = (title: string) =>
+          Effect.gen(function* () {
+            const thread = yield* kernel.invoke(threadsCreate, { title })
+            yield* Effect.forEach(['the first', 'the second', 'the third'], text =>
+              kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: `${text} of ${title}` }] }),
+            )
+
+            return thread.id
+          })
+        const read = (threadId: string) => kernel.invoke(agentContext, { threadId })
+        const busy = yield* started('busy')
+        const others = yield* Effect.forEach(
+          Array.from({ length: 8 }, (_, index) => `other ${index}`),
+          started,
+        )
+        yield* read(busy)
+
+        yield* Ref.set(armed, busy)
+        const again = yield* Effect.forkChild(read(busy))
+        yield* Deferred.await(reached)
+        yield* Effect.forEach(others, read)
+        yield* Deferred.succeed(release, undefined)
+
+        const during = JSON.stringify((yield* Fiber.join(again)).messages)
+        assert.include(during, 'the first of busy')
+        assert.include(during, 'the third of busy')
+        assert.include(JSON.stringify((yield* read(busy)).messages), 'the first of busy', 'and the short history is not remembered')
       }),
     )
   }),

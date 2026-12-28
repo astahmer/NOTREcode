@@ -87,7 +87,8 @@ export const threadMessages = Effect.fn('thread messages')(function* (threadId: 
     Effect.tapError(() => Effect.sync(() => histories.delete(key))),
   )
   const continues = newest !== undefined && delta[0]?.id === newest.id
-  const base = continues ? (histories.get(key)?.messages ?? []) : []
+  // What this read started from: other threads may have pushed the entry out of `histories` while the rows were read.
+  const base = continues && held !== undefined ? held.messages : []
   const lastSeq = base.at(-1)?.seq ?? -1
   const fetched = newest === undefined || continues ? delta : yield* messagesAfter(threadId, undefined)
   const messages = [...base, ...fetched.filter(message => message.seq > lastSeq)]
