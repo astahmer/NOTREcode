@@ -24,7 +24,6 @@ import {
 } from '../contracts.ts'
 import { Array, Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, popupHeight, srOnly, truncate } from '@notrecode/web-plugin/design'
-import { boardLane } from '@notrecode/web-plugin/board-lane'
 import { css } from '@notrecode/design/css'
 import { shapeGlyph, ThreadGlyph, type ThreadShape } from './thread-glyph.ts'
 import { shellChannel, ShellSnapshot, threadOrderChannel, threadPinsChannel } from '@notrecode/web-plugin/shell-channel'
@@ -55,22 +54,8 @@ import { pageScope, scopedProject } from '@notrecode/web-plugin/scoped-project'
 import { viewToneOf } from '@notrecode/web-plugin/view-tint'
 import { pageSettings } from '@notrecode/web-plugin/page-settings'
 import { ThreadSort } from '../thread-sort.ts'
-import {
-  layoutChanges,
-  layoutUrl,
-  ListScope,
-  ListUrl,
-  type ListUrlState,
-  ListViews,
-  RememberListViews,
-  SavedView,
-  SortChoice,
-  sortOrder,
-  ThreadFilter,
-  ThreadGroup,
-  ThreadLayout,
-} from './list-url.ts'
-import { type BoardMove, StateGroup, ThreadBoard } from './thread-board.ts'
+import { ListScope, ListUrl, type ListUrlState, ListViews, RememberListViews, SavedView, SortChoice, sortOrder, ThreadFilter, ThreadGroup } from './list-url.ts'
+import { type StateGroup, stateGroups } from './state-groups.ts'
 import { readListFolds, RememberListFolds } from './list-folds.ts'
 import { LastSections, readLastSections, rememberLastSections } from './last-sections.ts'
 import { DisplayChoice, DisplayOption, InstallationDisplay, readDisplayChoice, RememberListDisplay, resolveListDisplay } from './list-display.ts'
@@ -443,15 +428,6 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   SearchLeft: {},
   UrlState: { q: Schema.String, sort: SortChoice, filter: Schema.String, group: ThreadGroup, project: Schema.String, by: Schema.String },
   ChoseGroup: { group: ThreadGroup },
-  /** Display's Layout picked: the list or the board, kept in the address under this panel's own name (`layoutUrl`). */
-  ChoseLayout: { layout: ThreadLayout },
-  /** This panel's layout, read from the address by a Command (`layoutUrl.load`): a view's init cannot see its panel. */
-  LayoutOpened: { layout: ThreadLayout },
-  /** A card picked up on the board (`data-board-card`), and the drag that ended: what a column says meanwhile. */
-  Dragged: { threadId: Schema.String },
-  Dropped: {},
-  /** A card dropped on a column: the one command that column stands for, or nothing (`ThreadBoard.moveFor`). */
-  DroppedOn: { threadId: Schema.String, to: StateGroup },
   /** The View menu opened or closed; Clear filters (`ResetList`) shows every thread of every project again. */
   ToggledFilters: { open: Schema.Boolean },
   /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
@@ -742,20 +718,9 @@ const activeFirst = (
   ]
 }
 
-/**
- * The grouping the list reads: while the board is drawn (`Display › Layout`) its columns are the state groups, so the
- * sections, the rows and the page request read this, and `model.group` keeps the person's own choice for the list they go
- * back to (review 2026-12-27: choosing Board left a project grouping standing, and the board drew five empty columns).
- */
-const readGroup = (scope: { readonly group: ThreadGroup; readonly layout?: ThreadLayout }): ThreadGroup => (scope.layout === 'board' ? 'state' : scope.group)
-
 /** Whether a list is about projects: grouped by project, or limited to one or more picked or layout projects. */
-const aboutProjects = (scope: {
-  readonly group: ThreadGroup
-  readonly layout?: ThreadLayout
-  readonly project: string
-  readonly layoutProjects: ReadonlyArray<string> | null
-}): boolean => readGroup(scope) === 'project' || ListScope.projects(scope.project).length > 0 || scope.layoutProjects !== null
+const aboutProjects = (scope: { readonly group: ThreadGroup; readonly project: string; readonly layoutProjects: ReadonlyArray<string> | null }): boolean =>
+  scope.group === 'project' || ListScope.projects(scope.project).length > 0 || scope.layoutProjects !== null
 
 /** One `threads.list` input as this list builds it: a page size, and only the fields that apply. */
 interface ListInput {
@@ -1203,8 +1168,6 @@ interface PageScope {
   readonly filter: string
   readonly by: string
   readonly group: ThreadGroup
-  /** The panel's own layout when it is the model read now: a board asks for the state grouping (`readGroup`). */
-  readonly layout?: ThreadLayout
   readonly feed: ThreadFeedState
 }
 
@@ -1632,15 +1595,6 @@ const markDrawn = (
     counts: adjustCounts(model.counts, sectionOfModel(model, input.threadId), sectionOfModel({ ...model, facts }, input.threadId)),
   }
 }
-
-/** What dropping `thread` on `to` does (`ThreadBoard.moveFor`): the board's rule, read from the row's own facts. */
-const dropOf = (model: SectionInput, thread: Thread, to: StateGroup): BoardMove =>
-  ThreadBoard.moveFor({
-    from: ThreadBoard.groupOfSection(sectionOfModel(model, thread.id)),
-    to,
-    pinned: model.facts[thread.id]?.pinned === true,
-    archived: thread.archivedAt !== null,
-  })
 
 export class MarkThread extends Command.Service<MarkThread>()('thread-list-island/MarkThread', {
   args: { threadId: Schema.String, mark: Schema.String },
@@ -2315,7 +2269,7 @@ const namedThreads = (model: Pick<ActiveInput, 'counts' | 'filter'>): Counts['ac
 const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread: Thread; readonly ancestors: ReadonlyArray<string> }> => {
   const states = ListScope.states(model.filter)
   const named = states.includes('working') || states.includes('needs-you')
-  if (model.counts === null || (readGroup(model) !== 'state' && !named) || (states.length > 0 && !named)) return []
+  if (model.counts === null || (model.group !== 'state' && !named) || (states.length > 0 && !named)) return []
   // A loaded thread of its own is a row already, also under a folded section.
   const listed = new Set(model.threads.map(thread => thread.id))
   const known = new Map(knownThreads(model).map(thread => [thread.id, thread]))
@@ -2384,7 +2338,6 @@ const activeKey = (
 /** What decides which loaded rows the list draws: its presets, grouping, folds, opened rows and search. */
 type DrawnInput = SettleInput &
   ActiveInput & {
-    readonly layout: ThreadLayout
     readonly project: string
     readonly layoutProjects: ReadonlyArray<string> | null
     readonly collapsed: ReadonlyArray<string>
@@ -2437,12 +2390,8 @@ const sectionsToKeep = (model: DrawnInput & { readonly painted: boolean }): stri
   )
 }
 
-/**
- * Whether a state section is folded: its state group's header folds it, and every group starts open. A fold is the list's
- * own control — the board has none — so a section folded there still draws its column's cards.
- */
-const sectionFolded = (model: Pick<DrawnInput, 'collapsed' | 'quietHead' | 'compact' | 'layout'>, section: Section) => {
-  if (model.layout === 'board') return false
+/** Whether a state section is folded: its state group's header folds it, and every group starts open. */
+const sectionFolded = (model: Pick<DrawnInput, 'collapsed' | 'quietHead' | 'compact'>, section: Section) => {
   const group = stateGroups.find(each => each.sections.includes(section))
   // Under the quiet head a section without a heading cannot unfold, so it never stays folded.
   if (group !== undefined && model.quietHead === true && model.compact !== true && phoneScreen() && group.key !== 'pinned') return false
@@ -2473,7 +2422,7 @@ const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
   const { read, facts, threads, placeOf } = placesOf(model)
   const rows = threads.filter(thread => placeOf(thread) === 'row')
   const below = belowOf(read)
-  return readGroup(model) === 'state'
+  return model.group === 'state'
     ? rows.filter(
         thread =>
           !sectionFolded(
@@ -2481,11 +2430,11 @@ const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
             sectionIn(read, below, { id: thread.id, archived: thread.archivedAt !== null, facts: facts[thread.id] ?? unreadPlacement(model, thread) }),
           ),
       )
-    : readGroup(model) === 'none'
+    : model.group === 'none'
       ? rows
-      : (readGroup(model) === 'host'
+      : (model.group === 'host'
           ? ThreadRow.hostGroups(rows, model.collapsed)
-          : readGroup(model) === 'creator'
+          : model.group === 'creator'
             ? // Only the keys matter here: which creator's group is folded.
               ThreadRow.creatorGroups(rows, model.collapsed, 'recent', ThreadRow.creatorNaming({ reader: viewer, names: {} }))
             : ThreadRow.projectGroups(rows, model.collapsed)
@@ -2500,7 +2449,7 @@ const drawnRoots = (model: DrawnInput): ReadonlyArray<Thread> => {
  */
 const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
   if (model.query.trim() !== '') return new Set(model.hits.map(hit => hit.thread.id))
-  if (readGroup(model) === 'state' && !model.factsRead) return new Set()
+  if (model.group === 'state' && !model.factsRead) return new Set()
   const { facts, threads, placeOf } = placesOf(model)
   const extras = threads.filter(thread => {
     const place = placeOf(thread)
@@ -2515,7 +2464,7 @@ const drawnRows = (model: DrawnInput): ReadonlySet<string> => {
       .filter(id => !drawn.has(id))
     return children.length === 0 ? drawn : withOpened(children, new Set([...drawn, ...children]))
   }
-  const active = readGroup(model) === 'state' && sectionFolded(model, 'active') ? [] : activeSubagentRows(model).map(entry => entry.thread)
+  const active = model.group === 'state' && sectionFolded(model, 'active') ? [] : activeSubagentRows(model).map(entry => entry.thread)
   const top = [...drawnRoots(model), ...extras, ...active].map(thread => thread.id)
   return withOpened(top, new Set(top))
 }
@@ -2545,11 +2494,10 @@ const creatorIds = (
     readonly sort: SortChoice
     readonly listSort: ThreadSort
     readonly group: ThreadGroup
-    readonly layout: ThreadLayout
   },
 ): string =>
   // Started by, the creator order and its groups name the creators too, whether the rows draw faces or not.
-  (model.creators && model.listDisplayLoaded) || model.by !== '' || sortOrder(model.sort, model.listSort) === 'creator' || readGroup(model) === 'creator'
+  (model.creators && model.listDisplayLoaded) || model.by !== '' || sortOrder(model.sort, model.listSort) === 'creator' || model.group === 'creator'
     ? [...new Set(knownThreads(model).flatMap(thread => (ThreadRow.hostOf(thread.id) === '' ? [thread.createdBy.id] : [])))].sort().join(',')
     : ''
 
@@ -3846,9 +3794,6 @@ const cursorTarget = (order: ReadonlyArray<string>, threadId: string, key: strin
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
 
-/** What a board card carries while it is dragged (the Backlog board's own type is its own: the two never mix). */
-const dragType = 'application/x-notrecode-thread'
-
 /** A thread another installation hosts carries its owner key in its id, as an owner-keyed `notre://…` resource. */
 const isRemoteThread = (threadId: string): boolean => threadId.startsWith('notre://')
 
@@ -3955,9 +3900,6 @@ const rowShortcut = (thread: Thread, facts: Facts | undefined, key: string): Thr
 /** The list's sections (`thread-sections.ts`); Done and Archived start folded. */
 type Section = ThreadSection
 
-/** The state groups, their titles and their sections (`thread-board.ts`): the rows' grouping, and the board's columns. */
-const stateGroups: ReadonlyArray<{ readonly key: StateGroup; readonly title: string; readonly sections: ReadonlyArray<Section> }> = ThreadBoard.stateGroups
-
 /** Each row state's mark and the words a screen reader says for it. */
 const glyphs = ThreadGlyph.marks
 
@@ -3999,8 +3941,6 @@ const ThreadListDef = Html.component({
     /** The Show states ticked (`ListScope.states`), `|`-separated; `''` for every unarchived thread. */
     filter: Schema.String,
     group: ThreadGroup,
-    /** How the rows are drawn (`Display › Layout`): down the list, or as the state groups' board (`thread-board.ts`). */
-    layout: ThreadLayout,
     project: Schema.String,
     /** Started by's picks (`ListScope.creators`), `|`-separated; `''` for every creator's threads (multiplayer M77). */
     by: Schema.String,
@@ -4026,8 +3966,6 @@ const ThreadListDef = Html.component({
     displayChoice: DisplayChoice,
     /** Whether `threads.listDisplay` arrived: until then the rows keep the list's loading state, so no row swaps its lead. */
     listDisplayLoaded: Schema.Boolean,
-    /** The thread a drag carries on the board (`''` when none): each column says what it would do with it. */
-    dragging: Schema.String,
     /** One line per row (the default) or a second line with what the run does or asks (`list-display.ts`). */
     dense: Schema.Boolean,
     /** The maker's logo of the model a row last ran. */
@@ -4255,8 +4193,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         displayOpen: false,
         displayChoice,
         listDisplayLoaded: false,
-        layout: pinnedMode ? 'list' : layoutUrl.readShared().layout,
-        dragging: '',
         dense: display.dense,
         modelLogos: display.modelLogos,
         modelNames: display.modelNames,
@@ -4350,7 +4286,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         ? []
         : [
             Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
-            Subscription.make('layout', layoutChanges.pipe(Stream.map(layout => ThreadListMessage.LayoutOpened({ layout })))),
             // The page's project scope (VP7): while it is on, the bubbles choose the project instead of the picker.
             Subscription.make(
               'scoped-project',
@@ -4810,9 +4745,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // `threads.list` and `threads.search` narrow to the creators picked, so every other pick reads its own first page.
         const again = searchAgain($.model, by)
         return $.evolve({ by, selected: [], ...again.fields }).run(
-          LoadThreadsPage.make(
-            pageRequest({ filter: $.model.filter, by, group: readGroup($.model), feed: $.model.feed }, $.model.project, $.model.layoutProjects),
-          ),
+          LoadThreadsPage.make(pageRequest({ filter: $.model.filter, by, group: $.model.group, feed: $.model.feed }, $.model.project, $.model.layoutProjects)),
           ...again.search,
         )
       },
@@ -4825,7 +4758,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const again = searchAgain($.model, '')
         return $.evolve({ by: '', filtersOpen: false, viewSubmenu: '', selected: [], ...again.fields }).run(
           LoadThreadsPage.make(
-            pageRequest({ filter: $.model.filter, by: '', group: readGroup($.model), feed: $.model.feed }, $.model.project, $.model.layoutProjects),
+            pageRequest({ filter: $.model.filter, by: '', group: $.model.group, feed: $.model.feed }, $.model.project, $.model.layoutProjects),
           ),
           ...again.search,
         )
@@ -5169,11 +5102,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           ListUrl.write({ group: next }, 'push')
           ListViews.remember()
         }
-        // The board is the state grouping, its columns being what a run does: another grouping draws the list again.
-        const leavesBoard = next !== 'state' && $.model.layout === 'board'
-        const evolved = $.evolve({ group: next, ...(leavesBoard ? { layout: 'list' as const } : {}) }).run(
-          ...(leavesBoard ? [layoutUrl.save({ layout: 'list' })] : []),
-        )
+        const evolved = $.evolve({ group: next })
         return crossesPage($.model, { ...$.model, group: next })
           ? evolved.run(
               LoadThreadsPage.make(
@@ -5181,25 +5110,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               ),
             )
           : evolved
-      },
-      ChoseLayout: ($, { layout }) => $.evolve({ layout, displayOpen: false }).run(layoutUrl.save({ layout })),
-      LayoutOpened: ($, { layout }) => $.evolve({ layout }),
-      Dragged: ($, { threadId }) => $.evolve({ dragging: threadId }),
-      Dropped: $ => $.evolve({ dragging: '' }),
-      /**
-       * A card dropped on a column runs the message the card's own menu and keys already send (`MarkThread`,
-       * `ArchiveThread`, `RestoreThread`): a drag can do nothing a keyboard and a menu cannot, and a column that no command
-       * sets (`Running`, `Waiting`, `Needs you`) takes no card at all.
-       */
-      DroppedOn: ($, { threadId, to }) => {
-        const thread = knownThreads($.model).find(each => each.id === threadId)
-        const move = thread === undefined ? undefined : dropOf($.model, thread, to)
-        if (move === undefined || move._tag === 'Refused') return $.evolve({ dragging: '' })
-        if (move.command === 'archive') return $.evolve({ dragging: '', menu: '' }).run(ArchiveThread.make({ threadId }))
-        if (move.command === 'unarchive') return $.evolve({ dragging: '', menu: '' }).run(UnarchiveThread.make({ threadId }))
-        const mark: RowMark = move.command === 'pin' ? 'pin' : 'unpin'
-        const drawn = markDrawn($.model, { threadId, mark })
-        return (drawn === null ? $.evolve({ dragging: '' }) : $.evolve({ dragging: '', ...drawn })).run(MarkThread.make({ threadId, mark }))
       },
       MarkThread: ($, { threadId, mark }) => {
         // Optimistic: the row takes the mark and its section at once, while `threads.mark` is in flight.
@@ -5447,9 +5357,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // Only a Show with Archived ticked asks for archived threads, so crossing that boundary needs a page of its own.
         return crossesPage($.model, { ...$.model, filter })
           ? next.run(
-              LoadThreadsPage.make(
-                pageRequest({ filter, by: $.model.by, group: readGroup($.model), feed: $.model.feed }, $.model.project, $.model.layoutProjects),
-              ),
+              LoadThreadsPage.make(pageRequest({ filter, by: $.model.by, group: $.model.group, feed: $.model.feed }, $.model.project, $.model.layoutProjects)),
             )
           : next
       },
@@ -5462,9 +5370,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const next = $.evolve({ filter, selected: [], selecting: ListScope.onlyArchived(filter) ? false : $.model.selecting })
         return crossesPage($.model, { ...$.model, filter })
           ? next.run(
-              LoadThreadsPage.make(
-                pageRequest({ filter, by: $.model.by, group: readGroup($.model), feed: $.model.feed }, $.model.project, $.model.layoutProjects),
-              ),
+              LoadThreadsPage.make(pageRequest({ filter, by: $.model.by, group: $.model.group, feed: $.model.feed }, $.model.project, $.model.layoutProjects)),
             )
           : next
       },
@@ -6134,11 +6040,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       // Who started it has one order (Me first, then people, then agents), so its row draws no arrow to reverse.
       const flippable = sortDirection.flipped !== resolvedSort
       const groupWords = { state: 'State', project: 'Project', host: 'Machine', creator: 'Started by', none: 'None' } satisfies Record<ThreadGroup, string>
-      const layoutWords = { list: 'List', board: 'Board' } satisfies Record<ThreadLayout, string>
-      const layouts: ReadonlyArray<{ readonly value: ThreadLayout; readonly label: string }> = [
-        { value: 'list', label: 'List' },
-        { value: 'board', label: 'Board · by state' },
-      ]
       const projectWords = (project: string) => (project === '' ? 'All' : project === noProject ? 'No project' : ThreadRow.projectLabel(project))
       /** One name, or the first and how many more: the button stays one short line. */
       const fewWords = (names: ReadonlyArray<string>, none: string) =>
@@ -6354,7 +6255,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // next letters would pick by type-to-pick.
         const items = editingView === null ? listed : listed.map(item => ({ ...item, disabled: true }))
         const displayItems = [
-          { value: 'view:layout', label: 'Layout' },
           { value: 'view:sort', label: 'Sort' },
           ...(flippable ? [{ value: 'sort:flip', label: 'Reverse order' }] : []),
           { value: 'view:group', label: 'Group' },
@@ -6377,8 +6277,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           if (kind === 'sort' && Schema.is(ThreadSort)(option))
             return option === resolvedSort && model.listSortLoaded ? undefined : ThreadListMessage.ChoseSort({ sort: option })
           if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
-          if (kind === 'layout' && Schema.is(ThreadLayout)(option))
-            return option === model.layout ? undefined : ThreadListMessage.ChoseLayout({ layout: option })
           if (kind === 'by') return option === '@all' ? ThreadListMessage.ChoseAnyCreator() : ThreadListMessage.PickedCreator({ key: option })
           if (kind === 'project')
             return option === allProjects ? ThreadListMessage.ChoseProject({ project: '' }) : ThreadListMessage.PickedProject({ project: option })
@@ -6434,7 +6332,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             )
         const submenu = (
           menu: RowMenuParts,
-          name: 'states' | 'project' | 'by' | 'sort' | 'group' | 'layout',
+          name: 'states' | 'project' | 'by' | 'sort' | 'group',
           label: string,
           current: string,
           entries: ReadonlyArray<{
@@ -6922,19 +6820,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                   .attr('aria-label', 'Display')
                   .children(
                     sheetHead('Display', ThreadListMessage.ToggledDisplayMenu({ open: false })),
-                    // Linear's Display puts the layout first: the list or the board, before how it is sorted and grouped.
-                    h.div.class(styles.sortRow).children(
-                      submenu(
-                        menu,
-                        'layout',
-                        'Layout',
-                        layoutWords[model.layout],
-                        layouts.map(each => ({ value: `layout:${each.value}`, label: each.label })),
-                        `layout:${model.layout}`,
-                        true,
-                      ),
-                      h.span.class(styles.sortSpacer).attr('aria-hidden', 'true'),
-                    ),
                     h.div.class(styles.sortRow).children(
                       submenu(
                         menu,
@@ -7479,7 +7364,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
 
       /** Whether a parent draws its subagents under it: opened by the person, or running while Expand subagents is on. */
       // Under the state groups only once painted: a waiting subagent whose state is still to be read would show as running.
-      const isExpanded = (threadId: string) => (model.painted || readGroup(model) !== 'state') && opensChildren(model, threadId)
+      const isExpanded = (threadId: string) => (model.painted || model.group !== 'state') && opensChildren(model, threadId)
 
       /** A parent's chevron and count (the design's `⌄ 5`): down while its subagents are drawn under it, right while folded. */
       const childToggle = (thread: Thread, rowKey: string) => {
@@ -7567,14 +7452,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         // row's height onto it, and so on (`fold` in the design preset).
         const foldAt = model.folding === null ? -1 : model.folding.ids.indexOf(thread.id)
         return (
-          (
-            boardDrawn
-              ? h.li
-                  .draggable({ [dragType]: thread.id }, { effectAllowed: 'move' })
-                  .on('dragstart', () => ThreadListMessage.Dragged({ threadId: thread.id }))
-                  .on('dragend', () => ThreadListMessage.Dropped())
-              : h.li
-          )
+          h.li
             .key(rowKey)
             .class(
               classes(
@@ -7603,7 +7481,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             .on('keydown', ({ key }) => closesOnEscape(rowKey, key), { preventDefault: true })
             // A phone's long press asks for it too (the shell's `row-press.ts`): the row has no ⋯ there.
             .attr('data-press-menu', '')
-            .attr('data-board-card', boardDrawn ? '' : undefined)
             // A phone's swipe toward the start runs the row's Done (or Dismiss): `row-press.ts`'s `rowSwipe`.
             .attr('data-swipe-row', thread.archivedAt === null && model.renaming?.threadId !== rowKey && !model.selecting ? '' : undefined)
             // A right click opens the same menu, at the pointer (DSH's context menu).
@@ -8202,9 +8079,9 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
 
       /** The groups a project, machine or creator grouping draws `rows` under; none for the state sections or a plain list. */
       const groupsOf = (rows: ReadonlyArray<Thread>): ReadonlyArray<ThreadProjectGroup> => {
-        if (readGroup(model) === 'state' || readGroup(model) === 'none') return []
-        if (readGroup(model) === 'host') return ThreadRow.hostGroups(rows, model.collapsed, resolvedSort, naming)
-        if (readGroup(model) === 'creator') return ThreadRow.creatorGroups(rows, model.collapsed, resolvedSort, naming)
+        if (model.group === 'state' || model.group === 'none') return []
+        if (model.group === 'host') return ThreadRow.hostGroups(rows, model.collapsed, resolvedSort, naming)
+        if (model.group === 'creator') return ThreadRow.creatorGroups(rows, model.collapsed, resolvedSort, naming)
         return ThreadRow.projectGroups(
           rows,
           model.collapsed,
@@ -8224,7 +8101,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
 
       /** The state groups before the first reads answered: each row where it stands (`standingOf`). */
       const firstSections = (rows: ReadonlyArray<Thread>, countOf: (sections: ReadonlyArray<Section>, inside: number) => number) => {
-        if (readGroup(model) !== 'state') return []
+        if (model.group !== 'state') return []
         const standing = new Map(rows.map(thread => [thread.id, standingOf(model, thread, belowRows)]))
         return stateGroups.flatMap(group => {
           const inside = rows.filter(thread => group.sections.some(section => section === standing.get(thread.id)))
@@ -8275,7 +8152,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           return section === 'needs-you' || section === 'failed' || ancestorsOf.get(thread.id)?.length === 0 ? section : 'active'
         }
         // The other groupings draw them among their rows; only the Running and Needs you filters name any there.
-        const besides = readGroup(model) === 'state' ? [] : subagentRows.map(entry => entry.thread)
+        const besides = model.group === 'state' ? [] : subagentRows.map(entry => entry.thread)
         const runningWords = [
           ...(working === 0 ? [] : [String(working)]),
           ...(inLine === 0 ? [] : [`${inLine} in line`]),
@@ -8306,7 +8183,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                   },
                 ]
               }),
-          flat: readGroup(model) === 'none' ? ThreadRow.orderThreads([...ordered, ...besides], resolvedSort, naming) : [],
+          flat: model.group === 'none' ? ThreadRow.orderThreads([...ordered, ...besides], resolvedSort, naming) : [],
           groups: groupsOf([...threads.filter(thread => placeOf(thread) === 'row'), ...besides]),
           extras: extraLists(threads.filter(thread => !subagentIds.has(thread.id))),
         }
@@ -8323,7 +8200,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const order: ReadonlyArray<string> = searchActive
         ? model.hits.map(hit => hit.thread.id)
         : [
-            ...(readGroup(model) === 'state'
+            ...(model.group === 'state'
               ? listed.sections
                   .filter(entry => !groupCollapsed(entry.key))
                   .flatMap(entry => {
@@ -8332,7 +8209,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                       ? rows.flatMap(thread => rowKeysIn([thread]))
                       : rows.flatMap(thread => [makeRowKey(thread.id), ...expandedChildren(thread).map(child => makeRowKey(child.id))])
                   })
-              : readGroup(model) === 'none'
+              : model.group === 'none'
                 ? aboutProjects(model)
                   ? rowKeysIn(inOrder(listed.flat))
                   : rowIdsIn(listed.flat)
@@ -8386,22 +8263,17 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         return target === undefined || target === rowKey ? undefined : ThreadListMessage.MovedCursor({ threadId: target })
       }
 
-      /** Whether the rows draw as the board: Display's Layout, and not while a search replaces them with its hits. */
-      const boardDrawn = model.layout === 'board' && !searchActive
-
       /** Whether the first reads answered: before that the list holds the sections' place (`stateUnread`). */
-      const firstReads = readGroup(model) === 'state' && !model.painted
+      const firstReads = model.group === 'state' && !model.painted
       const stateUnread = firstReads && listed.sections.length === 0
 
       /**
-       * The end of the rows, in the list and under the board alike (one page feeds every column): Show older where the last
-       * page drew nothing the list shows, else the sentinel that reads the next page as it comes into view. The board's foot
-       * stands under the columns whatever the lane shows, so it takes the button (`press`): a sentinel there would read every
-       * page at once.
+       * The end of the rows: Show older where the last page drew nothing the list shows, else the sentinel that reads the next
+       * page as it comes into view.
        */
-      const pageTail = (mode: 'auto' | 'press' = 'auto') => {
+      const pageTail = () => {
         if (model.next === null || stateUnread) return []
-        return mode === 'press' || firstReads || !model.lastPage.some(id => drawnRows(model).has(id))
+        return firstReads || !model.lastPage.some(id => drawnRows(model).has(id))
           ? [
               // The last page drew nothing (its rows sit under a folded section or group): newest first, so the pages after it
               // would not either, and reaching the end must not read them one after another.
@@ -8425,101 +8297,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .onMount(reachEnd)
                 .children(h.span.children(model.slowMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
             ]
-      }
-
-      /**
-       * The board (`Display › Layout`, Linear's): the list's state groups as columns, each drawing the list's own rows, so
-       * a card's title, mark, menu, keys and click are the row's — nothing is drawn twice. A card carried to another
-       * column runs the one command that column stands for (`ThreadBoard.moveFor`); a column a run sets (`Running`,
-       * `Waiting`, `Needs you`) takes none and says so while a card is carried.
-       *
-       * Two elements: the lane, and the foot under it for what a column cannot hold — the orphan and draft groups, and the
-       * pages after this one, which one shared read feeds to every column.
-       */
-      const boardView = () => {
-        const carried = model.dragging === '' ? undefined : knownThreads(model).find(thread => thread.id === model.dragging)
-        const column = (key: StateGroup) => {
-          const group = stateGroups.find(each => each.key === key)
-          const title = group?.title ?? key
-          const entry = listed.sections.find(each => each.key === key)
-          const rows = entry?.inside ?? []
-          const move = carried === undefined ? undefined : dropOf(model, carried, key)
-          // What this column says about the card in hand: it takes it, it refuses it (and why), or nothing is carried.
-          const stand = move === undefined ? 'idle' : move._tag === 'Move' ? 'accepts' : 'refused'
-          // A column that takes the card says what the drop does, in the command's own word, whether it is empty or full: the
-          // card is not always going to stay (a pinned thread that runs goes back to Running), so the word is the command's.
-          // Both words stand in the header row, right of the count: nothing under it moves when a drag starts.
-          const says = move === undefined ? '' : move._tag === 'Move' ? ThreadBoard.doing(move.command) : move.why
-          return (
-            h.section
-              .key(key)
-              .attr('id', `thread-board-column-${key}`)
-              .attr('data-column', key)
-              .class(boardLane.column)
-              .attrs(boardLane.attributes({ carried: stand, computed: !ThreadBoard.settable(key) }))
-              .attr('aria-label', `${title}, ${entry?.count ?? 0}`)
-              // A column takes the drop its own command sets and, where it takes none, accepts nothing at all: the kit leaves
-              // that drag alone, so the browser draws the no-drop cursor and no drop comes. `ThreadBoard.moveFor` is what the
-              // columns read, and `DroppedOn` re-checks it if a drop lands anyway.
-              .dropTarget({ accepts: stand === 'refused' ? [] : [dragType], dropEffect: 'move' })
-              .on('drop', ({ data }) => ThreadListMessage.DroppedOn({ threadId: data[dragType] ?? '', to: key }))
-              .children(
-                h.div
-                  .class(boardLane.columnHead)
-                  .attr('data-part', 'column-head')
-                  .children(
-                    h.h3.class(boardLane.columnName).children(title),
-                    h.span
-                      .class(boardLane.count)
-                      .attr('data-part', 'column-count')
-                      .children(String(entry?.count ?? 0)),
-                    ...(says === ''
-                      ? []
-                      : [
-                          h.span
-                            .class(boardLane.says)
-                            .attr('data-part', move?._tag === 'Move' ? 'drop-doing' : 'drop-why')
-                            .attr('role', 'status')
-                            .children(says),
-                        ]),
-                  ),
-                h.ul.class(boardLane.cards).children(
-                  ...(rows.length === 0
-                    ? [
-                        // Nothing is known yet: the quiet skeleton holds the column's place, never "Nothing here".
-                        firstReads
-                          ? h.li
-                              .key('reading')
-                              .children(PanelParts.loading(h, { label: 'Reading what each thread is doing', rows: 2, marker: 'data-threads-loading' }))
-                          : h.li
-                              .key('nothing')
-                              .class(boardLane.note)
-                              .attr('data-part', 'column-note')
-                              .children(stand === 'accepts' ? boardLane.dropping : 'Nothing here'),
-                      ]
-                    : groupItems(key, rows)),
-                ),
-              )
-          )
-        }
-        const lane = h.div
-          .attr('id', 'thread-board')
-          .class(boardLane.lane)
-          .attr('data-board', '')
-          .attr('aria-label', 'Threads, as a board')
-          .attr('aria-busy', firstReads ? 'true' : undefined)
-          .children(...ThreadBoard.columnsOf({ archived: ListScope.showsArchived(model.filter) }).map(column))
-        const extras = model.painted ? listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)) : []
-        const tail = pageTail('press')
-        if (extras.length === 0 && tail.length === 0) return [lane]
-        return [
-          lane,
-          h.ul
-            .attr('id', 'thread-board-foot')
-            .class(boardLane.foot)
-            .attr('role', 'list')
-            .children(...extras, ...tail),
-        ]
       }
 
       const listView = () => {
@@ -8577,10 +8354,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .key('threads-facts-loading')
                 .children(PanelParts.loading(h, { label: 'Reading what each thread is doing', rows: 3, marker: 'data-threads-loading' })),
             ]
-          if (readGroup(model) === 'state') return listed.sections.map(entry => stateSection(entry.key, entry.title, entry.inside, entry.words))
-          if (readGroup(model) === 'none') return inOrder(listed.flat).flatMap(withChildren)
+          if (model.group === 'state') return listed.sections.map(entry => stateSection(entry.key, entry.title, entry.inside, entry.words))
+          if (model.group === 'none') return inOrder(listed.flat).flatMap(withChildren)
           return listed.groups.map(group =>
-            readGroup(model) === 'host' ? hostSection(group) : readGroup(model) === 'creator' ? creatorSection(group) : projectSection(group),
+            model.group === 'host' ? hostSection(group) : model.group === 'creator' ? creatorSection(group) : projectSection(group),
           )
         }
         return h.ul
@@ -8652,7 +8429,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * list, so a 200-thread list keeps its density under them.
        */
       const summaryView = () => {
-        if (model.compact || quietHead || readGroup(model) !== 'state' || searchActive || !model.painted) return null
+        if (model.compact || quietHead || model.group !== 'state' || searchActive || !model.painted) return null
         const countIn = (section: StateGroup) => listed.sections.find(entry => entry.key === section)?.count ?? 0
         // A card for a section with nothing in it is dead weight (visual council round 8): only the counts that hold some.
         const card = (section: 'needs-you' | 'running' | 'waiting' | 'earlier', label: string, count = countIn(section)) => {
@@ -8820,7 +8597,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           ...selectionBar(),
           filterRowView(),
           summaryView(),
-          ...(boardDrawn ? [boardView()] : [listView()]),
+          listView(),
           ...(searchActive && !model.searching && model.notSearched.length > 0
             ? [
                 h.p
@@ -8842,7 +8619,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         const inArchive = ListScope.onlyArchived(model.filter)
         const count = model.counts?.archived ?? null
         // Said once for the whole list, where nothing moves when it goes (Apple Mail's foot).
-        const checking = readGroup(model) === 'state' && !searchActive && !model.painted && !model.factsRead && listed.sections.length > 0
+        const checking = model.group === 'state' && !searchActive && !model.painted && !model.factsRead && listed.sections.length > 0
         return [
           h.div.class(styles.footer).children(
             h.button
@@ -8861,7 +8638,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       return h.div
         .attr('id', domId('thread-list-island'))
         .attr('data-threads-panel', model.compact ? undefined : '')
-        .attr('data-layout', model.layout)
         .class(classes(styles.host, phoneTargets))
         .onMount(RowPrefetch())
         .children(list, ...sections, ...footer())

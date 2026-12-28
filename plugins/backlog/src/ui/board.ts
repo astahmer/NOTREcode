@@ -843,7 +843,7 @@ const styles = {
     phone: { height: '36px' },
   }),
   body: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minWidth: 0, minHeight: 0 }),
-  /** The lane and its columns are the kit's (`@notrecode/web-plugin/board-lane`): the thread list's board draws the same. */
+  /** The lane and its columns are the kit's (`@notrecode/web-plugin/board-lane`). */
   lane: boardLane.lane,
   column: boardLane.column,
   folded: boardLane.folded,
@@ -2225,7 +2225,7 @@ const column = (board: Board, group: Group) => {
       .attr('id', `backlog-column-${group.key}`)
       .dropTarget({ accepts: [dragType], dropEffect: 'move' })
       .on('drop', () => BacklogMessage.DroppedOn({ group: group.key, before: '' }))
-      .attrs(boardLane.attributes({ carried: model.dragging.length > 0 ? 'accepts' : 'idle', computed: false }))
+      .attrs(boardLane.attributes({ carried: model.dragging.length > 0 }))
       .attr('aria-label', `${group.title}, ${group.items.length} items`)
   if (group.collapsed)
     return drop(styles.folded).children(
@@ -2270,7 +2270,7 @@ const listSection = (board: Board, group: Group) => {
     .class(styles.section)
     .dropTarget({ accepts: [dragType], dropEffect: 'move' })
     .on('drop', () => BacklogMessage.DroppedOn({ group: group.key, before: '' }))
-    .attrs(boardLane.attributes({ carried: model.dragging.length > 0 ? 'accepts' : 'idle', computed: false }))
+    .attrs(boardLane.attributes({ carried: model.dragging.length > 0 }))
     .attr('aria-label', `${group.title}, ${group.items.length} items`)
     .children(
       h.div
