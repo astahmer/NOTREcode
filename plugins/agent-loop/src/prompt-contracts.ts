@@ -49,6 +49,9 @@ export const agentPrompt = defineOperation({
     agent: Schema.optionalKey(Schema.String),
     model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'provider/model, or a bare id one CLI runtime lists, as in agent.run.' }),
     route: Schema.optionalKey(ThreadModelRoute).annotate({ description: 'Run this model on this exact account with this effort, as in agent.run.' }),
+    modelPicked: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'The person chose this model here.',
+    }),
     reasoningEffort: Schema.optionalKey(ReasoningEffort),
     idempotencyKey: idempotencyKeyField,
   }),

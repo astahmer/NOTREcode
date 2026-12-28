@@ -156,6 +156,30 @@ describe('the resolution chain', () => {
     }),
   )
 
+  it.effect('a missing key says whether every store was read: a locked or failing store leaves it unknown', () =>
+    Effect.gen(function* () {
+      const missingIn = (options: Parameters<typeof session>[0]) =>
+        Effect.gen(function* () {
+          const { secrets } = yield* session(options)
+          const error = yield* Effect.flip(secrets.resolve('secret:K'))
+          assert.instanceOf(error, SecretNotFound)
+
+          return error.unreadable
+        })
+      const inState = (state: 'locked' | 'missing' | 'unsupported'): SecretBackend => ({
+        ...memoryBackend({ id: 'other', order: 10 }),
+        probe: Effect.succeed({ state, location: 'the other store', next: 'Make the other store ready.' }),
+      })
+      const readable = memoryBackend({ id: 'readable', order: 20 })
+      assert.isUndefined(yield* missingIn({ backends: [readable] }))
+      assert.isUndefined(yield* missingIn({ backends: [inState('missing'), readable] }))
+      assert.isUndefined(yield* missingIn({ backends: [inState('unsupported'), readable] }))
+      assert.isTrue(yield* missingIn({ backends: [inState('locked'), readable] }))
+      assert.isTrue(yield* missingIn({ backends: [memoryBackend({ id: 'failing', order: 10, failReads: true }), readable] }))
+      assert.isTrue(yield* missingIn({ plugin: false }), 'nobody asked the stores')
+    }),
+  )
+
   it.effect('with the plugin off, the environment is the whole chain: same result, same message', () =>
     Effect.gen(function* () {
       const { secrets } = yield* session({ plugin: false, env: { NOTRECODE_SECRET_K: 'from-env' } })

@@ -20,7 +20,6 @@
     "plugins/agent-runtimes/src/turn.ts → @notrecode/inbox/osc",
     "plugins/agent-runtimes/src/turn.ts → @notrecode/runs",
     "plugins/agents/src/ui/agents.ts → @notrecode/agent-presets",
-    "plugins/agents/src/ui/agents.ts → @notrecode/models/routes-contracts",
     "plugins/ai-accounts/smoke.ts → @notrecode/models",
     "plugins/ai-accounts/src/accounts.ts → @notrecode/models",
     "plugins/ai-accounts/src/maintenance-channel.ts → @notrecode/models",

@@ -75,7 +75,12 @@ export class SecretExists extends Schema.TaggedError<SecretExists>()('SecretExis
 }) {}
 
 /** One backend that could not be read, with the command that would make it readable. */
-export const BlockedBackend = Schema.Struct({ backend: Schema.NonEmptyString, next: Schema.NonEmptyString })
+export const BlockedBackend = Schema.Struct({
+  backend: Schema.NonEmptyString,
+  /** `locked` may hold the alias; one that is not installed, or not for this platform, holds nothing. */
+  state: Schema.Literals(['locked', 'missing', 'unsupported']),
+  next: Schema.NonEmptyString,
+})
 export type BlockedBackend = typeof BlockedBackend.Type
 
 export const secretBackends = defineOperation({
@@ -251,7 +256,7 @@ export const backendSecretsLookup =
       const mapping = yield* Effect.isEffect(options.mapping) ? options.mapping : Effect.succeed(options.mapping ?? {})
       const variable = secretVariable(ref, mapping)
       const chainFailed = (message: string, hint: string | undefined) =>
-        new SecretNotFound({ ref, variable, message, hint: hint ?? 'Run `notre doctor` to check the secret stores, then retry.' })
+        new SecretNotFound({ ref, variable, message, unreadable: true, hint: hint ?? 'Run `notre doctor` to check the secret stores, then retry.' })
       const alias = ref.startsWith('secret:') ? ref.slice('secret:'.length) : ref
       const kernel = yield* options.kernel
       if (Option.isNone(kernel)) return Option.none()
@@ -278,6 +283,7 @@ export const backendSecretsLookup =
             ref,
             variable,
             message: `${ref} is not stored in any backend and ${variable} is not set`,
+            ...(found.blocked.some(each => each.state === 'locked') ? { unreadable: true as const } : {}),
             hint:
               found.blocked.length === 0
                 ? `Run \`notre secrets set ${alias}\`, or export ${variable} in the server's environment.`

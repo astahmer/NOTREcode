@@ -218,7 +218,7 @@ const planOrder = (left: ModelInfo, right: ModelInfo) =>
 const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
   const cost = costOf(models)
   const real = models
-    .filter(model => model.available && !isFallback(model))
+    .filter(model => model.available && !isFallback(model) && model.onlyByChoice !== true)
     .toSorted((left, right) => cost(left) - cost(right) || planOrder(left, right) || left.id.localeCompare(right.id))
   const fallbacks = fallbackProviders.flatMap(provider => models.filter(model => model.available && model.provider === provider).map(model => model.id))
   const choices = [...real.map(model => model.id), ...fallbacks]
@@ -236,6 +236,9 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
       reason: first.price === null ? `${first.id}: available, price unknown` : `${first.id}: the cheapest available model`,
     }
   const recommended = choices[0] ?? null
+  const noStart = models.some(model => model.available && model.onlyByChoice === true)
+    ? 'only models a person chooses are available: choose one in the model picker, or add an account (notre setup, or notre accounts add)'
+    : 'no model account is configured: add an account (notre setup, or notre accounts add) and pick again'
   return {
     recommended,
     choices,
@@ -244,7 +247,7 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
     usable,
     reason:
       recommended === null
-        ? 'no model account is configured: add an account (notre setup, or notre accounts add) and pick again'
+        ? noStart
         : `no model account is configured, so ${recommended} answers without a provider; add an account (notre setup, or notre accounts add) and pick again`,
   }
 }

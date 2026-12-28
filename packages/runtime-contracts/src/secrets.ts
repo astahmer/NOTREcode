@@ -8,6 +8,8 @@ export class SecretNotFound extends Schema.TaggedError<SecretNotFound>()('Secret
   message: Schema.String,
   /** The one next step in the user's words: `notre secrets set <alias>`, the export, or a blocked backend's own command. */
   hint: Schema.String,
+  /** Present when a store that may hold the alias could not be read: whether it is stored is then not known. */
+  unreadable: Schema.optionalKey(Schema.Literal(true)),
 }) {}
 
 /** Where an alias was found: its value and the store (`env` or a backend id). Never encoded into a report. */
@@ -118,8 +120,10 @@ export const layerEnvSecrets = (
           Effect.flatMap(Effect.isEffect(options.mapping) ? options.mapping : Effect.succeed(options.mapping ?? {}), mapping => {
             const variable = secretVariable(ref, mapping)
             const alias = aliasOf(ref)
-            const missing = () =>
+            /** `unread`: the stores were not asked, because the plugin that reads them is not loaded. */
+            const missing = (unread = false) =>
               new SecretNotFound({
+                ...(unread ? { unreadable: true as const } : {}),
                 ref,
                 variable,
                 message:
@@ -132,7 +136,7 @@ export const layerEnvSecrets = (
             const fromChain = () =>
               lookup === undefined
                 ? Effect.fail(missing())
-                : lookup(ref).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.fail(missing()), onSome: located => Effect.succeed(located.value) })))
+                : lookup(ref).pipe(Effect.flatMap(Option.match({ onNone: () => Effect.fail(missing(true)), onSome: located => Effect.succeed(located.value) })))
             const fromHome = () =>
               homeSecrets === undefined
                 ? fromChain()

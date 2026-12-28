@@ -33,6 +33,7 @@
     "@notrecode/chat-bridge",
     "@notrecode/chat-discord",
     "@notrecode/chat-slack",
+    "@notrecode/chatgpt-plan",
     "@notrecode/checkpoints",
     "@notrecode/cli-chat",
     "@notrecode/cli-headless",

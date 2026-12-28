@@ -175,7 +175,8 @@ const pickedRoute = (pick: Pick<typeof ComposerRouteSchema.Type, 'model' | 'acco
 }
 
 /** A pick the composer's model seat kept, as the seat reports it to the card it sits on (`picker.applied`). */
-export const decodeRoutePick = Schema.decodeUnknownOption(ComposerRouteSchema)
+const RoutePickReport = Schema.Struct({ ...ComposerRouteSchema.fields, modelPicked: Schema.optionalKey(Schema.Boolean) })
+export const decodeRoutePick = Schema.decodeUnknownOption(RoutePickReport)
 
 /** Why the page reads a thread's model route: see `ReceivedModelRoute`. */
 const RouteReadFor = Schema.Literals(['opened', 'moved', 'written'])
@@ -545,6 +546,8 @@ export const ThreadViewModel = Schema.Struct({
   agentPicked: Schema.Boolean,
   /** A person picked the route in this box and no route written on the thread has replaced it: only such a one may. */
   routePicked: Schema.Boolean,
+  /** The person chose the route's model here: false for one this page opened on, also after a change of its effort alone. */
+  modelPicked: Schema.Boolean,
   route: Schema.NullOr(ThreadModelRoute),
   accountName: Schema.String,
   /** The reasoning effort picked for this thread's turns (a `ReasoningEffort`); `''` sends none and the provider decides. */
@@ -1205,7 +1208,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * The composer's model seat kept a pick for this thread (`picker.applied`): an existing thread's route is written first
    * (`models.route.set`) and a new one takes it with its first message, so the panel — not the shell — shows it.
    */
-  RoutePicked: ComposerRouteSchema.fields,
+  RoutePicked: RoutePickReport.fields,
   /**
    * What this browser's new threads start on (`composerSeat.newThread`, kept by `new-thread-route.ts`): a new thread with
    * no pick of its own starts there, so a model picked in another thread comes pre-picked here.
@@ -2478,6 +2481,8 @@ const SendInput = Schema.Struct({
   /** The thread's picked route; `keepRoute` also stores it on the thread before the turn starts. */
   route: Schema.NullOr(ThreadModelRoute),
   keepRoute: Schema.Boolean,
+  /** The person chose the route's model in this composer. */
+  modelPicked: Schema.optionalKey(Schema.Boolean),
   files: Schema.Array(Pending),
   /** The draft annotations the composer shows: the only ones the message carries. */
   annotations: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -3732,6 +3737,7 @@ const startOf = (
     model: sent.model,
     effort: model.effort,
     route: peer === undefined ? model.route : null,
+    ...(peer === undefined && model.modelPicked ? { modelPicked: true } : {}),
     // A thread this page just made has not stored its route yet.
     keepRoute: model.agentFrom === 'run',
     files,
@@ -5427,6 +5433,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             agent: { id: message.runtime || model.agent.id, model: message.route.model },
             agentPicked: true,
             routePicked: false,
+            modelPicked: false,
             route: message.route,
             accountName: message.accountName,
             effort: message.route.effort ?? '',
@@ -5435,7 +5442,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // on it too (`new-thread-route.ts`, the model picked last in any thread). An existing thread already wrote it.
     RoutePicked: (message): ThreadViewStep => {
       const effort = Option.getOrNull(decodeEffort(message.effort)) ?? ''
-      const { _tag, ...reported } = message
+      const { _tag, modelPicked = false, ...reported } = message
       const pick = RoutePick.still({ ...reported, effort }, model.route)
       return {
         model: {
@@ -5443,6 +5450,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           agent: { id: message.agent, model: message.model },
           agentPicked: true,
           routePicked: true,
+          modelPicked: modelPicked || (model.modelPicked && message.model === model.route?.model),
           route: pickedRoute(pick),
           accountName: message.accountName,
           effort,
@@ -6380,6 +6388,7 @@ const emptyModel: ThreadViewModel = {
   agent: { id: '', model: '' },
   agentPicked: false,
   routePicked: false,
+  modelPicked: false,
   route: null,
   accountName: '',
   effort: '',

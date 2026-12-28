@@ -141,7 +141,7 @@ export class ThreadRouteSave {
 export class ThreadSend {
   static readonly send = (
     client: typeof KernelClient.Service,
-    { threadId, text, agentId, model, effort, route, keepRoute, files, annotations, correlationId, claim, posted, workspace, settings }: SendInput,
+    { threadId, text, agentId, model, effort, route, modelPicked, keepRoute, files, annotations, correlationId, claim, posted, workspace, settings }: SendInput,
   ) => {
     // A replay may have recorded none; the server takes no empty key.
     const idempotencyKey = correlationId === '' ? Intent.fresh() : correlationId
@@ -153,6 +153,7 @@ export class ThreadSend {
       threadId,
       idempotencyKey,
       ...(route === null ? {} : { route }),
+      ...(route === null || modelPicked === undefined ? {} : { modelPicked }),
       ...(agentId === '' ? {} : { agent: agentId }),
       ...(model === '' ? {} : { model }),
       ...(Option.isNone(reasoningEffort) ? {} : { reasoningEffort: reasoningEffort.value }),

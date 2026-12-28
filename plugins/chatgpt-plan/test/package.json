@@ -1,0 +1,23 @@
+{
+  "name": "@notrecode/chatgpt-plan-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/chatgpt-plan": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/secret-stores": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/ui-scenes": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

@@ -105,14 +105,18 @@ const opened = (
     return s
   })
 
-const applied = (input: {
-  readonly agent: string
-  readonly model: string
-  readonly account?: string
-  readonly accountName?: string
-  readonly effort?: string
-  readonly pickedBy?: 'person'
-}) =>
+/** The seat's report of a pick; `modelPicked` is false for another effort of the model it shows. */
+const applied = (
+  input: {
+    readonly agent: string
+    readonly model: string
+    readonly account?: string
+    readonly accountName?: string
+    readonly effort?: string
+    readonly pickedBy?: 'person'
+  },
+  modelPicked = true,
+) =>
   IslandEvents.RunCommand({
     command: 'picker.applied',
     input: {
@@ -122,6 +126,7 @@ const applied = (input: {
       accountName: input.accountName ?? '',
       effort: input.effort ?? '',
       ...(input.pickedBy === undefined ? {} : { pickedBy: input.pickedBy }),
+      ...(modelPicked ? { modelPicked } : {}),
     },
   })
 
@@ -490,7 +495,7 @@ describe('the models picker', () => {
       effort
         .expectExact(SaveThreadRoute.make({ thread: 't1', route: { ...route, effort: 'high' }, applied: higher, close: false }))
         .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: higher, close: false, error: '' }))
-        .emitted(applied(higher))
+        .emitted(applied(higher, false))
       const pressed = yield* opened({ catalog, facts })
       pressed.click(Locator.attr('data-account', 'claude-work')).resolve(RanPick, PickerMessage.Ran({ key: row, effort: null, account: 'claude-work' }))
       const same = { ...facts, effort: '', pickedBy: 'person' as const }
@@ -533,7 +538,7 @@ describe('the models picker', () => {
       s.expect(Locator.attr('data-fallback', 'scripted/alt')).toExist()
       s.click(Locator.attr('data-effort', 'high'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'model:scripted/default', effort: 'high', account: null }))
-        .emitted(applied({ agent: 'default', model: 'scripted/default', effort: 'high' }))
+        .emitted(applied({ agent: 'default', model: 'scripted/default', effort: 'high' }, false))
       s.expect(Locator.attr('id', 'model-picker')).toExist()
     }),
   )

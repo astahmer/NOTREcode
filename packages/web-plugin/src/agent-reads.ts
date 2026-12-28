@@ -159,6 +159,8 @@ interface TurnInput {
   readonly agent?: string
   readonly model?: string
   readonly route?: ThreadModelRoute | null
+  /** The person chose the route's model in this composer; it did not open on it. */
+  readonly modelPicked?: boolean
   readonly reasoningEffort?: ReasoningEffort
   /** The composer's send key: a repeat of one press answers the turn it already started. */
   readonly idempotencyKey?: string

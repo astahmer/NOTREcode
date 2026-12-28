@@ -136,6 +136,8 @@ export interface ProviderSpec<R> {
    * Default false: an aggregator, a local or OpenAI-compatible server, or a kept catalog may leave models out.
    */
   readonly completeList?: boolean
+  /** Its models run only where a person chose them, so none is recommended or offered as a start (`ModelInfo.onlyByChoice`). Default false. */
+  readonly onlyByChoice?: boolean
   /** Vision for models the catalog does not list (every Claude model reads images). Default false. */
   readonly vision?: boolean
   /** The reasoning efforts it sends for its models; a request naming another runs at the nearest. Default: none is sent. */
@@ -149,6 +151,21 @@ export interface ProviderSpec<R> {
   readonly listModels?: ((call: Omit<ProviderCall, 'model' | 'request' | 'effort'>) => Effect.Effect<ReadonlyArray<CatalogEntry>, unknown, R>) | undefined
   /** Rewrites the converted prompt before the call: provider options such as cache breakpoints. Default: unchanged. */
   readonly preparePrompt?: (prompt: Array<Prompt.MessageEncoded>, request: ModelRequest) => Array<Prompt.MessageEncoded>
+  /**
+   * Supplies the bearer for one turn or one list read, instead of resolving the account's `apiKey` reference. It runs
+   * after the account is chosen and before anything is sent, so a provider can refuse a call (or renew a short-lived
+   * token) there. The result still goes through the same error scrubbing as a resolved key. Absent: `apiKey` is resolved.
+   */
+  readonly credential?: (call: {
+    readonly model: string
+    readonly purpose: 'turn' | 'list'
+    readonly account: Account
+  }) => Effect.Effect<Redacted.Redacted<string>, ModelError, R>
+  /**
+   * The provider's own words for a failure of its stream, asked before the shared mapping; `undefined` keeps that mapping.
+   * Its message and hint are scrubbed of the call's credential like any other.
+   */
+  readonly failure?: (error: AiError.AiError, call: { readonly model: string }) => ModelError | undefined
 }
 
 /** Types every vision provider here (Anthropic, OpenAI, chat completions) accepts as a file part. */
@@ -381,7 +398,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             )
           : Effect.succeed(undefined)
 
-      const resolveKey = (target: { readonly model: string }, account: Account | undefined) =>
+      const resolveKey = (target: { readonly model: string }, account: Account | undefined, purpose: 'turn' | 'list') =>
         Effect.gen(function* () {
           if (!account) {
             if (!spec.needsAccount) return undefined
@@ -393,6 +410,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
               hint: `Add a ${spec.id} account to models.accounts (notre onboarding walks through it), or accounts.add an API-key account.`,
             })
           }
+          if (spec.credential !== undefined) return yield* spec.credential({ model: target.model, purpose, account }).pipe(Effect.provideContext(services))
           if (Option.isNone(secrets))
             return yield* new ModelError({
               model: target.model,
@@ -415,12 +433,17 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
           )
         })
 
+      const ownFailure = (error: AiError.AiError, target: { readonly model: string; readonly secrets: ReadonlyArray<Redacted.Redacted<string>> }) => {
+        const own = spec.failure?.(error, { model: target.model })
+        return own === undefined ? undefined : new ModelError({ ...own, message: scrub(own.message, target.secrets), hint: scrub(own.hint, target.secrets) })
+      }
+
       const call = (request: ModelRequest): Stream.Stream<ModelPart, ModelError, Kernel> =>
         Stream.unwrap(
           Effect.gen(function* () {
             const account = yield* accountFor(request)
             if (account) yield* Effect.annotateCurrentSpan({ 'model.account': account.id })
-            const apiKey = yield* resolveKey(request, account)
+            const apiKey = yield* resolveKey(request, account, 'turn')
             const where = { model: request.model, provider: spec.id }
             // Read once per call, before the request: `fromAiError` turns an absolute `retry-after` date into a delay
             // against the failure instant, and the call start keeps that delay a little longer, never shorter. It cannot
@@ -505,7 +528,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
             const firstByteMillis = settings.streamTimeouts?.firstByteMillis ?? streamTimeoutDefaults.firstByteMillis
             const idleMillis = settings.streamTimeouts?.idleMillis ?? streamTimeoutDefaults.idleMillis
             const emitted = parts.pipe(
-              Stream.mapError((error: AiError.AiError) => fromAiError(error, target)),
+              Stream.mapError((error: AiError.AiError) => ownFailure(error, target) ?? fromAiError(error, target)),
               boundStalls({
                 firstByteMillis,
                 idleMillis,
@@ -567,6 +590,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
           available: !spec.needsAccount || configured,
           price: priceOf(id) ?? null,
           vision: settings.vision?.[id] ?? entry.vision ?? spec.vision === true,
+          ...(spec.onlyByChoice === true ? { onlyByChoice: true } : {}),
         }
         const listed = read && spec.completeList === true ? { ...model, completeList: true } : model
         return keyVariable === null ? listed : { ...listed, keyVariable }
@@ -586,7 +610,7 @@ export const defineProvider = <R = never>(spec: ProviderSpec<R>) =>
           const target = { model: `${spec.id}/${spec.catalog[0]?.name ?? ''}` }
           const account = yield* accountFor(target)
           if (spec.needsAccount && account === undefined) return
-          const apiKey = yield* resolveKey(target, account)
+          const apiKey = yield* resolveKey(target, account, 'list')
           const entries = yield* listModels({ account, apiKey }).pipe(Effect.provideContext(services), Effect.timeout(modelListTimeout))
           // A list with no model says nothing about what the account can call: the kept catalog keeps answering.
           if (entries.length > 0) yield* Ref.set(read, { entries, at: now })

@@ -318,6 +318,8 @@ export const ModelInfo = /* @__PURE__ */ Schema.Struct({
   plan: Schema.optionalKey(Schema.Literals(['curated', 'catalog'])),
   /** Set when its provider's list names every model it serves: a model missing from it is gone, not merely unlisted. */
   completeList: Schema.optionalKey(Schema.Boolean),
+  /** Set when the model runs only where a person chose it: it is never recommended, and no new thread starts on it by itself. */
+  onlyByChoice: Schema.optionalKey(Schema.Boolean),
 })
 export type ModelInfo = typeof ModelInfo.Type
 

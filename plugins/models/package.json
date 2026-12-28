@@ -13,6 +13,7 @@
     "./routes-contracts": "./src/routes-contracts.ts",
     "./providers-contracts": "./src/providers-contracts.ts",
     "./scripted-file": "./src/scripted-file.ts",
+    "./provider": "./src/provider.ts",
     "./settings": "./src/settings.ts",
     "./picker-contracts": "./src/picker-contracts.ts",
     "./ui/defaults": "./src/ui/defaults.ts",
@@ -45,6 +46,8 @@
     "id": "models",
     "extends": [
       "./picker-contracts",
+      "./provider",
+      "./routes-contracts",
       "./ui/picker"
     ],
     "tui": [

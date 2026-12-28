@@ -153,6 +153,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"processes-supervisor","enabled":true,"conditional":false,"people":false,"operations":[]},
   {"id":"terminal","enabled":true,"conditional":false,"people":false,"operations":[]},
   {"id":"codex-resets","enabled":false,"conditional":false,"people":false,"operations":["codexResets.*"]},
+  {"id":"chatgpt-plan","enabled":false,"conditional":false,"people":false,"operations":["chatgptPlan.*"]},
   {"id":"code-intel","enabled":true,"conditional":false,"people":false,"operations":["code.*"]},
   {"id":"codemode","enabled":false,"conditional":false,"people":false,"operations":["codemode.*"]},
   {"id":"watchtower","enabled":true,"conditional":false,"people":false,"operations":[]},

@@ -1031,9 +1031,11 @@ const SeatChip = Html.ref('SeatChip', 'button')
 /**
  * The card the seat sits on runs the thread with the pick: the thread panel adopts it (`picker.applied`), and a picker
  * another panel mounted for its own target (`PickerTarget`, a backlog item's Start agent) reads it there. No page command
- * carries it, so the shell learns nothing from the picker by name.
+ * carries it, so the shell learns nothing from the picker by name. `modelPicked`: a model was chosen, not only another
+ * effort for the one shown.
  */
-const appliedEvent = (applied: Applied) => IslandEvents.RunCommand({ command: 'picker.applied', input: { ...applied } })
+const appliedEvent = (applied: Applied, modelPicked: boolean) =>
+  IslandEvents.RunCommand({ command: 'picker.applied', input: { ...applied, ...(modelPicked ? { modelPicked } : {}) } })
 
 /**
  * What a row's pick does: it runs on the account the row names. A spent one (a search named it) asks first, as its chip
@@ -1288,7 +1290,7 @@ export const PickerNoDeps = PickerDef.make({
       if (outcome._tag === 'ReadModels')
         return $.evolve({ readModels: true, loading: true }).run(LoadCatalog.make({ host: fleetHostOf(thread), read: false, readModels: true }))
       if (thread === '') {
-        const shown = $.evolve({ facts: shownFacts($.model.facts, outcome.applied) }).emit(appliedEvent(outcome.applied))
+        const shown = $.evolve({ facts: shownFacts($.model.facts, outcome.applied) }).emit(appliedEvent(outcome.applied, outcome.close))
         return outcome.close ? closedPicker(shown) : shown
       }
       return $.evolve({ savingRoute: true, error: '' }).run(
@@ -1301,7 +1303,7 @@ export const PickerNoDeps = PickerDef.make({
     SavedThreadRoute: ($, { applied, close, error }) => {
       const next = $.evolve({ savingRoute: false, error })
       if (error !== '') return next
-      const shown = next.evolve({ facts: shownFacts($.model.facts, applied) }).emit(appliedEvent(applied))
+      const shown = next.evolve({ facts: shownFacts($.model.facts, applied) }).emit(appliedEvent(applied, close))
       return close ? closedPicker(shown) : shown
     },
     PressedUseForNew: $ => {

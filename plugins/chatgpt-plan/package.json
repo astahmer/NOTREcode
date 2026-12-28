@@ -1,0 +1,35 @@
+{
+  "name": "@notrecode/chatgpt-plan",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./contracts": "./src/contracts.ts",
+    "./builtin": "./src/builtin.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/composer-line": "./src/ui/composer-line.ts",
+    "./ui/settings": "./src/ui/settings.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/ui-scenes": "workspace:*"
+  },
+  "notrecode": {
+    "id": "chatgpt-plan"
+  }
+}

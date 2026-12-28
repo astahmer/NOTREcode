@@ -457,6 +457,10 @@
           "source": "notrecode:standard",
           "enabled": false
         },
+        "chatgpt-plan": {
+          "source": "notrecode:standard",
+          "enabled": false
+        },
         "code-intel": {
           "source": "notrecode:standard",
           "enabled": false

@@ -4,6 +4,7 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { Context, Effect, Layer, Schema, type Scope } from 'effect'
 import { IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import { composerSeat } from '@notrecode/web-plugin/composer-route'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import type { statusRowsIsland } from '@notrecode/web-plugin/status-rows'
 import { lendComposer } from '../src/web/views/composer-loan.ts'
@@ -342,6 +343,20 @@ const drawn = {
         }
         const harnesses = yield* loading(() => import('@notrecode/ai-accounts/ui/harnesses'))
         yield* mountIsland({ component: harnesses.default.component, events: harnesses.default.events, props: {}, element, layer, onEvent: () => {} })
+      }),
+  },
+  // Settings › ChatGPT plan, and the composer's line for the `-line` scenes (`plugins/chatgpt-plan/ui/scenes.ts`).
+  'chatgpt-plan': {
+    draw: ({ element, client, scene }: SceneDraw) =>
+      Effect.gen(function* () {
+        const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, { anchor: scene }))
+        if (scene.endsWith('-line')) {
+          composerSeat.shown.publish({ [scene]: { agent: 'notrecode', model: 'chatgpt-plan/gpt', effort: '', account: 'chatgpt-plan', accountName: '' } })
+          const line = yield* loading(() => import('@notrecode/chatgpt-plan/ui/composer-line'))
+          return yield* mountIsland({ component: line.default.component, events: line.default.events, props: {}, element, layer, onEvent: () => {} })
+        }
+        const settings = yield* loading(() => import('@notrecode/chatgpt-plan/ui/settings'))
+        yield* mountIsland({ component: settings.default.component, events: settings.default.events, props: {}, element, layer, onEvent: () => {} })
       }),
   },
   // The Triggers panel, a thread's automations for the `-reminders` scenes and a message's trigger chip for `triggers-chip` (`plugins/triggers/ui/scenes.ts`).

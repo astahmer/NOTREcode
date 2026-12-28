@@ -38,6 +38,7 @@
     "@notrecode/budgets": "workspace:*",
     "@notrecode/catch-up": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/chatgpt-plan": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/code-intel": "workspace:*",
     "@notrecode/code-viewer": "workspace:*",

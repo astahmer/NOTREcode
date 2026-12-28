@@ -59,6 +59,25 @@ describe('the model seat keeps its pick in the panel', () => {
     assert.deepStrictEqual(other.route, { model: 'claude-code/opus', account: 'claude-other', effort: 'high' })
   })
 
+  it('a send says the model was picked only when it was picked here, not remembered, and not for its effort alone', () => {
+    globalThis.localStorage.setItem(newThreadRouteKey, JSON.stringify(pick))
+    const said = (model: ThreadViewModel) => {
+      const [command] = send({ ...model, threadId: 't1', agentFrom: 'run', draft: 'Say hi' }, { _tag: 'Submitted' }).commands
+      assert.strictEqual(command?.name, 'SendMessage')
+      return command !== undefined && 'args' in command ? Object.hasOwn(Object(command.args), 'modelPicked') : undefined
+    }
+    const fresh = threadView('')
+    assert.isFalse(said(fresh), 'the model this browser remembered')
+    const effort = send(fresh, ThreadViewMessage.RoutePicked({ ...pick, effort: 'low' })).model
+    assert.isFalse(said(effort), 'another effort for the remembered model')
+    const chosen = send(fresh, ThreadViewMessage.RoutePicked({ ...pick, modelPicked: true }))
+    assert.isTrue(said(chosen.model), 'the same model, picked here')
+    const kept = chosen.commands.find(command => command.name === 'RememberNewThreadRoute')
+    assert.deepStrictEqual(kept !== undefined && 'args' in kept ? kept.args : undefined, { route: pick }, 'the next new thread does not inherit it')
+    assert.isTrue(said(send(chosen.model, ThreadViewMessage.RoutePicked({ ...pick, effort: 'low' })).model), 'its effort changed afterwards')
+    globalThis.localStorage.removeItem(newThreadRouteKey)
+  })
+
   it('an effort the agent loop does not take sends none, as before', () => {
     const picked = send(threadView('t1'), ThreadViewMessage.RoutePicked({ ...pick, effort: '' })).model
     assert.isNull(picked.route?.effort)

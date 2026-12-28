@@ -10822,6 +10822,196 @@
     ]
   },
   {
+    "plugin": "chatgpt-plan",
+    "file": "plugins/chatgpt-plan/ui/scenes.ts",
+    "scenes": [
+      {
+        "id": "chatgpt-plan-empty",
+        "label": "Nobody signed in yet",
+        "state": "empty",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "signed-out",
+                "email": null,
+                "problem": null,
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-loading",
+        "label": "Reading the kept sign-in",
+        "state": "loading",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "chatgpt-plan-error",
+        "label": "The last sign-in was declined",
+        "state": "error",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "signed-out",
+                "email": null,
+                "problem": {
+                  "message": "The sign-in was declined on ChatGPT’s page.",
+                  "hint": "Start it again and allow the use of your plan, or use another model."
+                },
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-waiting",
+        "label": "A sign-in open in a browser",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "waiting",
+                "email": null,
+                "problem": null,
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-populated",
+        "label": "Signed in",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "signed-in",
+                "email": "person@example.test",
+                "problem": null,
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-not-granted",
+        "label": "Signed in, but the plan was not allowed",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "not-granted",
+                "email": "person@example.test",
+                "problem": null,
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-populated-line",
+        "label": "The line by the composer",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": []
+      },
+      {
+        "id": "chatgpt-plan-phone-empty",
+        "label": "Nobody signed in yet, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "signed-out",
+                "email": null,
+                "problem": null,
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-phone-waiting",
+        "label": "A sign-in open in a browser, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "waiting",
+                "email": null,
+                "problem": null,
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-phone",
+        "label": "Signed in, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": [
+          {
+            "operation": "chatgptPlan.status",
+            "reply": {
+              "ok": true,
+              "output": {
+                "state": "signed-in",
+                "email": "person@example.test",
+                "problem": null,
+                "usage": "https://chatgpt.com/settings/usage"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "chatgpt-plan-phone-line",
+        "label": "The line by the composer, on a phone",
+        "state": "phone",
+        "viewport": "phone",
+        "fixtures": []
+      }
+    ]
+  },
+  {
     "plugin": "checkpoints",
     "file": "plugins/checkpoints/ui/scenes.ts",
     "scenes": [

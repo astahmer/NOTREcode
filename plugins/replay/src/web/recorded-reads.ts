@@ -10,6 +10,7 @@ const turnOf = (input: Parameters<AgentReads['run']>[1]) => ({
   ...(input.agent === undefined ? {} : { agent: input.agent }),
   ...(input.model === undefined ? {} : { model: input.model }),
   ...(input.route === undefined || input.route === null ? {} : { route: input.route }),
+  ...(input.modelPicked === undefined ? {} : { modelPicked: input.modelPicked }),
   ...(input.reasoningEffort === undefined ? {} : { reasoningEffort: input.reasoningEffort }),
   ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
 })

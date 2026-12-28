@@ -605,6 +605,12 @@
       "verdict": "keep",
       "concerns": ["thread notices"],
       "reason": "One record, the subscription: the watcher that writes a notice, the typed data it carries, and the card and row that draw it share one lifecycle, and the row is about a quarter of the source with no second implementation."
+    },
+    {
+      "plugin": "plugins/chatgpt-plan",
+      "verdict": "keep",
+      "concerns": ["the ChatGPT sign-in and its kept session", "who may spend the plan", "the plan's model provider"],
+      "reason": "One sign-in from start to end: the listener and the exchange, the kept session with its renewal and withdrawal, the check that a person chose the model, and the provider that reads that session's bearer. The provider and the settings page never see a token, and they share one state over a reload; nothing here serves a second provider, so a split would only move the token rules across a package border."
     }
   ]
 }

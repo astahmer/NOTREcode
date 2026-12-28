@@ -79,7 +79,7 @@ interface DoctorReportView {
 const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'fail' =>
   findings.some(finding => finding.status === 'fail') ? 'fail' : findings.some(finding => finding.status === 'warn') ? 'warn' : 'ok'
 
-const blockedHint = (blocked: ReadonlyArray<BlockedBackend>) => [...new Set(blocked.map(each => each.next))].join('; ')
+const blockedHint = (blocked: ReadonlyArray<Pick<BlockedBackend, 'next'>>) => [...new Set(blocked.map(each => each.next))].join('; ')
 
 /**
  * `secret:ALIAS` values from the stores this machine has, behind the runtime's environment-first chain: `secrets.lookup`
@@ -171,7 +171,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- order decides: the first store that has the alias wins, and later ones must not be read
           for (const row of report.backends) {
             if (row.state !== 'ready') {
-              if (row.next !== null) blocked.push({ backend: row.id, next: row.next })
+              if (row.next !== null) blocked.push({ backend: row.id, state: row.state, next: row.next })
               continue
             }
             const value = yield* entryOf(row).get(alias)
@@ -350,7 +350,7 @@ export const secretStoresPlugin = (options: SecretStoresPluginOptions = {}) =>
                     ? `${remedy}. Run \`notre secrets backends\` to see ${writeTo}'s state and the command that fixes it.`
                     : blocked.length === 0
                       ? 'Enable a secret store plugin (secret-stores registers the plain file store on every platform).'
-                      : `Make a store usable first: ${blockedHint(blocked.map(row => ({ backend: row.id, next: row.next ?? '' })))}.`,
+                      : `Make a store usable first: ${blockedHint(blocked.map(row => ({ next: row.next ?? '' })))}.`,
               }),
             )
           }

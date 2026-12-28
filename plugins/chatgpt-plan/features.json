@@ -1,0 +1,124 @@
+{
+  "plugin": "chatgpt-plan",
+  "features": [
+    {
+      "id": "chatgpt-plan-sign-in",
+      "title": "Sign in with your ChatGPT plan",
+      "summary": "Settings › ChatGPT plan signs you in on OpenAI's own page, says who is signed in, finishes a sign-in made on another device from a pasted address, and withdraws it again. Only the owner can do it, never an agent.",
+      "surfaces": ["web"],
+      "operations": ["chatgptPlan.status", "chatgptPlan.signIn", "chatgptPlan.completeSignIn", "chatgptPlan.cancelSignIn", "chatgptPlan.signOut"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/plugin.test.ts",
+          "test": "the browser on this computer finishes it by itself, and its address leaves no code in a log line or a span"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/plugin.test.ts",
+          "test": "an agent can neither sign in, finish, cancel nor sign out, and sees no email; a guest’s connection reaches none of it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/plugin.test.ts",
+          "test": "models are offered only while signed in, never as a start; sign-out withdraws the sign-in and stops the next turn"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/chatgpt-plan/test/callback-page.system.test.ts",
+          "test": "a completed one leaves the code in neither the address bar nor the Back list"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/settings-ui.effect.test.ts",
+          "test": "a first sign-in opens ChatGPT’s page, says it waits, and is confirmed once it is done"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/settings-ui.effect.test.ts",
+          "test": "signed in: another account, and a sign-out that OpenAI did not confirm says what to do"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-empty-1280-dark.webp",
+          "phone": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-empty-390-dark.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-waiting-1280-dark.webp",
+          "phone": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-waiting-390-dark.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-populated-1280-dark.webp",
+          "phone": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-390-dark.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["chatgpt-plan-empty", "chatgpt-plan-waiting", "chatgpt-plan-populated", "chatgpt-plan-error", "chatgpt-plan-not-granted"],
+          "screenshots": [
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-empty-1280-dark.webp",
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-empty-390-dark.webp",
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-waiting-1280-dark.webp",
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-waiting-390-dark.webp",
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-populated-1280-dark.webp",
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      }
+    },
+    {
+      "id": "chatgpt-plan-turns",
+      "title": "Run the built-in agent on your ChatGPT plan",
+      "summary": "The plan's models appear in the picker while you are signed in. A thread uses the plan only where you chose the model yourself; at a limit the turn stops with a clear message and moves to no other account or model.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/plugin.test.ts",
+          "test": "a turn runs in a thread where a person chose the model, with their bearer, and nowhere else"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/plugin.test.ts",
+          "test": "a choice an agent saved, and a mark written past the plugin, do not count"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/provider.test.ts",
+          "test": "a 429 usage limit ends the turn with a reason fallback never moves on from"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/provider.test.ts",
+          "test": "a refusal shows its status and its code, and no text the route wrote"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/chatgpt-plan/test/settings-ui.effect.test.ts",
+          "test": "says the plan is in use only while the composer shows one of its models"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-populated-line-1280-dark.webp",
+          "phone": "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-line-390-dark.webp"
+        }
+      ],
+      "evidence": {
+        "web": {
+          "scenes": ["chatgpt-plan-populated-line", "chatgpt-plan-phone-line"],
+          "screenshots": [
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-populated-line-1280-dark.webp",
+            "plugins/chatgpt-plan/artifacts/scene-chatgpt-plan-phone-line-390-dark.webp"
+          ],
+          "recordings": []
+        }
+      }
+    }
+  ]
+}

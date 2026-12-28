@@ -1,0 +1,3 @@
+{
+  "test/plugin.test.ts": ["agent.context.inject","agent.prompt","agent.run","agentPresets.resolve","agents.read","agents.send","config.get","config.set","goals.get","health.list","instructions.resolve","integrations.watch","landing.enqueue","messages.send","models.account","models.invoke","models.list","models.payers","models.recommend","models.route.get","models.route.set","notify.route","reviews.open","runs.body","runs.drive","runs.kinds","runs.recover","runs.start","runs.watch","secrets.lookup","secrets.set","threads.create","threads.get","usage.record","workspace.root"]
+}

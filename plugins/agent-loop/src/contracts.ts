@@ -239,6 +239,9 @@ export const agentRun = defineOperation({
     route: Schema.optionalKey(ThreadModelRoute).annotate({
       description: 'Run this model on this exact account with this effort. Null effort lets the provider decide; null account leaves routing automatic.',
     }),
+    modelPicked: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'The person chose this model here.',
+    }),
     movedFrom: Schema.optionalKey(RouteMove).annotate({
       description: "Set by agent.run: the agent's own model, and why this CLI runs it.",
     }),
