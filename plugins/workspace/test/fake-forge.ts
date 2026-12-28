@@ -1,5 +1,5 @@
-import { Effect, Sink, Stream } from 'effect'
-import { HttpClient, HttpClientResponse } from 'effect/http'
+import { Effect, Option, Sink, Stream } from 'effect'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { type ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 export interface Asked {
@@ -43,7 +43,7 @@ export const answering = (answer: (asked: Asked) => Answer | undefined) =>
     )
   })
 
-interface HttpAnswer {
+export interface HttpAnswer {
   readonly status: number
   readonly body: unknown
   readonly headers?: Readonly<Record<string, string>>
@@ -64,12 +64,14 @@ export const fakeHttp = (answer: (request: HttpRequestRecord) => HttpAnswer) => 
     Effect.sync(() => {
       const body = request.body._tag === 'Uint8Array' ? new TextDecoder().decode(request.body.body) : undefined
       const credentials = ['authorization', 'private-token'].flatMap(name => request.headers[name] ?? [])
-      const recorded: HttpRequestRecord = { method: request.method, url: request.url, body, credentials }
+      // The query of a request made with a URL object is not in its `url` field.
+      const url = Option.match(HttpClientRequest.toUrl(request), { onNone: () => request.url, onSome: full => full.href })
+      const recorded: HttpRequestRecord = { method: request.method, url, body, credentials }
       requests.push(recorded)
       const reply = answer(recorded)
       return HttpClientResponse.fromWeb(
         request,
-        new Response(JSON.stringify(reply.body), {
+        new Response(reply.body instanceof Uint8Array ? reply.body.slice() : JSON.stringify(reply.body), {
           status: reply.status,
           headers: { 'content-type': 'application/json', ...reply.headers },
         }),

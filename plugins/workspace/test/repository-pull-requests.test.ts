@@ -5,7 +5,7 @@ import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { exposureOf } from '@notrecode/runtime-contracts/exposure-groups'
 import { type SecretsShape, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { Effect, FileSystem, Layer, Path, Redacted } from 'effect'
+import { Effect, FileSystem, Layer, Path, Redacted, Result } from 'effect'
 import { HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { workspacePlugin } from '../src/index.ts'
@@ -13,8 +13,8 @@ import { readLastFetch } from '../src/last-fetch.ts'
 import { makeGit } from '../src/git.ts'
 import { makeJj } from '../src/jj.ts'
 import type { ForgeSetting } from '../src/pull-requests.ts'
-import { vcsLastFetch, vcsPullRequestGet, vcsPullRequestOverview, vcsPullRequestSearch } from '../src/repository-pull-request-contracts.ts'
-import { type Answer, answering, type Asked, fakeHttp } from './fake-forge.ts'
+import { vcsLastFetch, vcsPullRequestGet, vcsPullRequestImage, vcsPullRequestOverview, vcsPullRequestSearch } from '../src/repository-pull-request-contracts.ts'
+import { type Answer, answering, type Asked, fakeHttp, type HttpAnswer } from './fake-forge.ts'
 import { executable, jjEnvironment } from './harness.ts'
 
 const token: SecretsShape = { resolve: ref => Effect.succeed(Redacted.make(`fixture-token-of-${ref}`)) }
@@ -674,4 +674,112 @@ describe('repository pull request exposures', () => {
     assert.notInclude(expand(['@admin']), 'vcs.lastFetch')
     assert.notInclude(expand(['@guest']), 'vcs.lastFetch')
   })
+})
+
+const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+const pngBase64 = 'iVBORw0KGgoAAAAA'
+const notFound: HttpAnswer = { status: 404, body: { message: 'Not Found' } }
+const redirectTo = (location: string): HttpAnswer => ({ status: 302, body: '', headers: { location } })
+
+/** Reads one picture from a repository whose forge answers `replies` by address, and 404 for the rest. */
+const readImage = (remote: string, url: string, replies: Readonly<Record<string, HttpAnswer>>) =>
+  Effect.gen(function* () {
+    const http = fakeHttp(request => replies[request.url] ?? notFound)
+    const kernel = yield* makeRepositoryKernel({
+      spawner: answering(asked => jjRepo(asked, '/repos/project', remote)),
+      pullRequests: { github: { secret: 'secret:GITHUB' }, gitlab: { secret: 'secret:GITLAB' }, http: http.client },
+    })
+    const result = yield* Effect.result(kernel.invoke(vcsPullRequestImage, { root: '/repos/project', url }))
+
+    return { result, requests: http.requests.map(({ url, credentials }) => ({ url, credentials })) }
+  })
+
+describe('vcs.pullRequest.image', () => {
+  const github = 'git@github.com:example/project.git'
+  const gitlab = 'https://gitlab.com/grp/proj.git'
+  const attached = 'https://github.com/user-attachments/assets/0b6c1d7e'
+  const drawn = { mediaType: 'image/png' as const, base64: pngBase64 }
+
+  it.effect('reads a GitHub attachment through its redirect, never with the token', () =>
+    Effect.gen(function* () {
+      const stored = 'https://github-production-user-asset-6210df.s3.amazonaws.com/1/shot.png?X-Amz-Signature=fixture'
+      const { result, requests } = yield* readImage(github, attached, { [attached]: redirectTo(stored), [stored]: { status: 200, body: png } })
+      assert.deepStrictEqual(result, Result.succeed(drawn))
+      assert.deepStrictEqual(requests, [
+        { url: attached, credentials: [] },
+        { url: stored, credentials: [] },
+      ])
+    }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+  )
+
+  it.effect('reads a private repository’s own file through the API, the only address the token goes to', () =>
+    Effect.gen(function* () {
+      const api = 'https://api.github.com/repos/example/project/contents/docs/a%20b.png?ref=abc123'
+      const { result, requests } = yield* readImage(github, 'https://github.com/example/project/blob/abc123/docs/a%20b.png?raw=true', {
+        [api]: { status: 200, body: png },
+      })
+      assert.deepStrictEqual(result, Result.succeed(drawn))
+      assert.deepStrictEqual(requests, [
+        { url: 'https://github.com/example/project/raw/abc123/docs/a%20b.png?raw=true', credentials: [] },
+        { url: api, credentials: ['Bearer fixture-token-of-secret:GITHUB'] },
+      ])
+    }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+  )
+
+  it.effect('refuses every other address without asking it: another site, plain http, a redirect that leaves GitHub', () =>
+    Effect.gen(function* () {
+      for (const url of [
+        'https://elsewhere.example/x.png',
+        'http://github.com/a.png',
+        'https://github.com.elsewhere.example/x.png',
+        'https://github.com:8443/x.png',
+        '/uploads/a/b.png',
+        'http://169.254.169.254/x.png',
+      ]) {
+        const { result, requests } = yield* readImage(github, url, {})
+        assert.isTrue(Result.isFailure(result), url)
+        assert.deepStrictEqual(requests, [], url)
+      }
+      const away = yield* readImage(github, attached, { [attached]: redirectTo('http://127.0.0.1/x.png') })
+      assert.isTrue(Result.isFailure(away.result))
+      assert.strictEqual(away.requests.length, 1)
+    }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+  )
+
+  it.effect('refuses a file that is no picture, whatever it says it is', () =>
+    Effect.gen(function* () {
+      const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>')
+      const { result } = yield* readImage(github, attached, { [attached]: { status: 200, body: svg, headers: { 'content-type': 'image/png' } } })
+      assert.include(Result.isFailure(result) ? result.failure.message : '', 'not a PNG, JPEG, GIF or WebP')
+    }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+  )
+
+  it.effect('reads what a GitLab project keeps through its API: an upload, relative or absolute, and a file', () =>
+    Effect.gen(function* () {
+      const upload = 'https://gitlab.com/api/v4/projects/grp%2Fproj/uploads/0123abcd/shot.png'
+      const file = 'https://gitlab.com/api/v4/projects/grp%2Fproj/repository/files/docs%2Fshot.png/raw?ref=main'
+      for (const [url, api] of [
+        ['/uploads/0123abcd/shot.png', upload],
+        ['https://gitlab.com/grp/proj/uploads/0123abcd/shot.png', upload],
+        ['https://gitlab.com/-/project/12/uploads/0123abcd/shot.png', upload],
+        ['https://gitlab.com/grp/proj/-/raw/main/docs/shot.png', file],
+      ] as const) {
+        const { result, requests } = yield* readImage(gitlab, url, { [api]: { status: 200, body: png } })
+        assert.deepStrictEqual(result, Result.succeed(drawn), url)
+        assert.deepStrictEqual(requests, [{ url: api, credentials: ['fixture-token-of-secret:GITLAB'] }], url)
+      }
+    }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+  )
+
+  it.effect('never follows a GitLab redirect with the token, and asks nothing for another project’s file', () =>
+    Effect.gen(function* () {
+      const upload = 'https://gitlab.com/api/v4/projects/grp%2Fproj/uploads/0123abcd/shot.png'
+      const moved = yield* readImage(gitlab, '/uploads/0123abcd/shot.png', { [upload]: redirectTo('https://elsewhere.example/shot.png') })
+      assert.isTrue(Result.isFailure(moved.result))
+      assert.strictEqual(moved.requests.length, 1)
+      const other = yield* readImage(gitlab, 'https://gitlab.com/grp/other/uploads/0123abcd/shot.png', {})
+      assert.isTrue(Result.isFailure(other.result))
+      assert.deepStrictEqual(other.requests, [])
+    }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+  )
 })

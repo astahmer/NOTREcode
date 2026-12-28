@@ -8,7 +8,9 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { markdownNodes } from '@notrecode/web-plugin/markdown'
+import { Meta } from '@notrecode/web-plugin/identity'
+import { externalLink } from '@notrecode/web-plugin/link-nodes'
+import { type MarkdownRefs, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
@@ -26,14 +28,18 @@ import {
   PullRequestFile as PullRequestFileSchema,
   PullRequestRow as PullRequestRowSchema,
   vcsPullRequestGet,
+  vcsPullRequestImage,
 } from '../repository-pull-request-contracts.ts'
+import { type BodyPart, pullRequestBody } from './pull-request-body.ts'
 import { PullRequestUi } from './pull-request-shared.ts'
 
 /**
- * One pull request of a repository (`repository-pull-request`, panel kind, params `root` and `number`): its number,
- * title, head and base branches, author, description, checks with their durations, changed files with added and deleted
- * lines, the link to its forge page, "Open in viewer" when the forge refs operation is served, and the sections other
- * plugins contribute to `pull-request.sections`. `vcs.pullRequest.get` answers every field; a read that refuses shows
+ * One pull request of a repository (`repository-pull-request`, panel kind, params `root` and `number`): its title over
+ * one line of facts (state, number, author, branches) and one of standing (checks, review, age), its description with its
+ * pictures in place, its checks with their durations, its changed files with added and deleted lines, and the sections
+ * other plugins contribute to `pull-request.sections`. Its forge page and "Open in viewer", when the forge refs operation
+ * is served, are in the header. `vcs.pullRequest.get` answers every field; each picture comes through
+ * `vcs.pullRequest.image`, one read each, and one that does not load stays a link to it; a read that refuses shows
  * the operation's message and next step with a copy button, and the last known pull request stays with its age while a
  * read runs or fails. Two panels keep their own pull request.
  */
@@ -52,6 +58,8 @@ export const RepositoryPullRequestMessage = UiSchema.TaggedEnum({
   },
   Refused: { root: Schema.String, number: Schema.Int, message: Schema.String, hint: Schema.String, now: Schema.Number },
   Failed: { root: Schema.String, number: Schema.Int, message: Schema.String, now: Schema.Number },
+  /** One picture of the description, ready to draw; `src` is null when it could not be read. */
+  PictureRead: { root: Schema.String, number: Schema.Int, uri: Schema.String, src: Schema.NullOr(Schema.String) },
   ClickedRefresh: {},
   ClickedOpenInViewer: {},
   ClickedBack: {},
@@ -119,32 +127,94 @@ export class LoadPullRequestDetail extends Command.Service<LoadPullRequestDetail
   )
 }
 
+/** One picture of the description, by the address it writes: the page loads none from another site itself. */
+export class LoadPullRequestPicture extends Command.Service<LoadPullRequestPicture>()('repository-pull-request/LoadPicture', {
+  args: { root: Schema.String, number: Schema.Int, uri: Schema.String },
+  success: RepositoryPullRequestMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+
+      return ({ root, number, uri }: { readonly root: string; readonly number: number; readonly uri: string }) =>
+        client.invoke(vcsPullRequestImage, { root, url: uri }).pipe(
+          Effect.map(picture => `data:${picture.mediaType};base64,${picture.base64}`),
+          // Why it is missing is no news on a page whose text reads without it: the picture stays a link.
+          Effect.orElseSucceed(() => null),
+          Effect.map(src => RepositoryPullRequestMessage.PictureRead({ root, number, uri, src })),
+        )
+    }),
+  )
+}
+
+/** A description with more pictures than this shows the rest as links. */
+const maxPictures = 30
+
 const styles = {
-  panel: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }),
-  detail: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
-  heading: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, flexWrap: 'wrap', minWidth: 0 }),
-  number: css.class({ fontFamily: 'mono', fontSize: 'sm', color: 'fg-muted' }),
-  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold', color: 'fg', overflowWrap: 'anywhere', minWidth: 0 }),
-  draft: css.class({
+  detail: css.class({ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }),
+  facts: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  meta: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', margin: 0, color: 'fg-muted', fontSize: 'sm', minWidth: 0 }),
+  state: css.class({
     display: 'inline-flex',
     alignItems: 'center',
-    flex: 'none',
-    height: '18px',
-    paddingInline: 0.5,
+    gap: 0.5,
+    color: 'fg',
+    fontWeight: 'medium',
+    '&[data-state="open"] > :first-child': { color: 'success-ink' },
+    '&[data-state="merged"] > :first-child': { color: 'accent' },
+    '&[data-state="closed"] > :first-child': { color: 'danger-ink' },
+    '&[data-state="draft"] > :first-child': { color: 'fg-muted' },
+  }),
+  number: css.class({ fontVariantNumeric: 'tabular-nums' }),
+  branches: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  branch: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg' }),
+  standing: css.class({ minWidth: 0, overflowWrap: 'anywhere' }),
+  action: css.class({ textDecorationLine: 'none', phone: { minHeight: '44px' } }),
+  body: css.class({
+    color: 'fg',
+    fontSize: 'md',
+    overflowWrap: 'anywhere',
+    minWidth: 0,
+    maxWidth: '72ch',
+    // A table of pictures (Before | After) is read side by side: it takes the column's width and its pictures share it.
+    // Below the smallest width a picture still reads at, the table scrolls like every other one.
+    '& table:has(img)': { width: '100%', overflowWrap: 'break-word' },
+    '& :is(td, th):has(img)': { minWidth: '140px', phone: { minWidth: '110px' } },
+    // The frame's fade stays inside the last cell's padding, so it never dims the edge of a picture that fits.
+    '& div:has(> div > table img)::after': { width: '10px' },
+  }),
+  empty: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  fold: css.class({ minWidth: 0 }),
+  foldSummary: css.class({
+    cursor: 'pointer',
+    width: 'fit-content',
+    maxWidth: '100%',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    fontWeight: 'medium',
+    overflowWrap: 'anywhere',
+    _hover: { color: 'fg' },
+    phone: { paddingBlock: 1.5 },
+  }),
+  foldBody: css.class({ paddingTop: 1, paddingLeft: 2 }),
+  picture: css.class({
+    display: 'inline-block',
+    maxWidth: '100%',
+    verticalAlign: 'top',
+    borderRadius: 'sm',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  pictureImage: css.class({
+    display: 'block',
+    boxSizing: 'border-box',
+    maxWidth: '100%',
+    height: 'auto',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'xs',
-    color: 'fg-muted',
-    fontSize: '3xs',
-    fontFamily: 'mono',
+    borderColor: 'border',
+    borderRadius: 'sm',
   }),
-  meta: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  branch: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg' }),
-  body: css.class({ color: 'fg', fontSize: 'md', overflowWrap: 'anywhere', minWidth: 0 }),
-  actions: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }),
-  link: css.class({ color: 'accent', fontSize: 'sm', textUnderlineOffset: '2px' }),
-  readAge: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  pictureWait: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
   sectionHead: css.class({
     display: 'flex',
@@ -155,7 +225,7 @@ const styles = {
     margin: 0,
     minWidth: 0,
   }),
-  sectionTitle: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'medium' }),
+  sectionTitle: css.class({ margin: 0, color: 'fg', fontSize: 'md', fontWeight: 'semibold' }),
   sectionNote: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   unknown: css.class({ color: 'fg-subtle' }),
   list: css.class({ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', minWidth: 0 }),
@@ -178,6 +248,8 @@ const styles = {
   checkState: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   checkDuration: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   notice: css.class({ margin: 0, paddingBlock: 1 }),
+  status: css.class({ display: 'inline-grid', placeItems: 'center', width: '16px', height: '16px', flex: 'none' }),
+  letter: css.class({ width: '16px', flex: 'none', textAlign: 'center' }),
   slot: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
 }
 
@@ -226,6 +298,169 @@ const countCell = <M>(h: Html.H<M>, marker: string | undefined, lines: { readonl
   return marker === undefined ? cell : cell.attr(marker, '')
 }
 
+type View = Html.H<RepositoryPullRequestMessage>
+
+const Picture = Schema.Struct({
+  uri: Schema.String,
+  /** The page the description links the picture to; null when it links to none. */
+  href: Schema.NullOr(Schema.String),
+  /** Ready to draw; null while it is read and after it failed. */
+  src: Schema.NullOr(Schema.String),
+  failed: Schema.Boolean,
+})
+type Picture = typeof Picture.Type
+
+/** The pictures of a description just read: the ones already drawn stay, and every other one is asked for. */
+const picturesFor = (body: string, known: ReadonlyArray<Picture>) => {
+  const pictures = pullRequestBody(body)
+    .pictures.slice(0, maxPictures)
+    .map(({ uri, href }) => ({ uri, href, src: known.find(picture => picture.uri === uri)?.src ?? null, failed: false }))
+  const pending = new Set(known.flatMap(picture => (picture.src === null && !picture.failed ? [picture.uri] : [])))
+  return { pictures, wanted: pictures.filter(picture => picture.src === null && !pending.has(picture.uri)).map(picture => picture.uri) }
+}
+
+/** Where a picture opens: an address GitLab writes from its project's root is one on the pull request's own host. */
+const pictureHref = (picture: Pick<Picture, 'uri' | 'href'>, url: string): string => {
+  const address = picture.href ?? picture.uri
+  return address.startsWith('/uploads/') ? `${url.replace(/\/-\/.*$/u, '')}${address}` : address
+}
+
+/** The description's pictures drawn in place, each a link to its own page; what is not a picture here stays a link or its label. */
+const bodyRefs = (h: View, row: PullRequestRow, pictures: ReadonlyArray<Picture>): MarkdownRefs<RepositoryPullRequestMessage> => ({
+  breaks: true,
+  remoteEmbeds: true,
+  token: () => null,
+  image: (image, shown) => {
+    const link = externalLink(h, image.uri, shown)
+    return link === null ? shown : [link]
+  },
+  embed: ({ kind, uri, name, alt }) => {
+    const words = alt === '' ? name : alt
+    const picture = kind === 'image' ? pictures.find(each => each.uri === uri) : undefined
+    const href = pictureHref(picture ?? { uri, href: null }, row.url)
+    if (picture !== undefined && picture.src === null && !picture.failed)
+      return [h.span.attr('data-pull-request-picture', 'reading').class(styles.pictureWait).children(`Reading the picture ${words}…`)]
+    if (picture === undefined || picture.src === null) return [externalLink(h, href, [words]) ?? words]
+    return [
+      h.a
+        .attr('data-pull-request-picture', 'shown')
+        .attr('href', href)
+        .attr('target', '_blank')
+        .attr('rel', 'noopener noreferrer')
+        .class(styles.picture)
+        .children(h.img.attr('src', picture.src).attr('alt', words).class(styles.pictureImage)),
+    ]
+  },
+})
+
+const bodyParts = (
+  h: View,
+  parts: ReadonlyArray<BodyPart>,
+  refs: MarkdownRefs<RepositoryPullRequestMessage>,
+  at = 'body',
+): ReturnType<typeof markdownNodes<RepositoryPullRequestMessage>> =>
+  parts.flatMap<ReturnType<typeof markdownNodes<RepositoryPullRequestMessage>>[number]>((part, index) => {
+    const key = `${at}.${index}`
+    if (part._tag === 'Markdown') return [...markdownNodes(h, part.text, { ...refs, key })]
+    const fold = h.details.key(key).attr('data-pull-request-fold', '').class(styles.fold)
+    return [
+      (part.open ? fold.attr('open', '') : fold).children(
+        h.summary.class(styles.foldSummary).children(part.summary),
+        h.div.class(classes(prose, styles.foldBody)).children(...bodyParts(h, part.parts, refs, key)),
+      ),
+    ]
+  })
+
+const stateOf = (row: PullRequestRow) => {
+  if (row.state === 'merged') return { id: 'merged', word: 'Merged' }
+  if (row.state === 'closed') return { id: 'closed', word: 'Closed' }
+  return row.draft ? { id: 'draft', word: 'Draft' } : { id: 'open', word: 'Open' }
+}
+
+const checkOrder = { failing: 0, pending: 1, unknown: 2, passing: 3 } satisfies Record<PullRequestCheckState, number>
+/** Past this many, passing checks fold into one line: what needs a look is never below a page of green. */
+const maxPassingShown = 5
+
+const checkRow = (h: View, check: PullRequestCheck, index: number) => {
+  const name = check.name === '' ? '(unnamed check)' : check.name
+  return h.li
+    .key(`${check.name}:${index}`)
+    .attr('data-pull-request-check', check.name)
+    .class(styles.item)
+    .children(
+      h.span
+        .attr('aria-hidden', 'true')
+        .class(styles.status)
+        .children(h.span.class(checkTone(check.state))),
+      h.span
+        .class(styles.itemGrow)
+        .children(
+          check.url === null
+            ? h.span.class(styles.checkName).children(name)
+            : h.a.attr('href', check.url).attr('target', '_blank').attr('rel', 'noopener noreferrer').class(styles.checkLink).children(name),
+          ' ',
+          h.span.class(styles.checkState).children(checkWord(check.state)),
+        ),
+      h.span.class(styles.checkDuration).children(checkDuration(check)),
+    )
+}
+
+const checksView = (h: View, checks: ReadonlyArray<PullRequestCheck>) => {
+  const sorted = checks.toSorted((left, right) => checkOrder[left.state] - checkOrder[right.state])
+  const passing = sorted.filter(check => check.state === 'passing')
+  const folded = passing.length > maxPassingShown
+  const shown = folded ? sorted.filter(check => check.state !== 'passing') : sorted
+  return h.div.class(styles.section).children(
+    h.h2.class(styles.sectionTitle).children('Checks'),
+    shown.length === 0 ? [] : h.ul.class(styles.list).children(...shown.map((check, index) => checkRow(h, check, index))),
+    folded
+      ? h.details
+          .attr('data-pull-request-passing', '')
+          .class(styles.fold)
+          .children(
+            h.summary.class(styles.foldSummary).children(`${passing.length} passing checks`),
+            h.ul.class(styles.list).children(...passing.map((check, index) => checkRow(h, check, index))),
+          )
+      : [],
+  )
+}
+
+const factsView = (h: View, row: PullRequestRow, readAge: string | null) => {
+  const state = stateOf(row)
+  const dot = () => h.span.class(Meta.sep).attr('aria-hidden', 'true').children('·')
+  return h.div.class(styles.facts).children(
+    h.div.class(styles.meta).children(
+      ...Meta.join(
+        [
+          h.span
+            .attr('data-pull-request-state', state.id)
+            .attr('data-state', state.id)
+            .class(styles.state)
+            .children(h.span.class(state.id === 'merged' ? iconMasks.merge : iconMasks.pullRequest).attr('aria-hidden', 'true'), state.word),
+          h.span.attr('data-pull-request-detail-number', '').class(styles.number).children(`#${row.number}`),
+          h.span.attr('data-pull-request-detail-author', '').children(row.author ?? 'author unknown'),
+          h.span
+            .attr('data-pull-request-detail-branches', '')
+            .class(styles.branches)
+            .children(h.span.class(styles.branch).children(row.head), ' into ', h.span.class(styles.branch).children(row.base)),
+        ],
+        dot,
+      ),
+    ),
+    h.div
+      .class(styles.meta)
+      .children(
+        ...Meta.join(
+          [
+            h.span.attr('data-pull-request-checks', '').attr('data-state', row.checks).class(styles.standing).children(PullRequestUi.checksText(row)),
+            readAge === null ? null : h.span.attr('data-pull-request-read-age', '').children(`Read ${readAge}`),
+          ],
+          dot,
+        ),
+      ),
+  )
+}
+
 const RepositoryPullRequestModel = Schema.Struct({
   root: Schema.String,
   number: Schema.Int,
@@ -233,6 +468,7 @@ const RepositoryPullRequestModel = Schema.Struct({
   loading: Schema.Boolean,
   row: Schema.NullOr(PullRequestRowSchema),
   body: Schema.String,
+  pictures: Schema.Array(Picture),
   files: Schema.Array(PullRequestFileSchema),
   filesCapped: Schema.Boolean,
   checks: Schema.Array(PullRequestCheckSchema),
@@ -259,6 +495,7 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
       loading: false,
       row: null,
       body: '',
+      pictures: [],
       files: [],
       filesCapped: false,
       checks: [],
@@ -277,6 +514,7 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
         loading: valid,
         row: null,
         body: '',
+        pictures: [],
         files: [],
         filesCapped: false,
         checks: [],
@@ -285,20 +523,26 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
       })
       return valid ? next.run(LoadPullRequestDetail.make({ root: root.trim(), number: parsed })) : next.evolve({ loading: false })
     },
-    Loaded: ($, { root, number, row, body, files, filesCapped, checks, now }) =>
+    Loaded: ($, { root, number, row, body, files, filesCapped, checks, now }) => {
+      if (root !== $.model.root || number !== $.model.number) return $.evolve({})
+      const { pictures, wanted } = picturesFor(body, $.model.pictures)
+      return $.evolve({
+        loading: false,
+        row,
+        body,
+        pictures,
+        files: [...files],
+        filesCapped,
+        checks: [...checks],
+        loadedAt: now,
+        now,
+        problem: null,
+      }).run(...wanted.map(uri => LoadPullRequestPicture.make({ root, number, uri })))
+    },
+    PictureRead: ($, { root, number, uri, src }) =>
       root !== $.model.root || number !== $.model.number
         ? $.evolve({})
-        : $.evolve({
-            loading: false,
-            row,
-            body,
-            files: [...files],
-            filesCapped,
-            checks: [...checks],
-            loadedAt: now,
-            now,
-            problem: null,
-          }),
+        : $.evolve({ pictures: $.model.pictures.map(picture => (picture.uri === uri ? { ...picture, src, failed: src === null } : picture)) }),
     Refused: ($, { root, number, message, hint, now }) =>
       root !== $.model.root || number !== $.model.number ? $.evolve({}) : $.evolve({ loading: false, now, problem: { message, hint } }),
     Failed: ($, { root, number, message, now }) =>
@@ -326,6 +570,7 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
     const canOpenViewer = pageOperations.serves(['vcs.pullRequest.refs'])
     const totals = row === null ? null : totalsOf(row, model.files)
     const problem = model.problem
+    const parts = pullRequestBody(model.body).parts
     return h.section
       .attr('id', 'repository-pull-request-panel')
       .attr('data-panel-page', '')
@@ -343,8 +588,31 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
               .children(h.span.class(iconMasks.arrowLeft).attr('aria-hidden', 'true')),
           ],
           leadingPhoneOnly: true,
-          title: 'Pull request',
-          subtitle: 'One pull request of a repository: its branches, description, checks and changed files.',
+          title: row === null ? (valid ? `Pull request #${model.number}` : 'Pull request') : row.title,
+          actions: valid
+            ? [
+                row !== null &&
+                  canOpenViewer &&
+                  Button(h, { props: { type: 'button' }, onPress: RepositoryPullRequestMessage.ClickedOpenInViewer() })
+                    .attr('data-pull-request-open-viewer', '')
+                    .class(buttonClasses.secondarySm)
+                    .children('Open in viewer'),
+                row !== null &&
+                  h.a
+                    .attr('data-pull-request-link', '')
+                    .attr('href', row.url)
+                    .attr('target', '_blank')
+                    .attr('rel', 'noopener noreferrer')
+                    .class(classes(buttonClasses.secondarySm, styles.action))
+                    .children(PullRequestUi.forgeLinkLabel(row.url)),
+                Button(h, { props: { type: 'button', disabled: model.loading }, onPress: RepositoryPullRequestMessage.ClickedRefresh() })
+                  .attr('data-pr-refresh', '')
+                  .attr('aria-label', 'Refresh')
+                  .attr('data-tip', 'Refresh')
+                  .class(buttonClasses.iconHeader)
+                  .children(h.span.class(iconMasks.refresh).attr('aria-hidden', 'true')),
+              ]
+            : [],
         }),
         (model.loading || !model.opened) && row === null
           ? h.p.attr('role', 'status').attr('data-pull-request-loading', '').class(panelClasses.note).children('Reading the pull request…')
@@ -362,148 +630,65 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
           : problem.hint === ''
             ? h.p.attr('role', 'alert').attr('data-pull-request-error', '').class(inlineError).children(problem.message)
             : h.div.class(styles.notice).children(Refusal.view(h, problem)),
-        valid
+        valid && row !== null
           ? h.div
               .attr('data-pull-request-detail', '')
-              .class(classes(styles.panel, styles.detail))
+              .class(styles.detail)
               .children(
-                row === null
-                  ? []
-                  : [
-                      h.div
-                        .class(styles.heading)
+                factsView(h, row, model.loadedAt === null ? null : TextKit.age({ now: model.now, at: model.loadedAt, style: 'detail' })),
+                h.div
+                  .attr('data-pull-request-detail-body', '')
+                  .class(classes(prose, styles.body))
+                  .children(
+                    ...(parts.length === 0 ? [h.p.class(styles.empty).children('No description')] : bodyParts(h, parts, bodyRefs(h, row, model.pictures))),
+                  ),
+                model.checks.length === 0 ? [] : checksView(h, model.checks),
+                h.div.class(styles.section).children(
+                  h.div
+                    .class(styles.sectionHead)
+                    .children(
+                      h.h2
+                        .class(styles.sectionTitle)
                         .children(
-                          h.span.attr('data-pull-request-detail-number', '').class(styles.number).children(`#${row.number}`),
-                          row.draft && h.span.class(styles.draft).children('Draft'),
+                          model.files.length === 0
+                            ? model.filesCapped
+                              ? 'Changed files'
+                              : 'No files changed'
+                            : `${model.files.length} file${model.files.length === 1 ? '' : 's'}`,
                         ),
-                      h.h2.attr('data-pull-request-detail-title', '').class(styles.title).children(row.title),
-                      h.p
-                        .attr('data-pull-request-detail-branches', '')
-                        .class(styles.meta)
-                        .children(h.span.class(styles.branch).children(row.head), ' into ', h.span.class(styles.branch).children(row.base)),
-                      h.p
-                        .attr('data-pull-request-detail-author', '')
-                        .class(styles.meta)
-                        .children(row.author === null ? 'author unknown' : `by ${row.author}`),
-                      h.div
-                        .attr('data-pull-request-detail-body', '')
-                        .class(classes(prose, styles.body))
-                        .children(model.body.trim() === '' ? h.p.children('No description') : markdownNodes(h, model.body)),
-                    ],
-                h.div.class(styles.actions).children(
-                  row === null
-                    ? []
-                    : h.a
-                        .attr('data-pull-request-link', '')
-                        .attr('href', row.url)
-                        .attr('target', '_blank')
-                        .attr('rel', 'noopener noreferrer')
-                        .class(styles.link)
-                        .children(PullRequestUi.forgeLinkLabel(row.url)),
-                  row !== null &&
-                    canOpenViewer &&
-                    Button(h, { props: { type: 'button' }, onPress: RepositoryPullRequestMessage.ClickedOpenInViewer() })
-                      .attr('data-pull-request-open-viewer', '')
-                      .class(buttonClasses.secondarySm)
-                      .children('Open in viewer'),
-                  Button(h, { props: { type: 'button', disabled: model.loading }, onPress: RepositoryPullRequestMessage.ClickedRefresh() })
-                    .attr('data-pr-refresh', '')
-                    .class(buttonClasses.secondarySm)
-                    .children('Refresh'),
-                ),
-                model.loadedAt === null
-                  ? []
-                  : h.p
-                      .attr('data-pull-request-read-age', '')
-                      .class(styles.readAge)
-                      .children(`Read ${TextKit.age({ now: model.now, at: model.loadedAt, style: 'detail' })}`),
-                row === null
-                  ? []
-                  : [
-                      h.div.class(styles.section).children(
-                        h.p
-                          .class(styles.sectionHead)
-                          .children(
-                            h.span.class(styles.sectionTitle).children('Checks'),
-                            h.span
-                              .attr('data-pull-request-checks', '')
-                              .attr('data-state', row.checks)
-                              .class(styles.sectionNote)
-                              .children(PullRequestUi.checksText(row)),
-                          ),
-                        model.checks.length === 0
-                          ? []
-                          : h.ul.class(styles.list).children(
-                              ...model.checks.map((check, index) =>
-                                h.li
-                                  .key(`${check.name}:${index}`)
-                                  .attr('data-pull-request-check', check.name)
-                                  .class(styles.item)
-                                  .children(
-                                    h.span.attr('aria-hidden', 'true').class(checkTone(check.state)),
-                                    h.span.class(styles.itemGrow).children(
-                                      check.url === null
-                                        ? h.span.class(styles.checkName).children(check.name === '' ? '(unnamed check)' : check.name)
-                                        : h.a
-                                            .attr('href', check.url)
-                                            .attr('target', '_blank')
-                                            .attr('rel', 'noopener noreferrer')
-                                            .class(styles.checkLink)
-                                            .children(check.name === '' ? '(unnamed check)' : check.name),
-                                      ' ',
-                                      h.span.class(styles.checkState).children(checkWord(check.state)),
-                                    ),
-                                    h.span.class(styles.checkDuration).children(checkDuration(check)),
-                                  ),
-                              ),
-                            ),
-                      ),
-                      h.div.class(styles.section).children(
-                        h.p
-                          .class(styles.sectionHead)
-                          .children(
-                            h.span
-                              .class(styles.sectionTitle)
-                              .children(
-                                model.files.length === 0
-                                  ? model.filesCapped
-                                    ? 'Changed files'
-                                    : 'No files changed'
-                                  : `${model.files.length} file${model.files.length === 1 ? '' : 's'}`,
-                              ),
-                            countCell(h, 'data-pull-request-detail-lines', totals),
-                          ),
-                        model.filesCapped
-                          ? h.p.attr('data-pull-request-files-capped', '').class(styles.sectionNote).children('The first 100 files; more exist.')
-                          : [],
-                        model.files.length === 0
-                          ? []
-                          : h.ul.class(styles.list).children(
-                              ...model.files.map((file, index) => {
-                                const lines = linesOf(file)
-                                return h.li
-                                  .key(`${file.path}:${index}`)
-                                  .attr('data-pull-request-file', file.path)
-                                  .class(styles.item)
-                                  .children(
-                                    h.span.attr('aria-hidden', 'true').class(classes(styles.mono, styles.unknown)).children(statusLetter(file.status)),
-                                    h.span.class(classes(styles.itemGrow, styles.mono)).children(file.path),
-                                    countCell(h, undefined, lines),
-                                  )
-                              }),
-                            ),
-                      ),
-                    ],
-                row === null
-                  ? []
-                  : h.div.class(styles.slot).children(
-                      ...slotItems(h, {
-                        slot: 'pull-request.sections',
-                        params: { root: model.root, number: String(row.number) },
-                        key: `pull-request-sections:${model.root}:${row.number}`,
-                        onEmit: event => RepositoryPullRequestMessage.SlotAsked({ event }),
-                      }),
+                      countCell(h, 'data-pull-request-detail-lines', totals),
                     ),
+                  model.filesCapped
+                    ? h.p.attr('data-pull-request-files-capped', '').class(styles.sectionNote).children('The first 100 files; more exist.')
+                    : [],
+                  model.files.length === 0
+                    ? []
+                    : h.ul.class(styles.list).children(
+                        ...model.files.map((file, index) => {
+                          const lines = linesOf(file)
+                          return h.li
+                            .key(`${file.path}:${index}`)
+                            .attr('data-pull-request-file', file.path)
+                            .class(styles.item)
+                            .children(
+                              h.span
+                                .attr('aria-hidden', 'true')
+                                .class(classes(styles.mono, styles.unknown, styles.letter))
+                                .children(statusLetter(file.status)),
+                              h.span.class(classes(styles.itemGrow, styles.mono)).children(file.path),
+                              countCell(h, undefined, lines),
+                            )
+                        }),
+                      ),
+                ),
+                h.div.class(styles.slot).children(
+                  ...slotItems(h, {
+                    slot: 'pull-request.sections',
+                    params: { root: model.root, number: String(row.number) },
+                    key: `pull-request-sections:${model.root}:${row.number}`,
+                    onEmit: event => RepositoryPullRequestMessage.SlotAsked({ event }),
+                  }),
+                ),
               )
           : [],
       )
@@ -513,7 +698,7 @@ export const RepositoryPullRequestNoDeps = RepositoryPullRequestDef.make({
 export const RepositoryPullRequestEvents = IslandEvents
 
 export const RepositoryPullRequest = RepositoryPullRequestNoDeps.pipe(
-  Component.provide([ReadPullRequestOpening.layer, LoadPullRequestDetail.layer], { local: true }),
+  Component.provide([ReadPullRequestOpening.layer, LoadPullRequestDetail.layer, LoadPullRequestPicture.layer], { local: true }),
 )
 
 export default {

@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./download": "./src/download.ts",
     "./http-mount": "./src/http-mount.ts",
     "./image": "./src/image.ts",
     "./image-size": "./src/image-size.ts",
@@ -49,6 +50,7 @@
   "notrecode": {
     "id": "artifacts",
     "extends": [
+      "./download",
       "./image-size",
       "./sniff"
     ],

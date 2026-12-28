@@ -12429,6 +12429,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../agent-loop
+      '@notrecode/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin

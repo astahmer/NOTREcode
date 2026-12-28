@@ -2,6 +2,7 @@ import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { pullRequestAlias, PullRequestRefused, type PullRequestSummary } from './pull-request-contracts.ts'
+import type { AuthorizedAddress, ProjectUpload, RepositoryFile } from './pull-request-image.ts'
 import { forgeGitAccess, type ForgePullRequest } from './pull-request-fetch.ts'
 import type { PullRequestRow, PullRequestSearchHit } from './repository-pull-request-contracts.ts'
 
@@ -290,6 +291,18 @@ export const makeGitLabForge = (options: GitLabForgeOptions) => {
           })),
           filesCapped: detail.changes.length > 100,
           checks: [],
+        }
+      }),
+    /** Where a file attached to this project, or kept in its repository, is read with the token. */
+    fileRequest: (file: RepositoryFile | ProjectUpload) =>
+      Effect.map(tokenOf, (token): AuthorizedAddress => {
+        const project = `${apiBase}/projects/${encodeURIComponent(options.project)}`
+        return {
+          url:
+            file._tag === 'Upload'
+              ? `${project}/uploads/${encodeURIComponent(file.secret)}/${encodeURIComponent(file.name)}`
+              : `${project}/repository/files/${encodeURIComponent(file.path)}/raw?ref=${encodeURIComponent(file.ref)}`,
+          headers: { 'private-token': Redacted.value(token) },
         }
       }),
     /** One merge request as the code viewer's fetch reads it. */

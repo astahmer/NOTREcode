@@ -631,6 +631,7 @@ vcs.log
 vcs.new
 vcs.paths
 vcs.pullRequest.get
+vcs.pullRequest.image
 vcs.pullRequest.list
 vcs.pullRequest.overview
 vcs.pullRequest.refs

@@ -126,6 +126,29 @@ export const vcsPullRequestGet = defineOperation({
   error: PullRequestRefused,
 })
 
+/** The picture formats a description may show: what every browser draws, and nothing that can hold a script (no SVG). */
+export const PullRequestImageType = Schema.Literals(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+/**
+ * One picture a description names. The page cannot ask for it itself (its policy loads pictures from this server alone),
+ * and a private repository's picture needs the forge token, which never leaves the server.
+ */
+export const vcsPullRequestImage = defineOperation({
+  id: 'vcs.pullRequest.image',
+  kind: 'query',
+  exposure: ['admin'],
+  description:
+    'One picture a pull request description shows, as base64: a file attached on the forge or kept in the same repository. GitHub addresses are read without the token first, and a file of the same repository through the API when that fails; GitLab ones through its API. PNG, JPEG, GIF and WebP up to 10 MB; an address on any other host is refused. Read-only.',
+  input: Schema.Struct({
+    root: AbsolutePath,
+    url: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(2048)).annotate({
+      description: 'The address as the description writes it: absolute, or `/uploads/…` for a file attached on GitLab.',
+    }),
+  }),
+  output: Schema.Struct({ mediaType: PullRequestImageType, base64: Schema.String }),
+  error: PullRequestRefused,
+})
+
 export const vcsPullRequestSearch = defineOperation({
   id: 'vcs.pullRequest.search',
   kind: 'query',
@@ -185,4 +208,4 @@ export const vcsLastFetch = defineOperation({
   error: PullRequestRefused,
 })
 
-export const repositoryPullRequestOperations = [vcsPullRequestOverview, vcsPullRequestGet, vcsPullRequestSearch, vcsLastFetch] as const
+export const repositoryPullRequestOperations = [vcsPullRequestOverview, vcsPullRequestGet, vcsPullRequestImage, vcsPullRequestSearch, vcsLastFetch] as const

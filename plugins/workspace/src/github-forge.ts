@@ -1,6 +1,7 @@
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
+import type { AuthorizedAddress, RepositoryFile } from './pull-request-image.ts'
 import { forgeGitAccess, type ForgePullRequest } from './pull-request-fetch.ts'
 import { pullRequestAlias, PullRequestRefused, type PullRequestSummary } from './pull-request-contracts.ts'
 
@@ -182,6 +183,12 @@ export const makeGitHubForge = (options: GitHubForgeOptions) => {
 
         return convert(row)
       }),
+    /** Where a file of this repository is read with the token, for a picture its anonymous address refuses. */
+    fileRequest: (file: RepositoryFile) =>
+      Effect.map(tokenOf, (token): AuthorizedAddress => ({
+        url: `${apiBase}/repos/${encodeURIComponent(options.owner)}/${encodeURIComponent(options.repo)}/contents/${file.path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(file.ref)}`,
+        headers: { authorization: `Bearer ${Redacted.value(token)}`, accept: 'application/vnd.github.raw+json', 'x-github-api-version': '2022-11-28' },
+      })),
     graphql: (query: string, variables: Schema.Json) =>
       Effect.gen(function* () {
         const { json } = yield* request({ method: 'POST', url: `${apiBase}/graphql`, body: JSON.stringify({ query, variables }) })

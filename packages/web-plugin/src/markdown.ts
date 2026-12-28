@@ -91,6 +91,8 @@ export interface MarkdownRefs<Msg> {
    * embedded image is drawn as `image` around its alt text (or its name), and a video as its path.
    */
   readonly embed?: (embed: Embed) => View.Children<Msg>
+  /** `embed` takes an http(s) target with no known extension as a picture: a forge names an attached one by an id alone. */
+  readonly remoteEmbeds?: boolean
   /** An `@kind:target` mention in the text, as the chip the composer drew it with; without it the token stays text. */
   readonly mention?: (span: MentionSpan) => View.Children<Msg>[number]
   /**
@@ -209,7 +211,7 @@ const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | und
       const embedded = links ? InlineRefs.embed.exec(piece) : null
       if (embedded !== null) {
         const alt = embedded[1] ?? ''
-        const embed = InlineRefs.embedOf(alt, embedded[2] ?? '')
+        const embed = (refs?.remoteEmbeds === true ? InlineRefs.remoteEmbedOf : InlineRefs.embedOf)(alt, embedded[2] ?? '')
         // Something `![…](…)` cannot show (a page, a script) stays its alt text: never a stray `!` before a link.
         if (embed === null || refs === undefined) return [alt === '' ? (embed?.name ?? embedded[2] ?? '') : alt]
         if (refs.embed !== undefined) return refs.embed(embed)

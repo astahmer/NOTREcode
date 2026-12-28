@@ -2,7 +2,7 @@ import { contribute, type Contribution } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { projectsList } from '@notrecode/threads/projects'
-import { Clock, Effect, Exit, FileSystem, Path, Schema } from 'effect'
+import { Clock, Effect, Exit, FileSystem, Path, Schema, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
@@ -11,6 +11,7 @@ import { makeGitLabForge } from './gitlab-forge.ts'
 import { makeKnownAnswer } from './known-answer.ts'
 import { readLastFetch } from './last-fetch.ts'
 import { PullRequestRefused, pullRequestAlias } from './pull-request-contracts.ts'
+import { type PullRequestImage, PullRequestImages } from './pull-request-image.ts'
 import { jjGitDir, originRemote, pullRequestRoot } from './pull-request-root.ts'
 import { ForgeSelection, type ForgeSettings } from './pull-requests.ts'
 import {
@@ -22,6 +23,7 @@ import {
   type PullRequestSearchHit,
   vcsLastFetch,
   vcsPullRequestGet,
+  vcsPullRequestImage,
   vcsPullRequestOverview,
   vcsPullRequestSearch,
 } from './repository-pull-request-contracts.ts'
@@ -50,6 +52,8 @@ interface RepositoryForge {
     },
     PullRequestRefused
   >
+  /** One picture of a description, by the address the description writes. */
+  readonly image: (address: string) => Effect.Effect<PullRequestImage, PullRequestRefused>
   readonly search: (input: {
     readonly query: string
     readonly state: PullRequestFilter
@@ -315,7 +319,9 @@ const githubAdapter = (input: {
   readonly repo: string
   readonly github: ReturnType<typeof makeGitHubForge>
   readonly alias: string
+  readonly http: HttpClient.HttpClient
 }): RepositoryForge => ({
+  image: address => PullRequestImages.github({ address, owner: input.owner, repo: input.repo, http: input.http, fileRequest: input.github.fileRequest }),
   list: state =>
     Effect.gen(function* () {
       const result = yield* runGraphQL(input.github, githubListQuery, { owner: input.owner, repo: input.repo, states: githubStates(state) }, input.alias)
@@ -369,14 +375,23 @@ const githubAdapter = (input: {
     ),
 })
 
-const gitlabAdapter = (gitlab: ReturnType<typeof makeGitLabForge>): RepositoryForge => ({
-  list: state => gitlab.pullRequestRows({ state }),
-  get: number => gitlab.pullRequestDetail({ number }),
-  search: ({ query, state, limit }) => gitlab.searchPullRequests({ query, state, limit }),
+const gitlabAdapter = (input: {
+  readonly project: string
+  readonly apiBase: string
+  readonly gitlab: ReturnType<typeof makeGitLabForge>
+  readonly http: HttpClient.HttpClient
+}): RepositoryForge => ({
+  image: address =>
+    PullRequestImages.gitlab({ address, project: input.project, apiBase: input.apiBase, http: input.http, fileRequest: input.gitlab.fileRequest }),
+  list: state => input.gitlab.pullRequestRows({ state }),
+  get: number => input.gitlab.pullRequestDetail({ number }),
+  search: ({ query, state, limit }) => input.gitlab.searchPullRequests({ query, state, limit }),
 })
 
 export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDependencies): ReadonlyArray<Contribution> => {
   const http = deps.http
+  /** A description with thirty pictures asks for them all at once: four at a time reach the forge. */
+  const imageReads = Semaphore.makeUnsafe(4)
 
   const locate = makeKnownAnswer((root: string) =>
     Effect.gen(function* () {
@@ -435,15 +450,19 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
                 apiBase: target.apiBase,
               }),
               alias,
+              http,
             })
-          : gitlabAdapter(
-              makeGitLabForge({
+          : gitlabAdapter({
+              project: target.project,
+              apiBase: target.apiBase,
+              gitlab: makeGitLabForge({
                 project: target.project,
                 secret,
                 client: http,
                 apiBase: target.apiBase,
               }),
-            )
+              http,
+            })
       const slug = target.forge === 'github' ? `${target.owner}/${target.repo}` : target.project
 
       return { root: located.root, slug, forge }
@@ -495,6 +514,16 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
           const prepared = yield* prepare(input.root)
           return yield* prepared.forge.get(input.number)
         }).pipe(Effect.withSpan('vcs pull request get', { attributes: { root: input.root, number: input.number } })),
+    }),
+    contribute(vcsPullRequestImage).impl({
+      name: 'repository-pull-requests',
+      strength: 'default',
+      // The address stays out of the span: a file attached on GitLab is named by its secret.
+      run: input =>
+        prepare(input.root).pipe(
+          Effect.flatMap(prepared => imageReads.withPermit(prepared.forge.image(input.url))),
+          Effect.withSpan('vcs pull request image', { attributes: { root: input.root } }),
+        ),
     }),
     contribute(vcsPullRequestSearch).impl({
       name: 'repository-pull-requests',
@@ -555,7 +584,10 @@ export const repositoryPullRequestContributions = (deps: RepositoryPullRequestDe
   ]
 }
 
-/** The four repository reads as tools: CLI, MCP, palette and agent tools from one declaration each. */
+/**
+ * The repository reads as tools: CLI, MCP, palette and agent tools from one declaration each. A description's picture is
+ * none: its bytes are for a page, and as text they would only fill a terminal or a model's context.
+ */
 export const repositoryPullRequestExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',

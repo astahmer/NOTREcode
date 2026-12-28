@@ -123,6 +123,14 @@ const embedOf = (alt: string, target: string): Embed | null => {
   return video === null || video.uri.startsWith('artifact:') ? null : { kind: 'video', ...video, alt }
 }
 
+/** `embedOf`, where an http(s) target with no known extension is a picture too: how a forge writes an attached one. */
+const remoteEmbedOf = (alt: string, target: string): Embed | null => {
+  const known = embedOf(alt, target)
+  if (known !== null) return known
+  const uri = targetOf(target)
+  return uri !== undefined && /^https?:\/\//iu.test(uri) && URL.canParse(uri) ? { kind: 'image', uri, name: nameOf(uri), alt } : null
+}
+
 /**
  * A local image pattern a message names (`*.png`, `shots/{a,b}.png`): a shell wildcard or brace ending in an image
  * extension, never a URL or an artifact uri. The media index expands these against the workspace; whatever cannot
@@ -277,6 +285,7 @@ export class InlineRefs {
   static readonly embed = embedToken
   static readonly embedPiece = embedPiece
   static readonly embedOf = embedOf
+  static readonly remoteEmbedOf = remoteEmbedOf
   static readonly embedsOf = embedsOf
   static readonly localMediaOf = localMediaOf
   static readonly placedMediaOf = placedMediaOf

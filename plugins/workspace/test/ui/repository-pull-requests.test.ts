@@ -16,6 +16,7 @@ import type { PullRequestCheck, PullRequestFile, PullRequestRow } from '../../sr
 import { vcsPullRequestOverview } from '../../src/repository-pull-request-contracts.ts'
 import {
   LoadPullRequestDetail,
+  LoadPullRequestPicture,
   ReadPullRequestOpening,
   RepositoryPullRequestMessage,
   RepositoryPullRequestNoDeps,
@@ -281,7 +282,7 @@ describe('Pull request detail panel', () => {
       s.expectExact(LoadPullRequestDetail.make({ root, number: 42 }))
       s.resolve(LoadPullRequestDetail, detailOf({ number: 42, state: 'open', title: 'Count tax once in the cart' }))
       s.expect(Locator.attr('data-pull-request-detail-number')).toHaveText('#42')
-      s.expect(Locator.attr('data-pull-request-detail-title')).toHaveText('Count tax once in the cart')
+      s.expect(Locator.attr('data-panel-title')).toHaveText('Count tax once in the cart')
       s.expect(Locator.attr('data-pull-request-detail-branches')).toHaveText(/cart-tax into main/)
       s.expect(Locator.attr('data-pull-request-detail-author')).toHaveText(/Claude Work/)
       s.expect(Locator.attr('data-pull-request-detail-body')).toHaveText(/Each line already had its tax/)
@@ -300,6 +301,74 @@ describe('Pull request detail panel', () => {
       s.resolve(LoadPullRequestDetail, { ...detail, body: '## Why\n\n- `cartTotal` counts once' })
       s.expect(Locator.inside(Locator.attr('data-pull-request-detail-body'), Locator.tag('li'))).toHaveText('cartTotal counts once')
       s.click(Locator.attr('data-pull-request-back')).emitted(IslandEvents.RunCommand({ command: 'history.back', input: {} }))
+    }),
+  )
+
+  it.effect('scene: a picture of the description is read once, drawn in place, and one that cannot be read stays a link', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const shown = 'https://github.com/user-attachments/assets/0b6c1d7e'
+      const lost = 'https://elsewhere.example/shot.png'
+      const detail = {
+        ...detailOf({ number: 42, state: 'open', title: 'Count tax once in the cart' }),
+        body: `<img width="300" alt="Cart" src="${shown}">\n\n![Lost shot](${lost})`,
+      }
+      const read = (uri: string, src: string | null) => RepositoryPullRequestMessage.PictureRead({ root, number: 42, uri, src })
+      s.resolve(LoadPullRequestDetail, detail)
+      s.expect(Locator.attr('data-pull-request-picture', 'reading')).toHaveCount(2)
+      s.resolve(LoadPullRequestPicture, read(shown, 'data:image/png;base64,AAAA'))
+      s.resolve(LoadPullRequestPicture, read(lost, null))
+      const picture = Locator.attr('data-pull-request-picture', 'shown')
+      s.expect(picture).toHaveCount(1)
+      s.expect(picture).toHaveAttribute('href', shown)
+      s.expect(Locator.inside(picture, Locator.tag('img'))).toHaveAttribute('alt', 'Cart')
+      s.expect(Locator.inside(picture, Locator.tag('img'))).toHaveAttribute('src', 'data:image/png;base64,AAAA')
+      s.expect(Locator.attr('href', lost)).toHaveText('Lost shot')
+      // Refresh asks again only for the one that is missing.
+      s.click(Locator.attr('data-pr-refresh'))
+      s.resolve(LoadPullRequestDetail, detail)
+      s.expectExact(LoadPullRequestPicture.make({ root, number: 42, uri: lost }))
+      s.resolve(LoadPullRequestPicture, read(lost, null))
+      s.expect(picture).toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: a folded part of the description is one, and GitLab’s own upload address opens on the project’s host', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const uri = '/uploads/0123abcd/shot.png'
+      const detail = detailOf({ number: 42, state: 'open', title: 'Tax', url: 'https://gitlab.com/example/potager/-/merge_requests/42' })
+      s.resolve(LoadPullRequestDetail, { ...detail, body: `<details><summary>Shots</summary>\n\n![Cart](${uri})\n</details>` })
+      s.resolve(LoadPullRequestPicture, RepositoryPullRequestMessage.PictureRead({ root, number: 42, uri, src: 'data:image/png;base64,AAAA' }))
+      s.expect(Locator.inside(Locator.attr('data-pull-request-fold'), Locator.tag('summary'))).toHaveText('Shots')
+      s.expect(Locator.attr('data-pull-request-picture', 'shown')).toHaveAttribute('href', `https://gitlab.com/example/potager${uri}`)
+    }),
+  )
+
+  it.effect('scene: failing checks come first and many passing ones fold into one line', () =>
+    Effect.gen(function* () {
+      const s = yield* openedDetail()
+      const passing = Array.from({ length: 6 }, (_, index) => check({ name: `Job ${index}`, state: 'passing' }))
+      const detail = detailOf({ number: 42, state: 'open', title: 'Tax' })
+      s.resolve(LoadPullRequestDetail, { ...detail, checks: [...passing, check({ name: 'Lint', state: 'failing' })] })
+      const folded = Locator.attr('data-pull-request-passing')
+      s.expect(folded).toHaveText(/^6 passing checks/)
+      s.expect(Locator.inside(folded, Locator.attr('data-pull-request-check', 'Lint'))).toBeAbsent()
+      s.expect(Locator.attr('data-pull-request-check', 'Lint')).toExist()
+    }),
+  )
+
+  it.effect('scene: the state is said in one word: draft, merged or closed', () =>
+    Effect.gen(function* () {
+      for (const [fields, word] of [
+        [{ state: 'open', draft: true }, 'Draft'],
+        [{ state: 'merged' }, 'Merged'],
+        [{ state: 'closed' }, 'Closed'],
+      ] as const) {
+        const s = yield* openedDetail()
+        s.resolve(LoadPullRequestDetail, detailOf({ number: 42, title: 'Tax', ...fields }))
+        s.expect(Locator.attr('data-pull-request-state')).toHaveText(word)
+      }
     }),
   )
 
