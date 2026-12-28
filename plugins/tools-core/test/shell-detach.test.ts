@@ -148,6 +148,37 @@ describe("a long command of an agent's turn", () => {
     spawning,
   )
 
+  it.live(
+    'a message sent now stops a command that stayed in the foreground while no slot is free, and says why',
+    () =>
+      Effect.gen(function* () {
+        const { kernel, root } = yield* workspace({
+          tools: { limits: { shellMaxBackgroundJobs: 1 }, shell: { detachAfterMs: 10, warningMs: { general: 50 } } },
+        })
+        yield* kernel.invoke(shellRun, { command: untilTold, background: true })
+        const notices = yield* Queue.unbounded<string>()
+        const now = yield* Deferred.make<void>()
+        const pending = yield* kernel.invoke(shellRun, { command: `echo $$ > pid; ${untilTold}` }).pipe(
+          withInvocation(agentIn('t1', root)),
+          Effect.provideService(CommandHandoff, () => Deferred.await(now)),
+          Effect.provideService(CommandNotice, text => {
+            Queue.offerUnsafe(notices, text)
+          }),
+          Effect.forkChild,
+        )
+        assert.include(yield* Queue.take(notices), 'foreground')
+        yield* Deferred.succeed(now, undefined)
+        const ended = yield* Fiber.join(pending)
+        if (ended._tag !== 'Completed') return assert.fail(`the command was expected to end in its turn, and it answered ${ended._tag}`)
+        assert.strictEqual(ended.status, 'killed')
+        assert.include(ended.stderr, 'Could not move to the background. The command was stopped.')
+        const gone = yield* kernel.invoke(shellRun, { command: 'kill -0 "$(cat pid)" 2>/dev/null && echo alive || echo gone' })
+        assert.deepInclude(gone, { stdout: 'gone\n' })
+        yield* kernel.invoke(fsWrite, { path: 'go', content: '' })
+      }),
+    spawning,
+  )
+
   it.live.skipIf(globalThis.process.platform !== 'linux')(
     'a locked jj status keeps the same process until the disposable workspace is unlocked',
     () =>
