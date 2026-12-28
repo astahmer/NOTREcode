@@ -3,7 +3,7 @@
 │ no threads yet               ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│              ┌─ Notification rules · quiet hours · 25 ────────────────────────────────────────────────┐              │
+│              ┌─ Notification rules · quiet hours · 27 ────────────────────────────────────────────────┐              │
 │              │ › Quiet hours                                  off                                     │              │
 │              │   ● All notifications                          on                                      │              │
 │              │   ● A budget is exceeded                       on                                      │              │
