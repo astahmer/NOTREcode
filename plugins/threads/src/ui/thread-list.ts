@@ -305,6 +305,7 @@ const readKnownProjects = (_version: number) =>
       return ThreadListMessage.ReceivedKnownProjects({
         paths: result.projects.map(project => project.path),
         icons: Object.fromEntries(result.projects.map(project => [project.path, project.image])),
+        usedAt: Object.fromEntries(result.projects.map(project => [project.path, project.lastUsedAt])),
       })
     }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
   )
@@ -407,9 +408,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   StartedNew: {},
   /** A project's `+`: a new thread that runs in that folder. */
   StartedIn: { project: Schema.String },
-  /** `projects.list` answered: the folders threads run in, newest use first. */
-  /** `projects.list`: the known paths, and each one's picture (`image`, set or found in its folder), `null` for none. */
-  ReceivedKnownProjects: { paths: Schema.Array(Schema.String), icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) },
+  /** `projects.list`: the known paths, each one's picture (`image`, set or found in its folder; `null` for none) and when it was last used. */
+  ReceivedKnownProjects: {
+    paths: Schema.Array(Schema.String),
+    icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+    usedAt: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+  },
   /** Open a draft with Runs on ready to pick a machine. */
   AskedProject: {},
   /** A project's Remove from the list: its threads stay (`projects.remove`). */
@@ -4071,6 +4075,8 @@ const ThreadListDef = Html.component({
     projects: Schema.Array(Schema.String),
     /** The folders threads run in (`projects.list`): grouped by project, one with no thread yet still has its header. */
     known: Schema.Array(Schema.String),
+    /** When each of them was last used (`lastUsedAt`), by path: what orders the projects whose rows are not all loaded. */
+    projectsUsedAt: Schema.Record(Schema.String, Schema.Finite),
     /** Bumped when a project is added or removed: `projects.list` is read again. */
     knownVersion: Schema.Number,
     /** Every thread's counts per preset and section; `null` until `threads.countsWatch` sent them. */
@@ -4267,6 +4273,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         icons: {},
         projects: pinnedMode ? [] : [...ListScope.projects(opening.project)].sort(),
         known: [],
+        projectsUsedAt: {},
         knownVersion: 0,
         counts: null,
         hosts: {},
@@ -4573,8 +4580,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
         $.evolve({ query: '', searchOpen: false, opened: '', menu: '', renaming: null }).emit(
           IslandEvents.RunCommand({ command: 'thread.new', input: { project } }),
         ),
-      ReceivedKnownProjects: ($, { paths, icons }) =>
-        $.evolve({ known: paths, projects: [...new Set([...$.model.projects, ...paths])].sort(), ...(icons === undefined ? {} : { icons }) }),
+      ReceivedKnownProjects: ($, { paths, icons, usedAt }) =>
+        $.evolve({
+          known: paths,
+          projects: [...new Set([...$.model.projects, ...paths])].sort(),
+          ...(icons === undefined ? {} : { icons }),
+          ...(usedAt === undefined ? {} : { projectsUsedAt: usedAt }),
+        }),
       // A folder just added shows under its own header: the list groups by project, as t3code's sidebar does.
       AskedProject: $ => $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: '', add: 'project' } })),
       RemovedProject: ($, { project }) => $.run(RemoveProject.make({ project })),
@@ -8220,6 +8232,11 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             ? model.known.filter(path => model.layoutProjects === null || model.layoutProjects.includes(path))
             : [],
           naming,
+          {
+            usedAt: model.projectsUsedAt,
+            works: thread => sectionOf(thread) === 'active',
+            needsYou: thread => sectionOf(thread) === 'needs-you' || sectionOf(thread) === 'failed',
+          },
         )
       }
 
