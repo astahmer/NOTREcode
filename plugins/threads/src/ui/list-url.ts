@@ -30,10 +30,10 @@ export const sortOrder = (choice: SortChoice, configured: ThreadSort): ThreadSor
 /**
  * One kind of thread the View menu's Show can tick (owner 2026-12-18: "done + settled + archived", every part of the
  * filter customizable): the ones waiting on the person (a question, an approval, a failed last turn), the ones a turn
- * works on, the unread ones, the idle ones not done, the ones marked done, the ones settled by themselves (no write for
+ * works on, the ones that only wait (a background job, a wake, a free slot), the unread ones, the idle ones not done, the ones marked done, the ones settled by themselves (no write for
  * `threads.settleAfterHours`, not marked), or the archived ones. Any ticked ones combine: a row shows when it is any of them.
  */
-export const ThreadFilter = Schema.Literals(['needs-you', 'working', 'unread', 'idle', 'done', 'settled', 'archived'])
+export const ThreadFilter = Schema.Literals(['needs-you', 'working', 'waiting', 'unread', 'idle', 'done', 'settled', 'archived'])
 export type ThreadFilter = typeof ThreadFilter.Type
 
 /** Between the values of one URL field that holds several (`p.threads.filter`, `p.threads.project`, `p.threads.by`). */

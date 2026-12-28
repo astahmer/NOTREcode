@@ -4,7 +4,7 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Effect, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { StartedBy, type Thread, threadsArchive, threadsCreate, threadsList, threadsSearch } from '../src/contracts.ts'
+import { StartedBy, type Thread, threadsArchive, threadsCreate, threadsLink, threadsList, threadsSearch } from '../src/contracts.ts'
 import { threadsCounts } from '../src/facts-contracts.ts'
 import { makeThreadsPlugin, threadsPlugin } from '../src/index.ts'
 import { agent, alice, bob, database, send } from './harness.ts'
@@ -61,6 +61,26 @@ describe('threads.list startedBy (multiplayer M77)', () => {
 
       assert.deepStrictEqual(yield* walk(kernel, [{ id: 'alice' }]), ['alice one', 'alice two'], 'pages hold only kept rows and end with them')
       assert.deepStrictEqual(yield* walk(kernel, [{ id: 'alice' }, { id: 'claude' }]), ['agent one', 'alice one', 'alice two'])
+    }).pipe(Effect.provide(database)),
+  )
+})
+
+describe('threads.list startedBy with roots', () => {
+  it.effect('a thread under a parent somebody else started is a root of its creator’s list, and stays under it in a list of both', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const parent = yield* create(kernel, 'alice parent', alice)
+      const child = yield* create(kernel, 'bob child', bob)
+      const own = yield* create(kernel, 'bob grandchild', bob)
+      yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: parent.id, kind: 'subagent' })
+      yield* kernel.invoke(threadsLink, { threadId: own.id, parentId: child.id, kind: 'subagent' })
+      for (const rootsPerProject of [false, true]) {
+        const roots = (startedBy: (typeof threadsList.input.Type)['startedBy']) =>
+          Effect.map(kernel.invoke(threadsList, { roots: true, rootsPerProject, ...(startedBy === undefined ? {} : { startedBy }) }), titles)
+        assert.deepStrictEqual(yield* roots([{ id: 'bob' }]), ['bob child'], 'the grandchild is under the child, which is on the page')
+        assert.deepStrictEqual(yield* roots([{ id: 'alice' }, { id: 'bob' }]), ['alice parent'])
+        assert.deepStrictEqual(yield* roots(undefined), ['alice parent'])
+      }
     }).pipe(Effect.provide(database)),
   )
 })

@@ -35,6 +35,34 @@ const thread = (id: string, project: string | null): Thread => ({
   importedFrom: null,
 })
 
+/** The facts of a thread of its own that a turn works on. */
+const working = (id: string) => ({
+  thread: id,
+  unread: false,
+  state: 'working' as const,
+  activity: 'Baking',
+  notified: 0,
+  jobs: 0,
+  backgroundJobs: 0,
+  waitReason: '',
+  subagents: 0,
+  pinned: false,
+  done: false,
+  snoozedUntil: null,
+  settled: false,
+  parent: null,
+  empty: false,
+  host: '',
+  waitingOn: '',
+  inLine: false,
+  wake: null,
+  resumesAt: null,
+  startedAt: 1,
+  endedAt: null,
+  model: '',
+  account: '',
+})
+
 /** The View menu's Project submenu, the list's own project picker. */
 const picker = Locator.inside(Locator.attr('id', 'thread-filters-menu'), Locator.attr('data-list-option', 'view:project'))
 
@@ -173,6 +201,49 @@ describe('the thread list and the page’s project scope', () => {
     }),
   )
 
+  it.effect('a layout limited to B, showing Running, draws no running thread of A, though the counts name it', () =>
+    Effect.gen(function* () {
+      globalThis.localStorage.clear()
+      globalThis.history.replaceState(null, '', '/')
+      const s = yield* scene(undefined, [thread('mine', '/p/b')], ['/p/b'])
+      const read = (id: string) =>
+        s.subscription(s.subscriptions.find(key => key.startsWith('facts:')) ?? '', ThreadListMessage.LoadedFacts({ facts: [working(id)] }))
+      read('mine')
+      s.subscription(
+        Subscription.keyOf('counts', ['', '', '']),
+        ThreadListMessage.LoadedCounts({
+          counts: {
+            all: 9,
+            archived: 0,
+            pinned: 0,
+            done: 0,
+            unread: 0,
+            needsYou: 0,
+            working: 4,
+            inLine: 0,
+            elsewhere: [],
+            settleAfter: 86_400_000,
+            waitingAfter: 2 * 60_000,
+            sections: { 'needs-you': 0, pinned: 0, active: 4, waiting: 0, failed: 0, idle: 5, done: 0 },
+            activeSubagents: [],
+            runningThreads: [
+              { thread: 'mine', ancestors: [] },
+              { thread: 'theirs', ancestors: [] },
+            ],
+            subagents: [],
+          },
+        }),
+      )
+      s.childEmit(Menu, 'list-filters', MenuEvents.Picked({ value: 'filter:working' }))
+      const activeKey = s.subscriptions.find(key => key === 'active-subagents' || key.startsWith('active-subagents:')) ?? ''
+      s.subscription(activeKey, ThreadListMessage.LoadedActiveSubagents({ threads: [thread('theirs', '/p/a')], gone: [] }))
+      read('theirs')
+      s.expect(Locator.attr('data-thread', 'mine')).toHaveCount(1)
+      s.expect(Locator.attr('data-thread', 'theirs')).toBeAbsent()
+      globalThis.history.replaceState(null, '', '/')
+    }),
+  )
+
   it.effect('a layout limited to B, grouped by state, draws a lead of B whose parent is in A once as a top row, counted once', () =>
     Effect.gen(function* () {
       yield* Effect.sync(() => {
@@ -245,6 +316,8 @@ describe('the thread list and the page’s project scope', () => {
       s.expect(Locator.attr('data-child-of')).toBeAbsent()
       s.expect(Locator.inside(Locator.attr('data-section', 'running'), Locator.attr('data-thread', 'lead'))).toExist()
       s.expect(Locator.inside(Locator.attr('id', 'section-running'), Locator.attr('data-part', 'section-count'))).toHaveText('1')
+      // The counts are every project's, nine threads of them: the menu claims none for this list.
+      s.expect(Locator.attr('data-list-option', 'filter:all')).toHaveText('All threads')
       yield* Effect.sync(() => globalThis.history.replaceState(null, '', '/'))
     }),
   )

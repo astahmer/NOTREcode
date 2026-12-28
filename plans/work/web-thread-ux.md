@@ -989,3 +989,7 @@ reads every frame of the opening and holds that.
 - [x] xqt17kpa — The annotation field uses PluginComposer, completion and the shared file tray. Escape keeps the passage’s draft. CachyOS unit 3ae1e0fa2b603d25 and field.system.test.ts efe1c8137431272c passed. Before and after at 1280 and 390 in thread 189f962d under .tmp/annotations/2026-12-27/review/. ^a7n3f3kw
 - [x] xqt17kpa — M1 handover 12a3ce17b5976c02 passed on e0b06a2a3f0c against 8837f48d4297. ^a7n3f4kw
 - [x] pb4m2r4f Ocean dark message tint on desktop and phone. Fleet browser test 08db9d8eca8e2429 passed. ^tntdrk27
+
+## Left by the threads that vanished from the list (2026-12-28, ask `1y3z1e98`)
+
+- [ ] A subagent whose last turn failed, under a parent that is idle, is not drawn when Show has Needs you alone: `threads.counts` names only the subagents that work or wait (`activeSubagents`), and the Needs you count is of top rows only. It waits because naming failed subagents changes the counts contract and every number read from it. Start with a scene of an idle parent with a failed subagent, grouped by state and by none. The person asked: “maybe we can find other bugs like this in threadbar”. ^f8wq3nzk

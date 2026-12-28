@@ -1070,7 +1070,16 @@ const scopeName = (scope: {
   readonly by?: string
   readonly creatorFaces?: Readonly<Record<string, CreatorFace>>
 }) => {
-  const stateWords = { 'needs-you': 'Needs you', working: 'Running', unread: 'Unread', idle: 'Idle', done: 'Done', settled: 'Settled', archived: 'Archived' }
+  const stateWords = {
+    'needs-you': 'Needs you',
+    working: 'Running',
+    waiting: 'Waiting',
+    unread: 'Unread',
+    idle: 'Idle',
+    done: 'Done',
+    settled: 'Settled',
+    archived: 'Archived',
+  }
   const states = ListScope.states(scope.filter).map(state => stateWords[state])
   const projects = ListScope.projects(scope.project).map(project => (project === noProject ? 'No project' : ThreadRow.projectLabel(project)))
   const creators = ListScope.creators(scope.by ?? '').map(key => creatorWord(key, scope.creatorFaces ?? {}))
@@ -1114,34 +1123,46 @@ const soleProject = (project: string) => {
 }
 
 /**
- * Whether the View menu's Show and Project keep `thread`: one of the picked projects (any, none picked), and one of the
+ * Whether the View menu's Show and Project keep `thread`: one of the list's projects (`inListProject`), and one of the
  * ticked states (none ticked: any unarchived thread). Done is a person's mark, Settled a quiet thread nobody marked, Idle
- * one neither of those; the states other than Archived only ever name unarchived threads.
+ * one neither of those; the states other than Archived only ever name unarchived threads. Every unarchived thread is in
+ * at least one state, so ticking them all never leaves one out.
  */
 const inScope = (
   model: {
     readonly filter: string
     readonly project: string
+    readonly layoutProjects: ReadonlyArray<string> | null
     readonly activity: ReadonlyArray<ThreadActivity>
     readonly facts: Readonly<Record<string, Facts>>
+    readonly counts: Counts | null
   },
   thread: Thread,
 ): boolean => {
-  const projects = ListScope.projects(model.project)
-  if (projects.length > 0 && !projects.some(project => serverProject(project) === (thread.project ?? ''))) return false
+  // The counts name running threads of every project: a layout limited to its own draws none of the others'.
+  if (!inListProject(thread, model.project, model.layoutProjects)) return false
   const archived = thread.archivedAt !== null
   const states = ListScope.states(model.filter)
   if (states.length === 0) return !archived
   const facts = model.facts[thread.id]
   const state = stateOfModel(model, thread.id)
-  // Only needs you and failed are read from it, and neither depends on the clock or on what waits below.
-  const section = ThreadSections.sectionOf({ archived: false, state, facts, workingBelow: 0, waitsBelow: undefined, now: 0, waitingAfter: 0 })
+  // Only needs you and failed are read from it, and neither depends on the clock or on what waits below. A pin says where
+  // a row is drawn, not what it does: read with it, a pinned thread whose last turn failed was in no state at all.
+  const unpinned = facts === undefined ? undefined : { ...facts, pinned: false }
+  const section = ThreadSections.sectionOf({ archived: false, state, facts: unpinned, workingBelow: 0, waitsBelow: undefined, now: 0, waitingAfter: 0 })
   const done = facts?.done === true
   const settled = facts?.settled === true && !done
+  const needsYou = section === 'needs-you' || section === 'failed'
+  // A lead whose own turn ended stands under Waiting while its subagents only wait, so it is found there too.
+  const waitsBelow = () =>
+    state === 'idle' &&
+    !done &&
+    (model.counts?.subagents.some(each => each.thread === thread.id && each.working === 0 && each.inLine + each.waiting > 0) ?? false)
   const is = (each: ThreadFilter): boolean => {
     if (each === 'archived') return archived
     if (archived) return false
-    if (each === 'needs-you') return section === 'needs-you' || section === 'failed'
+    if (each === 'needs-you') return needsYou
+    if (each === 'waiting') return (state === 'waiting' && !needsYou) || waitsBelow()
     // Its number (`threads.counts` working) and the status bar's "running" count what works, never what waits.
     if (each === 'working') return state === 'working'
     if (each === 'unread') return facts?.unread === true
@@ -2049,8 +2070,10 @@ interface RenderedList {
   readonly threads: ReadonlyArray<Thread>
   readonly filter: string
   readonly project: string
+  readonly layoutProjects: ReadonlyArray<string> | null
   readonly activity: ReadonlyArray<ThreadActivity>
   readonly facts: Readonly<Record<string, Facts>>
+  readonly counts: Counts | null
   readonly collapsed: ReadonlyArray<string>
 }
 
@@ -2282,12 +2305,13 @@ const namedThreads = (model: Pick<ActiveInput, 'counts' | 'filter'>): Counts['ac
  * no subagent, so its subagents are here. A drawn parent that is folded keeps its working ones to itself: its "N running"
  * counts them at any depth (owner 2026-12-26: folding one drew each of them again under Running). One that asks for the
  * person is never folded away. One that rests is not: its parent's "N waiting" line stands for it. The sections are the state grouping's, under All and Running.
- * The Running filter also draws here, in any grouping, a running thread no loaded page holds.
+ * The Running filter also draws here, in any grouping, a running thread no loaded page holds, and Needs you a subagent
+ * that asks for the person: its parent is idle, so that filter leaves out the one row that would draw it.
  */
 const activeSubagentRows = (model: DrawnInput): ReadonlyArray<{ readonly thread: Thread; readonly ancestors: ReadonlyArray<string> }> => {
   const states = ListScope.states(model.filter)
-  const running = states.includes('working')
-  if (model.counts === null || (readGroup(model) !== 'state' && !running) || (states.length > 0 && !running)) return []
+  const named = states.includes('working') || states.includes('needs-you')
+  if (model.counts === null || (readGroup(model) !== 'state' && !named) || (states.length > 0 && !named)) return []
   // A loaded thread of its own is a row already, also under a folded section.
   const listed = new Set(model.threads.map(thread => thread.id))
   const known = new Map(knownThreads(model).map(thread => [thread.id, thread]))
@@ -2670,7 +2694,7 @@ const quietListBase = {
 const phoneScreen = (): boolean => globalThis.matchMedia?.('(max-width: 767px)').matches ?? false
 
 /** The states a phone's filter row always offers (the View menu keeps the rest), and how many projects follow them. */
-const rowStates: ReadonlyArray<ThreadFilter> = ['needs-you', 'working', 'unread', 'settled']
+const rowStates: ReadonlyArray<ThreadFilter> = ['needs-you', 'working', 'waiting', 'unread', 'settled']
 const rowProjects = 6
 
 /** The palette's shortcut as this keyboard writes it (`Mod+K` in the shell's grammar). */
@@ -6063,6 +6087,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const presetWords = {
         'needs-you': 'Needs you',
         working: 'Running',
+        waiting: 'Waiting',
         unread: 'Unread',
         idle: 'Idle',
         done: 'Done',
@@ -6131,8 +6156,10 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
       const placeTitle = viewLabel === 'All threads' ? 'Threads' : viewLabel
       const tabTitle = shownStates.length === 0 ? 'All threads' : statesLabel
       const quietTitle = pinnedMode ? tabTitle : placeTitle
+      // `threads.counts` scopes to one project at most: with several picked, or a layout limited to its own, its counts are
+      // not this list's, so none are drawn. It counts the creators Started by picked (the watch asks for them), so those keep theirs.
+      const counts = pickedProjects.length > 1 || (pickedProjects.length === 0 && model.layoutProjects !== null) ? null : model.counts
       const activeCount = (() => {
-        const counts = ListScope.projects(model.project).length > 1 ? null : model.counts
         if (counts === null) return null
         const { 'needs-you': needsYou, pinned, active, failed, idle } = counts.sections
         return needsYou + pinned + active + failed + idle
@@ -6145,9 +6172,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
        * order, a grouping or a switch keeps it open, so the list behind it changes while it is read.
        */
       const viewMenu = () => {
-        // `threads.counts` scopes to one project at most: with several projects picked its counts are not theirs, so none
-        // are drawn. It counts the creators Started by picked (the watch asks for them), so those keep their counts.
-        const counts = pickedProjects.length > 1 ? null : model.counts
         // Every state a row can be in, each a tick of its own (owner 2026-12-18): Done is a mark, Settled a quiet thread
         // nobody marked, so Done + Settled + Archived reads every finished thread. A count only where the server keeps one.
         const presets: ReadonlyArray<{ readonly value: ThreadFilter; readonly label: string; readonly count: number | null }> = [
@@ -6157,6 +6181,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             label: 'Running',
             count: counts === null ? null : counts.elsewhere.reduce((sum, server) => sum + server.working, counts.working),
           },
+          { value: 'waiting', label: 'Waiting', count: null },
           { value: 'unread', label: 'Unread', count: counts?.unread ?? null },
           { value: 'idle', label: 'Idle', count: null },
           { value: 'done', label: 'Done', count: null },
@@ -6277,7 +6302,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
             })()
         // The states asked for daily stay in the menu; the finished and quiet ones sit one level down, named on the row
         // when one is ticked so the menu never hides what is shown.
-        const daily = presets.filter(preset => preset.value === 'needs-you' || preset.value === 'working' || preset.value === 'unread')
+        const daily = presets.filter(preset => ['needs-you', 'working', 'waiting', 'unread'].includes(preset.value))
         const more = presets.filter(preset => !daily.includes(preset))
         const moreTicked = more.filter(preset => shownStates.includes(preset.value))
         // The projects last picked here, one click to see only that one; Project › keeps every project and the ticks.
@@ -8250,7 +8275,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           const section = sectionOf(thread)
           return section === 'needs-you' || section === 'failed' || ancestorsOf.get(thread.id)?.length === 0 ? section : 'active'
         }
-        // The other groupings draw them among their rows; only the Running filter names any there.
+        // The other groupings draw them among their rows; only the Running and Needs you filters name any there.
         const besides = readGroup(model) === 'state' ? [] : subagentRows.map(entry => entry.thread)
         const runningWords = [
           ...(working === 0 ? [] : [String(working)]),
@@ -8522,6 +8547,18 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .attr('role', 'list')
                 .attr('aria-label', 'Search results')
                 .children(...model.hits.map(hitRow))
+        // The filters keep no thread: said, with the way back, where the list was blank or told the person to start their first one.
+        const filtered = model.filter !== '' || model.by !== '' || (model.scoped === null && model.project !== '')
+        const drawn = model.group === 'state' ? listed.sections : model.group === 'none' ? listed.flat : listed.groups
+        const allRead = model.next === null && !model.awaitingPage && model.error === '' && (model.threads.length === 0 || model.painted)
+        if (filtered && allRead && drawn.length + listed.extras.length === 0)
+          return PanelParts.empty(h, {
+            marker: 'data-thread-list-filtered',
+            icon: iconMasks.threads,
+            title: 'No threads match',
+            text: 'The filters leave out every thread.',
+            action: { label: 'Clear filters', onPress: ThreadListMessage.ResetList() },
+          })
         // An added project keeps its header, and its +, while it holds no thread.
         const nothingYet = model.threads.length === 0 && model.next === null && !model.awaitingPage && model.error === ''
         if (!searchActive && nothingYet && listed.groups.length === 0)

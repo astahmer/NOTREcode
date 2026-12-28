@@ -173,6 +173,11 @@ describe('a turn that stopped moving leaves Active', () => {
       ],
       'one that waits on a working or asking one of its own is not named twice, a stalled one is no wait, and a parent with nothing moving is left out',
     )
+    assert.deepStrictEqual(
+      ThreadSections.subagentCounts([facts({ thread: 'root' }), waiting('spent', 'root', { waitingOn: 'quota' })]),
+      [{ thread: 'root', working: 0, inLine: 0, waiting: 1, asks: 0 }],
+      'a spent quota goes on by itself: the parent says one waits, not that one asks',
+    )
     assert.deepStrictEqual(ThreadSections.workOf(all), { working: 2, inLine: 1, waiting: 6 })
   })
 
