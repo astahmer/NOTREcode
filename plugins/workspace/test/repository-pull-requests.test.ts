@@ -120,6 +120,20 @@ const ghDraftNode = {
 
 describe('repository pull requests', () => {
   it.live(
+    'reads the pull requests of an origin whose push URL differs, which jj lists after the fetch URL',
+    () =>
+      Effect.gen(function* () {
+        const http = fakeHttp(() => ({ status: 200, body: { data: { repository: { pullRequests: { nodes: [ghNode] } } } } }))
+        const spawner = answering(asked => jjRepo(asked, '/repos/project', 'https://github.com/example/project (push: DISABLED-local-only)'))
+        const kernel = yield* makeRepositoryKernel({ spawner, pullRequests: { github: { secret: 'secret:GITHUB' }, http: http.client } })
+        const listed = yield* kernel.invoke(vcsPullRequestOverview, { root: '/repos/project', state: 'all' })
+        assert.strictEqual(listed.slug, 'example/project')
+        assert.strictEqual(listed.rows.length, 1)
+      }).pipe(Effect.provide(Layer.merge(services(), Layer.succeed(Secrets, token)))),
+    20_000,
+  )
+
+  it.live(
     'maps GitHub GraphQL nodes to rows: merged, draft, lines, author and the checks rollup',
     () =>
       Effect.gen(function* () {

@@ -64,11 +64,7 @@ const originOf = Effect.fn('workspace origin')(function* (deps: ForgeInspectionD
   }
   const remotes = yield* deps.jj.text(['git', 'remote', 'list'], { cwd, ignoreWorkingCopy: true })
 
-  return remotes
-    .split('\n')
-    .find(line => line.startsWith('origin '))
-    ?.slice('origin '.length)
-    .trim()
+  return GitRemote.originInJjList(remotes)
 })
 
 const cleanOf = (deps: ForgeInspectionDependencies, { path: cwd, vcs }: Workspace) =>

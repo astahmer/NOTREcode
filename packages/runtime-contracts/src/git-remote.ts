@@ -26,5 +26,17 @@ const inConfig = (config: string): ReadonlyArray<{ readonly name: string; readon
   return [...remotes].map(([name, url]) => ({ name, url }))
 }
 
-/** What a git remote URL and a repository's `config` file say, read without running git. */
-export const GitRemote = { parse, inConfig }
+/**
+ * The fetch URL of `origin` in the output of `jj git remote list`, or undefined without that remote. jj appends
+ * ` (push: <url>)` when the push URL differs; that suffix is no part of the address to read from.
+ */
+const originInJjList = (output: string): string | undefined =>
+  output
+    .split(/\r?\n/u)
+    .find(line => line.startsWith('origin '))
+    ?.slice('origin '.length)
+    .replace(/ \(push: .*\)\s*$/u, '')
+    .trim()
+
+/** What a git remote URL, a repository's `config` file and jj's remote list say, read without running a command. */
+export const GitRemote = { parse, inConfig, originInJjList }
