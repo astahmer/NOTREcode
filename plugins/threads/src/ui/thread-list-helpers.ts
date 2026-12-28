@@ -178,32 +178,50 @@ const drawnThreads = (threads: ReadonlyArray<Thread>, filter: ThreadFilter, unre
       ? threads.filter(thread => thread.archivedAt === null && unread.some(row => row.thread === thread.id))
       : threads.filter(thread => thread.archivedAt === null)
 
-interface RankedProject {
-  readonly key: string
-  readonly lastActivity: number
+/** What the order of the projects reads besides their rows. */
+interface ProjectStanding {
+  /** When each project was last used, by path (`projects.list`'s `lastUsedAt`): its rows may not all be loaded. */
+  readonly usedAt: Readonly<Record<string, number>>
+  /** Whether a row is at work. */
+  readonly works: (thread: Thread) => boolean
+  /** Whether a row waits on the person: Needs you first puts its project first. */
+  readonly needsYou: (thread: Thread) => boolean
+}
+const noStanding: ProjectStanding = { usedAt: {}, works: () => false, needsYou: () => false }
+
+/**
+ * The projects in the order the list's `sort` asks for (owner, 2026-12-28): the last updated first, the reverse under
+ * Oldest first, by name under Title. The projects a run works in lead by when that thread was created, never by its last
+ * message, so two busy projects do not trade places while a person reads them (owner, 2026-12-13). A project with no
+ * thread and no recorded use follows the others, and the projectless group stays last.
+ */
+const orderProjects = (
+  groups: ReadonlyArray<ThreadProjectGroup>,
+  sort: ThreadSort,
+  { usedAt, works, needsYou }: ProjectStanding,
+): ReadonlyArray<ThreadProjectGroup> => {
+  const ranked = groups.map(group => ({
+    group,
+    needed: sort === 'needs-you' && group.threads.some(needsYou) ? 1 : 0,
+    started: Math.max(0, ...group.threads.filter(works).map(thread => thread.createdAt)),
+    updated: Math.max(usedAt[group.key] ?? 0, ...group.threads.map(thread => thread.updatedAt)),
+  }))
+  type Ranked = (typeof ranked)[number]
+  const byName = (left: Ranked, right: Ranked) => left.group.label.localeCompare(right.group.label) || left.group.key.localeCompare(right.group.key)
+  const newest = (left: Ranked, right: Ranked) =>
+    right.needed - left.needed || right.started - left.started || (left.started > 0 ? 0 : right.updated - left.updated)
+  const order = (left: Ranked, right: Ranked): number => {
+    if (sort === 'title') return byName(left, right)
+    if (sort === 'title-desc') return byName(right, left)
+    return (sort === 'oldest' ? newest(right, left) : newest(left, right)) || byName(left, right)
+  }
+  // Last, in this order: the projectless group, then a project nothing dates (no thread yet and no recorded use).
+  const trails = (each: Ranked) => (each.group.key === '' ? 2 : each.group.threads.length === 0 && usedAt[each.group.key] === undefined ? 1 : 0)
+  return ranked.toSorted((left, right) => trails(left) - trails(right) || order(left, right)).map(({ group }) => group)
 }
 
 /**
- * The order of the project headers under a `sort`: a time sort ranks each project by its latest thread activity, so the
- * project worked on last heads the list on Newest (and trails on Oldest); every other sort keeps name order. A project
- * with no thread yet follows the active ones, and the projectless group stays last.
- */
-const projectOrder =
-  (sort: ThreadSort) =>
-  (left: RankedProject, right: RankedProject): number => {
-    if (left.key === '') return 1
-    if (right.key === '') return -1
-    const byName = left.key.localeCompare(right.key)
-    const leftEmpty = left.lastActivity === -Infinity
-    const rightEmpty = right.lastActivity === -Infinity
-    if (leftEmpty || rightEmpty) return leftEmpty === rightEmpty ? byName : leftEmpty ? 1 : -1
-    if (sort === 'oldest') return left.lastActivity - right.lastActivity || byName
-    if (sort === 'title' || sort === 'title-desc') return byName
-    return right.lastActivity - left.lastActivity || byName
-  }
-
-/**
- * Threads by project, the latest active project first on a time sort and in name order otherwise, with the projectless group last (QA C: web threads carry
+ * Threads by project, the projects in the order `sort` names (`orderProjects`) and the projectless group last (QA C: web threads carry
  * `project: null`, so one group holds them until the create path records a project). A collapsed key hides only its
  * own rows; rows are drawn in the order `sort` names inside a group. Two folders with the same name are told apart by
  * the shortest parent suffix that does it, and the key stays the path a collapse remembers. A `known` project with no
@@ -215,6 +233,7 @@ const projectGroups = (
   sort: ThreadSort = 'recent',
   known: ReadonlyArray<string> = [],
   naming: CreatorNaming = unnamed,
+  standing: ProjectStanding = noStanding,
 ): ReadonlyArray<ThreadProjectGroup> => {
   const byKey = new Map<string, Array<Thread>>(known.map(project => [project, []]))
   for (const thread of threads) {
@@ -224,15 +243,13 @@ const projectGroups = (
     else group.push(thread)
   }
   const labels = distinguishingLabels([...byKey.keys()].filter(key => key !== ''))
-  return [...byKey.entries()]
-    .map(([key, items]) => ({ key, items, lastActivity: Math.max(-Infinity, ...items.map(thread => thread.updatedAt)) }))
-    .sort(projectOrder(sort))
-    .map(project => ({
-      key: project.key,
-      label: project.key === '' ? projectLabel(null) : (labels.get(project.key) ?? project.key),
-      threads: orderThreads(project.items, sort, naming),
-      collapsed: collapsed.includes(project.key),
-    }))
+  const groups = [...byKey.entries()].map(([key, items]) => ({
+    key,
+    label: key === '' ? projectLabel(null) : (labels.get(key) ?? key),
+    threads: orderThreads(items, sort, naming),
+    collapsed: collapsed.includes(key),
+  }))
+  return orderProjects(groups, sort, standing)
 }
 
 /**

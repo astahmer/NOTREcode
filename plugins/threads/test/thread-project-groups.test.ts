@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Thread } from '@notrecode/threads/contracts'
+import type { ThreadSort } from '../src/thread-sort.ts'
 import { ThreadRow } from '../src/ui/thread-list-helpers.ts'
 
 const thread = (id: string, project: string | null, updatedAt: number): Thread => ({
@@ -15,7 +16,7 @@ const thread = (id: string, project: string | null, updatedAt: number): Thread =
 })
 
 describe('thread list project groups', () => {
-  it('groups threads by project, named projects first in name order and the projectless last', () => {
+  it('groups threads by project, the last updated project first and the projectless last', () => {
     const groups = ThreadRow.projectGroups(
       [thread('a', '/work/harness', 5), thread('b', null, 9), thread('c', '/work/alpha', 7), thread('d', '/work/harness', 3)],
       [],
@@ -72,6 +73,45 @@ describe('thread list project groups', () => {
       ],
       'only the namesakes grow a parent',
     )
+  })
+
+  describe('the order of the projects follows the sort', () => {
+    const threads = [thread('a', '/work/alpha', 5), thread('b', '/work/beta', 9), thread('c', '/work/gamma', 7), thread('d', null, 99)]
+    const keys = (sort: ThreadSort, standing?: Parameters<typeof ThreadRow.projectGroups>[5]) =>
+      ThreadRow.projectGroups(threads, [], sort, [], undefined, standing).map(group => group.key.replace('/work/', ''))
+    const standing = { usedAt: {}, works: () => false, needsYou: () => false }
+
+    it('the last updated first, the reverse, and by name either way', () => {
+      assert.deepStrictEqual(keys('recent'), ['beta', 'gamma', 'alpha', ''])
+      assert.deepStrictEqual(keys('oldest'), ['alpha', 'gamma', 'beta', ''])
+      assert.deepStrictEqual(keys('title'), ['alpha', 'beta', 'gamma', ''])
+      assert.deepStrictEqual(keys('title-desc'), ['gamma', 'beta', 'alpha', ''])
+    })
+
+    it('a project whose newest thread is not loaded stands where its last use puts it', () => {
+      assert.deepStrictEqual(keys('recent', { ...standing, usedAt: { '/work/alpha': 20 } }), ['alpha', 'beta', 'gamma', ''])
+    })
+
+    it('two projects at work lead and keep their places whichever wrote last', () => {
+      const started = (id: string, project: string, createdAt: number, updatedAt: number) => ({ ...thread(id, project, updatedAt), createdAt })
+      const order = (first: number, second: number) =>
+        ThreadRow.projectGroups(
+          [started('a', '/work/alpha', 1, first), started('b', '/work/beta', 2, second), started('c', '/work/gamma', 3, 100)],
+          [],
+          'recent',
+          [],
+          undefined,
+          { ...standing, works: each => each.id !== 'c' },
+        ).map(group => group.key)
+      assert.deepStrictEqual(order(10, 20), ['/work/beta', '/work/alpha', '/work/gamma'])
+      assert.deepStrictEqual(order(20, 10), order(10, 20), 'a message moves neither')
+    })
+
+    it('Needs you first puts the project of a thread that waits on the person first', () => {
+      const waits = { ...standing, needsYou: (each: Thread) => each.id === 'a' }
+      assert.deepStrictEqual(keys('needs-you', waits), ['alpha', 'beta', 'gamma', ''])
+      assert.deepStrictEqual(keys('recent', waits), ['beta', 'gamma', 'alpha', ''])
+    })
   })
 
   it('collapses a group without touching the others', () => {

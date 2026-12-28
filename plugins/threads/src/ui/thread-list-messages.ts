@@ -116,9 +116,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   StartedNew: {},
   /** A project's `+`: a new thread that runs in that folder. */
   StartedIn: { project: Schema.String },
-  /** `projects.list` answered: the folders threads run in, newest use first. */
-  /** `projects.list`: the known paths, and each one's picture (`image`, set or found in its folder), `null` for none. */
-  ReceivedKnownProjects: { paths: Schema.Array(Schema.String), icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))) },
+  /** `projects.list`: the known paths, each one's picture (`image`, set or found in its folder; `null` for none) and when it was last used. */
+  ReceivedKnownProjects: {
+    paths: Schema.Array(Schema.String),
+    icons: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+    usedAt: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+  },
   /** Open a draft with Runs on ready to pick a machine. */
   AskedProject: {},
   /** A project's Remove from the list: its threads stay (`projects.remove`). */

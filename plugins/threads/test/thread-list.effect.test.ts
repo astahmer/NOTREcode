@@ -1995,6 +1995,39 @@ describe('the quiet thread list on a phone', () => {
     }),
   )
 
+  it.effect('scene: grouped by project, the last updated project comes first and Sort changes the order', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([])
+      listOption(s, 'group:project')
+      const inProject = (id: string, project: string, updatedAt: number): Thread => ({ ...thread(id, updatedAt), project })
+      s.expectExact(LoadThreadsPage.make({ append: false, rootsPerProject: true }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({
+            threads: [inProject('new', '/srv/web', 30), inProject('old', '/srv/api', 10)],
+            next: null,
+            append: false,
+            empty: [],
+          }),
+        )
+        .expectExact(ReadClock.make())
+        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      const projects = () => Locator.all(s.root, Locator.attr('data-project')).map(node => node.attrs?.['data-project'])
+      assert.deepStrictEqual(projects(), ['/srv/web', '/srv/api'])
+      // The server knows of a later use than the rows show, and of a project with no thread yet.
+      s.subscription(
+        Subscription.keyOf('known-projects', 0),
+        ThreadListMessage.ReceivedKnownProjects({
+          paths: ['/srv/docs', '/srv/api', '/srv/web'],
+          usedAt: { '/srv/docs': 50, '/srv/api': 40, '/srv/web': 30 },
+        }),
+      )
+      assert.deepStrictEqual(projects(), ['/srv/docs', '/srv/api', '/srv/web'])
+      s.subscription('list-sort', ThreadListMessage.LoadedListSort({ sort: 'title' }))
+      assert.deepStrictEqual(projects(), ['/srv/api', '/srv/docs', '/srv/web'])
+    }),
+  )
+
   it.effect(
     'scene: under the quiet head the state groups drop their headings and keep an aria-label, done rows show under Earlier, and Pinned keeps its heading',
     () =>
