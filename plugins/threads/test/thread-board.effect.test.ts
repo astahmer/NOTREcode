@@ -216,6 +216,8 @@ describe('the thread list as a board', () => {
       // The query is the list's at once (the board is off before the search answers); the debounced search follows it.
       s.expect(Locator.attr('data-board', '')).toBeAbsent()
       s.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [], notSearched: [] }))
+      // Clearing drops the address write typing left waiting: 300 ms later it would reach the next file's page, which this worker shares.
+      s.keydown(Locator.attr('data-page-search', ''), 'Escape')
     }),
   )
 
