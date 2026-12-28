@@ -23,5 +23,13 @@ export const reviewUrl = PanelUrl.make({
   defaults: { review: '', question: '' },
 })
 
-/** A visual review nobody answered yet: a card points at it, since its pictures need the room of the whole window. */
-export const openReview = (question: Question) => question.review !== undefined && question.status === 'open'
+/** The open questions a card only points at, because they are answered over the whole window. */
+export class OverWindow {
+  /** A visual review nobody answered yet. */
+  static readonly review = (question: Question) => question.review !== undefined && question.status === 'open'
+
+  /** A mockup set nobody sent yet (`mockup.ts`), named in the address the same way. */
+  static readonly mockup = (question: Question) => question.mockup !== undefined && question.status === 'open'
+
+  static readonly any = (question: Question) => OverWindow.review(question) || OverWindow.mockup(question)
+}

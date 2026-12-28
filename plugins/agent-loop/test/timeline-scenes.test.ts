@@ -13,6 +13,7 @@ describe('the agent loop timeline scenes', () => {
   it('declares the entry states plus a phone viewport, each named for the plugin', () => {
     assert.deepStrictEqual(SceneIndex.ids([{ file: 'plugins/agent-loop/ui/scenes.ts', scenes }]), [
       'agent-loop-answers-record-populated',
+      'agent-loop-mockup-card',
       'agent-loop-only-reads-pending',
       'agent-loop-question-card-answered',
       'agent-loop-question-card-error',

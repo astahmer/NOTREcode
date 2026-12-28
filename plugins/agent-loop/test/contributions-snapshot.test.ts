@@ -77,6 +77,8 @@ describe('the registrations of agent-loop, unchanged by the split of plugin.ts i
         'questions.mark impl sqlite strength=default',
         'questions.sendReview impl sqlite strength=default',
         'questions.replacePicture impl sqlite strength=default',
+        'questions.markMockup impl sqlite strength=default',
+        'questions.sendMockup impl sqlite strength=default',
         '(when loaded) finalize questions-pending',
         '(when loaded) finalize decision-callers-agent-loop',
         '(when loaded) finalize ui-agent-loop-questions',

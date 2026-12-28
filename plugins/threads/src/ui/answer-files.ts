@@ -220,16 +220,25 @@ export const filesView = <M>(
   )
 }
 
+const smallCopy = Effect.fn('answer-picture read')(function* (uri: string, threadId: string) {
+  const client = yield* KernelClient
+  const api = yield* io
+  return yield* api.loadImage(client, { uri, threadId, size: 'thumbnail' })
+})
+/** The address of a stored picture's small copy, for a draft whose files were picked before this page loaded; '' when it cannot be read. */
+export const ReadPicture = Mount.make('AnswerReadPicture', { args: { uri: Schema.String, threadId: Schema.String } }, (_node: HTMLElement, { uri, threadId }) =>
+  smallCopy(uri, threadId).pipe(Effect.orElseSucceed(() => '')),
+)
 /** A stored picture's small copy, read as the thread reads those of a message; its name stands in until it is there. */
 export const StoredPicture = Mount.make(
   'AnswerStoredPicture',
   { args: { uri: Schema.String, threadId: Schema.String } },
   (image: HTMLImageElement, { uri, threadId }) =>
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      const api = yield* io
-      image.src = yield* api.loadImage(client, { uri, threadId, size: 'thumbnail' })
-    }).pipe(Effect.ignore, Effect.as(Component.noop)),
+    smallCopy(uri, threadId).pipe(
+      Effect.tap(address => Effect.sync(() => (image.src = address))),
+      Effect.ignore,
+      Effect.as(Component.noop),
+    ),
 )
 const pictures = css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, marginTop: 1 })
 const picture = css.class({ maxWidth: '160px', maxHeight: '120px', objectFit: 'contain', color: 'fg-muted', fontSize: 'xs' })

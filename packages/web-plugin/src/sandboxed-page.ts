@@ -1,7 +1,8 @@
 import { Component, Mount } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { PageFrame } from '@notrecode/runtime-contracts/page-frame'
-import { Deferred, Effect, Option, Schema, Stream } from 'effect'
+import { Deferred, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { PageBridge } from './page-bridge.ts'
 
 /**
  * The one frame agent-made HTML is drawn in (a stored page's card, the Deliverables preview, a question's preview, a page
@@ -86,11 +87,46 @@ const listening = <Name extends 'load' | 'message'>(target: EventTarget, name: N
   )
 
 /**
- * Loads the frame's document and hands it the page each time it says it is ready. The page inside can do one thing here:
- * with `fit`, ask for a height, which is kept between the two bounds; past `max` it scrolls inside. Another page for the
- * same frame loads the document again. A frame that never gets ready (its document was refused or did not
- * arrive) draws the page as `srcdoc`, under the same no-network policy: its text stays readable, its scripts may not run. `label` is the frame's
- * accessible name, so two frames in one view are two mounts.
+ * Loads the frame's document and hands it the page each time it says it is ready; `hear` gets every other message of the
+ * page. A frame that never gets ready (its document was refused or did not arrive) draws the page as `srcdoc`, under the
+ * same no-network policy: its text stays readable, its scripts may not run.
+ */
+const pageLoader = Effect.fn('page-frame load')(function* (frame: HTMLIFrameElement, hear: (message: MessageEvent) => void) {
+  let source = ''
+  let ready = yield* Deferred.make<void>()
+  let loaded = yield* Deferred.make<void>()
+  yield* listening(frame, 'load', () => Deferred.doneUnsafe(loaded, Effect.void))
+  yield* listening(globalThis, 'message', event => {
+    // The frame's origin is opaque, so its window is what names it, and `*` is the only address it has.
+    if (!(event instanceof MessageEvent) || event.source !== frame.contentWindow) return
+    if (Option.isSome(decodeFrameReady(event.data))) {
+      Deferred.doneUnsafe(ready, Effect.void)
+      frame.contentWindow?.postMessage({ type: PageFrame.messageType, source }, '*')
+      return
+    }
+    hear(event)
+  })
+
+  return (next: string) =>
+    Effect.gen(function* () {
+      source = next
+      ready = yield* Deferred.make<void>()
+      loaded = yield* Deferred.make<void>()
+      frame.removeAttribute('srcdoc')
+      frame.src = PageFrame.path
+      const givenUp = Deferred.await(loaded).pipe(
+        Effect.timeoutOption(loadGrace),
+        Effect.flatMap(arrived => (Option.isSome(arrived) ? Effect.sleep(readyGrace) : Effect.void)),
+      )
+      const answered = yield* Effect.raceFirst(Effect.as(Deferred.await(ready), true), Effect.as(givenUp, false))
+      if (!answered) frame.srcdoc = `${policyHead}${next}`
+    })
+})
+
+/**
+ * Draws the page. It can do one thing here: with `fit`, ask for a height, which is kept between the two bounds; past `max`
+ * it scrolls inside. Another page for the same frame loads the document again. `label` is the frame's accessible name, so
+ * two frames in one view are two mounts.
  */
 const DrawPage = Mount.make(
   'DrawPage',
@@ -98,46 +134,94 @@ const DrawPage = Mount.make(
   (frame: HTMLIFrameElement, args, changes) =>
     Effect.gen(function* () {
       let now = args
-      let ready = yield* Deferred.make<void>()
-      let loaded = yield* Deferred.make<void>()
-      yield* listening(frame, 'load', () => Deferred.doneUnsafe(loaded, Effect.void))
-      yield* listening(globalThis, 'message', event => {
-        // The frame's origin is opaque, so its window is what names it, and `*` is the only address it has.
-        if (!(event instanceof MessageEvent) || event.source !== frame.contentWindow) return
-        if (Option.isSome(decodeFrameReady(event.data))) {
-          Deferred.doneUnsafe(ready, Effect.void)
-          frame.contentWindow?.postMessage({ type: PageFrame.messageType, source: now.source }, '*')
-          return
-        }
-        const height = SandboxedPage.fittedHeight({ data: event.data, fit: now.fit })
+      const load = yield* pageLoader(frame, ({ data }) => {
+        const height = SandboxedPage.fittedHeight({ data, fit: now.fit })
         if (Option.isNone(height)) return
         frame.style.height = `${height.value}px`
         rememberHeight(heightKey(frame, now.source), height.value)
       })
-
-      const load = (next: typeof args) =>
-        Effect.gen(function* () {
+      const draw = (next: typeof args) =>
+        Effect.suspend(() => {
           now = next
-          ready = yield* Deferred.make<void>()
-          loaded = yield* Deferred.make<void>()
           const last = next.fit === null ? undefined : lastHeights.get(heightKey(frame, next.source))
           if (last !== undefined) frame.style.height = `${last}px`
-          frame.removeAttribute('srcdoc')
-          frame.src = PageFrame.path
-          const givenUp = Deferred.await(loaded).pipe(
-            Effect.timeoutOption(loadGrace),
-            Effect.flatMap(arrived => (Option.isSome(arrived) ? Effect.sleep(readyGrace) : Effect.void)),
-          )
-          const answered = yield* Effect.raceFirst(Effect.as(Deferred.await(ready), true), Effect.as(givenUp, false))
-          if (!answered) frame.srcdoc = `${policyHead}${next.source}`
+
+          return load(next.source)
         })
       yield* changes.pipe(
-        Stream.switchMap(next => Stream.fromEffect(load(next))),
+        Stream.switchMap(next => Stream.fromEffect(draw(next))),
         Stream.runDrain,
       )
 
       return Component.noop
     }),
+)
+
+/** Pages drawn beside each other, by the name they share: what a person scrolls in one, the others follow. */
+const besideEachOther = new Map<string, Set<HTMLIFrameElement>>()
+
+const joining = (frame: HTMLIFrameElement, together: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const frames = besideEachOther.get(together) ?? new Set()
+      besideEachOther.set(together, frames.add(frame))
+    }),
+    () =>
+      Effect.sync(() => {
+        const frames = besideEachOther.get(together)
+        frames?.delete(frame)
+        if (frames?.size === 0) besideEachOther.delete(together)
+      }),
+  )
+
+/**
+ * Draws a page that follows the app: it is loaded once, and every later state (the picks, comment mode, the pins to
+ * follow) is posted to it, so its scroll and its own state stay. What it says back is decoded; the app decides what it
+ * means, and a page can only ever point at a spot of itself.
+ */
+const DrawLivePage = Mount.makeStream(
+  'DrawLivePage',
+  { args: { label: Schema.String, html: Schema.String, state: PageBridge.State, together: Schema.String } },
+  (frame: HTMLIFrameElement, args, changes) =>
+    Stream.callback<typeof PageBridge.Said.Type>(queue =>
+      Effect.gen(function* () {
+        let now = args
+        const post = () => frame.contentWindow?.postMessage({ type: PageBridge.stateType, state: now.state }, '*')
+        const load = yield* pageLoader(frame, ({ data }) => {
+          const said = PageBridge.heard(data)
+          if (Option.isNone(said)) return
+          if (said.value.type === PageBridge.readyType) post()
+          else if (said.value.type === 'notre.page-scroll') {
+            const { path, x, y } = said.value
+            for (const other of besideEachOther.get(args.together) ?? [])
+              if (other !== frame) other.contentWindow?.postMessage({ type: PageBridge.scrollType, path, x, y }, '*')
+          } else Queue.offerUnsafe(queue, said.value)
+        })
+        if (args.together !== '') yield* joining(frame, args.together)
+        let drawn: string | undefined
+        // Loading runs beside the states, so a pick made while the page still loads is not held back behind it.
+        yield* changes.pipe(
+          Stream.tap(next =>
+            Effect.sync(() => {
+              now = next
+              post()
+            }),
+          ),
+          Stream.filter(next => next.html !== drawn),
+          Stream.switchMap(next =>
+            Stream.fromEffect(
+              Effect.suspend(() => {
+                drawn = next.html
+
+                return load(`${policyHead}${themeStyle()}${PageBridge.script(next.state)}${next.html}`)
+              }),
+            ),
+          ),
+          Stream.runDrain,
+          Effect.forkScoped,
+        )
+      }),
+    ),
 )
 
 /** The frame of an agent-made page, and what its tests compare with. */
@@ -149,6 +233,18 @@ export class SandboxedPage {
   /** The frame itself; the caller adds its own class. Without `fit` it fills the box the class gives it. */
   static readonly frame = <M>(h: Html.H<M>, options: { readonly label: string; readonly html: string; readonly fit?: Fit }) =>
     SandboxedPage.bare(h, options.label).onMount(SandboxedPage.drawn(options))
+
+  /** The mount of a page that follows `state` without loading again; it reports the spots a person points at (`PageBridge.Said`). */
+  static readonly live = (options: {
+    readonly label: string
+    readonly html: string
+    readonly state: typeof PageBridge.State.Type
+    /** Pages with the same name scroll together. */
+    readonly together?: string
+  }) => DrawLivePage({ ...options, together: options.together ?? '' })
+
+  /** The frame for `live`: the caller maps the mount's reports to its own messages. */
+  static readonly liveFrame = <M>(h: Html.H<M>, label: string) => SandboxedPage.bare(h, label)
 
   /** The same frame for a page that is a document of its own, with none of the app's theme: a file in its own tab. */
   static readonly fileFrame = <M>(h: Html.H<M>, options: { readonly label: string; readonly source: string }) =>

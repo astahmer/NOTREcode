@@ -609,9 +609,7 @@ describe('web: a visual review', () => {
 
           // Answered: the command opens the thread and the page says the review is done, instead of a window with nothing.
           yield* opens
-          yield* Effect.promise(() =>
-            page.locator('#toast').filter({ hasText: 'visual review is answered' }).first().waitFor({ state: 'visible', timeout: 20_000 }),
-          )
+          yield* Effect.promise(() => page.locator('#toast').filter({ hasText: 'answered already' }).first().waitFor({ state: 'visible', timeout: 20_000 }))
           assert.strictEqual(yield* Effect.promise(() => page.locator(review).count()), 0, 'an answered review opens nothing')
           assert.strictEqual(yield* address(), null, 'and names nothing in the address')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-questions-panel]').count()), 0, 'the thread is what is left')

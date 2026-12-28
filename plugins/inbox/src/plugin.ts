@@ -218,6 +218,8 @@ const decodeAskedQuestion = Schema.decodeUnknownOption(
     options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.optionalKey(Schema.String) })),
     /** A visual review: the row's Open shows it over its thread instead of a form (`page.agentloop.review.open`). */
     review: Schema.optionalKey(Schema.Unknown),
+    /** A mockup set, opened over its thread the same way. */
+    mockup: Schema.optionalKey(Schema.Unknown),
   }),
 )
 
@@ -1021,7 +1023,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         readonly answers: ReadonlyArray<InboxAnswer>
         readonly choices: ReadonlyArray<InboxAnswer>
         readonly threadId: string | null
-        /** The question's id when it is a visual review: its Open shows that review over its thread. */
+        /** The question's id when it is a visual review or a mockup set: its Open shows that over its thread. */
         readonly review: string | undefined
       }): Pick<InboxItem, 'answers' | 'choices'> => {
         const quiet = options.answers.filter(answer => !answer.primary)
@@ -1192,8 +1194,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                     return option.description === undefined || option.description.trim() === '' ? chip : { ...chip, hint: option.description }
                   }),
           })
-          // A visual review is shown over its thread rather than answered in place (`page.agentloop.review.open`).
-          const review = Option.getOrUndefined(Option.map(question, found => (found.review === undefined ? undefined : found.id)))
+          // A visual review or a mockup set is shown over its thread rather than answered in place (`page.agentloop.review.open`).
+          const review = Option.getOrUndefined(Option.map(question, found => (found.review === undefined && found.mockup === undefined ? undefined : found.id)))
           return { threadTitle, choices, question: text, review }
         }).pipe(Effect.orElseSucceed(() => ({ threadTitle: undefined, choices: [], question: undefined, review: undefined })))
 

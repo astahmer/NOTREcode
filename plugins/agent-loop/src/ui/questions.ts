@@ -26,6 +26,7 @@ import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer
 import { QuestionAnswer } from './question-answer.ts'
 import { AnswerOverlay } from './answer-overlay.ts'
 import { questionChanges } from './question-changes.ts'
+import { MockupWindow } from './mockup-window.ts'
 import { reviewProps, VisualReview } from './visual-review.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -972,9 +973,29 @@ export const QuestionsNoDeps = QuestionsDef.make({
           h.span.attr('data-review-progress', '').children(answerable && answered > 0 ? `${String(answered)} of ${counted} answered` : counted),
         )
     }
+    const mockupView = (row: QuestionRow, progress: string, answerable: boolean) =>
+      h.div
+        .key(`mockup:${row.id}`)
+        .class(styles.review)
+        .attr('data-mockup', row.id)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .class(answerable ? buttonClasses.primarySm : buttonClasses.secondarySm)
+            .attr('data-mockup-open', row.id)
+            .on('click', QuestionsMessage.Reviewing({ id: row.id }))
+            .children(answerable ? 'Open the mockup' : 'See the mockup'),
+          h.span.children(progress),
+        )
     /** The open visual review over the window, and the next one waiting after it. */
     const overlayView = () => {
       const row = (model.board?.rows ?? []).find(each => each.id === model.url.review)
+      if (row?.mockup !== undefined)
+        return MockupWindow(h, {
+          key: `mockup:${row.id}`,
+          props: { id: questionIdOf(row.id), ...askedWhere(row) },
+          onEmit: { Closed: () => QuestionsMessage.Reviewing({ id: '' }), Changed: () => QuestionsMessage.ReviewChanged() },
+        })
       if (row?.review === undefined) return null
       const next = rows.find(each => each.review !== undefined && each.id !== row.id && each.source === 'question' && each.status === 'open')
       return VisualReview(h, {
@@ -1043,6 +1064,7 @@ export const QuestionsNoDeps = QuestionsDef.make({
                     ...Meta.join(
                       [
                         h.span.class(styles.author).children(asker),
+                        row.mockup === undefined ? null : h.span.class(styles.meta).attr('data-question-kind', 'mockup').children('Mockup'),
                         row.review === undefined ? null : h.span.class(styles.meta).attr('data-question-kind', 'review').children('Visual review'),
                         titleOf(model, row.threadId) === '' ? null : h.span.class(styles.meta).children(titleOf(model, row.threadId)),
                         age === null
@@ -1095,9 +1117,11 @@ export const QuestionsNoDeps = QuestionsDef.make({
                         sep,
                       ),
                     ),
+                row.mockup !== undefined && mockupView(row, row.mockup.progress, answerable),
                 row.review !== undefined && reviewView(row, row.review.changes, answerable),
                 answerable &&
                   row.review === undefined &&
+                  row.mockup === undefined &&
                   QuestionAnswer.form(h, {
                     id: row.id,
                     threadId: row.threadId ?? '',

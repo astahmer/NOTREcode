@@ -17,6 +17,8 @@ const consentDecisions: ReadonlySet<string> = new Set([
   'questions.answerMany',
   'questions.mark',
   'questions.sendReview',
+  'questions.markMockup',
+  'questions.sendMockup',
 ])
 
 /** The names that decide or send wherever they come from, refused even when a terminal claims them as an action. */

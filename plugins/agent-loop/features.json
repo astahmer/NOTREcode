@@ -764,6 +764,102 @@
       ]
     },
     {
+      "id": "mockup-set",
+      "title": "Mockup sets: pick between drawn design options on one page",
+      "summary": "questions.ask with `mockup` asks one or several design decisions, each with two to six drawn options and at most one recommendation with its reason. A window over the app shows one interactive page that draws every pick together: a wide screen opens each decision with its options side by side as real pages that scroll together, at fitted or real size, with what differs outlined on request; one opens large and swaps in place, wide or at phone width. The person chooses, asks for a change with the closest option, comments on a spot of the page or attaches files; answers are saved as given and sent together, also with decisions open, which the agent is told not to build on. A changed set asks only the changed decisions again. Only a person answers.",
+      "surfaces": ["agent", "mcp", "web"],
+      "evidence": {
+        "web": {
+          "scenes": ["agent-loop-mockup-card"],
+          "screenshots": ["plugins/agent-loop/artifacts/mockup/desktop-01-first.webp", "plugins/agent-loop/artifacts/mockup/phone-01-first.webp"],
+          "recordings": []
+        }
+      },
+      "evidenceVersion": 1,
+      "operations": ["questions.ask", "questions.markMockup", "questions.sendMockup"],
+      "proof": [
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/mockup/desktop-01-first.webp",
+          "phone": "plugins/agent-loop/artifacts/mockup/phone-01-first.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/mockup/desktop-03-comment.webp",
+          "phone": "plugins/agent-loop/artifacts/mockup/phone-03-comment.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/mockup/desktop-04-compare.webp",
+          "phone": "plugins/agent-loop/artifacts/mockup/phone-04-compare.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/mockup/desktop-09-outlines.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/mockup/desktop-05-change.webp",
+          "phone": "plugins/agent-loop/artifacts/mockup/phone-05-change.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/mockup/desktop-07-together.webp",
+          "phone": "plugins/agent-loop/artifacts/mockup/phone-07-together.webp"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/agent-loop/artifacts/mockup/desktop-08-thread.webp",
+          "phone": "plugins/agent-loop/artifacts/mockup/phone-08-thread.webp"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-loop/test/mockup.system.test.ts",
+          "test": "is looked at, commented and answered at ${String(viewport.width)} px"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/agent-loop/test/mockup.system.test.ts",
+          "test": "works on the built app, where the bridge is minified"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/mockup.test.ts",
+          "test": "is sent with a pick, a change with its comment, and what is still open"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/mockup.test.ts",
+          "test": "keeps the answer another window saved, and a link added meanwhile keeps both"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/mockup.test.ts",
+          "test": "that follows another keeps the picks it did not change and asks the others again"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/mockup.effect.test.ts",
+          "test": "a recommendation is drawn, never taken: the decision stays open until Choose, which goes to the next open one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/mockup.effect.test.ts",
+          "test": "side by side, a change is asked for on any option without leaving the others, and taken back on the same one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/page-diff.test.ts",
+          "test": "outlines the row that changed, not the list and the page that grew with it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/mockup.effect.test.ts",
+          "test": "a save that fails keeps the answer on screen and offers another try"
+        }
+      ]
+    },
+    {
       "id": "turn-summary",
       "title": "One line per turn, and how long each tool call took",
       "summary": "turns.summary folds a turn's tool calls into one line (ran 3 commands (1 failed) · edited 2 files · read 4 files · 41s) and turns.timing gives each tool call's start, end and duration from the run journal, so a restart or a replay still answers. A cheap summary model can write the line instead, falling back to the counts; the web timeline draws both under the turn and next to each tool row.",

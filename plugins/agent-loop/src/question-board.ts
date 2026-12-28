@@ -1,5 +1,6 @@
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { Question, QuestionBoard, QuestionBoardCounts, QuestionRow, WorkLink } from './question-contracts.ts'
+import { Mockups } from './mockup-contracts.ts'
 import { Refusal } from './refusal.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
@@ -149,6 +150,9 @@ export const questionRowOf = (question: Question): QuestionRow => {
             ...(question.review.refused === undefined ? {} : { refused: question.review.refused }),
           },
         }),
+    ...(question.mockup === undefined
+      ? {}
+      : { mockup: { decisions: question.mockup.decisions.length, progress: Mockups.progress(question.mockup.decisions) } }),
     detail: questionDetail(question),
     cardDetail: '',
     cardText: '',

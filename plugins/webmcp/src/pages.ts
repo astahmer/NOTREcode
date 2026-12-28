@@ -43,6 +43,8 @@ const consentDecisions: ReadonlySet<string> = new Set([
   'questions.answerMany',
   'questions.mark',
   'questions.sendReview',
+  'questions.markMockup',
+  'questions.sendMockup',
 ])
 
 /** A decision a person takes: the kernel's `approval` family, plus the decisions yet to declare it. */

@@ -61,6 +61,30 @@ const review: Question = {
   },
 }
 
+const mockup: Question = {
+  ...base,
+  id: 'q-5',
+  question: 'How should the Deliverables page work?',
+  options: [],
+  mockup: {
+    page: '<h1>Deliverables</h1>',
+    decisions: [
+      {
+        id: 'layout',
+        title: 'Layout',
+        task: 'Find the file an agent made an hour ago.',
+        options: [
+          { id: 'list', label: 'List', description: 'One file per line.', page: null },
+          { id: 'grid', label: 'Grid', description: 'Large previews.', page: null },
+        ],
+        recommended: { option: 'grid', reason: 'Most files are pictures.' },
+        mark: null,
+        earlier: null,
+      },
+    ],
+  },
+}
+
 const turn: TurnSummary = {
   runId: 'r-1',
   threadId: 't-1',
@@ -192,6 +216,13 @@ export default defineScenes({
       state: 'populated',
       viewport: 'desktop',
       fixtures: [question(review), summary([]), timings([])],
+    },
+    {
+      id: 'agent-loop-mockup-card',
+      label: 'A mockup set waiting to be looked at',
+      state: 'populated',
+      viewport: 'desktop',
+      fixtures: [question(mockup), summary([]), timings([])],
     },
     {
       id: 'agent-loop-question-card-several',

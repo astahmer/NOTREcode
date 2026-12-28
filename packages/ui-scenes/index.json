@@ -474,6 +474,86 @@
         ]
       },
       {
+        "id": "agent-loop-mockup-card",
+        "label": "A mockup set waiting to be looked at",
+        "state": "populated",
+        "viewport": "desktop",
+        "fixtures": [
+          {
+            "operation": "questions.batch",
+            "reply": {
+              "ok": true,
+              "output": [
+                {
+                  "id": "q-5",
+                  "askedBy": "agent:coder",
+                  "recipient": "person:alice",
+                  "threadId": "t-1",
+                  "question": "How should the Deliverables page work?",
+                  "options": [],
+                  "multiSelect": false,
+                  "allowCustom": true,
+                  "preview": null,
+                  "status": "open",
+                  "answer": null,
+                  "links": [],
+                  "createdAt": 1796490000000,
+                  "expiresAt": 1796491800000,
+                  "mockup": {
+                    "page": "<h1>Deliverables</h1>",
+                    "decisions": [
+                      {
+                        "id": "layout",
+                        "title": "Layout",
+                        "task": "Find the file an agent made an hour ago.",
+                        "options": [
+                          {
+                            "id": "list",
+                            "label": "List",
+                            "description": "One file per line.",
+                            "page": null
+                          },
+                          {
+                            "id": "grid",
+                            "label": "Grid",
+                            "description": "Large previews.",
+                            "page": null
+                          }
+                        ],
+                        "recommended": {
+                          "option": "grid",
+                          "reason": "Most files are pictures."
+                        },
+                        "mark": null,
+                        "earlier": null
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "operation": "turns.summary",
+            "reply": {
+              "ok": true,
+              "output": {
+                "turns": []
+              }
+            }
+          },
+          {
+            "operation": "turns.timing",
+            "reply": {
+              "ok": true,
+              "output": {
+                "calls": []
+              }
+            }
+          }
+        ]
+      },
+      {
         "id": "agent-loop-question-card-several",
         "label": "One call that asked two questions: one answered, one waiting",
         "state": "populated",

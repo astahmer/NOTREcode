@@ -7,7 +7,7 @@ import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { questionsGet, type Question } from '../question-contracts.ts'
 import { reviewOpenEvent } from '../ui-metadata.ts'
-import { openReview, reviewUrl } from './review-open.ts'
+import { OverWindow, reviewUrl } from './review-open.ts'
 
 /**
  * The review opener (`shell.overlays`, drawing nothing): `page.agentloop.review.open` sends a page event (an inbox row's
@@ -48,7 +48,7 @@ class ReadQuestion extends Command.Service<ReadQuestion>()('review-opener/Read',
         client.invoke(questionsGet, { id: input.questionId }).pipe(
           Effect.map((question: Question) => ({ threadId: question.threadId ?? input.threadId, question })),
           Effect.map(({ threadId, question }) =>
-            openReview(question) ? OpenerMessage.Open({ threadId, questionId: question.id }) : OpenerMessage.Answered({ threadId }),
+            OverWindow.any(question) ? OpenerMessage.Open({ threadId, questionId: question.id }) : OpenerMessage.Answered({ threadId }),
           ),
           Effect.catch(() => Effect.succeed(OpenerMessage.Unknown({ threadId: input.threadId }))),
         )
@@ -108,7 +108,7 @@ const Opener = Html.component({
       )
     },
     Answered: ($, { threadId }) => {
-      toasts.show({ message: 'That visual review is answered: nothing is left to look at' })
+      toasts.show({ message: 'That is answered already: nothing is left to look at' })
       return $.evolve({ opened: $.model.opened + 1 }).emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId } }))
     },
     Unknown: ($, { threadId }) => $.emit(IslandEvents.RunCommand({ command: 'thread.open', input: { threadId } })),

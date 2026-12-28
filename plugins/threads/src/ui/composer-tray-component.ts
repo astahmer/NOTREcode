@@ -43,8 +43,9 @@ const styles = {
   // The rail takes the row's full width so it sits under the plugin chips that lead it (DSH's stack). DSH pulls the
   // thumbnails back toward the draft text by 6 px; notrecode's editor inset is 12, so -8 lands at DSH's 4 px rhythm.
   // Its top leaves room for the 9 px an image's × rises above the image, so the × never reaches the chips above.
-  rows: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, listStyle: 'none' }),
-  row: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  // The compact list: pictures stand side by side, and a file without one takes a line of its own.
+  rows: css.class({ display: 'flex', flexWrap: 'wrap', columnGap: 1.25, rowGap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({ display: 'flex', alignItems: 'center', flexBasis: '100%', gap: 1, minWidth: 0 }),
   rowBody: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
   rowSize: css.class({ flexShrink: 0 }),
   tray: css.class({ flexBasis: '100%', minWidth: 0, paddingTop: 1.5, marginBottom: '-1' }),
