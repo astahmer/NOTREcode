@@ -1060,13 +1060,15 @@ const makeOwnStore = (options: StoreOptions) => {
         : [sql`EXISTS (SELECT 1 FROM thread_links kinds WHERE kinds.thread_id = threads.id AND kinds.kind = ${input.linkKind})`]),
       // A child of an archived or missing parent stays a root: no opened row would ever read it. A list about projects
       // also draws a child whose parent is another project's (or none) as a row of its own: `IS` is null-safe both ways.
+      // One whose parent somebody not asked for started is a root too: that parent is on no page of this list.
       ...(input.roots === true
         ? [
-            input.rootsPerProject === true
-              ? sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
-                  WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL AND parents.project IS threads.project)`
-              : sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
-                  WHERE thread_links.thread_id = threads.id AND parents.archived_at IS NULL)`,
+            sql`NOT EXISTS (SELECT 1 FROM thread_links JOIN threads AS parents ON parents.id = thread_links.parent_thread
+                  WHERE thread_links.thread_id = threads.id AND ${sql.and([
+                    sql`parents.archived_at IS NULL`,
+                    ...(input.rootsPerProject === true ? [sql`parents.project IS threads.project`] : []),
+                    ...(input.startedBy === undefined ? [] : [startedByClause(input.startedBy, 'parents.created_by')]),
+                  ])})`,
           ]
         : []),
       sql`threads.temporary = 0`,
@@ -1078,7 +1080,10 @@ const makeOwnStore = (options: StoreOptions) => {
    * reads them. A creator written before `installation` existed has none, so it reads as this installation's. `column` is
    * the creator under the threads row's name in the query; the `threads_by_creator` index covers both expressions.
    */
-  const startedByClause = (startedBy: ReadonlyArray<StartedByRef>, column: 'threads.created_by' | 't.created_by' = 'threads.created_by') =>
+  const startedByClause = (
+    startedBy: ReadonlyArray<StartedByRef>,
+    column: 'threads.created_by' | 't.created_by' | 'parents.created_by' = 'threads.created_by',
+  ) =>
     startedBy.length === 0
       ? sql`0 = 1`
       : sql.or(

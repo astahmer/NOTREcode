@@ -1067,3 +1067,7 @@ These were there before the pull request (probe on main `234f285d`, run `6ef9d76
 ## Left by the islands tap check (2026-12-30)
 
 - [ ] The checkpoint Diff button (`[data-checkpoint-action="diff"]`) and Find importable (`[data-action="find-importable"]`) miss all four taps 21.5 px from their centre in the islands walk (run `14d2ab5d020cc759`, before the test checked the box first). Unverified: something may cover them, so a person's tap would land on that. Starts with a hit test on a 390 px phone that names the element each tap lands on (lead, mail f7766fe2). ^tapcvr4k
+
+## Left by the threads that vanished from the list (2026-12-28, ask `1y3z1e98`)
+
+- [ ] A subagent whose last turn failed, under a parent that is idle, is not drawn when Show has Needs you alone: `threads.counts` names only the subagents that work or wait (`activeSubagents`), and the Needs you count is of top rows only. It waits because naming failed subagents changes the counts contract and every number read from it. Start with a scene of an idle parent with a failed subagent, grouped by state and by none. The person asked: “maybe we can find other bugs like this in threadbar”. ^f8wq3nzk
