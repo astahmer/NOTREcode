@@ -87,10 +87,26 @@ describe('a setup step runs its command from its card', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-setup-run-' })
+          // Run needs a global bin on PATH. The host's npm may point into the Nix store instead.
+          const prefix = yield* fs.makeTempDirectoryScoped({ prefix: 'setup-npm-' })
+          const bin = path.join(prefix, 'bin')
+          const npm = path.join(bin, 'npm')
+          yield* fs.makeDirectory(bin)
+          yield* fs.writeFileString(
+            npm,
+            `#!/bin/sh
+case "$*" in
+  --version) echo 10.9.2 ;;
+  'prefix -g') dirname "$(dirname "$0")" ;;
+  *) exit 1 ;;
+esac
+`,
+          )
+          yield* fs.chmod(npm, 0o755)
           // Run opens a terminal, and a terminal is the owner's: the page holds the owner's credential, as `notre serve` gives it.
           const { openAt, invoke, paths, pageErrors } = yield* openSession('[]', {
             devArgs: ['--token', 'web-test-owner'],
-            env: { NOTRECODE_WEB_OWNER: '1' },
+            env: { NOTRECODE_WEB_OWNER: '1', PATH: `${bin}:${globalThis.process.env.PATH ?? ''}` },
           })
           // The command is visible in screenshots. Keep both paths independent of the checkout and home directory.
           const scratch = yield* fs.makeTempDirectoryScoped({ directory: '/tmp', prefix: 'setup-' })
@@ -117,17 +133,16 @@ describe('a setup step runs its command from its card', () => {
             readonly steps: ReadonlyArray<{
               readonly id: string
               readonly command: string | null
-              readonly run?: { readonly managers: ReadonlyArray<{ readonly id: string; readonly command: string }>; readonly blocked?: string }
+              readonly run?: {
+                readonly managers: ReadonlyArray<{ readonly id: string; readonly command: string; readonly usable: boolean }>
+                readonly blocked?: string
+              }
             }>
           }
           const tool = report.steps.find(step => step.id === 'tool')
           const offered = tool?.run?.managers ?? []
-          // Said before a browser watch: a machine with no manager builds no line, and that is the answer to report.
-          assert.isAtLeast(
-            offered.length,
-            1,
-            `the package step has a line here (blocked: ${tool?.run?.blocked ?? 'nothing said'}; command: ${String(tool?.command)})`,
-          )
+          assert.isTrue(offered.find(manager => manager.id === 'npm')?.usable, 'the scratch npm is usable')
+          assert.isUndefined(tool?.run?.blocked, 'the scratch npm installs into a folder on PATH')
           yield* openPlugin(page, tools, 'tooler')
           yield* seeText(page, '[data-part="setup-command"] [data-part="command-line"]', '@notrecode/demo-tool@1.2.3')
           const tabs = yield* Effect.promise(() => page.locator('[data-part="setup-managers"] [role="tab"]').allInnerTexts())
