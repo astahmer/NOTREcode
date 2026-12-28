@@ -66,7 +66,11 @@ export interface ConfigUnwatched {
 
 export interface ConfigStoreShape {
   readonly read: (target: ConfigTarget) => Effect.Effect<Option.Option<JsonObject>, ConfigStoreFailure>
-  readonly write: (target: ConfigTarget, document: JsonObject) => Effect.Effect<void, ConfigStoreFailure>
+  /**
+   * Replaces the target's document and answers the one it stored: a store may keep less than it was given, where a value
+   * says a person made it and the caller is not one. `putsBack`: the document was in this store before and goes back as it was.
+   */
+  readonly write: (target: ConfigTarget, document: JsonObject, options?: { readonly putsBack?: boolean }) => Effect.Effect<JsonObject, ConfigStoreFailure>
   /** A human-readable location: the file path, or the store's key. */
   readonly location: (target: ConfigTarget) => string
   /**

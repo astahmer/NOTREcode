@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Equal, Schema } from 'effect'
 import type { ReasoningEffort } from './reasoning-effort.ts'
 
 /**
@@ -24,6 +24,9 @@ interface PayingRoute {
 
 const sameChoice = (left: PayingRoute, right: PayingRoute) => left.model === right.model && left.account === right.account && left.effort === right.effort
 
+const isRecord = (value: Schema.Json | undefined): value is { readonly [key: string]: Schema.Json } =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 const unmarked = ({ model, account, effort }: PayingRoute): PayingRoute => ({ model, account, effort })
 
 /** The built-in runtimes whose CLI takes one of its provider's own model ids, never a `provider/model` pair (OpenCode's does). */
@@ -44,6 +47,17 @@ export const RoutePick = {
   stated: <Kept extends PayingRoute>(input: { readonly route: PayingRoute; readonly kept: Kept | undefined; readonly person: boolean }) => {
     if (input.kept !== undefined && sameChoice(input.route, input.kept)) return input.kept
     return input.person ? input.route : unmarked(input.route)
+  },
+  /**
+   * `stated` for a stored value of any shape, as a settings file holds it: a route someone other than a person writes says
+   * a person picked it only where the file already said so of the same choice.
+   */
+  kept: (before: Schema.Json | undefined, after: Schema.Json): Schema.Json => {
+    if (!isRecord(after) || !('pickedBy' in after)) return after
+    const { pickedBy, ...choice } = after
+    if (!isRecord(before) || !Equal.equals(before['pickedBy'], pickedBy)) return choice
+
+    return ['model', 'account', 'effort'].every(field => Equal.equals(before[field] ?? null, after[field] ?? null)) ? after : choice
   },
   /**
    * What a person's save keeps: the account is their pick when they named it, or when it differs from the one before. A

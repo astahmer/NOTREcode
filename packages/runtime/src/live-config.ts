@@ -5,6 +5,7 @@ import type { BuiltinPlugin } from './builtins.ts'
 import type { NotrecodeConfig } from './config.ts'
 import { ConfigResolveFailed, type ResolvedSetting, type ResolvedSource } from './config-resolve.ts'
 import type { SettingApply } from '@notrecode/runtime-contracts/config-resolve'
+import { PersonSettings } from './person-settings.ts'
 import { runtimeSettingOf, runtimeSettings } from './settings.ts'
 
 /** The configuration the running generation was built from, and the raw documents it came from. */
@@ -160,7 +161,10 @@ const copySettings = (options: CopySettings & { readonly store: ConfigStoreShape
         const info = keyInfoOf(key, options.catalog)
         return info === undefined ? document : setAt(document, info.path, value)
       }, source)
-      yield* options.store.write(target, setAt(changed, onlyReads, held ? true : null))
+      const after = setAt(changed, onlyReads, held ? true : null)
+      // This writes the store itself, so whose choice the copy is gets settled here, as the guarded store does.
+      const kept = yield* PersonSettings.storable({ catalog: options.catalog, profile: false, before: Effect.succeedSome(before), after })
+      yield* options.store.write(target, kept)
     }),
   )
 

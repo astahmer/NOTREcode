@@ -26,16 +26,20 @@ const lastStartRouteKey = 'notrecode.backlog.startRoute'
 
 const noPick: PickerPick = { agent: '', model: '', effort: '', account: '', accountName: '' }
 
-const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(PickerPick))
+/** A pick, and the account it may name that nobody picked (`''` for none): the default's, set by an agent or a file. */
+const StartPick = Schema.Struct({ pick: PickerPick, unpicked: Schema.String })
+type StartPick = typeof StartPick.Type
+
+const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StartPick))
 const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(AccountView))
 
-const readLastStart = (): PickerPick | null => {
+const readLastStart = (): StartPick | null => {
   const stored = decodeStored(globalThis.localStorage?.getItem(lastStartRouteKey) ?? '')
-  return stored._tag === 'Some' && stored.value.model !== '' ? stored.value : null
+  return stored._tag === 'Some' && stored.value.pick.model !== '' ? stored.value : null
 }
 
 export const StartRouteMessage = UiSchema.TaggedEnum({
-  Loaded: { prefill: PickerPick, chains: FallbackChains },
+  Loaded: { prefill: PickerPick, unpicked: Schema.String, chains: FallbackChains },
   /** The picker kept a pick (`picker.applied`). */
   Picked: { pick: PickerPick },
   /** Anything else the picker asks of the page (a Settings section, Use for new threads saved). */
@@ -90,8 +94,12 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
                     account: installation.account ?? '',
                     accountName: named(installation.account),
                   }
-            const prefill = readLastStart() ?? composerSeat.newThread.current() ?? fromInstallation ?? noPick
-            return StartRouteMessage.Loaded({ prefill, chains })
+            const last = readLastStart()
+            if (last !== null) return StartRouteMessage.Loaded({ prefill: last.pick, unpicked: last.unpicked, chains })
+            const seat = composerSeat.newThread.current()
+            if (seat !== null) return StartRouteMessage.Loaded({ prefill: seat, unpicked: '', chains })
+            const unpicked = installation?.pickedBy === 'person' ? '' : (installation?.account ?? '')
+            return StartRouteMessage.Loaded({ prefill: fromInstallation ?? noPick, unpicked, chains })
           }),
         )
     }),
@@ -99,24 +107,24 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
 }
 
 /** Keeps the pick a start ran on, so this browser's next Start agent begins from it. */
-export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: { pick: PickerPick } }, ({ pick }) =>
+export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: StartPick.fields }, start =>
   Effect.sync(() => {
-    globalThis.localStorage?.setItem(lastStartRouteKey, JSON.stringify(pick))
+    globalThis.localStorage?.setItem(lastStartRouteKey, JSON.stringify(start))
     return Component.noop
   }),
 )
 
 const StartRouteModel = Schema.Struct({
   loaded: Schema.Boolean,
-  pick: PickerPick,
+  ...StartPick.fields,
   chains: FallbackChains,
 })
 type StartRouteModel = typeof StartRouteModel.Type
 
-/** The route the pick names, or null while no model is picked. */
-const routeOf = (pick: PickerPick): ThreadModelRoute | null => {
+/** The route the pick names, or null while no model is picked: its account is the person's, unless nobody picked it. */
+const routeOf = ({ pick, unpicked }: StartPick): ThreadModelRoute | null => {
   const route = routeOfPickerPick(pick)
-  return route === undefined ? null : pick.account === '' ? route : { ...route, pickedBy: 'person' }
+  return route === undefined ? null : pick.account === '' || pick.account === unpicked ? route : { ...route, pickedBy: 'person' }
 }
 
 /** What the line says runs: the model, who pays, the effort, then the models a retryable failure moves to. */
@@ -180,17 +188,18 @@ const StartRouteDef = Html.component({
 })
 
 export const StartRouteNoDeps = StartRouteDef.make({
-  init: $ => $.set({ loaded: false, pick: noPick, chains: [] }).run(LoadStartChoices.make()),
+  init: $ => $.set({ loaded: false, pick: noPick, unpicked: '', chains: [] }).run(LoadStartChoices.make()),
   update: {
-    Loaded: ($, { prefill, chains }) => $.evolve({ loaded: true, pick: prefill, chains }),
-    Picked: ($, { pick }) => $.evolve({ pick }),
+    Loaded: ($, { prefill, unpicked, chains }) => $.evolve({ loaded: true, pick: prefill, unpicked, chains }),
+    // Once another account was picked, coming back to the default's is a pick like any other.
+    Picked: ($, { pick }) => $.evolve({ pick, unpicked: pick.account === $.model.unpicked ? pick.account : '' }),
     PickerAsked: ($, { event }) => $.emit(StartRouteEvents.PageAsked({ event })),
     ProjectPicked: ($, { project }) => $.emit(StartRouteEvents.ProjectChose({ project })),
     Confirmed: $ => {
-      const route = routeOf($.model.pick)
+      const route = routeOf($.model)
       // No thread starts in a project nobody named: the button says so and stays disabled, this is the guard behind it.
       if (route === null) return $
-      return $.run(RememberStartRoute.make({ pick: $.model.pick })).emit(StartRouteEvents.Chose({ route }))
+      return $.run(RememberStartRoute.make({ pick: $.model.pick, unpicked: $.model.unpicked })).emit(StartRouteEvents.Chose({ route }))
     },
     Cancelled: $ => $.emit(StartRouteEvents.Cancelled()),
   },
@@ -272,7 +281,7 @@ export const StartRouteNoDeps = StartRouteDef.make({
             .attr('id', id('cancel'))
             .class(buttonClasses.ghostSm)
             .children('Cancel'),
-          Button(h, { props: { type: 'button', disabled: routeOf(model.pick) === null || asksProject }, onPress: StartRouteMessage.Confirmed() })
+          Button(h, { props: { type: 'button', disabled: routeOf(model) === null || asksProject }, onPress: StartRouteMessage.Confirmed() })
             .attr('id', id('confirm'))
             .class(buttonClasses.primarySm)
             .children('Start'),

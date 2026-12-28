@@ -14,7 +14,7 @@ import { UserProfiles } from './user-profiles.ts'
  * (`RuntimeSetting.person`, `BuiltinPlugin.personSettings`, `BuiltinPlugin.personLoosens`), and every write of a configuration document compares the
  * marked ones before and after. A new setting is covered by its mark, and a new way to write one by the store it goes through.
  */
-type Marked = Pick<BuiltinPlugin, 'id' | 'personSettings' | 'personAsks' | 'personLoosens' | 'asksWhile'>
+type Marked = Pick<BuiltinPlugin, 'id' | 'personSettings' | 'personAsks' | 'personLoosens' | 'personStates' | 'asksWhile'>
 
 const isObject = (value: Schema.Json | undefined): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -40,6 +40,49 @@ const loosened = (catalog: ReadonlyArray<Marked>, value: (path: ReadonlyArray<st
       const [before, after] = value(['plugins', 'builtin', id, 'config', field])
       return !Equal.equals(before, after) && loosens(before, after)
     })
+
+const replacedAt = (document: JsonObject, [first = '', ...rest]: ReadonlyArray<string>, value: Schema.Json): JsonObject => {
+  const inner = document[first]
+  return { ...document, [first]: rest.length === 0 ? value : replacedAt(isObject(inner) ? inner : {}, rest, value) }
+}
+
+/** Where settings sit in one document: at its top, or in a profile under `config` and in each profile it carries by value. */
+const roots = (document: JsonObject, profile: boolean): ReadonlyArray<ReadonlyArray<string>> => {
+  if (!profile) return [[]]
+  const { imports } = document
+
+  return [['config'], ...(isObject(imports) ? Object.keys(imports).map(name => ['imports', name, 'config']) : [])]
+}
+
+/**
+ * The document a caller who is not a person may store: every value that can say a person made it (`personStates`) is what its
+ * entry keeps of it. Read against the same file as it was, so a choice the write does not touch stays the person's.
+ */
+const stated = (options: {
+  readonly catalog: ReadonlyArray<Marked>
+  readonly profile: boolean
+  readonly before: JsonObject | undefined
+  readonly after: JsonObject
+}): JsonObject =>
+  options.catalog
+    .flatMap(entry => Object.entries(entry.personStates ?? {}).map(([field, keeps]) => ({ place: ['plugins', 'builtin', entry.id, 'config', field], keeps })))
+    .flatMap(({ place, keeps }) => roots(options.after, options.profile).map(root => ({ path: [...root, ...place], keeps })))
+    .reduce((document, { path, keeps }) => {
+      const after = at(document, path)
+      if (after === undefined) return document
+      const kept = keeps(at(options.before ?? {}, path), after)
+
+      return Equal.equals(kept, after) ? document : replacedAt(document, path, kept)
+    }, options.after)
+
+/**
+ * The document as its caller may store it: a person's as they wrote it, anyone else's as `stated` reads it. The file is read
+ * for the second only, so a person can still replace one that cannot be read.
+ */
+const storable = <E, R>(options: Omit<Parameters<typeof stated>[0], 'before'> & { readonly before: Effect.Effect<Option.Option<JsonObject>, E, R> }) =>
+  Effect.flatMap(callerIsPerson, person =>
+    person ? Effect.succeed(options.after) : Effect.map(options.before, before => stated({ ...options, before: Option.getOrUndefined(before) })),
+  )
 
 /** What a profile takes from others: changing it in an existing profile changes what a person already chose. */
 const composition = ['extends', 'use', 'imports']
@@ -225,7 +268,7 @@ const guarded = (options: {
 
   return SettingsRehearsal.kept({
     ...store,
-    write: (target, document) =>
+    write: (target, document, how) =>
       Effect.andThen(
         unlessPerson(
           Effect.gen(function* () {
@@ -249,7 +292,14 @@ const guarded = (options: {
             yield* failed(target, yield* questionBeforeStore(changedRelied({ catalog, running, profile, before, after: document })))
           }),
         ),
-        SettingsRehearsal.write(store.location(target), store.write(target, document)),
+        SettingsRehearsal.write(
+          store.location(target),
+          how?.putsBack === true
+            ? store.write(target, document)
+            : Effect.flatMap(storable({ catalog, profile: target.scope === 'profile', before: store.read(target), after: document }), kept =>
+                store.write(target, kept),
+              ),
+        ),
       ),
     remove: target =>
       Effect.andThen(
@@ -269,6 +319,7 @@ export class PersonSettings {
   static readonly verdict = verdict
   static readonly paths = paths
   static readonly changed = changed
+  static readonly storable = storable
   static readonly refusal = refusal
   static readonly refusalBeforeStore = refusalBeforeStore
   static readonly asks = asks

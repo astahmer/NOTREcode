@@ -970,20 +970,20 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       }
     })
 
+  const isProfileFile = (file: string) => file !== control.files.installation && file !== control.files.project
+
   /** These edits write the files themselves, so the settings only a person changes are compared here as the config store does. */
   const personRefusal = (file: string, before: JsonObject, after: JsonObject) => {
-    const profile = file !== control.files.installation && file !== control.files.project
-    const key = PersonSettings.changed({ catalog: control.catalog, profile, before, after })
+    const key = PersonSettings.changed({ catalog: control.catalog, profile: isProfileFile(file), before, after })
 
     return key === undefined ? Effect.succeed(undefined) : PersonSettings.refusal(key, PersonSettings.asks(control.catalog, key))
   }
 
   /** The setting another plugin relies on that this edit changes: a person is asked about it first. */
   const reliedChange = (file: string, before: JsonObject, after: JsonObject) =>
-    Effect.map(control.running, running => {
-      const profile = file !== control.files.installation && file !== control.files.project
-      return PersonSettings.changedRelied({ catalog: control.catalog, running, profile, before, after })
-    })
+    Effect.map(control.running, running =>
+      PersonSettings.changedRelied({ catalog: control.catalog, running, profile: isProfileFile(file), before, after }),
+    )
 
   const admitPerson = Effect.fn('plugin edit admit')(function* (file: string, before: JsonObject, after: JsonObject) {
     const refused = (yield* personRefusal(file, before, after)) ?? (yield* PersonSettings.questionBeforeStore(yield* reliedChange(file, before, after)))
@@ -1011,8 +1011,9 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
               edit =>
                 Effect.gen(function* () {
                   const current = Option.getOrElse(yield* Store.readJsonObject(edit.file), (): JsonObject => ({}))
-                  const next = edit.update(current)
-                  yield* admitPerson(edit.file, current, next)
+                  const edited = edit.update(current)
+                  yield* admitPerson(edit.file, current, edited)
+                  const next = yield* PersonSettings.storable({ catalog: control.catalog, profile: isProfileFile(edit.file), before: Effect.succeedSome(current), after: edited })
                   if (edit.removeWhenEmpty === true && Object.keys(next).length === 0) yield* Store.restore(edit.file, Option.none())
                   else yield* Store.writeJson(edit.file, next)
                 }),

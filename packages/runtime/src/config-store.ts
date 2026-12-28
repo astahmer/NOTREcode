@@ -364,6 +364,8 @@ const makeFileConfigStore = Effect.fn('file config store make')(function* (optio
         yield* fs.writeFileString(temporary, encode(document))
         yield* fs.rename(temporary, file)
         yield* written.announce(target)
+
+        return document
       }).pipe(Effect.mapError(failure(location(target), 'write'))),
     changes: Stream.unwrap(
       Effect.sync(() => {
@@ -410,7 +412,7 @@ const makeMemoryConfigStore = Effect.fn('memory config store make')(function* (i
     write: (target, document) =>
       Effect.andThen(
         Ref.update(documents, map => new Map([...map, [keyOf(target), document]])),
-        written.announce(target),
+        Effect.as(written.announce(target), document),
       ),
     changes: written.changes,
     armed: written.subscribed,

@@ -1,5 +1,5 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { CurrentInvocation, type Invocation, Participants } from '@notrecode/kernel/invocation'
+import { callerIsPerson, CurrentInvocation, type Invocation, Participants } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { modelsRouteGet } from '@notrecode/models/picker-contracts'
@@ -8,6 +8,7 @@ import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { Effect, Option, Schema } from 'effect'
 import { agentThreadRoute, type ThreadModelRoute, turnRunKind } from '../contracts.ts'
 import { RanRoute } from '../ran-route.ts'
+import { StartRoute } from '../start-route.ts'
 import { ThreadSettings } from '../thread-settings.ts'
 import { TurnInput } from '../turn.ts'
 import { activeStates } from './run-common.ts'
@@ -50,12 +51,13 @@ export const threadRouteDomain: ContributionDomain = {
             Participants.asPartOf('agent-loop')(
               kernel.invokeEncoded('config.set', { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: input.threadId }),
             ).pipe(Effect.catchCause(cause => Effect.logWarning(`thread ${input.threadId} did not keep its automation route`, cause)))
-          if (input.route !== undefined) {
-            yield* keep(input.route)
-            return { source: 'call' as const, route: input.route }
-          }
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const saved = Option.getOrUndefined(overrides.route)
+          if (input.route !== undefined) {
+            const route = RoutePick.stated({ route: input.route, kept: saved, person: yield* callerIsPerson })
+            yield* keep(route)
+            return { source: 'call' as const, route }
+          }
           if (saved !== undefined) return { source: 'thread' as const, route: saved }
           if (Option.isSome(overrides.model)) return { source: 'thread' as const, route: { model: overrides.model.value, account: null, effort: null } }
           // A thread that runs an agent of its own, or a default agent that names its own model, preset or harness, runs
@@ -67,7 +69,7 @@ export const threadRouteDomain: ContributionDomain = {
           const invocation = yield* CurrentInvocation
           const person = Participants.actsAsPerson(invocation.participant)
           const creator = person
-            ? ((yield* ThreadSettings.startRoute) ?? sources.settings.startRoute)
+            ? yield* StartRoute.of(sources.settings, input.threadId)
             : invocation.participant.kind === 'agent'
               ? yield* runningRoute(invocation)
               : undefined
@@ -90,7 +92,11 @@ export const threadRouteDomain: ContributionDomain = {
               if (named !== undefined) return named
               const last = RanRoute.namesNoModel(sources.settings, overrides) ? yield* RanRoute.of(thread) : undefined
 
-              return last?.route ?? (yield* next(input))
+              if (last !== undefined) return last.route
+              const route = yield* next(input)
+
+              // A page sends the route it reads here back with the first message, so a default is read as the turn would take it.
+              return route === null || Option.isSome(overrides.route) ? route : yield* StartRoute.takenBy(thread, route)
             }),
         }),
       ),

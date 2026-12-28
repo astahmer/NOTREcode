@@ -362,6 +362,13 @@ export class ConfigAccess {
   static readonly revertedHint = revertedHint
 }
 
+/** A planned change as it was stored: one that left the file as it was changed nothing. */
+const settledChange = (item: ImportChange, stored: Schema.Json | undefined): ImportChange => ({
+  ...item,
+  action: ConfigDocument.sameJson(item.from ?? undefined, stored) ? 'unchanged' : item.action,
+  to: stored ?? null,
+})
+
 export const makeConfigService = Effect.fn('config service make')(function* (options: ConfigServiceOptions) {
   const registry = options.registry
   const store = options.store
@@ -598,7 +605,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
         if (whole !== undefined) {
           const current = yield* readTarget(whole.target)
           if (ConfigDocument.sameJson(current, whole[from])) {
-            yield* writeTarget(whole.target, whole[to], current)
+            yield* writeTarget(whole.target, whole[to], current, { putsBack: true })
             yield* Effect.forEach(written, item => PubSub.publish(changes, { key: item.key, scope: item.target.scope, value: item[to] ?? null }), {
               discard: true,
             })
@@ -616,7 +623,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
           const value = item[to]
           return value === undefined ? ConfigDocument.unsetAt(edited, item.path) : ConfigDocument.setAt(edited, item.path, value)
         }, document)
-        yield* writeTarget(first.target, next, document)
+        yield* writeTarget(first.target, next, document, { putsBack: true })
         yield* Effect.forEach(items, item => PubSub.publish(changes, { key: item.key, scope: item.target.scope, value: item[to] ?? null }), {
           discard: true,
         })
@@ -657,10 +664,13 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
     })
   })
 
-  const writeValidated = (target: Exclude<ConfigTarget, { readonly scope: 'profile' }>, document: JsonObject, before: JsonObject) =>
+  type How = Parameters<typeof store.write>[2]
+
+  const writeValidated = (target: Exclude<ConfigTarget, { readonly scope: 'profile' }>, document: JsonObject, before: JsonObject, how: How) =>
     Effect.gen(function* () {
       yield* validateDocument({ registry, scope: target.scope, document, before })
-      yield* store.write(target, document)
+
+      return yield* store.write(target, document, how)
     })
 
   const whereOf = (target: ConfigTarget, where: Where): Where =>
@@ -673,16 +683,17 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
   /** A profile file holds its settings under `config`; every other scope's file is the settings document itself. */
   const pathIn = (target: ConfigTarget, path: ReadonlyArray<string>) => (target.scope === 'profile' ? ['config', ...path] : path)
 
-  /** Writes `document` over `before`, the same file as it was read: what a write changes is checked against it. */
-  const writeTarget = (target: ConfigTarget, document: JsonObject, before: JsonObject) =>
+  /** Writes `document` over `before`, the same file as it was read: what a write changes is checked against it. Answers what was stored. */
+  const writeTarget = (target: ConfigTarget, document: JsonObject, before: JsonObject, how?: How) =>
     target.scope === 'profile'
       ? Effect.gen(function* () {
           const config = ConfigDocument.getAt(document, ['config'])
           const previous = ConfigDocument.getAt(before, ['config'])
           yield* validateDocument({ registry, scope: 'profile', document: isObject(config) ? config : {}, before: isObject(previous) ? previous : {} })
-          yield* store.write(target, document)
+
+          return yield* store.write(target, document, how)
         })
-      : writeValidated(target, document, before)
+      : writeValidated(target, document, before, how)
 
   /**
    * Where a write that names no scope lands (R14): the layer that already sets the key wins, else the key's own
@@ -756,13 +767,12 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
           // A digit-only string (the CLI keeps one as text so a long id keeps every digit) is the number when the setting
           // refuses the string: `server.port 8080` stays a port.
           const asNumber = isDigitString(next) ? Number(next) : undefined
-          const written: Schema.Json | undefined = yield* writeTarget(target, documentWith(next), before).pipe(
-            Effect.as(settingValue(next)),
+          const stored = yield* writeTarget(target, documentWith(next), before).pipe(
             Effect.catchTag('ConfigValueInvalid', error =>
               asNumber === undefined || !Number.isSafeInteger(asNumber)
                 ? Effect.fail(error)
                 : // The setting wants a number: its refusal (a range, a minimum) is the one that says what to fix.
-                  writeTarget(target, documentWith(asNumber), before).pipe(Effect.as(settingValue(asNumber))),
+                  writeTarget(target, documentWith(asNumber), before),
             ),
             Effect.mapError(error =>
               error._tag === 'ConfigValueInvalid'
@@ -771,7 +781,7 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
             ),
           )
 
-          return { previous, value: written }
+          return { previous, value: ConfigDocument.getAt(stored, path) }
         }),
       )
       yield* PubSub.publish(changes, { key: definition.info.key, scope, value: value ?? null })
@@ -1313,11 +1323,11 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
 
     const portable = yield* PortableSections.plan({ kernel: options.sections, sections: document.sections ?? {}, wanted: input.sections })
     const sectionWrites = portable.changes.filter(item => item.action === 'set' || item.action === 'install' || item.action === 'propose').length
-    const effective = changesList.filter(item => item.action !== 'unchanged')
-    const restartRequired = effective.some(item => item.apply === 'restart')
+    const planned = changesList.filter(item => item.action !== 'unchanged')
     const applied = input.apply === true
+    let landed: ReadonlyArray<ImportChange> = changesList
     if (applied) {
-      yield* store.exclusive(
+      landed = yield* store.exclusive(
         Effect.gen(function* () {
           const written = [...targets.values()].filter(slot => !ConfigDocument.sameJson(slot.before, slot.after))
           // The plan was made outside the lock (it asks other plugins): a file that moved on since would lose that change.
@@ -1327,10 +1337,19 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
                 message: `${store.location(slot.target)} changed while the import was being prepared, so nothing was written`,
                 hint: 'Run the import again.',
               })
-          yield* SettingsRehearsal.writes(
+          const stored = yield* SettingsRehearsal.writes(
             'the import',
-            written.map(slot => store.write(slot.target, slot.after)),
+            written.map(slot => Effect.map(store.write(slot.target, slot.after), document => ({ scope: slot.target.scope, document }))),
           )
+          // Each change as its file holds it now, which can be less than what was sent.
+          const landed = changesList.map(item => {
+            const definition = registry.find(item.key)
+            const document = stored.find(each => each.scope === item.scope)?.document
+            return definition === undefined || document === undefined || item.action !== 'set'
+              ? item
+              : settledChange(item, ConfigDocument.getAt(document, definition.info.path))
+          })
+          const effective = landed.filter(item => item.action !== 'unchanged')
           for (const item of effective) yield* PubSub.publish(changes, { key: item.key, scope: item.scope, value: item.to })
           yield* recordWrites({
             via: 'import',
@@ -1340,17 +1359,21 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
               return slot === undefined ? undefined : store.location(slot.target)
             },
           })
+
+          return landed
         }),
       )
       yield* portable.apply
     }
+    const effective = applied ? landed.filter(item => item.action !== 'unchanged') : planned
+    const restartRequired = effective.some(item => item.apply === 'restart')
     const total = effective.length + sectionWrites + installs.length
     const appliedLive = applied && effective.length > 0 ? yield* applyAfter(effective.map(item => item.scope)) : null
 
     const result: ImportResult = {
       applied,
       mode,
-      changes: changesList,
+      changes: landed,
       unknownPlugins,
       installs,
       pendingGrants,
@@ -1454,9 +1477,10 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
             definition => ensurePerson(definition.info.key, scope, definition.personAsk),
             { discard: true },
           )
+          const stored = input.dryRun === true ? after : yield* store.write(target, after)
           const changed: Array<ImportChange> = registry.settings.flatMap(definition => {
             const from = ConfigDocument.getAt(before, definition.info.path)
-            const to = ConfigDocument.getAt(after, definition.info.path)
+            const to = ConfigDocument.getAt(stored, definition.info.path)
             if (ConfigDocument.sameJson(from, to)) return []
             return [
               {
@@ -1470,12 +1494,9 @@ export const makeConfigService = Effect.fn('config service make')(function* (opt
               },
             ]
           })
-          if (input.dryRun !== true) {
-            yield* store.write(target, after)
-            for (const item of changed) yield* PubSub.publish(changes, { key: item.key, scope, value: item.to })
-          }
+          if (input.dryRun !== true) for (const item of changed) yield* PubSub.publish(changes, { key: item.key, scope, value: item.to })
 
-          return { changed, before, after }
+          return { changed, before, after: stored }
         }),
       )
       const written = input.dryRun === true ? [] : changed
