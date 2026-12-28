@@ -1,12 +1,27 @@
 import { assert, describe, it } from '@effect/vitest'
 import { openSession, openStatus, platform, waitStep } from '@notrecode/web-plugin/testing'
 import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
-import { Asked, Created, desktop, machinesMock, ownerOf, type Page, phone, pictureOf, tall, wide } from './review-pages.ts'
+import {
+  Asked,
+  Created,
+  desktop,
+  machinesMock,
+  ownerOf,
+  type Page,
+  phone,
+  pictureOf,
+  settingsSearchPage,
+  settingsSidebarPage,
+  settingsTabsPage,
+  tall,
+  wide,
+} from './review-pages.ts'
 
 /**
  * Reviews and questions as one design, on the served page: several waiting reviews are one line with their number, which
  * opens them one after the other in a tab; a review can be refused with a reason; a question opens large in the same
- * window, and its pictures in the gallery. `NOTRECODE_SCREENSHOTS=1` writes `artifacts/review-design/{desktop,phone}-*.png`.
+ * window, and its pictures in the gallery; its page choices compare side by side and on a phone under each other.
+ * `NOTRECODE_SCREENSHOTS=1` writes `artifacts/review-design/{desktop,phone}-*.webp` and `artifacts/question-large/*.webp`.
  */
 
 const pages = ['Machines', 'Threads', 'Settings', 'Plugins'] as const
@@ -260,6 +275,210 @@ describe('web: reviews and questions as one design', () => {
         180_000,
       )
     }
+
+    it.effect(
+      'the settings question compares three pages side by side, switches to one large and stacks on a phone',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors, paths } = yield* openSession('[]', { artifacts: new URL('../artifacts', import.meta.url).pathname })
+          const variants = [
+            { name: '1280-light', viewport: { ...desktop, colorScheme: 'light' as const } },
+            { name: '1280-dark', viewport: { ...desktop, colorScheme: 'dark' as const } },
+            { name: '390-light', viewport: { ...phone, colorScheme: 'light' as const } },
+            { name: '390-dark', viewport: { ...phone, colorScheme: 'dark' as const } },
+          ]
+          const first = yield* open(variants[0]?.viewport ?? desktop)
+          const origin = new URL(first.url()).origin
+          const { call } = yield* ownerOf(first)
+          const thread = yield* call('threads.create', { title: 'Settings layout' }, Created)
+          const options = [
+            { label: 'Sidebar list', preview: settingsSidebarPage() },
+            { label: 'Tabs on top', preview: settingsTabsPage(), recommended: true },
+            { label: 'One searchable list', preview: settingsSearchPage() },
+          ]
+          yield* call(
+            'questions.ask',
+            { threadId: thread.id, questions: [{ question: 'Which layout should the settings page get?', options }] },
+            Schema.Unknown,
+          ).pipe(Effect.forkScoped)
+          let id = ''
+          for (const [index, variant] of variants.entries()) {
+            const page = index === 0 ? first : yield* open(variant.viewport)
+            const press = (selector: string) =>
+              Effect.promise(() => (variant.viewport.touch === true ? page.locator(selector).first().tap() : page.locator(selector).first().click()))
+            /** The pointer off the content, so no tip or hover the person never gave shows in the picture. */
+            const rest = Effect.promise(() => page.mouse.move(0, 0))
+            yield* Effect.promise(() => page.goto(`${origin}/?thread=${encodeURIComponent(thread.id)}`, { timeout: 90_000, waitUntil: 'domcontentloaded' }))
+            yield* seen(page, '[data-question-large]')
+            if (id === '') {
+              const [asked] = yield* call('questions.pending', { threadId: thread.id }, Pending)
+              id = asked?.id ?? ''
+            }
+            assert.notStrictEqual(id, '', 'the asked question is waiting')
+            yield* press(`[data-question-large="${id}"]`)
+            yield* opened(page, `[data-question-window="${id}"]`)
+            yield* Effect.promise(async () => {
+              for (let frame = 0; frame < 3; frame += 1)
+                await page.locator('[data-question-window] iframe').nth(frame).contentFrame().locator('h1').waitFor({ timeout: 15_000 })
+            })
+            if (variant.viewport.width === 1280) {
+              yield* seen(page, '[data-question-window] [data-question-columns]')
+              const boxes = yield* Effect.promise(() =>
+                page.evaluate(() =>
+                  [...document.querySelectorAll<HTMLElement>('[data-question-window] [data-question-column]')].map(column => {
+                    const rect = column.getBoundingClientRect()
+                    const frame = column.querySelector('iframe')?.getBoundingClientRect()
+                    const label = column.querySelector('[data-question-column-label]')?.getBoundingClientRect()
+                    return {
+                      label: column.querySelector('[data-question-column-label]')?.getAttribute('data-question-column-label') ?? '',
+                      width: rect.width,
+                      top: rect.top,
+                      frameTop: frame?.top ?? 0,
+                      frameBottom: frame?.bottom ?? 0,
+                      labelTop: label?.top ?? 0,
+                    }
+                  }),
+                ),
+              )
+              assert.strictEqual(boxes.length, 3)
+              assert.isTrue(
+                boxes.every(box => box.width >= 300),
+                `each column is at least 300 px wide: ${boxes.map(box => box.width).join(', ')}`,
+              )
+              assert.isTrue(
+                boxes.every(box => Math.abs(box.width - (boxes[0]?.width ?? 0)) < 0.5),
+                `the columns are equal: ${boxes.map(box => box.width).join(', ')}`,
+              )
+              // Three whole columns fit the stage: the last one's right edge stays inside, with nothing to scroll.
+              const fit = yield* Effect.promise(() =>
+                page.evaluate(() => {
+                  const stage = document.querySelector<HTMLElement>('[data-question-window] [data-question-layout]')
+                  const row = document.querySelector<HTMLElement>('[data-question-window] [data-question-columns]')
+                  const last = [...document.querySelectorAll<HTMLElement>('[data-question-window] [data-question-column]')].at(-1)
+                  return {
+                    stageRight: stage?.getBoundingClientRect().right ?? 0,
+                    lastRight: last?.getBoundingClientRect().right ?? 0,
+                    scrollWidth: row?.scrollWidth ?? 0,
+                    clientWidth: row?.clientWidth ?? 0,
+                  }
+                }),
+              )
+              assert.isAtMost(
+                Math.round(fit.lastRight),
+                Math.round(fit.stageRight),
+                `the third column ends inside the stage (${String(fit.lastRight)} in ${String(fit.stageRight)})`,
+              )
+              assert.isAtMost(
+                fit.scrollWidth,
+                fit.clientWidth,
+                `the three columns fit without scrolling sideways (${String(fit.scrollWidth)} in ${String(fit.clientWidth)})`,
+              )
+              // Before the assertions, so a column that does not fill still leaves the picture that says why.
+              yield* rest
+              yield* paths.shoot(page, `question-large/${variant.name}.png`)
+              for (const box of boxes)
+                assert.isTrue(
+                  box.frameTop <= box.top + 1 && box.frameBottom >= box.labelTop - 1,
+                  `the page fills its column down to its label: ${box.label} leaves ${String(Math.round(box.frameTop - box.top))} px above and ${String(Math.round(box.labelTop - box.frameBottom))} px below`,
+                )
+              yield* Effect.promise(() =>
+                page.locator('[data-question-window] [data-question-column] iframe').first().contentFrame().locator('.row').first().click(),
+              )
+              assert.strictEqual(
+                yield* Effect.promise(() => page.locator('[data-question-window] [data-question-picked]').count()),
+                0,
+                'a press inside a page picks nothing',
+              )
+              assert.isTrue(
+                yield* Effect.promise(() => page.locator('[data-question-large-send]').isDisabled()),
+                'a press inside a page leaves the send button disabled',
+              )
+              const second = boxes[1]?.label ?? ''
+              yield* Effect.promise(() => page.locator('[data-question-large-choices]').focus())
+              yield* Effect.promise(() => page.keyboard.press('2'))
+              yield* seen(page, `[data-question-window] [data-question-column-label="${second}"][data-question-picked]`)
+              yield* seen(page, `[data-question-window] [data-question-column="${second}"] [data-question-picked-mark]`)
+              yield* rest
+              yield* paths.shoot(page, `question-large/${variant.name}.png`)
+              yield* press('[data-question-window] [data-question-layout-toggle]')
+              yield* seen(page, '[data-question-window] [data-question-layout="one"]')
+              assert.strictEqual(yield* Effect.promise(() => page.locator('[data-question-window] [data-question-column]').count()), 0)
+              yield* seen(page, '[data-question-window] [data-question-stage]')
+              yield* rest
+              if (variant.name === '1280-light') yield* paths.shoot(page, 'question-large/1280-light-one.png')
+              yield* press('[data-question-window] [data-question-layout-toggle]')
+              yield* seen(page, '[data-question-window] [data-question-layout="side"]')
+            } else {
+              assert.strictEqual(
+                yield* Effect.promise(() => page.locator('[data-question-window] [data-question-columns]').count()),
+                0,
+                'a phone has no side by side columns',
+              )
+              assert.strictEqual(
+                yield* Effect.promise(() => page.locator('[data-question-window] [data-question-layout-toggle]').count()),
+                0,
+                'a phone has no layout button',
+              )
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  () =>
+                    [...document.querySelectorAll<HTMLElement>('[data-question-window] iframe[data-choice-preview]')].every(frame => frame.style.height !== ''),
+                  undefined,
+                  { timeout: 15_000 },
+                ),
+              )
+              const stack = yield* Effect.promise(async () => {
+                const frames = page.locator('[data-question-window] iframe[data-choice-preview]')
+                const count = await frames.count()
+                const out: Array<{
+                  readonly label: string | null
+                  readonly rect: { readonly top: number; readonly left: number; readonly height: number }
+                  readonly inner: { readonly scrollHeight: number; readonly clientHeight: number; readonly height: number }
+                }> = []
+                for (let frame = 0; frame < count; frame += 1) {
+                  const one = frames.nth(frame)
+                  const rect = await one.evaluate(element => {
+                    const box = element.getBoundingClientRect()
+                    return { top: box.top, left: box.left, height: box.height }
+                  })
+                  const inner = await one
+                    .contentFrame()
+                    .locator('html')
+                    .evaluate(element => {
+                      const box = element.getBoundingClientRect()
+                      return { scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, height: box.height }
+                    })
+                  out.push({ label: await one.getAttribute('aria-label'), rect, inner })
+                }
+                const noScroll = await page.evaluate(() => ({
+                  scrollWidth: document.documentElement.scrollWidth,
+                  innerWidth: window.innerWidth,
+                }))
+                return { out, noScroll }
+              })
+              assert.strictEqual(stack.out.length, 3)
+              for (const [at, one] of stack.out.entries()) {
+                if (at > 0) assert.isAbove(one.rect.top, stack.out[at - 1]?.rect.top ?? 0, 'each page stands under the one before')
+                assert.isTrue(Math.abs(one.rect.left - (stack.out[0]?.rect.left ?? 0)) < 1, 'the pages share one column')
+                assert.isTrue(
+                  one.inner.scrollHeight <= one.inner.clientHeight + 1,
+                  `${one.label ?? 'the page'} shows its whole height (${one.inner.scrollHeight} in ${one.inner.clientHeight})`,
+                )
+                assert.isAtLeast(one.rect.height, one.inner.height - 1)
+              }
+              assert.isTrue(
+                stack.noScroll.scrollWidth <= stack.noScroll.innerWidth,
+                `the window does not scroll sideways (${stack.noScroll.scrollWidth} in ${stack.noScroll.innerWidth})`,
+              )
+              yield* paths.shoot(page, `question-large/${variant.name}.png`)
+            }
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // One dev server, its pages in both schemes and Chromium contexts.
+      360_000,
+    )
 
     it.effect(
       'the agent hears the pixel size of what it asks with, and that a small picture is small',

@@ -512,6 +512,10 @@ export class QuestionAnswer {
     ]
   }
 
+  /** The asker's recommended choice, marked the same wherever a choice is named. */
+  static readonly recommendedBadge = <M>(h: Html.H<M>) =>
+    h.span.class(Ui.badgeTones.accent).attr('data-question-recommended', '').children('Recommended')
+
   /** A choice's words beside its mark: the label, the Recommended badge, and a one-line description. */
   static readonly choiceBody = <M>(h: Html.H<M>, option: AnswerOption) => {
     const description = option.description ?? ''
@@ -522,7 +526,7 @@ export class QuestionAnswer {
           .class(styles.labelRow)
           .children(
             h.span.class(styles.label).children(option.label),
-            ...(option.recommended ? [h.span.class(Ui.badgeTones.accent).attr('data-question-recommended', '').children('Recommended')] : []),
+            ...(option.recommended ? [QuestionAnswer.recommendedBadge(h)] : []),
           ),
         ...(description === '' || blockMarkdown.test(description) ? [] : [h.span.class(styles.note).children(...InlineMarkdown(h, description))]),
       )

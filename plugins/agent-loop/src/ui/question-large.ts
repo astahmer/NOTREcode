@@ -5,6 +5,7 @@ import { type Draft, type FileAction, filesView } from '@notrecode/threads/web/a
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { classes, truncate } from '@notrecode/web-plugin/design'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '@notrecode/web-plugin/client'
 import { closeButton } from '@notrecode/web-plugin/dialog-chrome'
 import { SandboxedPage } from '@notrecode/web-plugin/sandboxed-page'
@@ -28,6 +29,10 @@ interface LargeOptions<M> {
   readonly draft: Draft
   /** The choice whose picture is drawn; '' for the picked one, else the recommended one. */
   readonly shown: string
+  /** Side by side over one large, as the person switched it; null is the question's own default. */
+  readonly layout: boolean | null
+  /** The stage's layout button: side by side, or one large. */
+  readonly onLayout: (side: boolean) => M
   readonly phone: boolean
   /** What the main button does: the last one without an answer sends, one before it goes on. */
   readonly last: boolean
@@ -52,6 +57,9 @@ const styles = {
   asks: css.class({
     flex: 'none',
     boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 2,
     maxHeight: '30dvh',
     overflowY: 'auto',
     paddingInline: 2,
@@ -62,8 +70,10 @@ const styles = {
     fontSize: 'lg',
     fontWeight: 'semibold',
     lineHeight: 'snug',
-    '& > *': { maxWidth: '860px' },
   }),
+  asksWords: css.class({ flex: '1 1 auto', minWidth: 0, '& > *': { maxWidth: '860px' } }),
+  /** The question's layout button: the same place in both layouts, so it does not move when pressed. */
+  asksTool: css.class({ flex: 'none', display: 'flex', alignItems: 'center', minHeight: '28px' }),
   main: css.class({ display: 'flex', flex: '1 1 0', minHeight: 0, phone: { flexDirection: 'column' } }),
   side: css.class({
     boxSizing: 'border-box',
@@ -102,6 +112,63 @@ const styles = {
     phone: { padding: 1 },
   }),
   stage: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 0', minWidth: 0, minHeight: 0, backgroundColor: 'bg-muted' }),
+  columns: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    flex: '1 1 0',
+    minHeight: 0,
+    gap: 0.5,
+    overflowX: 'auto',
+    overflowY: 'hidden',
+  }),
+  column: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '1 0 300px',
+    minWidth: '300px',
+    minHeight: 0,
+  }),
+  /** One grid row of the column's height, so a page fills it; a picture's button takes the row and centres its picture. */
+  columnBody: css.class({
+    display: 'grid',
+    gridTemplateRows: 'minmax(0, 1fr)',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    flex: '1 1 0',
+    minWidth: 0,
+    minHeight: 0,
+  }),
+  /** The one band under a column, in the foot's own colour and height, the name starting at the foot's own padding. */
+  columnLabel: css.class({
+    flex: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minWidth: 0,
+    minHeight: '40px',
+    paddingInline: 2,
+    fontSize: 'sm',
+    backgroundColor: 'bg',
+  }),
+  columnMark: css.class({ flex: 'none', width: '15px', height: '15px' }),
+  columnName: css.class({ flex: '0 1 auto', minWidth: 0 }),
+  /** A band's one colour: the pick is in the accent ink, every other name stays quiet. */
+  picked: css.class({ color: 'accent-ink' }),
+  quiet: css.class({ color: 'fg-muted' }),
+  columnPress: css.class({
+    display: 'flex',
+    flex: '1 1 0',
+    minWidth: 0,
+    minHeight: 0,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    cursor: 'zoom-in',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
+  columnPicture: css.class({ display: 'block', maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', objectFit: 'contain' }),
   pictures: css.class({
     boxSizing: 'border-box',
     display: 'flex',
@@ -173,6 +240,9 @@ export const questionLarge = <M>(h: Html.H<M>, options: LargeOptions<M>) => {
   }))
   const asked = pageOf(question.question, question.preview)
   const beside = !phone && (asked !== null || choices.some(choice => choice.page !== null))
+  const withPage = choices.filter(choice => choice.page !== null)
+  const canCompare = !phone && withPage.length >= 2
+  const side = canCompare && (options.layout ?? withPage.length <= 4)
   const named = (label: string | undefined) => choices.find(choice => choice.label === label)
   const eyed =
     named(options.shown) ??
@@ -196,7 +266,72 @@ export const questionLarge = <M>(h: Html.H<M>, options: LargeOptions<M>) => {
     return options.place === null ? 'Send answer' : 'Send answers'
   }
 
+  const layoutButton = (sideBySide: boolean) =>
+    h.button
+      .key('layout')
+      .attr('type', 'button')
+      .class(buttonClasses.iconSm)
+      .attr('data-question-layout-toggle', '')
+      .attr('aria-label', sideBySide ? 'Show one large' : 'Show side by side')
+      .attr('data-tip', sideBySide ? 'Show one large' : 'Show side by side')
+      .on('click', options.onLayout(!sideBySide))
+      .children(h.span.class(sideBySide ? iconMasks.expand : iconMasks.columns).attr('aria-hidden', 'true'))
+
+  const columnView = (choice: (typeof choices)[number], eyedLabel: string | undefined) => {
+    const page = choice.page
+    if (page === null) return null
+    const name = choice.label
+    const picked = draft.selected.includes(name)
+    const drawn = !QuestionPictures.only(page)
+      ? SandboxedPage.frame(h, { label: name, html: page }).key(`page:${name}`).class(styles.page)
+      : pictures(page).map(({ src, index }) =>
+          h.button
+            .key(`picture:${name}:${String(index)}`)
+            .attr('type', 'button')
+            .class(styles.columnPress)
+            .attr('data-question-picture', String(index))
+            .attr('aria-label', `Open the picture: ${name}`)
+            .ref(options.pictureRef(index))
+            .on('click', options.onPicture(index))
+            .children(h.img.class(styles.columnPicture).attr('src', src).attr('alt', '')),
+        )
+    return h.div
+      .key(`column:${name}`)
+      .class(styles.column)
+      .attr('data-question-column', name)
+      .attr('data-question-stage', eyedLabel === name ? name : undefined)
+      .children(
+        h.div.class(styles.columnBody).children(drawn),
+        h.div
+          .class(classes(styles.columnLabel, picked ? styles.picked : styles.quiet))
+          .attr('data-question-column-label', name)
+          .attr('data-question-picked', picked ? '' : undefined)
+          .children(
+            h.span.class(classes(styles.columnName, truncate)).children(name),
+            picked &&
+              h.span
+                .class(classes(styles.columnMark, iconMasks.check))
+                .attr('aria-hidden', 'true')
+                .attr('data-question-picked-mark', ''),
+            choice.recommended && QuestionAnswer.recommendedBadge(h),
+          ),
+      )
+  }
+
   const stageView = () => {
+    if (side) {
+      const eyedLabel = eyed?.label
+      return h.div
+        .key('stage')
+        .class(styles.stage)
+        .attr('data-question-layout', 'side')
+        .children(
+          h.div
+            .class(styles.columns)
+            .attr('data-question-columns', '')
+            .children(...withPage.map(choice => columnView(choice, eyedLabel))),
+        )
+    }
     const page = eyed?.page ?? asked
     const name = eyed !== undefined && (eyed.page !== null || asked === null) ? eyed.label : 'The question'
     const drawn = () => {
@@ -218,6 +353,7 @@ export const questionLarge = <M>(h: Html.H<M>, options: LargeOptions<M>) => {
     return h.div
       .key('stage')
       .class(styles.stage)
+      .attr('data-question-layout', 'one')
       .attr('data-question-stage', name)
       .children(
         h.div.class(styles.pictures).children(drawn()),
@@ -269,7 +405,10 @@ export const questionLarge = <M>(h: Html.H<M>, options: LargeOptions<M>) => {
       .key(`asks:${question.id}`)
       .class(styles.asks)
       .attr('data-question-prompt', id)
-      .children(...QuestionAnswer.rich(h, { text: wordsOf(question.question), label: 'Preview' })),
+      .children(
+        h.div.class(styles.asksWords).children(...QuestionAnswer.rich(h, { text: wordsOf(question.question), label: 'Preview' })),
+        canCompare && h.div.class(styles.asksTool).children(layoutButton(side)),
+      ),
     h.div
       .key(`main:${question.id}`)
       .class(styles.main)

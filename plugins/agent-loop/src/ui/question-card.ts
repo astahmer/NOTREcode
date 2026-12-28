@@ -199,6 +199,8 @@ export const QuestionCardMessage = UiSchema.TaggedEnum({
   /** The large question's main button: the next question without an answer, or the answers sent. */
   LargeNext: {},
   LargeSkipped: {},
+  /** The large question's stage: side by side over one large, kept until its window closes. */
+  ToggledLargeLayout: { side: Schema.Boolean },
   /** The address bar's large question, read again as `ReviewUrl` is. */
   LargeUrl: { question: Schema.String, restored: Schema.Boolean },
   /** A picture of a question, opened in the gallery. */
@@ -585,6 +587,8 @@ const QuestionCardModel = Schema.Struct({
   large: Schema.String,
   /** The choice whose picture the large question draws; `''` for the picked one. */
   shown: Schema.String,
+  /** Side by side over one large in the large question, as the person switched it; null is the question's own default. */
+  largeLayout: Schema.NullOr(Schema.Boolean),
   /** The picture open in the gallery, and the one the person pressed. */
   picture: Schema.NullOr(Schema.Struct({ id: Schema.String, index: Schema.Int, from: Schema.Int })),
 })
@@ -724,6 +728,7 @@ export const QuestionCardNoDeps = Def.make({
       reviewsOpen: false,
       large: '',
       shown: '',
+      largeLayout: null,
       picture: null,
     }),
   subscriptions: $ => {
@@ -887,12 +892,14 @@ export const QuestionCardNoDeps = Def.make({
       if (!formOf($.model).some(question => question.id === id)) return $
       reviewUrl.writeShared({ question: '' })
       reviewUrl.writeShared({ question: id }, 'push')
-      return $.evolve({ large: id, shown: '', picture: null })
+      return $.evolve({ large: id, shown: '', largeLayout: null, picture: null })
     },
     ClosedLarge: $ => {
       const { large } = $.model
       reviewUrl.writeShared({ question: '' })
-      return $.evolve({ large: '', shown: '', picture: null }).run(HtmlCommand.focus(largeButton(large), () => QuestionCardMessage.Focused()))
+      return $.evolve({ large: '', shown: '', largeLayout: null, picture: null }).run(
+        HtmlCommand.focus(largeButton(large), () => QuestionCardMessage.Focused()),
+      )
     },
     LargeNext: $ => {
       const question = largeOf($.model)
@@ -901,7 +908,7 @@ export const QuestionCardNoDeps = Def.make({
       const skipped = { ...$.model.skipped, [question.id]: false }
       const next = nextOpen($.model, question.id)
       reviewUrl.writeShared({ question: next?.id ?? '' })
-      const moved = $.evolve({ skipped, large: next?.id ?? '', shown: '', picture: null })
+      const moved = $.evolve({ skipped, large: next?.id ?? '', shown: '', largeLayout: next === undefined ? null : $.model.largeLayout, picture: null })
       return next === undefined ? moved.run(SubmitForm.make({}), ...(onPhone() ? [] : [FocusMessageBox.make({})])) : moved
     },
     LargeSkipped: $ => {
@@ -910,7 +917,7 @@ export const QuestionCardNoDeps = Def.make({
       if (alone($.model) && formOf($.model).length === 1) {
         reviewUrl.writeShared({ question: '' })
         forgetDraft(question.id)
-        return $.evolve({ large: '', shown: '', picture: null, busy: true, error: null }).run(
+        return $.evolve({ large: '', shown: '', largeLayout: null, picture: null, busy: true, error: null }).run(
           AnswerQuestion.make({ id: question.id, draft: EMPTY_DRAFT }),
           ...(onPhone() ? [] : [FocusMessageBox.make({})]),
         )
@@ -919,19 +926,23 @@ export const QuestionCardNoDeps = Def.make({
       const skipped = { ...$.model.skipped, [question.id]: true }
       const next = nextOpen($.model, question.id)
       reviewUrl.writeShared({ question: next?.id ?? '' })
-      const moved = $.evolve({ skipped, large: next?.id ?? '', shown: '', picture: null })
+      const moved = $.evolve({ skipped, large: next?.id ?? '', shown: '', largeLayout: next === undefined ? null : $.model.largeLayout, picture: null })
       return next === undefined ? moved.run(SubmitForm.make({}), ...(onPhone() ? [] : [FocusMessageBox.make({})])) : moved
     },
     LargeUrl: ($, { question, restored }) => {
       const { large } = $.model
       if (question === large) return $
-      if (large === '') return formOf($.model).some(each => each.id === question) ? $.evolve({ large: question, shown: '', picture: null }) : $
+      if (large === '')
+        return formOf($.model).some(each => each.id === question) ? $.evolve({ large: question, shown: '', largeLayout: null, picture: null }) : $
       if (restored) {
         reviewUrl.writeShared({ question: large })
         return $
       }
-      return $.evolve({ large: '', shown: '', picture: null }).run(HtmlCommand.focus(largeButton(large), () => QuestionCardMessage.Focused()))
+      return $.evolve({ large: '', shown: '', largeLayout: null, picture: null }).run(
+        HtmlCommand.focus(largeButton(large), () => QuestionCardMessage.Focused()),
+      )
     },
+    ToggledLargeLayout: ($, { side }) => $.evolve({ largeLayout: side }),
     OpenedPicture: ($, { id, index }) => $.evolve({ picture: { id, index, from: index } }),
     SteppedPicture: ($, { delta }) => {
       const { picture } = $.model
@@ -1068,6 +1079,8 @@ export const QuestionCardNoDeps = Def.make({
         threadId,
         draft: draftOf(model, id),
         shown: model.shown,
+        layout: model.largeLayout,
+        onLayout: side => QuestionCardMessage.ToggledLargeLayout({ side }),
         phone: onPhone(),
         last: nextOpen(model, id) === undefined,
         closed: QuestionCardMessage.ClosedLarge(),

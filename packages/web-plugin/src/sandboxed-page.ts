@@ -211,6 +211,15 @@ const rememberHeight = (key: string, height: number) => {
   if (lastHeights.size > lastHeightsKept && oldest.done !== true) lastHeights.delete(oldest.value)
 }
 
+/**
+ * The frame's own top and bottom borders: a bordered frame keeps them inside its height, so a page that asked for its own
+ * height would get that much less and lose its last line.
+ */
+const bordersOf = (frame: HTMLIFrameElement) => {
+  const style = globalThis.getComputedStyle(frame)
+  return (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0)
+}
+
 /** One listener for as long as the frame is mounted. */
 const listening = <Name extends 'load' | 'message'>(target: EventTarget, name: Name, hear: (event: Event) => void) =>
   Effect.acquireRelease(
@@ -296,8 +305,9 @@ const DrawPage = Mount.make(
           }
           const height = SandboxedPage.fittedHeight({ data, fit: now.fit })
           if (Option.isNone(height)) return
-          frame.style.height = `${height.value}px`
-          rememberHeight(heightKey(frame, now.source), height.value)
+          const box = height.value + bordersOf(frame)
+          frame.style.height = `${box}px`
+          rememberHeight(heightKey(frame, now.source), box)
         },
       })
       const draw = (next: typeof args) =>

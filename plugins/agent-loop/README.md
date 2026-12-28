@@ -225,7 +225,7 @@ Tests: `test/mockup.test.ts`, `test/page-diff.test.ts`, `test/mockup.effect.test
 
 ### A question opened large
 
-The expand icon of a question with choices or a preview opens it over the whole window, in the shell a visual review uses (`src/ui/question-large.ts`, `src/ui/window-shell.ts`), on the answer its card already holds. A number picks a choice, Enter sends or goes to the next question of the form; nothing is sent by a pick. The address keeps it (`question`), so Back closes it. On the card a choice's pictures are drawn whole. A press on a picture opens the messages' gallery with every picture of the question, and closing it returns to that picture.
+The expand icon of a question with choices or a preview opens it over the whole window, in the shell a visual review uses (`src/ui/question-large.ts`, `src/ui/window-shell.ts`), on the answer its card already holds. A number picks a choice, Enter sends or goes to the next question of the form; nothing is sent by a pick. The address keeps it (`question`), so Back closes it. When two or more choices carry a page or picture, it compares them side by side, one column each with its label underneath; two to four start that way, more start as one large, and one ghost icon button at the end of the question's first line switches between the two while the window stays open. A column's band names its choice, with the list's Recommended mark and, on the picked one, the check. A phone keeps its choices under each other with each page whole. On the card a choice's pictures are drawn whole. A press on a picture opens the messages' gallery with every picture of the question, and closing it returns to that picture.
 
 ### The questions list
 

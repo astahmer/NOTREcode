@@ -734,6 +734,61 @@
         },
         {
           "kind": "system",
+          "file": "plugins/agent-loop/test/review-design.system.test.ts",
+          "test": "the settings question compares three pages side by side, switches to one large and stacks on a phone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "two to four choices with a page stand side by side, each labelled, the pick marked"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "one ghost icon button switches between side by side and one large, and the pick stays"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "a single choice with a page keeps one large, and has no button"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "the band names the recommended choice with the list own mark, after the name"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "more than four choices start as one large, with the same button to compare them"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "two cards keep their own layout"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "each column is at least 300 px, equal, full height, a thin gap, no box, scrolling sideways"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "a page in a column stays sandboxed and answers nothing, while the rows pick"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "a picture in a column opens the gallery, and closing it returns to the question"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/question-large-compare.effect.test.ts",
+          "test": "a phone keeps its choices under each other, each page whole, and the picks reachable"
+        },
+        {
+          "kind": "system",
           "file": "plugins/agent-loop/test/visual-review.system.test.ts",
           "test": "shows before and after in place and takes the answer at ${viewport.width} px"
         },
