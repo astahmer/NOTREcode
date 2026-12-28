@@ -1068,7 +1068,8 @@ const ran = (input: { readonly model: PickerModel; readonly key: string; readonl
   const effort = Option.getOrUndefined(decodeEffort(input.effort ?? model.facts.effort))
   const fitted = effort === undefined ? null : (Efforts.within(effort, row.efforts) ?? null)
   // An account named in the picker is the person's pick; one kept beside a new model or effort stays whose it was.
-  const named = input.account !== null && picked.account !== '' && picked.account === input.account
+  // An effort's own pick (`PickedEffort`) names the account in effect, so that it stays.
+  const named = input.effort === null && input.account !== null && picked.account !== '' && picked.account === input.account
   const chosen = { model: picked.model, account: picked.account || null, effort: fitted }
   const route = Option.getOrUndefined(decodeRoute(named ? { ...chosen, pickedBy: 'person' } : chosen))
   if (route === undefined) return { _tag: 'Nothing' as const }

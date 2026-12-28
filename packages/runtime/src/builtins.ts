@@ -92,6 +92,11 @@ export interface BuiltinPlugin {
    * values of one configuration document (`undefined`: the field is not set there).
    */
   readonly personLoosens?: Readonly<Record<string, Loosens>>
+  /**
+   * Top-level config fields anyone may set, but whose value can say that a person made it: what is kept of a value a caller
+   * who is not a person writes over the one before.
+   */
+  readonly personStates?: Readonly<Record<string, KeptValue>>
   /** Settings of other entries this one relies on, while its own config says so (`AsksWhile`). */
   readonly asksWhile?: AsksWhile
   /**
@@ -134,6 +139,9 @@ export interface BuiltinPlugin {
 
 /** Whether changing a config field from `before` to `after` asks a person less, or confines a command less. */
 export type Loosens = (before: Schema.Json | undefined, after: Schema.Json | undefined) => boolean
+
+/** What a configuration document keeps of `after`, written over `before` (`undefined`: the field was not set there) by a caller who is not a person. */
+export type KeptValue = (before: Schema.Json | undefined, after: Schema.Json) => Schema.Json
 
 /**
  * What an entry relies on beyond its own settings: while `when` holds for its running config, a change of one of `settings`

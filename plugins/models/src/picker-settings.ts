@@ -103,7 +103,7 @@ const readChains = Effect.map(readValue({ key: fallbacksKey, thread: undefined, 
 const picked = Effect.fnUntraced(function* (input: { readonly target: RouteTarget; readonly route: PickedRoute | null }) {
   if (input.route === null || input.route.account === null) return input.route
   if (!(yield* callerIsPerson)) return RoutePick.unmarked(input.route)
-  const before = yield* readRoute(input.target)
+  const before = yield* routeInEffect(input.target)
 
   return RoutePick.saved(input.route, before)
 })

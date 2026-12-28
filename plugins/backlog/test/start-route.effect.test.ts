@@ -22,7 +22,7 @@ describe('what a backlog item’s Start agent runs on', () => {
   it.effect('with nothing picked before, Start waits for a pick in the composer’s picker, and starts on exactly that', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill: noPick, chains: [] }))
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill: noPick, unpicked: '', chains: [] }))
         .expect(confirm)
         .toBeDisabled()
         .expect(runs)
@@ -30,7 +30,10 @@ describe('what a backlog item’s Start agent runs on', () => {
       const pick = { agent: 'codex', model: 'codex/gpt-6-sol', effort: '', account: 'codex-work', accountName: 'Codex Work' }
       s.childEmit(ModelPicker, 'picker-x2ct', applied(pick)).expect(runs).toHaveText('Runs codex/gpt-6-sol on Codex Work.')
       const route = { model: 'codex/gpt-6-sol', account: 'codex-work', effort: null, pickedBy: 'person' as const }
-      s.click(confirm).expectExact(RememberStartRoute.make({ pick })).emitted(StartRouteEvents.Chose({ route })).resolve(RememberStartRoute, Component.noop)
+      s.click(confirm)
+        .expectExact(RememberStartRoute.make({ pick, unpicked: '' }))
+        .emitted(StartRouteEvents.Chose({ route }))
+        .resolve(RememberStartRoute, Component.noop)
     }),
   )
 
@@ -38,11 +41,43 @@ describe('what a backlog item’s Start agent runs on', () => {
     Effect.gen(function* () {
       const prefill = { agent: 'default', model: 'openai/gpt-6', effort: 'high', account: 'openai-key', accountName: 'OpenAI key' }
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [['openai/gpt-6', 'anthropic/claude-opus-5-5']] }))
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, unpicked: '', chains: [['openai/gpt-6', 'anthropic/claude-opus-5-5']] }))
         .expect(runs)
         .toHaveText('Runs openai/gpt-6 on OpenAI key at high effort, then anthropic/claude-opus-5-5.')
         .click(confirm)
-        .expectExact(RememberStartRoute.make({ pick: prefill }))
+        .expectExact(RememberStartRoute.make({ pick: prefill, unpicked: '' }))
+        .emitted(StartRouteEvents.Chose({ route: { model: 'openai/gpt-6', account: 'openai-key', effort: 'high', pickedBy: 'person' } }))
+        .resolve(RememberStartRoute, Component.noop)
+    }),
+  )
+
+  it.effect('an account the default names that nobody picked stays unpicked until the person picks another one', () =>
+    Effect.gen(function* () {
+      const loaded = StartRouteMessage.Loaded({ prefill, unpicked: 'openai-key', chains: [] })
+      const untouched = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
+      untouched
+        .resolve(LoadStartChoices, loaded)
+        .click(confirm)
+        .expectExact(RememberStartRoute.make({ pick: prefill, unpicked: 'openai-key' }))
+        .emitted(StartRouteEvents.Chose({ route: { model: 'openai/gpt-6', account: 'openai-key', effort: 'high' } }))
+        .resolve(RememberStartRoute, Component.noop)
+
+      const other = { ...prefill, account: 'openai-work', accountName: 'OpenAI work' }
+      const changed = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
+      changed
+        .resolve(LoadStartChoices, loaded)
+        .childEmit(ModelPicker, 'picker-x2ct', applied(other))
+        .click(confirm)
+        .emitted(StartRouteEvents.Chose({ route: { model: 'openai/gpt-6', account: 'openai-work', effort: 'high', pickedBy: 'person' } }))
+        .resolve(RememberStartRoute, Component.noop)
+
+      const back = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
+      back
+        .resolve(LoadStartChoices, loaded)
+        .childEmit(ModelPicker, 'picker-x2ct', applied(other))
+        .childEmit(ModelPicker, 'picker-x2ct', applied(prefill))
+        .click(confirm)
+        .expectExact(RememberStartRoute.make({ pick: prefill, unpicked: '' }))
         .emitted(StartRouteEvents.Chose({ route: { model: 'openai/gpt-6', account: 'openai-key', effort: 'high', pickedBy: 'person' } }))
         .resolve(RememberStartRoute, Component.noop)
     }),
@@ -53,7 +88,7 @@ describe('what a backlog item’s Start agent runs on', () => {
     Effect.gen(function* () {
       const each = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'each' })
       each
-        .resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+        .resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, unpicked: '', chains: [] }))
         .expect(Locator.attr('id', 'backlog-start-threads-picked'))
         .toHaveText('Starts 2 threads, one for each item.')
         .expect(Locator.attr('id', 'backlog-start-project-picked'))
@@ -62,7 +97,7 @@ describe('what a backlog item’s Start agent runs on', () => {
         .toBeDisabled(false)
       const one = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one' })
       one
-        .resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+        .resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, unpicked: '', chains: [] }))
         .expect(Locator.attr('id', 'backlog-start-threads-picked'))
         .toHaveText('Starts one thread for 2 items.')
         .expect(Locator.attr('id', 'backlog-start-confirm-picked'))
@@ -74,7 +109,7 @@ describe('what a backlog item’s Start agent runs on', () => {
   it.effect('the one thread for items of different projects waits for the project, and passes the pick on', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', disagree: true, project: '' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, unpicked: '', chains: [] }))
         .expect(Locator.attr('id', 'backlog-start-project-picked'))
         .toHaveText('These items are in different projects: pick the project the one thread runs in.')
         // No thread starts in a project nobody named: Start waits for the pick.
@@ -90,7 +125,7 @@ describe('what a backlog item’s Start agent runs on', () => {
   it.effect('the one thread keeps its project picker once answered, showing the project and taking another', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', disagree: true, project: '/work/app' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, unpicked: '', chains: [] }))
         .expect(Locator.attr('id', 'backlog-start-confirm-picked'))
         .toBeDisabled(false)
         // The picker is still there with the answer, so the choice reads back and another one replaces it; it names the
@@ -106,7 +141,7 @@ describe('what a backlog item’s Start agent runs on', () => {
   it.effect('the one thread for items in one project names that project', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 2, mode: 'one', disagree: false, project: '/work/app' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, unpicked: '', chains: [] }))
         // The picker's own words: the folder's name, its whole path as the line's tip.
         .expect(Locator.attr('id', 'backlog-start-project-picked'))
         .toHaveText('Runs in app.')
@@ -115,7 +150,7 @@ describe('what a backlog item’s Start agent runs on', () => {
       // Items in no project start in the folder the page is in, as one item's own start does.
       const loose = yield* HtmlScene.make(StartRouteNoDeps, { item: 'picked', picked: 1, mode: 'one', disagree: false, project: '' })
       loose
-        .resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, chains: [] }))
+        .resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill, unpicked: '', chains: [] }))
         .expect(Locator.attr('id', 'backlog-start-project-picked'))
         .toHaveText('Runs in the folder this page is in.')
     }),
@@ -124,7 +159,7 @@ describe('what a backlog item’s Start agent runs on', () => {
   it.effect('what else the picker asks of the page is passed on, never taken as a pick', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(StartRouteNoDeps, { item: 'x2ct' })
-      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill: noPick, chains: [] }))
+      s.resolve(LoadStartChoices, StartRouteMessage.Loaded({ prefill: noPick, unpicked: '', chains: [] }))
       const asked = IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:ai-accounts.accounts' } })
       s.childEmit(ModelPicker, 'picker-x2ct', asked)
         .emitted(StartRouteEvents.PageAsked({ event: asked }))

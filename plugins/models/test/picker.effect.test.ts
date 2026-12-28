@@ -475,6 +475,31 @@ describe('the models picker', () => {
     }),
   )
 
+  it.effect('an account pressed in the picker is the person’s pick; one kept beside a new effort is not', () =>
+    Effect.gen(function* () {
+      const facts = { agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-work', accountName: 'Claude Work' }
+      const catalog = { ...baseCatalog, agents: [agent('default'), both], accounts: [claudeWork, reserve] }
+      const row = 'choice:claude:claude-opus-5-5'
+      const route = { model: 'claude/claude-opus-5-5', account: 'claude-work', effort: null }
+
+      const effort = yield* opened({ catalog, facts })
+      effort.click(Locator.attr('data-effort', 'high')).resolve(RanPick, PickerMessage.Ran({ key: row, effort: 'high', account: 'claude-work' }))
+      const higher = { ...facts, effort: 'high' }
+      effort
+        .expectExact(SaveThreadRoute.make({ thread: 't1', route: { ...route, effort: 'high' }, applied: higher, close: false }))
+        .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: higher, close: false, error: '' }))
+        .emitted(applied(higher))
+      const pressed = yield* opened({ catalog, facts })
+      pressed.click(Locator.attr('data-account', 'claude-work')).resolve(RanPick, PickerMessage.Ran({ key: row, effort: null, account: 'claude-work' }))
+      const same = { ...facts, effort: '' }
+      pressed
+        .expectExact(SaveThreadRoute.make({ thread: 't1', route: { ...route, pickedBy: 'person' }, applied: same, close: true }))
+        .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: same, close: true, error: '' }))
+        .emitted(applied(same))
+        .resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
   it.effect('the account chips mark Any account until a person picks one, and picking Any account saves no account', () =>
     Effect.gen(function* () {
       const catalog = { ...baseCatalog, agents: [agent('default'), both], accounts: [claudeWork, reserve] }

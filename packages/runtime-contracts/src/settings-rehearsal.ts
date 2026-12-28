@@ -45,14 +45,14 @@ const ask = (reason: string): Effect.Effect<boolean> =>
 const stopped = (location: string) => new ConfigStoreFailure({ location, message: 'this was only a check', hint: 'Nothing was written.' })
 
 /** Writes, or stops there while a guard follows the change: every check has passed by then and the file stays as it is. */
-const write = (location: string, change: Effect.Effect<void, ConfigStoreFailure>): Effect.Effect<void, ConfigStoreFailure> =>
+const write = <A>(location: string, change: Effect.Effect<A, ConfigStoreFailure>): Effect.Effect<A, ConfigStoreFailure> =>
   Effect.flatMap(Current, rehearsal => (rehearsal === undefined ? change : Effect.fail(stopped(location))))
 
 /** Every write of one change, in order. A guard that follows it reads the checks of each, and the change always stops here. */
-const writes = (location: string, changes: ReadonlyArray<Effect.Effect<void, ConfigStoreFailure>>): Effect.Effect<void, ConfigStoreFailure> =>
+const writes = <A>(location: string, changes: ReadonlyArray<Effect.Effect<A, ConfigStoreFailure>>): Effect.Effect<ReadonlyArray<A>, ConfigStoreFailure> =>
   Effect.flatMap(Current, rehearsal =>
     rehearsal === undefined
-      ? Effect.forEach(changes, change => change, { discard: true })
+      ? Effect.forEach(changes, change => change)
       : Effect.andThen(
           Effect.forEach(changes, change => Effect.exit(change), { discard: true }),
           Effect.fail(stopped(location)),

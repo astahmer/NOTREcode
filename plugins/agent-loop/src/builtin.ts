@@ -1,3 +1,4 @@
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { AgentLoopSettings, agentsLoosen, discordReplyProfile, roleProfiles } from './settings-contracts.ts'
 import { ThreadSettings } from './thread-settings.ts'
 
@@ -14,6 +15,7 @@ export const agentLoopBuiltin = {
   threadSettings: ThreadSettings.fields,
   threadOnlySettings: ThreadSettings.threadOnlyFields,
   personLoosens: { agents: agentsLoosen },
+  personStates: { modelRoute: RoutePick.kept },
   manifest: {
     area: 'models' as const,
     tags: ['agents'] as const,

@@ -31,6 +31,7 @@ import { publishLostRoute } from '../notification.ts'
 import { AgentPresets } from '../presets.ts'
 import type { ResolvedAgent } from '../settings.ts'
 import { RanRoute } from '../ran-route.ts'
+import { StartRoute } from '../start-route.ts'
 import { fallbackCovers, harnessMove, routeLoss } from '../route-loss.ts'
 import { nextTurnOf } from '../last-turn.ts'
 import { FollowsTurn, TurnMessages } from '../turn-messages.ts'
@@ -506,7 +507,7 @@ const startTurnHolding = (sources: AgentLoopSources, call: typeof agentRun.input
     const person = unchosen ? yield* callerIsPerson : false
     const last = unchosen && RanRoute.namesNoModel(settings, overrides) ? yield* RanRoute.of(input.threadId) : undefined
     if (last?.runtime !== undefined) return yield* handoff({ ...input, agent: last.runtime, route: last.route })
-    const startRoute = last?.route ?? (person ? ((yield* ThreadSettings.startRoute) ?? settings.startRoute) : undefined)
+    const startRoute = last?.route ?? (person ? yield* StartRoute.of(settings, input.threadId) : undefined)
     if (startRoute !== undefined && last === undefined) {
       // A CLI's model (`codex/gpt-6-sol`) runs on that CLI: its runtime serves the turn on that route.
       const runtime = (yield* kernel.invoke(agentsList, {})).find(agent => agent.external === true && startRoute.model.startsWith(`${agent.id}/`))

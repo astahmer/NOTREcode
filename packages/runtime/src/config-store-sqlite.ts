@@ -65,6 +65,8 @@ const makeSqliteConfigStore = Effect.gen(function* () {
         yield* sql`INSERT INTO config_documents (target, document, updated_at) VALUES (${key}, ${text}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (target) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`
         yield* written.announce(target)
+
+        return document
       }).pipe(Effect.mapError(failure(target, 'write'))),
     changes: written.changes,
     // Another process's row is seen at the next apply, so there is no watcher to wait for: only the reader of `changes`.

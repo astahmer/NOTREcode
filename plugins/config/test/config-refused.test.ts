@@ -461,7 +461,8 @@ describe('a setting the running plugins refuse', () => {
               yield* Deferred.succeed(entered, undefined)
               yield* Deferred.await(release)
             }
-            yield* memory.write(target, document)
+
+            return yield* memory.write(target, document)
           }),
       }
       const entries = yield* Ref.make<ReadonlyArray<Parameters<ConfigHistoryShape['append']>[0]>>([])
