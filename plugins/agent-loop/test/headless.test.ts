@@ -93,6 +93,8 @@ it.live('with a web shell loaded, the same loop declares its timeline islands', 
         // Its Threads tab on a project's page.
         'threads.project',
         'threads:landing',
+        // Its threads that run or need the person, on the folded sidebar.
+        'threads:rail',
         // Its setup-project command: start a thread in a fresh project folder.
         'threads.setup-project',
         // Its page command that sets a project's picture.
