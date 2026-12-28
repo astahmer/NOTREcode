@@ -6990,24 +6990,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
               ),
             ),
         })
-        // The owner's quick switch (question 03f0a537): one icon in the head, the same message and the same address key
-        // Display's Layout row writes, so the two ways read one setting. Its label names the press, not the state now.
-        const nextLayout: ThreadLayout = model.layout === 'board' ? 'list' : 'board'
-        const shape =
-          pinnedMode || model.compact || ListScope.onlyArchived(model.filter)
-            ? null
-            : h.span
-                .key('layout')
-                .class(styles.headControl)
-                .children(
-                  Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ChoseLayout({ layout: nextLayout }) })
-                    .attr('id', domId('thread-layout-toggle'))
-                    .attr('aria-label', nextLayout === 'board' ? 'Show as board' : 'Show as list')
-                    .attr('data-tip', nextLayout === 'board' ? 'Show as board' : 'Show as list')
-                    .attr('data-layout-toggle', nextLayout)
-                    .class(classes(styles.headButton, styles.headIcon, styles.headGhost))
-                    .children(h.span.class(nextLayout === 'board' ? iconMasks.kanban : iconMasks.rows).attr('aria-hidden', 'true')),
-                )
         // Bulk select is a mode, not a way of showing the list: its own button, pressed while the mode is on and staying
         // put so a second press leaves it (owner, 2026-12-18: it vanished and the toolbar jumped), as the bar's Done does.
         const select =
@@ -7021,7 +7003,7 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                 .children(h.span.class(iconMasks.listChecks).attr('aria-hidden', 'true'))
             : // Keep the other buttons under the pointer when the first row arrives between press and release.
               h.span.class(styles.headIcon).attr('aria-hidden', 'true')
-        return { filters, display, select, shape }
+        return { filters, display, select }
       }
 
       /** t3code's Add project, a folder-plus in the head (owner: a menu row buried it): the path field over the recent projects and Browse folders…. */
@@ -8775,14 +8757,13 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
           // landing draws no toolbar: the rows are what it is for.
           !model.compact &&
             (() => {
-              const { filters, display, select, shape } = viewMenu()
+              const { filters, display, select } = viewMenu()
               if (quietHead)
                 return [
                   h.div
                     .attr('id', domId('thread-list-toolbar'))
                     .class(classes(styles.toolbar, styles.quietToolbar))
                     .children(filters, ...toolbarItems),
-                  shape,
                   display,
                 ]
               return h.div
@@ -8797,7 +8778,6 @@ const makeThreadList = (compact: boolean, options?: { readonly pinned?: boolean 
                       .class(classes(styles.headButton, styles.headGhost, styles.newThread))
                       .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), h.span.class(styles.newWord).children('New')),
                   model.scoped === null && addProject(),
-                  shape,
                   display,
                   select,
                   filters,

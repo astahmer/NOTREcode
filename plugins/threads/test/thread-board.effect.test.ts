@@ -4,6 +4,7 @@ import type { ThreadFacts } from '../src/facts-contracts.ts'
 import { Component, Subscription } from '@effect/ui'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { HtmlScene } from '@effect/ui/html/testing'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Locator } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
@@ -244,29 +245,27 @@ describe('the thread list as a board', () => {
     }),
   )
 
-  // The owner's own words (question 03f0a537): "we might want a quick icon somewhere in that panel to quickly switch it".
-  // The head's one press is the same message Display's Layout row sends, so there is one state, not two.
-  it.effect('the head’s layout button switches to the board in one press and back to the person’s own grouping', () =>
+  // The head had a one-press switch of its own beside Display for a day (2026-12-27); Layout in Display is the one way now.
+  it.effect('switches to the board from Display’s Layout alone, and back to the person’s own grouping', () =>
     Effect.gen(function* () {
-      // Grouped by project: a grouping the board never draws, so its return is what the second press shows.
+      // Grouped by project: a grouping the board never draws, so its return is what the second pick shows.
       const s = yield* scene({ search: '/?p.threads.group=project' })
-      const toggle = Locator.attr('id', 'thread-layout-toggle')
+      const pick = (value: string) => {
+        s.childEmit(Menu, 'view-menu-layout', MenuEvents.Picked({ value }))
+        // The pick writes the panel's address key; the scene acknowledges it.
+        s.resolve(layoutUrl.writing, undefined)
+      }
+      const head = Locator.attr('id', 'thread-list-toolbar')
       const groupRow = Locator.inside(Locator.attr('id', 'thread-display-menu'), Locator.attr('data-list-option', 'view:group'))
-      s.expect(toggle).toHaveAttribute('aria-label', 'Show as board')
-      s.expect(Locator.attr('data-layout', 'list')).toExist()
-      s.click(toggle)
-      // The press writes the same address key Display's Layout row writes; the scene acknowledges it.
-      s.resolve(layoutUrl.writing, undefined)
+      s.expect(Locator.inside(head, Locator.attr('aria-label', 'Show as board'))).toBeAbsent()
+      pick('layout:board')
       s.expect(Locator.attr('data-layout', 'board')).toExist()
       s.expect(Locator.attr('data-board', '')).toExist()
-      // The label names what the next press does, and the person's grouping waits under the board.
-      s.expect(toggle).toHaveAttribute('aria-label', 'Show as list')
+      s.expect(Locator.inside(head, Locator.attr('aria-label', 'Show as list'))).toBeAbsent()
       s.expect(groupRow).toHaveText(/Project/)
-      s.click(toggle)
-      s.resolve(layoutUrl.writing, undefined)
+      pick('layout:list')
       s.expect(Locator.attr('data-layout', 'list')).toExist()
       s.expect(Locator.attr('data-board', '')).toBeAbsent()
-      s.expect(toggle).toHaveAttribute('aria-label', 'Show as board')
       s.expect(groupRow).toHaveText(/Project/)
     }),
   )
