@@ -99,6 +99,13 @@ the Display menu on Layout, and the board with more threads than one page showin
 Not done: the in-flight drag picture still dispatches `dragstart`/`dragenter`/`dragover` with a `DataTransfer` (Chromium
 starts a native drag only from a gesture it sees itself); the landings themselves are real pointer drags.
 
+## The head's switch removed, 2026-12-28 (ask r70m6fgt)
+
+"ok remove it, it's stink and alex aprove it" (tbrowang, who says astahmer agrees). The head's one-press icon and its
+`rows-3` mask are gone; `Display › Layout` is the one way between List and Board. The head still keeps Select's width
+before the first row arrives, so Display does not move under a press (`thread-list-head.system.test.ts`). The lost press
+below is a fault of the removed button, so nobody needs to look for its cause.
+
 ## The press that does not switch, 2026-12-27 (bounded task from claude-code, reply 2869f434)
 
 Five fleet runs on `plugins/threads/test/thread-layout-toggle.system.test.ts`, and the cause is not found. What each run
@@ -123,7 +130,7 @@ replaced by the island's first draw or the handler is bound later than the butto
 ## Work
 
 - [ ] The title button in the thread list's head: its blue focus frame is cut off at the top when the keyboard reaches it. Seen 2026-12-28 at a 224 px sidebar, before and after the title repair (`1221566e51c`), so that repair did not cause it; other widths and the cause are unchecked. The lead put it off: "Record it as a work item, do not build it now". Starts with the next change to that head, or with slice U1 (shared focus styles) of [web-ui-quality](web-ui-quality.md) ^yan6w0j1
-- [x] The thread list's layout switch opens the board with Tab and Enter and returns to the list with Tab and Space in the main area at 1280 px. At 390 px the phone uses touch. `thread-layout-toggle.system.test.ts` passed both tests in run `71893fd58cb76035` and recorded six pictures in `apps/web/artifacts/thread-layout-toggle/`. ^tbhdvrfy
+- [x] Dropped 2026-12-28, the switch is removed (ask r70m6fgt). Before that it opened the board with Tab and Enter and returned to the list with Tab and Space in the main area at 1280 px; `thread-layout-toggle.system.test.ts` passed both tests in run `71893fd58cb76035`, and goes with the switch. ^tbhdvrfy
 - [x] Populated list before and after the icon, then board by the real button at 1440 and 390 px. Fleet 4e70589109e371ba and 76eca8fc88b85da0, .tmp/thread-board/2026-12-27/r6/. Before omits the switch on this line. ^tbhdsht2
 - [x] Reserve Select's width so the first row cannot move Display under a press on Layout. thread-layout-toggle.system.test.ts red 3d1f89d33f160041 and 35729a5943fc7e5c, green 59aec01fd7621dde. ^tbpress2
 
