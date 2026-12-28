@@ -10,7 +10,16 @@ import { newThreadRouteKey } from '@notrecode/threads/web/new-thread-route'
  * new threads start on (owner, 2026-12-13), kept here rather than in the shell.
  */
 
-const pick = { agent: 'claude-code', model: 'claude-code/opus', account: 'claude-work', accountName: 'Claude Work', effort: 'high' }
+const pick = {
+  agent: 'claude-code',
+  model: 'claude-code/opus',
+  account: 'claude-work',
+  accountName: 'Claude Work',
+  effort: 'high',
+  pickedBy: 'person' as const,
+}
+/** The same choice, with an account that came along: nobody picked it. */
+const { pickedBy: _nobody, ...unpicked } = pick
 const noPick = { agent: '', model: '', account: '', accountName: '', effort: '' }
 
 const threadView = (threadId: string, title = 'Fix the watcher'): ThreadViewModel => openThread(ThreadViewPart.init().model, threadId, title, undefined)
@@ -25,6 +34,29 @@ describe('the model seat keeps its pick in the panel', () => {
     assert.deepStrictEqual(picked.route, { model: 'claude-code/opus', account: 'claude-work', effort: 'high', pickedBy: 'person' })
     assert.strictEqual(picked.accountName, 'Claude Work')
     assert.strictEqual(picked.effort, 'high')
+  })
+
+  it('an account that came along with a new model or effort is not the person’s, here and in the next new thread', () => {
+    globalThis.localStorage.removeItem(newThreadRouteKey)
+    const changed = send(threadView('t1'), ThreadViewMessage.RoutePicked(unpicked))
+    const { pickedBy: _person, ...route } = send(threadView('t1'), ThreadViewMessage.RoutePicked(pick)).model.route ?? { pickedBy: 'person' }
+    assert.deepStrictEqual(changed.model.route, route)
+    const kept = changed.commands.find(command => command.name === 'RememberNewThreadRoute')
+    assert.deepStrictEqual(kept !== undefined && 'args' in kept ? kept.args : undefined, { route: unpicked })
+    globalThis.localStorage.setItem(newThreadRouteKey, JSON.stringify(unpicked))
+    assert.deepStrictEqual(threadView('').route, route, 'read back as the page opens')
+    assert.deepStrictEqual(send(threadView(''), ThreadViewMessage.RememberedRoute({ route: unpicked })).model.route, route)
+    globalThis.localStorage.removeItem(newThreadRouteKey)
+  })
+
+  it('a picked account stays picked beside a new effort, and a new account nobody named does not take that over', () => {
+    const picked = send(threadView('t1'), ThreadViewMessage.RoutePicked(pick)).model
+    const effort = send(picked, ThreadViewMessage.RoutePicked({ ...unpicked, effort: 'low' }))
+    assert.deepStrictEqual(effort.model.route, { model: 'claude-code/opus', account: 'claude-work', effort: 'low', pickedBy: 'person' })
+    const kept = effort.commands.find(command => command.name === 'RememberNewThreadRoute')
+    assert.deepStrictEqual(kept !== undefined && 'args' in kept ? kept.args : undefined, { route: { ...pick, effort: 'low' } })
+    const other = send(picked, ThreadViewMessage.RoutePicked({ ...unpicked, account: 'claude-other' })).model
+    assert.deepStrictEqual(other.route, { model: 'claude-code/opus', account: 'claude-other', effort: 'high' })
   })
 
   it('an effort the agent loop does not take sends none, as before', () => {

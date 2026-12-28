@@ -1073,12 +1073,15 @@ const ran = (input: { readonly model: PickerModel; readonly key: string; readonl
   const chosen = { model: picked.model, account: picked.account || null, effort: fitted }
   const route = Option.getOrUndefined(decodeRoute(named ? { ...chosen, pickedBy: 'person' } : chosen))
   if (route === undefined) return { _tag: 'Nothing' as const }
-  const applied = {
+  // A search that names an account, or a model on another account than before, is a pick of it too.
+  const changed = input.effort === null && picked.account !== '' && picked.account !== model.facts.account
+  const applied: Applied = {
     agent: picked.agentId,
     model: picked.model,
     account: picked.account,
     accountName: picked.accountName,
     effort: fitted ?? '',
+    ...(named || changed ? { pickedBy: 'person' as const } : {}),
   }
   // An effort keeps the picker open: the model is the next thing a person often changes.
   return { _tag: 'Route' as const, route, applied, close: input.effort === null }

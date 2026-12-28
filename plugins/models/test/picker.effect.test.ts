@@ -111,6 +111,7 @@ const applied = (input: {
   readonly account?: string
   readonly accountName?: string
   readonly effort?: string
+  readonly pickedBy?: 'person'
 }) =>
   IslandEvents.RunCommand({
     command: 'picker.applied',
@@ -120,6 +121,7 @@ const applied = (input: {
       account: input.account ?? '',
       accountName: input.accountName ?? '',
       effort: input.effort ?? '',
+      ...(input.pickedBy === undefined ? {} : { pickedBy: input.pickedBy }),
     },
   })
 
@@ -451,7 +453,7 @@ describe('the models picker', () => {
       s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText(`Claude ReserveUse anyway? · resets ${reserveDay}`)
       s.click(Locator.attr('data-account', 'claude-reserve'))
         .resolve(RanPick, PickerMessage.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }))
-        .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve' }))
+        .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve', pickedBy: 'person' }))
         .resolve(HtmlCommand.Focus, { found: true })
       // A CLI's model has no models.fallbacks chain to edit.
       s.expect(Locator.attr('data-part', 'picker-fallbacks')).toBeAbsent()
@@ -491,7 +493,7 @@ describe('the models picker', () => {
         .emitted(applied(higher))
       const pressed = yield* opened({ catalog, facts })
       pressed.click(Locator.attr('data-account', 'claude-work')).resolve(RanPick, PickerMessage.Ran({ key: row, effort: null, account: 'claude-work' }))
-      const same = { ...facts, effort: '' }
+      const same = { ...facts, effort: '', pickedBy: 'person' as const }
       pressed
         .expectExact(SaveThreadRoute.make({ thread: 't1', route: { ...route, pickedBy: 'person' }, applied: same, close: true }))
         .resolve(SaveThreadRoute, PickerMessage.SavedThreadRoute({ applied: same, close: true, error: '' }))
@@ -619,7 +621,7 @@ describe('the models picker', () => {
       s.expect(Locator.attr('data-account', 'claude-reserve')).toHaveText(`Claude ReserveUse anyway? · resets ${reserveDay}`)
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter')
         .resolve(RanPick, PickerMessage.Ran({ key: 'choice:claude:claude-opus-5-5', effort: null, account: 'claude-reserve' }))
-        .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve' }))
+        .emitted(applied({ agent: 'claude', model: 'claude/claude-opus-5-5', account: 'claude-reserve', accountName: 'Claude Reserve', pickedBy: 'person' }))
         .resolve(HtmlCommand.Focus, { found: true })
     }),
   )

@@ -60,6 +60,14 @@ export const RoutePick = {
     return ['model', 'account', 'effort'].every(field => Equal.equals(before[field] ?? null, after[field] ?? null)) ? after : choice
   },
   /**
+   * A pick as the page takes it, after the one it shows: a person's account stays theirs beside a new model or effort.
+   * Any other account that came along is nobody's pick.
+   */
+  still: <Pick extends { readonly account: string | null; readonly pickedBy?: 'person' }>(
+    pick: Pick,
+    before: { readonly account: string | null; readonly pickedBy?: 'person' } | null,
+  ): Pick => (before?.pickedBy === 'person' && pick.account === before.account ? { ...pick, pickedBy: 'person' } : pick),
+  /**
    * What a person's save keeps: the account is their pick when they named it, or when it differs from the one before. A
    * new model or effort beside an account they never picked leaves it unpicked.
    */

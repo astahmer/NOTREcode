@@ -2,11 +2,20 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
 import { css } from '@notrecode/design/css'
-import { FallbackChains, modelsFallbacksGet, modelsRouteGet, PickerPick, pickerPickOf, routeOfPickerPick } from '@notrecode/models/picker-contracts'
+import {
+  FallbackChains,
+  modelsFallbacksGet,
+  modelsRouteGet,
+  type PickedRoute,
+  PickerPick,
+  pickerPickOf,
+  routeOfPickerPick,
+} from '@notrecode/models/picker-contracts'
 import { AccountView } from '@notrecode/models/picker-rows'
 import { ModelPicker } from '@notrecode/models/ui/picker'
 import { ProjectPicker, projectName } from '@notrecode/threads/project-picker'
 import { IslandEvents } from '@notrecode/web-plugin'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { composerSeat } from '@notrecode/web-plugin/composer-route'
@@ -26,20 +35,16 @@ const lastStartRouteKey = 'notrecode.backlog.startRoute'
 
 const noPick: PickerPick = { agent: '', model: '', effort: '', account: '', accountName: '' }
 
-/** A pick, and the account it may name that nobody picked (`''` for none): the default's, set by an agent or a file. */
-const StartPick = Schema.Struct({ pick: PickerPick, unpicked: Schema.String })
-type StartPick = typeof StartPick.Type
-
-const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StartPick))
+const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(PickerPick))
 const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(AccountView))
 
-const readLastStart = (): StartPick | null => {
+const readLastStart = (): PickerPick | null => {
   const stored = decodeStored(globalThis.localStorage?.getItem(lastStartRouteKey) ?? '')
-  return stored._tag === 'Some' && stored.value.pick.model !== '' ? stored.value : null
+  return stored._tag === 'Some' && stored.value.model !== '' ? stored.value : null
 }
 
 export const StartRouteMessage = UiSchema.TaggedEnum({
-  Loaded: { prefill: PickerPick, unpicked: Schema.String, chains: FallbackChains },
+  Loaded: { prefill: PickerPick, chains: FallbackChains },
   /** The picker kept a pick (`picker.applied`). */
   Picked: { pick: PickerPick },
   /** Anything else the picker asks of the page (a Settings section, Use for new threads saved). */
@@ -69,6 +74,21 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
   args: {},
   success: StartRouteMessage,
 }) {
+  /** What the picker opens on: the last start here, else this browser's model for new threads, else the installation's. */
+  static readonly prefill = (from: {
+    readonly last: PickerPick | null
+    readonly seat: PickerPick | null
+    readonly installation: PickedRoute | null
+    readonly accountName: (account: string | null) => string
+  }): PickerPick => {
+    const kept = from.last ?? from.seat
+    if (kept !== null) return kept
+    const route = from.installation
+    if (route === null) return noPick
+    const pick = { agent: '', model: route.model, effort: route.effort ?? '', account: route.account ?? '', accountName: from.accountName(route.account) }
+    return route.pickedBy === undefined ? pick : { ...pick, pickedBy: route.pickedBy }
+  }
+
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
@@ -84,22 +104,13 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
         ).pipe(
           Effect.map(([chains, installation, accounts]) => {
             const named = (account: string | null) => accounts.find(view => view.account.id === account)?.account.displayName ?? ''
-            const fromInstallation: PickerPick | null =
-              installation === null
-                ? null
-                : {
-                    agent: '',
-                    model: installation.model,
-                    effort: installation.effort ?? '',
-                    account: installation.account ?? '',
-                    accountName: named(installation.account),
-                  }
-            const last = readLastStart()
-            if (last !== null) return StartRouteMessage.Loaded({ prefill: last.pick, unpicked: last.unpicked, chains })
-            const seat = composerSeat.newThread.current()
-            if (seat !== null) return StartRouteMessage.Loaded({ prefill: seat, unpicked: '', chains })
-            const unpicked = installation?.pickedBy === 'person' ? '' : (installation?.account ?? '')
-            return StartRouteMessage.Loaded({ prefill: fromInstallation ?? noPick, unpicked, chains })
+            const prefill = LoadStartChoices.prefill({
+              last: readLastStart(),
+              seat: composerSeat.newThread.current(),
+              installation,
+              accountName: named,
+            })
+            return StartRouteMessage.Loaded({ prefill, chains })
           }),
         )
     }),
@@ -107,24 +118,25 @@ export class LoadStartChoices extends Command.Service<LoadStartChoices>()('backl
 }
 
 /** Keeps the pick a start ran on, so this browser's next Start agent begins from it. */
-export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: StartPick.fields }, start =>
+export const RememberStartRoute = Command.make('backlog-start/RememberStartRoute', { args: { pick: PickerPick } }, ({ pick }) =>
   Effect.sync(() => {
-    globalThis.localStorage?.setItem(lastStartRouteKey, JSON.stringify(start))
+    globalThis.localStorage?.setItem(lastStartRouteKey, JSON.stringify(pick))
     return Component.noop
   }),
 )
 
 const StartRouteModel = Schema.Struct({
   loaded: Schema.Boolean,
-  ...StartPick.fields,
+  pick: PickerPick,
   chains: FallbackChains,
 })
 type StartRouteModel = typeof StartRouteModel.Type
 
-/** The route the pick names, or null while no model is picked: its account is the person's, unless nobody picked it. */
-const routeOf = ({ pick, unpicked }: StartPick): ThreadModelRoute | null => {
+/** The route the pick names, or null while no model is picked: its account is the person's only when they picked it. */
+const routeOf = (pick: PickerPick): ThreadModelRoute | null => {
   const route = routeOfPickerPick(pick)
-  return route === undefined ? null : pick.account === '' || pick.account === unpicked ? route : { ...route, pickedBy: 'person' }
+  if (route === undefined) return null
+  return route.account === null || pick.pickedBy === undefined ? route : { ...route, pickedBy: pick.pickedBy }
 }
 
 /** What the line says runs: the model, who pays, the effort, then the models a retryable failure moves to. */
@@ -188,18 +200,17 @@ const StartRouteDef = Html.component({
 })
 
 export const StartRouteNoDeps = StartRouteDef.make({
-  init: $ => $.set({ loaded: false, pick: noPick, unpicked: '', chains: [] }).run(LoadStartChoices.make()),
+  init: $ => $.set({ loaded: false, pick: noPick, chains: [] }).run(LoadStartChoices.make()),
   update: {
-    Loaded: ($, { prefill, unpicked, chains }) => $.evolve({ loaded: true, pick: prefill, unpicked, chains }),
-    // Once another account was picked, coming back to the default's is a pick like any other.
-    Picked: ($, { pick }) => $.evolve({ pick, unpicked: pick.account === $.model.unpicked ? pick.account : '' }),
+    Loaded: ($, { prefill, chains }) => $.evolve({ loaded: true, pick: prefill, chains }),
+    Picked: ($, { pick }) => $.evolve({ pick: RoutePick.still(pick, $.model.pick) }),
     PickerAsked: ($, { event }) => $.emit(StartRouteEvents.PageAsked({ event })),
     ProjectPicked: ($, { project }) => $.emit(StartRouteEvents.ProjectChose({ project })),
     Confirmed: $ => {
-      const route = routeOf($.model)
+      const route = routeOf($.model.pick)
       // No thread starts in a project nobody named: the button says so and stays disabled, this is the guard behind it.
       if (route === null) return $
-      return $.run(RememberStartRoute.make({ pick: $.model.pick, unpicked: $.model.unpicked })).emit(StartRouteEvents.Chose({ route }))
+      return $.run(RememberStartRoute.make({ pick: $.model.pick })).emit(StartRouteEvents.Chose({ route }))
     },
     Cancelled: $ => $.emit(StartRouteEvents.Cancelled()),
   },
@@ -281,7 +292,7 @@ export const StartRouteNoDeps = StartRouteDef.make({
             .attr('id', id('cancel'))
             .class(buttonClasses.ghostSm)
             .children('Cancel'),
-          Button(h, { props: { type: 'button', disabled: routeOf(model) === null || asksProject }, onPress: StartRouteMessage.Confirmed() })
+          Button(h, { props: { type: 'button', disabled: routeOf(model.pick) === null || asksProject }, onPress: StartRouteMessage.Confirmed() })
             .attr('id', id('confirm'))
             .class(buttonClasses.primarySm)
             .children('Start'),

@@ -47,6 +47,7 @@ import { ThreadRow } from '@notrecode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from '@notrecode/threads/web/thread-rights'
 import { pageRegistry } from '@notrecode/web-plugin/page-registry'
 import { PaletteCommand } from '@notrecode/web-plugin/palette-command'
+import { RoutePick } from '@notrecode/runtime-contracts/route-pick'
 import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import {
@@ -166,26 +167,15 @@ const NamedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
 /** A picked effort the agent loop accepts; anything else (the provider's default, `''`) sends none. */
 const decodeEffort = Schema.decodeUnknownOption(ReasoningEffort)
 
-/** The route a pick in this browser names: its account, when it names one, is the person's. */
-const pickedRoute = (pick: { readonly model: string; readonly account: string; readonly effort: string }): ThreadModelRoute => {
+/** The route a pick in this browser names: its account is the person's only when the pick says so. */
+const pickedRoute = (pick: Pick<typeof ComposerRouteSchema.Type, 'model' | 'account' | 'effort' | 'pickedBy'>): ThreadModelRoute => {
   const route = { model: pick.model, effort: Option.getOrNull(decodeEffort(pick.effort)) }
-  return pick.account === '' ? { ...route, account: null } : { ...route, account: pick.account, pickedBy: 'person' }
+  if (pick.account === '') return { ...route, account: null }
+  return { ...route, account: pick.account, ...(pick.pickedBy === undefined ? {} : { pickedBy: pick.pickedBy }) }
 }
 
-/**
- * A pick the composer's model seat kept, as the seat reports it to the card it sits on (`picker.applied`): the runtime
- * that answers, the model, who pays and its name, and the effort `''` when unsaid.
- */
-const RoutePick = Schema.Struct({
-  agent: Schema.String,
-  model: Schema.String,
-  account: Schema.String,
-  accountName: Schema.String,
-  effort: Schema.String,
-})
-
-/** The pick in a seat item's `picker.applied`, or none when it carries another shape. */
-export const decodeRoutePick = Schema.decodeUnknownOption(RoutePick)
+/** A pick the composer's model seat kept, as the seat reports it to the card it sits on (`picker.applied`). */
+export const decodeRoutePick = Schema.decodeUnknownOption(ComposerRouteSchema)
 
 /** Why the page reads a thread's model route: see `ReceivedModelRoute`. */
 const RouteReadFor = Schema.Literals(['opened', 'moved', 'written'])
@@ -1215,7 +1205,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
    * The composer's model seat kept a pick for this thread (`picker.applied`): an existing thread's route is written first
    * (`models.route.set`) and a new one takes it with its first message, so the panel — not the shell — shows it.
    */
-  RoutePicked: { agent: Schema.String, model: Schema.String, account: Schema.String, accountName: Schema.String, effort: Schema.String },
+  RoutePicked: ComposerRouteSchema.fields,
   /**
    * What this browser's new threads start on (`composerSeat.newThread`, kept by `new-thread-route.ts`): a new thread with
    * no pick of its own starts there, so a model picked in another thread comes pre-picked here.
@@ -5445,21 +5435,19 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // on it too (`new-thread-route.ts`, the model picked last in any thread). An existing thread already wrote it.
     RoutePicked: (message): ThreadViewStep => {
       const effort = Option.getOrNull(decodeEffort(message.effort)) ?? ''
+      const { _tag, ...reported } = message
+      const pick = RoutePick.still({ ...reported, effort }, model.route)
       return {
         model: {
           ...model,
           agent: { id: message.agent, model: message.model },
           agentPicked: true,
           routePicked: true,
-          route: pickedRoute({ model: message.model, account: message.account, effort: message.effort }),
+          route: pickedRoute(pick),
           accountName: message.accountName,
           effort,
         },
-        commands: [
-          RememberNewThreadRoute.make({
-            route: { agent: message.agent, model: message.model, effort, account: message.account, accountName: message.accountName },
-          }),
-        ],
+        commands: [RememberNewThreadRoute.make({ route: pick })],
       }
     },
     // A new thread with nothing picked of its own starts where this browser last picked, as the seat showed it there.

@@ -35,6 +35,14 @@ describe('who picked the account of a route', () => {
     assert.deepStrictEqual(RoutePick.saved({ ...picked, account: null }, picked), { model, account: null, effort: null })
   })
 
+  it('takes a pick on the page as the person’s when it says so, or beside the account they picked before', () => {
+    assert.strictEqual(RoutePick.still(named, null), named)
+    assert.strictEqual(RoutePick.still(named, named), named)
+    assert.strictEqual(RoutePick.still(picked, named), picked)
+    assert.deepStrictEqual(RoutePick.still({ ...named, effort: 'high' }, picked), { ...picked, effort: 'high' })
+    assert.deepStrictEqual(RoutePick.still({ ...named, account: 'other' }, picked), { ...named, account: 'other' })
+  })
+
   it('keeps of a stored route someone else wrote that a person picked it only for the same choice', () => {
     assert.deepStrictEqual(RoutePick.kept(undefined, picked), named)
     assert.deepStrictEqual(RoutePick.kept(named, picked), named)
