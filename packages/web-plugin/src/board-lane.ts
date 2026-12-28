@@ -2,16 +2,8 @@ import { css } from '@notrecode/design/css'
 
 /**
  * One lane of columns, and the columns in it: the shape a view draws when its rows are grouped side by side and a card can
- * be carried from one column to another (Linear's board, GitHub Projects, Notion's board). The Backlog panel's board and
- * the thread list's board draw this one, so their columns, headers, counts and what a column says while a card is carried
- * read the same (owner, 2026-12-27: one shape, never a copy).
- *
- * What a column's element carries (`boardLane.attributes`):
- * - `data-drop="true"` while a card is carried and this column takes it: the column washes (`bg-hover`), and its one quiet
- *   line reads `boardLane.dropping`.
- * - `data-drag="accepts" | "refused"` while a card is carried: `refused` marks a column that takes no card — its rows are
- *   computed (a run that works, a turn that waits), or the card is where it already was — and the column says why.
- * - `data-computed="true"` on a column no command sets, at rest, so a view can name it before anything is carried.
+ * be carried from one column to another (Linear's board, GitHub Projects, Notion's board). The Backlog panel's board draws
+ * it. A column carries `data-drop="true"` while a card is carried over the lane (`boardLane.attributes`) and washes.
  */
 
 /** The lane: columns side by side, each as tall as its cards; the lane scrolls sideways, one column per snap on a phone. */
@@ -117,59 +109,8 @@ const emptyColumn = css.class({
   phone: { minHeight: 'tap' },
 })
 
-/** The same line where nothing can be dropped or added: no dashed target, no cursor. */
-const note = css.class({
-  display: 'flex',
-  alignItems: 'center',
-  gap: 0.75,
-  width: '100%',
-  minHeight: '40px',
-  paddingInline: 1.5,
-  color: 'fg-subtle',
-  font: 'inherit',
-  fontSize: 'sm',
-  phone: { minHeight: 'tap' },
-})
-
-/**
- * What a column says of a drop while a card is carried, in the header row right of the count: the command's word, or why it
- * takes none. One line that never wraps, so nothing under the header moves when a drag starts.
- */
-const says = css.class({
-  marginInlineStart: 'auto',
-  minWidth: 0,
-  color: 'fg-subtle',
-  fontSize: 'xs',
-  lineHeight: 'snug',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-})
-
-/** The lane's own foot: Show older and the next page's sentinel, under the columns they serve. */
-const foot = css.class({
-  display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'center',
-  gap: 0.5,
-  flex: '0 0 auto',
-  paddingBlock: 0.5,
-  margin: 0,
-  listStyle: 'none',
-})
-
-/** What a carried card meets at a column: it is taken, refused, or nothing is carried. */
-type Carried = 'accepts' | 'refused' | 'idle'
-
-/**
- * A column's element attributes for what it carries: `data-drop` and `data-drag` while a card is carried, and
- * `data-computed` on a column no command sets.
- */
-const attributes = (input: { readonly carried: Carried; readonly computed: boolean }) => ({
-  'data-drop': String(input.carried === 'accepts'),
-  'data-drag': input.carried === 'idle' ? undefined : input.carried,
-  'data-computed': input.computed ? 'true' : undefined,
-})
+/** A column's element attributes: `data-drop` while a card it takes is carried. */
+const attributes = (input: { readonly carried: boolean }) => ({ 'data-drop': String(input.carried) })
 
 export const boardLane = {
   lane,
@@ -181,12 +122,5 @@ export const boardLane = {
   count,
   cards,
   emptyColumn,
-  note,
-  says,
-  foot,
-  /** What an empty column that takes a drop says while a card is carried over it. */
-  dropping: 'Drop here',
-  /** What a column whose rows are computed says at rest: no command sets it, what a run does does. */
-  computed: 'A run sets this, not a drag',
   attributes,
 } as const

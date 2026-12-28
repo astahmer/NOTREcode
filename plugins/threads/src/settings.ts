@@ -16,10 +16,6 @@ const ListDisplaySetting = Schema.Struct({
     description:
       'Draw the project’s picture at 36 px beside a two-line row and put the thread’s state under its title; `phone` does so on phones only. Does nothing while Compact rows is on. Default false.',
   }),
-  board: Schema.optionalKey(Schema.Boolean).annotate({
-    description:
-      'Offer the board layout: the head’s List/Board switch and the Layout row of Display. Off, every list draws as a list, and a link that asks for the board opens the list. Default true.',
-  }),
   quietHead: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'On a phone, draw a quiet head: the title, the sort row and the toolbar’s slot items, with the search, Add project, Select and Archived in the view menu; state groups drop their headings, the needs-you rows sit on a tinted band and each row shows its state as a shape before its second line. A wide window is unchanged. Default false.',
@@ -113,7 +109,7 @@ export const ThreadsConfig = Schema.Struct({
   }),
   listDisplay: Schema.optionalKey(ListDisplaySetting).annotate({
     description:
-      'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project icon, Project name, the filter row, model logos, large project icon, the board and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
+      'The defaults of the thread list’s Display menu: Compact rows, Who started it, Project icon, Project name, the filter row, model logos, large project icon and quiet head. A switch the person flipped on their device wins field by field; a field left out keeps today’s default. Default unset (today’s list).',
   }),
 })
 export type ThreadsConfig = typeof ThreadsConfig.Type

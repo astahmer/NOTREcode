@@ -8,6 +8,11 @@ audience: internal
 
 # Thread list: a board view (ask00060, b:v8fn)
 
+> **Removed 2026-12-28** (ask 6j96hjjn, tbrowang: "remove the view too nobody use this shit"). The columns, the drag,
+> `Display › Layout` and the `layout` address key are gone; an old board link opens the list. The state groups the list
+> itself draws stay (`plugins/threads/src/ui/state-groups.ts`), and so does the column kit, which the Backlog board uses.
+> Everything below is the record of what was built.
+
 Second way to read the thread list, modelled on the Backlog panel's board (Linear's board, GitHub Projects, Notion's
 board view: one lane of columns, a card per thread, a drag between columns, `Display › Layout`).
 

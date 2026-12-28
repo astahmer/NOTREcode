@@ -37,13 +37,12 @@ const sweepLast = 6
 
 /**
  * The head's geometry in the page, read as data: the toolbar's width and its rem threshold, every control's box, which
- * overlap or leave the toolbar, the sideways scroll, the layout button's box, and the title's fit and ellipsis. A string,
+ * overlap or leave the toolbar, the sideways scroll, and the title's fit and ellipsis. A string,
  * so the bundle's helpers never reach the page.
  */
 const headShape = `(() => {
   const toolbar = document.querySelector('[id$="thread-list-toolbar"]');
   const title = document.querySelector('#thread-filters > span:first-child');
-  const toggle = document.querySelector('#thread-layout-toggle');
   if (!toolbar || !title) return { missing: true };
   const box = el => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
   const tb = box(toolbar);
@@ -71,7 +70,6 @@ const headShape = `(() => {
     overlaps,
     outside,
     title: { text: title.textContent, whole: title.scrollWidth <= title.clientWidth, ellipsis: getComputedStyle(title).textOverflow, inButton },
-    toggle: toggle ? { width: toggle.getBoundingClientRect().width, height: toggle.getBoundingClientRect().height } : null,
   };
 })()`
 
@@ -82,7 +80,6 @@ const HeadDrawn = Schema.Struct({
   overlaps: Schema.Array(Schema.String),
   outside: Schema.Array(Schema.String),
   title: Schema.Struct({ text: Schema.String, whole: Schema.Boolean, ellipsis: Schema.String, inButton: Schema.Boolean }),
-  toggle: Schema.NullOr(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
 })
 /** What `headShape` returns: the head's geometry, or `missing` when the page draws no head. */
 const Head = Schema.Union([Schema.Struct({ missing: Schema.Literal(true) }), HeadDrawn])
@@ -99,16 +96,13 @@ const readHead = Effect.fn('test read the head')(function* (page: { readonly eva
  * many px each one leaves it), none over another, no sideways scroll, the title inside its button. An empty list is a head
  * that is right. Every width's problems are collected, so one run reports the whole sweep.
  */
-const headProblems = (where: string, head: Head, minimum: number, title: 'whole' | 'ellipsis' | 'whole-from-threshold', name?: string): Array<string> => {
+const headProblems = (where: string, head: Head, title: 'whole' | 'ellipsis' | 'whole-from-threshold', name?: string): Array<string> => {
   if (!('toolbarWidth' in head)) return [`${where}: the head is not drawn`]
   const at = `${where}, toolbar ${head.toolbarWidth} px`
   const problems: Array<string> = []
   if (head.overlaps.length > 0) problems.push(`${at}: controls overlap (${head.overlaps.join('; ')})`)
   if (head.outside.length > 0) problems.push(`${at}: controls leave the toolbar (${head.outside.join('; ')})`)
   if (head.sideways > 0) problems.push(`${at}: the toolbar scrolls sideways by ${head.sideways} px`)
-  if (head.toggle === null) problems.push(`${at}: the layout button is not drawn`)
-  else if (head.toggle.width < minimum || head.toggle.height < minimum)
-    problems.push(`${at}: the layout button is ${head.toggle.width} x ${head.toggle.height} px (at least ${minimum})`)
   if (!head.title.inButton) problems.push(`${at}: the title leaves its own button`)
   if (name !== undefined && head.title.text !== name) problems.push(`${at}: the saved view's title is "${head.title.text}"`)
   const fitsOrEllipsis = head.title.whole || head.title.ellipsis === 'ellipsis'
@@ -210,7 +204,7 @@ describe('web: compact rows with subagents at work', () => {
             const title = page.locator('#thread-filters > span:first-child')
             assert.equal(yield* Effect.promise(() => title.textContent()), 'All threads')
             const head = yield* readHead(page)
-            problems.push(...headProblems(`${viewport.name}, default width`, head, viewport.name === 'phone' ? 44 : 28, 'whole'))
+            problems.push(...headProblems(`${viewport.name}, default width`, head, 'whole'))
             const toggle = page.locator(`[data-row-children="${lead}"]`)
             yield* seeVisible(page, `[data-row-children="${lead}"][aria-expanded="true"]`)
             for (const id of running) yield* seeVisible(page, `#threads [data-child-of="${lead}"][data-thread="${id}"]`, 30_000)
@@ -417,7 +411,7 @@ describe('web: compact rows with subagents at work', () => {
               // reported problem, not a wait that times out.
               yield* Effect.promise(() => page.locator('#thread-filters').waitFor({ state: 'visible' }))
               const head = yield* readHead(page)
-              problems.push(...headProblems(`${label}, press ${press}`, head, 28, name === undefined ? 'whole-from-threshold' : 'ellipsis', name))
+              problems.push(...headProblems(`${label}, press ${press}`, head, name === undefined ? 'whole-from-threshold' : 'ellipsis', name))
             }
           })
           const desktop = viewports[0]!
@@ -575,7 +569,7 @@ describe('web: compact rows with subagents at work', () => {
           yield* openThreads(phoneNamed, phone)
           yield* Effect.promise(() => phoneNamed.locator('#thread-filters').waitFor({ state: 'visible' }))
           const phoneHead = yield* readHead(phoneNamed)
-          problems.push(...headProblems('phone, saved view', phoneHead, 44, 'ellipsis', longViewName))
+          problems.push(...headProblems('phone, saved view', phoneHead, 'ellipsis', longViewName))
           yield* Effect.promise(() => phoneNamed.close())
 
           yield* fs.writeFileString(gate, '')

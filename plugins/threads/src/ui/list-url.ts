@@ -160,35 +160,6 @@ export const ThreadGroup = Schema.Literals(['state', 'folder', 'project', 'host'
 export type ThreadGroup = typeof ThreadGroup.Type
 
 /**
- * How the list draws its rows: down one column with a header per group (the default), or as a board whose columns are
- * the state groups (Display › Layout, Linear's). The board is the state grouping whatever `group` says, because a
- * column is what a run does; it is a view of the same `threads.list` page.
- */
-export const ThreadLayout = Schema.Literals(['list', 'board'])
-export type ThreadLayout = typeof ThreadLayout.Type
-
-/**
- * The list's layout in the address bar, under the panel that picked it (`p.threads.p3.layout`): two panels of the kind on
- * one page read one view each, as their search and filters would if the list read those per panel too. It is its own
- * declaration because the list reads its scope before any Command runs (`readShared`) and this one through a Command,
- * which is where a panel learns which panel it is.
- */
-export const layoutUrl = PanelUrl.make({
-  plugin: 'threads',
-  fields: { layout: ThreadLayout },
-  defaults: { layout: 'list' },
-})
-
-/**
- * This panel's layout now, and again after Back, Forward or a restore: `layoutUrl.changes` emits nothing first (no browser
- * event has happened yet), and the panel's own name is only known to an Effect, never to a view's `init`.
- */
-export const layoutChanges: Stream.Stream<ThreadLayout> = Stream.concat(
-  Stream.fromEffect(Effect.map(layoutUrl.read, values => values.layout)),
-  layoutUrl.changes.pipe(Stream.map(values => values.layout)),
-)
-
-/**
  * The list's own URL state (`p.threads.q`, `.sort`, `.filter`, `.group`, `.project`, `.by`): its search, order, Show
  * states, grouping, projects and creators (`ListScope`, `''` for every one), so a link, a reload and Back land on the
  * same list.

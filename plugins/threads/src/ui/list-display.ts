@@ -73,7 +73,6 @@ export type DisplayChoice = typeof DisplayChoice.Type
 export const InstallationDisplay = Schema.Struct({
   ...DisplayChoice.fields,
   largeIcon: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal('phone')])),
-  board: Schema.optionalKey(Schema.Boolean),
 })
 export type InstallationDisplay = typeof InstallationDisplay.Type
 

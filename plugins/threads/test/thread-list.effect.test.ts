@@ -809,6 +809,15 @@ describe('the thread list granular scope', () => {
     }).pipe(Effect.ensuring(reset)),
   )
 
+  it.effect('scene: a link kept from the removed board view opens the list', () =>
+    Effect.gen(function* () {
+      yield* reset
+      window.history.replaceState(null, '', '/?p.threads.layout=board')
+      const s = yield* loadedScene([thread('a', 2)])
+      s.expect(Locator.inside(Locator.attr('id', 'threads'), Locator.attr('data-thread', 'a'))).toExist()
+    }),
+  )
+
   // Orchestrator 2026-12-24: the rows under the filter are as many as the count, wherever each is drawn.
   for (const group of ['state', 'none', 'project'] as const)
     it.effect(`scene: Running draws every running thread the counts name, grouped by ${group}: stalled, a subagent, or on a page not loaded`, () =>

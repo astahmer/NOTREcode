@@ -105,14 +105,6 @@
       "issue": "plans/17-verification-debt.md Q42"
     },
     {
-      "file": "plugins/threads/test/thread-board.system.test.ts",
-      "name": "the thread list, as pictures > draws the list and its board on a wide panel, five columns full, at 1728 and 390 px, light and dark",
-      "owner": "landing lead",
-      "since": "2026-12-31",
-      "reason": "the board holds 11 cards instead of at least 40 three seconds after the threads were created (run d3bd51bfd4058c9c on m1). Cause open. Suspected, not shown: the list keeps its rows for up to 30 s while the mouse rests on it (packages/web-plugin/src/list-hands.ts). The assertions stay",
-      "issue": "plans/17-verification-debt.md Q43"
-    },
-    {
       "file": "plugins/threads/test/folded-thread.system.test.ts",
       "name": "web: a thread opens with its long rows folded, and reads the rest when asked > a jump from the rail lands on a turn whose neighbours are folded, and the turn stays in place while they are read",
       "owner": "landing lead",

@@ -74,7 +74,6 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
     items: [
       { id: 'threads:new', title: 'New thread', rank: 100 },
       { id: 'threads:add-project', title: 'Add project', rank: 200 },
-      { id: 'threads:layout', title: 'List or board', rank: 300 },
       { id: 'threads:display', title: 'Display', rank: 400 },
       { id: 'threads:select', title: 'Select threads', rank: 500 },
       { id: 'threads:filters', title: 'Filters', rank: 600 },
