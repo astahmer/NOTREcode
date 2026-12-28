@@ -26,7 +26,6 @@ import {
   type ModelRoute,
   ModelRouteAudit,
   modelsAccount,
-  modelsCatalogCost,
   modelsCatalogRefresh,
   modelsInvoke,
   modelsLimits,
@@ -38,6 +37,7 @@ import {
   type RouteAttempt,
 } from './contracts.ts'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
+import { modelsCatalogCost } from './cost-contracts.ts'
 import { costMicros } from './price.ts'
 import { planRoutes } from './routes.ts'
 import { modelsPayers, modelsRoutes, type RouteAttemptPlan } from './routes-contracts.ts'
