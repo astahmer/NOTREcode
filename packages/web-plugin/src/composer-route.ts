@@ -3,7 +3,8 @@ import { makePageChannel } from './shell-channel.ts'
 /**
  * What a composer runs with, as the page shows it: the runtime (`agent`), the model, the effort (`''`: the provider
  * decides), the account id that pays and its name (`''` when none is named). The page knows it before any setting does
- * (a pick kept for this browser's next new thread, the model a thread last answered on).
+ * (a pick kept for this browser's next new thread, the model a thread last answered on). `pickedBy` says a person picked
+ * the account; without it, nobody did.
  */
 export interface ComposerRoute {
   readonly running?: { readonly model: string; readonly provider: string; readonly effort: string | null }
@@ -12,6 +13,7 @@ export interface ComposerRoute {
   readonly effort: string
   readonly account: string
   readonly accountName: string
+  readonly pickedBy?: 'person'
 }
 
 /**
@@ -32,7 +34,8 @@ const sameRoute = (left: ComposerRoute | undefined, right: ComposerRoute | undef
   left?.model === right?.model &&
   left?.effort === right?.effort &&
   left?.account === right?.account &&
-  left?.accountName === right?.accountName
+  left?.accountName === right?.accountName &&
+  left?.pickedBy === right?.pickedBy
 
 const sameRoutes = (left: Readonly<Record<string, ComposerRoute>>, right: Readonly<Record<string, ComposerRoute>>) => {
   const keys = Object.keys(left)

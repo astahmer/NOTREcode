@@ -94,7 +94,7 @@ export const modelsFallbacksSet = defineOperation({
 /**
  * What a model picker reports when a host mounts it for a target (`target`: a backlog item's Start agent, a title model
  * setting): the runtime, the model, who pays and the effort, `''` when unsaid. One contract for every target, so every
- * host reads `picker.applied` alike.
+ * host reads `picker.applied` alike. `pickedBy` says the person picked the account; without it, the account came along.
  */
 export const PickerPick = Schema.Struct({
   agent: Schema.String,
@@ -102,6 +102,7 @@ export const PickerPick = Schema.Struct({
   effort: Schema.String,
   account: Schema.String,
   accountName: Schema.String,
+  pickedBy: Schema.optionalKey(RoutePickedBy),
 })
 export type PickerPick = typeof PickerPick.Type
 

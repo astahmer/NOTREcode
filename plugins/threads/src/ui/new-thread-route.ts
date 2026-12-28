@@ -1,3 +1,4 @@
+import { RoutePickedBy } from '@notrecode/runtime-contracts/route-pick'
 import { type ComposerRoute, composerSeat } from '@notrecode/web-plugin/composer-route'
 import { deviceStore } from '@notrecode/web-plugin/device-store'
 import { Schema } from 'effect'
@@ -17,13 +18,17 @@ import { Schema } from 'effect'
 /** The storage key holding the model new threads start on in this browser. */
 export const newThreadRouteKey = 'notrecode.newThread.model'
 
-/** A route as the composer's seat names it (`composerSeat.shown`): what a pick keeps for this browser's new threads. */
+/**
+ * A route as the composer's seat names it (`composerSeat.shown`): what a pick keeps for this browser's new threads, with
+ * whether a person picked its account.
+ */
 export const ComposerRouteSchema = Schema.Struct({
   agent: Schema.String,
   model: Schema.String,
   effort: Schema.String,
   account: Schema.String,
   accountName: Schema.String,
+  pickedBy: Schema.optionalKey(RoutePickedBy),
 })
 
 const store = deviceStore(newThreadRouteKey, Schema.NullOr(ComposerRouteSchema), null)
